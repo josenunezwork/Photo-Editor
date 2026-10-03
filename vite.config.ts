@@ -36,6 +36,10 @@ import {
   exportSizeSetOnDemandChunkRoot,
   jobHistoryOnDemandChunkRoot,
   savedSelectionReuseOnDemandChunkRoot,
+  layerGroupingOnDemandChunkRoot,
+  levelsReviewOnDemandChunkRoot,
+  libraryVersionReviewOnDemandChunkRoot,
+  savedSelectionManagementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -234,6 +238,10 @@ function hostedArtifactPostBuild() {
         exportSizeSet: emittedFiles(resolve(dist, 'export-size-set-lazy')),
         jobHistory: emittedFiles(resolve(dist, 'job-history-lazy')),
         savedSelectionReuse: emittedFiles(resolve(dist, 'saved-selection-reuse-lazy')),
+        layerGrouping: emittedFiles(resolve(dist, 'layer-grouping-lazy')),
+        levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
+        libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
+        savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -500,6 +508,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'export-size-set', match: 'prefix', path: 'src/ui/dialogs/export-size-set-lazy/' },
   { chunk: 'job-history', match: 'prefix', path: 'src/ui/automation/jobs/job-history-lazy/' },
   { chunk: 'saved-selection-reuse', match: 'prefix', path: 'src/ui/dialogs/saved-selection-reuse-lazy/' },
+  { chunk: 'layer-grouping', match: 'prefix', path: 'src/ui/panels/layer-grouping-lazy/' },
+  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
+  { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
+  { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
   // first-use network unit: an action that touches one part pulls most of it.
   // The source split is for people; this chunk boundary is for requests.
@@ -783,6 +795,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
+  { chunk: 'agent-request-composer', match: 'prefix', path: 'src/ui/automation/agentRun/workspace/request-composer-lazy/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
@@ -966,6 +979,14 @@ export function emittedChunkFileName(chunkName: string): string {
   if (jobHistoryRoot) return `${jobHistoryRoot}/[name]-[hash].js`;
   const savedSelectionReuseRoot = savedSelectionReuseOnDemandChunkRoot(chunkName);
   if (savedSelectionReuseRoot) return `${savedSelectionReuseRoot}/[name]-[hash].js`;
+  const layerGroupingRoot = layerGroupingOnDemandChunkRoot(chunkName);
+  if (layerGroupingRoot) return `${layerGroupingRoot}/[name]-[hash].js`;
+  const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
+  if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
+  const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);
+  if (libraryVersionReviewRoot) return `${libraryVersionReviewRoot}/[name]-[hash].js`;
+  const savedSelectionManagementRoot = savedSelectionManagementOnDemandChunkRoot(chunkName);
+  if (savedSelectionManagementRoot) return `${savedSelectionManagementRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
