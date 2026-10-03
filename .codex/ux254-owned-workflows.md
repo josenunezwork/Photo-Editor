@@ -552,3 +552,42 @@ the earlier closeout's fixed-size restriction only. No new feature work is admit
 
 All previously deferred test fixtures have received their owned repair passes. Final combined
 qualification and publication remain pending; individual focused results are diagnostic evidence.
+
+### Browser repairs and final freeze (2026-10-03)
+
+The first complete combined gate at `43496363` passed verify and all 1,567 unit files
+(20,148 passing tests, 32 skipped), then stopped with eight default-browser failures.
+Its later Agent browser, census and bundle stages did not run. The failures exposed
+six stale readers and two focus defects; they were repaired without changing retries,
+timeouts, byte assertions, consent or resource limits.
+
+Dialog focus restoration now distinguishes marked closing focus layers from ordinary
+closed Tooltip state, so Ungroup retains its event-owned layer focus. Jobs ignores a
+transient Radix null ref only while the same connected root owns an exact pending
+handoff. Ordinary ref clearing and close/unmount revocation remain intact. Both
+changes received independent source review and focused native regressions.
+
+Three new real-browser cases pass: both Ungroup entry points restore exact mask and
+compositor bytes through repeated Undo/Redo, preserve their admitted edit targets,
+bill one backup and retire it once; saved-selection metadata survives native paint
+history and a downloaded project reopened with remapped resource IDs. The archive
+fixture uses opaque paint and hard selection coverage; it does not qualify fractional
+alpha archive fidelity. The final narrowed Jobs focus case passes, with 176 related
+unit tests passing. The shared dialog-focus cohort passes all 22 tests.
+
+The combined browser reader cohort passed 25 cases and found the remaining PSD reader
+still expected a direct download. Its final repair follows Layered Export preparation,
+checks the exact captured source/revision, filename, format and dimensions, then checks
+the real download and unchanged PSD signature. That case passes separately. PNG bytes,
+embedded metadata, source review, crop and slider assertions are retained. The full
+Agent browser diagnostic passes all 282 cases in 9.1 minutes at `b3d63955a`.
+
+The final frozen-tree gate remains pending. Local receipts are retained under
+`/private/tmp/photo-editor-closeout-20261003/`; source reviews and diagnostic passes
+are not publication proof. Main remains at `b2ddd3c18` until the final gate passes.
+
+The owner subsequently asks to restart broad improvements only after this closeout and
+push: normal/default processing, GPT-6.1 Sol and GPT-6 Astra only, with testing deferred
+again. This future direction does not suspend current qualification. Both models have
+successful route probes through the app-bundled CLI with `service_tier="default"`;
+the collaboration tool's priority-only routes are unsuitable for that next loop.

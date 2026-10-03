@@ -19,6 +19,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Saved-selection Undo and Redo remain available after changing layer focus or undoing a paint operation, while Save still follows the exact document state.
 - Ungroup Undo restores the group mask and editing target. Failed mask restoration releases partial resources, and uncertain cleanup blocks further edits until recovery.
 - Unavailable effect and export actions explain their requirements to keyboard and assistive-technology users.
+- Ungroup review returns keyboard focus to the surviving layer without the dialog moving it back to the canvas.
+- Acknowledging a Jobs result keeps the intended next control focused when its row moves; closing the dialog still revokes that focus handoff.
 
 ### Captured styles, exports and snapshot intent (2026-10-03)
 
