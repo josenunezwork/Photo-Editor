@@ -193,8 +193,15 @@ surface; the panel's own controls simply use the current selection.
 
 From the panel footer (left group of buttons):
 
+**Group Selection…** reviews the selected roots before creating a named group. It shows full paths,
+included descendants, destination and sibling placement, and affected clipping or adjustment scopes.
+Mixed-parent or separated roots may change appearance when grouped. **Create Group** makes the named
+group in one History step; Cancel leaves the stack as it was. Existing immediate grouping commands
+and shortcuts remain available. If filters hide the structure, use **Clear Filters to Organize**
+before reviewing it. A changed selection or document requires a fresh review.
+
 - **Add raster layer** (plus icon) — adds an empty raster layer immediately.
-- **Add pass-through layer group** (folder-plus icon).
+- **Group Options** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
 - **Duplicate layer** (copy icon).
 - **Delete layer** (trash icon) — always asks for confirmation.

@@ -1214,3 +1214,22 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   Blob/URL retention. Native History still owns before/after graphs. Structural work can be
   superlinear. Four-policy optional routing moves dialog/model/copy to layer-grouping-lazy while
   native projection and launcher remain installed; fixed budgets are unmeasured and unchanged.
+- **Precise Crop entry:** Canvas satellite arguments read17 identifiers plus the hook import;
+  the busy predicate10, gateway1, strip Apply3, change2 and focus1. Zero new state, one aggregate
+  ref/layout, at most six weak witnesses and six scalars. No new subscription/listener/observer/
+  timer/frame/pixel/resource. Existing strip observation stays; source retirement is at layout and
+  human entry/refine/Apply, so an entirely unobserved away/back cycle has no new detection promise.
+  Hook/copy are eager Canvas bytes. Native geometry algorithms and History resources stay.
+- **Five-channel Levels:** Properties mount9 identifiers (8 live plus launcher), preview getter2;
+  reviewed dispatch12, successor10, publication9, native callback8. Resident admission8, observer
+  setup7, Open13/Dispatch8/Close6. Resident one state/six refs/two layouts; optional body three
+  states/three refs/layout/ID, no per-field hooks. One visit editor observer, ancestor/canvas
+  MutationObserver and four departure listeners; loading Close may own a cancellable frame. Apply
+  briefly observes publication and existing Undo. Five weak native/up to three weak DOM witnesses,
+  one original map (25 numbers/10 booleans), candidate during Apply and25 strings≤32 characters
+  plus10 draft booleans/focus snapshot add no pixels/LUT/Blob/URL. Traversal, import lifetime and
+  native History/rendering remain costs. Optional levels-review routing spans all four consumers;
+  launcher/dispatch stay in Properties. All emitted/native acceptance remains deferred.
+- **Saved-selection manager launcher:** MenuBar adds one explicit view command with input required,
+  a one-import onSelect closure, and copy through its existing MENU_BAR_COPY binding. No parent
+  hook/resource changes. Native metadata admission remains a separately priced seam below.

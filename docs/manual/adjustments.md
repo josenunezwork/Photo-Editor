@@ -465,8 +465,19 @@ A **Channel** dropdown selects Value, Red, Green, or Blue, over a histogram grap
 - **Clamp input** and **Clamp output** checkboxes, both on by default.
 
 The gamma slider follows GIMP: the exponent applied is the **reciprocal** of the number you set, so
-gamma > 1 brightens midtones (GIMP_ALGORITHMS.md §2.2). As with Curves, the model has an alpha
-channel that the dropdown does not expose.
+gamma > 1 brightens midtones (GIMP_ALGORITHMS.md §2.2).
+
+For exact endpoints or transparency corrections, choose **Edit Levels…** on the selected Levels
+effect. This settings review includes Value, Red, Green, Blue and Alpha. Enter input black/white,
+Gamma, output black/white and clamps; channel changes preserve unfinished drafts. **Reset Channel**
+changes only that draft channel, while **Restore Original** restores the complete original map.
+The summary shows all original and proposed channels before **Apply Levels** makes one native edit.
+Cancel and unchanged settings add no History entry. TRC, effect strength and other settings stay.
+
+Alpha controls transparent and opaque endpoints independently of Value. This review shows numeric
+settings without an image preview or Alpha histogram. Finish every numeric field before applying;
+crossed black/white endpoints are refused rather than reordered. A changed effect, document or
+editing context requires opening a fresh review. Undo reverses a confirmed changed Apply in one step.
 
 ### TRC: Perceptual vs Linear
 

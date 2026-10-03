@@ -298,6 +298,11 @@ All figures here are manual source inventories, not executed scanners or emitted
   existing goal/lifecycle evidence where sufficient; disclose required refs/closures and full
   protected seam price before import. The original seven files can receive only necessary bridge
   corrections. Root records this material deviation before the writer starts its bridge work.
+- **A adjacent copy correction:** Native useLayerMergeActions.cropToSelection delegates to the same
+  commitCrop as the tool; documentGeometry crops/translates selection coverage and preserves layer
+  pixels, with identity crops no-op. Root owns wording-only correction in lib/cropToSelection.ts and
+  transform-and-crop manual. Legacy confirmation falsely promised pixel cropping and selection
+  clearing. No geometry/summary fields/rounding changes; exact-string readers remain deferred.
 
 ## Source review disposition
 

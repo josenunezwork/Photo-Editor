@@ -67,10 +67,10 @@ export function cropToSelectionSummary(document: Document | null): CropToSelecti
       Math.round(crop.y).toString() +
       ' (' +
       dimensionLabel(cropWidth, cropHeight) +
-      ')? This crops ' +
+      ')? The document contains ' +
       countLabel(rasterLayers.length, 'raster layer') +
       maskSentence +
-      ', resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
+      '. Layer pixels and masks stay intact. Layer positions, guides and selection coverage shift into the cropped canvas. Changes can be undone from History.',
     confirmLabel: 'Crop to Selection',
     cropHeight,
     cropWidth,

@@ -272,7 +272,7 @@ Both require an unlocked raster layer.
 **Tool:** Crop (`C`).
 
 1. Drag on the canvas to draw a crop box. The area outside is dimmed, a rule-of-thirds grid is drawn
-   inside, and a `W x H px` badge follows the box.
+   inside, and a `W × H px` badge follows the box.
 2. Refine it. Drag the box to move it; drag any of the eight edge/corner handles to resize it. The box
    is always clamped inside the document.
 3. Apply.
@@ -280,6 +280,12 @@ Both require an unlocked raster layer.
 **Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `3:2`,
 `16:9`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
+
+For precise entry without drawing first, choose **Start from Canvas** or **Start from Selection**.
+The existing crop fields open with those exact bounds; the aspect preset does not refit the initial
+box. Starting from Canvas again focuses the existing fields and preserves unfinished text. Starting
+from Selection requires an active selection and does not replace an existing preview. Starting a
+preview changes no document pixels or History; **Apply crop** remains the committing action.
 
 **Modifiers and keys:**
 
@@ -317,10 +323,9 @@ applied.*, *Rotate 90° CW applied.*, *Flip Vertical applied.*, *Scale image app
 applied.* Crop, Scale Image, Canvas Size, both flips and both rotations previously shared one
 sentence, *Geometry change applied.*, which named none of them.
 - Guides are re-mapped into the new canvas.
-- The active selection is cleared.
+- Selection coverage is cropped and shifted into the new canvas.
 
-A crop box that exactly matches the current document is treated as a no-op unless there is an active
-selection to clear.
+A crop box that exactly matches the current document is a no-op, preserving its selection.
 
 ---
 
@@ -330,11 +335,11 @@ selection to clear.
 
 This crops the canvas to the selection's **bounding box** — not to its shape. A confirmation dialog
 titled **Crop to Selection** appears first, stating the before and after dimensions, the crop origin,
-how many raster layers and raster masks are affected, and that the operation *"resets layer offsets to
-the new canvas origin, and clears the active selection. This can be undone from History."* The confirm
+how many raster layers and raster masks the document contains, and that layer pixels and masks stay
+intact while layer positions, guides and selection coverage shift into the cropped canvas. The confirm
 button is labelled **Crop to Selection**.
 
-On success a toast reads **Cropped to selection**. If the command is somehow invoked with no
+Native geometry reports **Crop applied.** on success. If the command is somehow invoked with no
 selection, it reports **No active selection to crop.** and does nothing.
 
 Crop to Selection is classified `destructive` in the command catalog and, like the Crop tool, goes
@@ -457,7 +462,7 @@ layer into one raster layer as a single undoable step and is described under
 | Layer pixels | preserved (offsets shift) | preserved (offsets shift) | resampled | replaced by one flattened layer | mirrored | rotated |
 | Layer masks | preserved | preserved | resampled | replaced | mirrored | rotated |
 | Guides | re-mapped | shifted | scaled | scaled | mirrored | rotated |
-| Active selection | cleared | dropped if it no longer fits | cleared | cleared | kept | kept |
+| Active selection | cropped and shifted | dropped if it no longer fits | cleared | cleared | kept | kept |
 | Canvas annotations | not re-mapped | not re-mapped | not re-mapped | not re-mapped | not re-mapped | not re-mapped |
 
 **Canvas annotations** are notes pinned to document coordinates and are never rendered into exported
@@ -585,4 +590,4 @@ it"*, *"Unlock the active pixel layer first"*, and *"Use Fit Text commands for e
 expect the wording to differ between the two surfaces.
 
 **A crop applied and nothing changed.**
-A crop box identical to the current canvas commits nothing, unless there was a selection to clear.
+A crop box identical to the current canvas commits nothing and preserves the active selection.

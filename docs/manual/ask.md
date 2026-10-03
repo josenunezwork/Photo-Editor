@@ -527,6 +527,19 @@ Propose**, **Needs Interpretation**, **Reference Unavailable** or **Withdrawn**.
 **Refresh Context** re-reads the project. **Include Project Brief in This Ask** is a separate tick,
 and **Edit Project Brief** opens the brief editor in place (**Close Brief Editor** leaves it).
 
+Use **Edit Included Context** to choose several records and the brief together. Proposed checkboxes
+stay local while you review additions, removals and the brief's contents. The cards continue to show
+what is actually included and what the current draft has used. **Apply Context Selection** installs
+the complete selection once. Cancel and an unchanged Apply leave the current context as it was.
+
+Applying changed context ends the current unkept candidate review and releases its retained drafts;
+kept edits remain in editor History. If the list, brief or installed context changes, **Review Updated
+List** makes the current content inspectable before another Apply. Newly saved records are not
+automatically selected. An empty proposal uses the separate **Start Fresh** action. An inclusion
+failure may already have withdrawn earlier context, so follow the displayed recovery instead of
+assuming the old assignment is still installed. Saving context and sharing with a model remain
+separate decisions.
+
 What you can save:
 
 - **Save Direction…** — a named direction with a preview and the treatment properties you tick.
