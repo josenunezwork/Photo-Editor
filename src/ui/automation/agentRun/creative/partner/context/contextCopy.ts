@@ -1,3 +1,6 @@
+import { CREATIVE_REFERENCE_DECODED_BYTES_V1, CREATIVE_REFERENCE_SOURCE_BYTES_V1 } from '@/lib/automation/agent/creative/referenceAdmission';
+import { countNoun } from '@/lib/shell/copyFormat';
+
 export const CONTEXT_COPY = Object.freeze({
   title: 'Context', saved: 'Saved in This Project', included: 'Included in This Assignment', consumed: 'Used for This Draft',
   projectSelection: 'Project Context', chooseProject: 'Choose a project…',
@@ -7,6 +10,16 @@ export const CONTEXT_COPY = Object.freeze({
   deleteOwnedDirectionMeaning: 'Deleting this saved direction also deletes the preview image it saved here. Your photos and separately saved examples are not affected.',
   thisEditUnavailable: 'This intention cannot enter the current edit here. You can save it explicitly in this project, then review its inclusion.',
   referenceWithheld: 'This image is for inspection in this session. It is not included in editing instructions or model requests.',
+  referenceGuidance: 'Choose PNG, JPEG or WebP, up to ' + (CREATIVE_REFERENCE_SOURCE_BYTES_V1 / (1024 * 1024)).toString()
+    + ' MiB encoded and ' + countNoun(CREATIVE_REFERENCE_DECODED_BYTES_V1 / 4, 'pixel') + ' decoded.',
+  referencePending: 'Checking the selected image…',
+  referenceReady: 'Ready to inspect in this session. Choose another image to replace it.',
+  referenceEmpty: 'No image is ready to inspect. Choose a local reference.',
+  localReferenceFailure: {
+    'capacity-refused': 'This image could not be admitted within the reference limits. Choose another image within the limits shown here.',
+    'invalid-input': 'This image could not be admitted as a supported reference. Choose another PNG, JPEG or WebP image.',
+    unavailable: 'This reference could not be made ready. Choose it again or choose another image.',
+  },
   askUnavailable: 'Ask is unavailable in this configuration. Saved context remains available to inspect.',
   reviewHandoff: 'Review this project’s saved context, then include it in this ask. Preparing a photo preview requires a current photo and a separate request.',
   includeReviewed: 'Include Reviewed Project Context', handoffPending: 'Another project is already waiting in Ask. Return to it before choosing another.',

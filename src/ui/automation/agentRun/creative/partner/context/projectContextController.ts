@@ -82,6 +82,8 @@ export interface ProjectContextControllerSnapshot {
   readonly directionPreviewUrl: string | null;
   readonly localReference: CreativeLocalReferenceV1 | null;
   readonly localReferenceUrl: string | null;
+  readonly localReferencePending: boolean;
+  readonly localReferenceFailure: 'capacity-refused' | 'invalid-input' | 'unavailable' | null;
 }
 
 export interface ProjectContextSubmittedDraftReceiptV1 {
@@ -139,11 +141,13 @@ export function createProjectContextController(options: ProjectContextController
   const listeners = new Set<() => void>();
   let snapshot: ProjectContextControllerSnapshot = Object.freeze({ project: null, inventory: null, dependencies: {}, previewUrls: {},
     includedManifest: null, selectedRecordIds: [], includeBrief: false, needsContextReset: false, busy: false, failure: null, outcome: null, notice: null,
-    forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null });
+    forgotten: null, inspectedRecordId: null, direction: null, directionPreviewUrl: null, localReference: null, localReferenceUrl: null,
+    localReferencePending: false, localReferenceFailure: null });
   const update = (patch: Partial<ProjectContextControllerSnapshot>) => {
     if (disposed) return;
     if (patch.busy !== undefined) ordinaryBusy = patch.busy;
-    snapshot = Object.freeze({ ...snapshot, ...patch, busy: ordinaryBusy || referenceOwner?.pending === true });
+    snapshot = Object.freeze({ ...snapshot, ...patch, busy: ordinaryBusy || referenceOwner?.pending === true,
+      localReferencePending: referenceOwner?.pending === true });
     for (const listener of listeners) listener();
   };
   const revokeUrl = (url: string | null) => { if (url) URL.revokeObjectURL(url); };
@@ -176,7 +180,8 @@ export function createProjectContextController(options: ProjectContextController
   // Detach before external cleanup; any reentrant notification sees only live values.
   const setReferenceSnapshot = (reference: CreativeLocalReferenceV1 | null, url: string | null) => {
     snapshot = Object.freeze({ ...snapshot, localReference: reference, localReferenceUrl: url,
-      busy: ordinaryBusy || referenceOwner?.pending === true });
+      busy: ordinaryBusy || referenceOwner?.pending === true, localReferencePending: referenceOwner?.pending === true,
+      localReferenceFailure: null });
   };
   const releaseReferenceValues = (reference: CreativeLocalReferenceV1 | null, url: string | null) => {
     try { if (reference !== null && referenceResources.read() === reference) referenceResources.clear(); }
@@ -194,7 +199,7 @@ export function createProjectContextController(options: ProjectContextController
   const reportReferenceFailure = (owner: ReferenceOwner, reference: CreativeLocalReferenceV1 | null, url: string | null) => {
     try { discardOwnedReference(owner, reference, url); } catch { /* Cleanup still detaches the published view. */ }
     if (referenceCurrent(owner)) {
-      try { update({ failure: 'reference-unavailable' }); } catch { /* The failure snapshot precedes notification. */ }
+      try { update({ localReferenceFailure: 'unavailable' }); } catch { /* The failure snapshot precedes notification. */ }
     }
   };
   const retireReference = (preserveSettled = false) => {
@@ -631,7 +636,7 @@ export function createProjectContextController(options: ProjectContextController
         try { previousOwner?.abort.abort(); }
         finally { releaseReferenceValues(previousReference, previousUrl); }
         if (!referenceCurrent(owner)) return false;
-        update({ failure: null });
+        update({ localReferenceFailure: null });
         if (!referenceCurrent(owner)) return false;
         const admittedOwner = owner;
         const result = await referenceResources.select({ referenceId: `reference-${crypto.randomUUID()}`, generation: owner.epoch,
@@ -639,7 +644,7 @@ export function createProjectContextController(options: ProjectContextController
         if (result.code === 'admitted') reference = result.reference;
         if (!referenceCurrent(owner)) return false;
         if (result.code !== 'admitted') {
-          update({ failure: 'reference-unavailable' }); return false;
+          update({ localReferenceFailure: result.reason === 'capacity-refused' || result.reason === 'invalid-input' ? result.reason : 'unavailable' }); return false;
         }
         provisionalUrl = URL.createObjectURL(blob);
         if (!referenceCurrent(owner) || referenceResources.read() !== reference) return false;
@@ -698,7 +703,8 @@ export function createProjectContextController(options: ProjectContextController
       const hadContext = hostInstalled || privateTicket !== null || snapshot.includedManifest !== null;
       localOwner = null; installedPort = null; privateTicket = null; hostInstalled = false;
       ordinaryBusy = false;
-      snapshot = Object.freeze({ ...snapshot, busy: false, includedManifest: null, selectedRecordIds: [], includeBrief: false });
+      snapshot = Object.freeze({ ...snapshot, busy: false, includedManifest: null, selectedRecordIds: [], includeBrief: false,
+        localReferencePending: referenceOwner?.pending === true });
       listeners.clear();
       try {
         try { retireReference(); }

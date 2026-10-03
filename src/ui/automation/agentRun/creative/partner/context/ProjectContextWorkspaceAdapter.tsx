@@ -435,6 +435,9 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
             // Deletion states exactly which bytes went and which were kept.
             : state.outcome?.code === 'deleted' ? COPY.deletedPreview[state.outcome.preview]
               : state.outcome?.code === 'unchanged' ? COPY.unchanged : null}</div>;
+  const localReferenceStatus = state.localReferencePending ? COPY.referencePending
+    : state.localReferenceFailure ? COPY.localReferenceFailure[state.localReferenceFailure]
+      : state.localReference !== null && state.localReferenceUrl !== null ? COPY.referenceReady : COPY.referenceEmpty;
   const records: ContextRecordPresentation[] = state.inventory?.code === 'ready' ? state.inventory.records.flatMap(record => {
     const dependency = state.dependencies[record.id];
     if (!dependency) return [];
@@ -649,8 +652,8 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
           dispatchInstruction({ type: 'reset', draft: null, preserveStatus: true }); setSavedIntentionFailure(false); controller.inspect(null); }}>{COPY.closeInspection}</button>
     </section>}
     <ReferenceTray reference={state.localReference} provenance={state.localReference ? { kind: 'local-image', referenceId: state.localReference.id, digest: state.localReference.sha256 } : null}
-      previewUrl={state.localReferenceUrl} busy={state.busy} onSelect={file => { void controller.selectLocalReference(file); }} onRemove={controller.removeLocalReference} />
-    {state.localReference && <p className="text-[12px] text-secondary">{COPY.referenceWithheld}</p>}
+      previewUrl={state.localReferenceUrl} busy={state.busy} purpose={COPY.referenceWithheld} guidance={COPY.referenceGuidance} status={localReferenceStatus}
+      onSelect={file => { void controller.selectLocalReference(file); }} onRemove={controller.removeLocalReference} />
     {allowProjectForget && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
