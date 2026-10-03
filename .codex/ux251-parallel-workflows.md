@@ -177,6 +177,15 @@ continues and may open a tab while leaving newer Hub navigation intact.
 > navigation, not an identical repeated hit; it adds no general navigation-generation authority or
 > broad DOM listener. The repeated hit identifies the same destination and remains a known limit.
 
+> **DEVIATION (implementation, 2026-10-03):** native `runAsNewDocumentTab` also closes Hub after
+> successful capture, so guarding the Detail callback alone cannot preserve later navigation.
+> C adds optional presentation-only `preserveHubOnOpen` to file-open options and the third snapshot
+> argument. Root owns the shared `CanvasActionsContext.tsx` contract; A's sole `useDocumentIO.ts`
+> writer forwards it through image, project, OpenRaster, Photoshop and snapshot wrappers and skips
+> only the native automatic Hub exit when explicitly true. All default callers retain their behavior.
+> C's three Open callsites pass true and make the existing post-bookkeeping exit decision. These
+> supplements must compose before qualification; isolated C/A types may lag the root contract.
+
 Name pending document/project outside filtered grid. Retain current-view refusal/not-opened feedback,
 with explicit Retry/Dismiss. `OpenFileResult.opened:false` means only not opened, without guessing
 cancel/failure or extra toast. Preserve snapshot failureReported handling. Filter changes retain

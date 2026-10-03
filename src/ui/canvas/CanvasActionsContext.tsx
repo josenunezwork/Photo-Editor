@@ -180,6 +180,8 @@ export function createOpenFileResult(opened: boolean): OpenFileResult {
 
 export interface OpenImageFileOptions {
   confirmDiscard?: boolean;
+  /** The initiating surface owns whether successful opening leaves the Hub. */
+  preserveHubOnOpen?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
   /** @internal The caller already owns automationExecutionGate. */
@@ -277,7 +279,11 @@ export interface CanvasActions extends AutomationCanvasActions {
     request?: string | LibrarySnapshotCaptureRequest,
   ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
   /** Reopen a durable Library snapshot without a canvas/PNG conversion boundary. */
-  openLibrarySnapshotInTab: (tileDocumentId: string, title: string) => Promise<OpenLibrarySnapshotResult>;
+  openLibrarySnapshotInTab: (
+    tileDocumentId: string,
+    title: string,
+    options?: { preserveHubOnOpen?: boolean },
+  ) => Promise<OpenLibrarySnapshotResult>;
   // ── CR9 § 3A — exact editable transient lease ──────────────────────────────
   /**
    * Opens one durable Library snapshot into an automation-owned transient tab
