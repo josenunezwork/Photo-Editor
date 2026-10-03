@@ -110,3 +110,14 @@ Broader loop ACTIVE.
 > continuations still perform no component-state writes. Owned capture also accepts
 > its matching busy reservation. No source grant or implementation relied on the
 > contradicted clause; renewed indexed GOs precede source.**
+
+## Final amended indexed receipts (2026-10-02)
+
+Architecture /root/history_admission_design, adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux return final
+indexed GO at 0f8e1d9c7144b0695bcc25b92b73a05651066442. The housekeeping deviation
+is resolved before reliance; no further correction or mandatory reader/manual
+migration. Root records before an explicit sole isolated source grant. Initial
+no-grant wording is historical after that grant; actual source clearance still
+requires returned ownership and all three frozen reviews. Source inventory and
+native/type/formal/emitted/end qualification remain deferred, main fixed, loop ACTIVE.

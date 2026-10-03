@@ -77,3 +77,14 @@ checks/scanners/type/lint/docs/whitespace/build/browser/server/install/gates/new
 material now. Report exact diff/captures/cost/readers/manual/receipts/ownership/
 deviations/local commit and every unrun limit. Source review does not qualify runtime,
 main, landing or publication. Broader loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/export_stop_design returns GO at 517a4e24 for this unchanged
+contract; adversarial/readers /root/native_controls_review and matching UX
+/root/handoff_actual_ux return GO at amended records HEAD 0f8e1d9c. No correction
+or mandatory existing-reader migration; exactly one existing manual paragraph must
+align after writer return. Root records before a sole engine product grant. Initial
+no-grant wording is historical after that grant; returned ownership and frozen
+actual three-role SOURCE CLEAR precede commit. Every native/type/formal/emitted/
+executable/new-material/end obligation remains deferred, main fixed, loop ACTIVE.

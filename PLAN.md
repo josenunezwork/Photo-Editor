@@ -6811,3 +6811,48 @@ GOs precede implementation; no source relied on the contradicted clause. UX239
 architecture returns indexed GO with one required existing manual paragraph and
 no mandatory reader migration. Source remains a839a3fd3, main fixed; all executable/
 new-material/native/type/formal/emitted/end evidence deferred, broader loop ACTIVE.
+
+### 2026-10-02 — Gradient Remove Focus Discovery, Future Only ⚠️
+
+Independent matching UX finds GradientRampWidget removes the focused stable-ID row
+without a surviving focus handoff; UX210 explicitly left this behavior outside its
+action-name change. A future one-product owner can retain the source Remove button,
+next surviving stop ID (previous for last), and exact proposed ramp, then focus its
+enabled color input only after matching publication. Stable-ID lookup is bounded by
+32 stops. Newer focus/hidden targets, refusal/failure, first relevant commit and
+unmount must retire the claim. Effect helper/editor store retain supplied ramp
+identity, subject to architecture synthesis before indexing or grant. Likely two
+refs and one guarded layout effect; no mandatory existing-reader/manual migration
+found in discovery. This is a source finding and future direction only, without
+index/source grant/implementation or native/formal/emitted qualification. Current
+UX238/239 source remains ungranted; main fixed, all testing/new material deferred.
+
+### 2026-10-02 — Terminal History Retention Feedback READY, Future Only ⚠️
+
+Independent agent recovery discovery finds ordinary and Autopilot terminal writers
+discard append results. A failed write can precede a successful History list read,
+leaving no explanation that this run's receipt was not retained. A future bounded
+three-product presentation satellite can observe existing one-append attempts and
+show a polite failure notice outside the collapsed History disclosure. Root keeps
+receipt construction and all execution/Stop authority; stored/duplicate stay quiet.
+Exact attempt/run/store ownership retires at new-run/Clear/document/hydration/store/
+unmount boundaries while admitted writes continue. No retry, entry repair, durable
+failure record or stored-row rewrite; old failures cannot be reconstructed after
+remount and pre-append receipt refusal stays outside scope. One existing Run History
+manual section would need alignment. No mandatory reader migration found initially;
+source captures/ADR 0068/emitted/native/end acceptance remain unqualified. READY
+design only, unindexed/ungranted/unimplemented; current source and main fixed.
+
+### 2026-10-02 — UX238–239 Final Indexed Approval 🔵
+
+UX238 architecture, adversarial/readers and matching UX return final indexed GO at
+0f8e1d9c after the dated housekeeping contradiction is resolved before reliance.
+UX239 architecture GO at 517a4e24 and remaining role GOs at 0f8e1d9c cover its
+unchanged contract. No further correction or mandatory existing-reader migration;
+Export's one manual paragraph is required. Root records before two sole product
+grants: isolated ProjectPanel in reused attached intake, ExportDialog/copy in engine.
+Root freezes all engine writing while its Export writer owns that checkout, then
+resumes manual/records/Git after explicit return. Actual frozen three-role CLEAR
+precedes source commit and serial Project import; combined architecture/final records
+follow. All native/type/formal/emitted/executable/new-material/end qualification
+remains deferred. Main fixed, both checkouts isolated, broader loop ACTIVE.
