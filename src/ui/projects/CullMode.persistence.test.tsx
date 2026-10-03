@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
@@ -39,6 +40,10 @@ function project(documents: LibraryDocumentRef[]): LibraryProject {
   return { id: 'project', name: 'Cull', createdAt: 1, updatedAt: 1, documents };
 }
 
+function changed(): ProjectMutationResult {
+  return { status: 'changed', project: project([documentRef('first'), documentRef('second')]) };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -58,8 +63,8 @@ afterEach(() => {
 });
 
 function open(
-  setDocumentRating: ReturnType<typeof vi.fn>,
-  setDocumentFlag = vi.fn(async () => undefined),
+  setDocumentRating: typeof initialLibrary.setDocumentRating,
+  setDocumentFlag: typeof initialLibrary.setDocumentFlag = vi.fn(async () => changed()),
   documents = [documentRef('first'), documentRef('second')],
 ) {
   useLibraryStore.setState({
@@ -77,7 +82,7 @@ function currentId(): string | null {
 
 describe('CullMode persistence', () => {
   it('waits for a keyboard rating before advancing and cannot overtake a pending write', async () => {
-    const first = deferred<void>();
+    const first = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => first.promise);
     open(setDocumentRating);
 
@@ -88,17 +93,17 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 3);
     expect(currentId()).toBe('first');
 
-    await act(async () => first.resolve());
+    await act(async () => first.resolve(changed()));
     expect(currentId()).toBe('second');
   });
 
   it('keeps the exact photo selected after a rejected flag and retries its original value once', async () => {
-    const first = deferred<void>();
-    const second = deferred<void>();
+    const first = deferred<ProjectMutationResult>();
+    const second = deferred<ProjectMutationResult>();
     const setDocumentFlag = vi.fn()
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
-    open(vi.fn(async () => undefined), setDocumentFlag);
+    open(vi.fn(async () => changed()), setDocumentFlag);
 
     fireEvent.keyDown(window, { key: 'p' });
     expect(currentId()).toBe('first');
@@ -111,12 +116,12 @@ describe('CullMode persistence', () => {
     expect(setDocumentFlag).toHaveBeenLastCalledWith('project', 'first', 'pick');
     expect(setDocumentFlag).toHaveBeenCalledTimes(2);
 
-    await act(async () => second.resolve());
+    await act(async () => second.resolve(changed()));
     expect(currentId()).toBe('second');
   });
 
   it('does not auto-advance pointer actions', async () => {
-    const setDocumentRating = vi.fn(async () => undefined);
+    const setDocumentRating = vi.fn(async () => changed());
     open(setDocumentRating);
 
     fireEvent.click(screen.getByRole('button', { name: 'Rate 4 stars' }));
@@ -125,7 +130,7 @@ describe('CullMode persistence', () => {
   });
 
   it('keeps mutation and navigation controls visibly unavailable while a write is pending', async () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
@@ -141,12 +146,12 @@ describe('CullMode persistence', () => {
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
     expect(currentId()).toBe('first');
 
-    await act(async () => pending.resolve());
+    await act(async () => pending.resolve(changed()));
     expect(currentId()).toBe('second');
   });
 
   it('retains filmstrip focus while its selection action is unavailable', () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     open(vi.fn(() => pending.promise));
 
     const filmstripButton = screen.getByRole('option', { name: /Cull “First photo”\. Unrated\. No flag\./ });
@@ -158,7 +163,7 @@ describe('CullMode persistence', () => {
   });
 
   it('queues Escape for the exact pending write and closes on success without advancing', async () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     open(vi.fn(() => pending.promise));
 
     fireEvent.keyDown(window, { key: '5' });
@@ -173,14 +178,14 @@ describe('CullMode persistence', () => {
     expect(screen.getByRole('listbox', { name: 'Documents to cull' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
 
-    await act(async () => pending.resolve());
+    await act(async () => pending.resolve(changed()));
     expect(useLibraryStore.getState().cullRequest).toBeNull();
     expect(currentId()).toBeNull();
   });
 
   it('keeps failed queued Close in Cull with the original Retry action and a focused recovery choice', async () => {
-    const pending = deferred<void>();
-    const retry = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
+    const retry = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn()
       .mockReturnValueOnce(pending.promise)
       .mockReturnValueOnce(retry.promise);
@@ -205,12 +210,12 @@ describe('CullMode persistence', () => {
 
     fireEvent.click(retryButton);
     expect(setDocumentRating).toHaveBeenNthCalledWith(2, 'project', 'first', 5);
-    await act(async () => retry.resolve());
+    await act(async () => retry.resolve(changed()));
     expect(currentId()).toBe('second');
   });
 
   it('reports a rejected write through the global notification after explicit Close Now', async () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     const showToast = vi.fn();
     canvasActions.current = { showToast };
     open(vi.fn(() => pending.promise));
@@ -219,7 +224,7 @@ describe('CullMode persistence', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }));
       pending.reject(new Error('offline'));
-      await Promise.resolve();
+      await Promise.resolve(changed());
     });
 
     expect(useLibraryStore.getState().cullRequest).toBeNull();
@@ -228,7 +233,7 @@ describe('CullMode persistence', () => {
   });
 
   it('does not let a settled write alter a newer selection', async () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
@@ -237,13 +242,13 @@ describe('CullMode persistence', () => {
       useLibraryStore.setState({ cullRequest: { source: 'library', projectId: 'project', initialIndex: 1, documentIds: ['first', 'second'] } });
     });
     expect(currentId()).toBe('first');
-    await act(async () => pending.resolve());
+    await act(async () => pending.resolve(changed()));
     expect(currentId()).toBe('first');
   });
 
   it('leaves Space available for a focused native control while other Cull shortcuts stay active', async () => {
-    const setDocumentRating = vi.fn(async () => undefined);
-    const setDocumentFlag = vi.fn(async () => undefined);
+    const setDocumentRating = vi.fn(async () => changed());
+    const setDocumentFlag = vi.fn(async () => changed());
     open(setDocumentRating, setDocumentFlag);
     const user = userEvent.setup();
 
@@ -269,7 +274,7 @@ describe('CullMode persistence', () => {
   });
 
   it('yields every shortcut to a modal above Cull', () => {
-    const setDocumentRating = vi.fn(async () => undefined);
+    const setDocumentRating = vi.fn(async () => changed());
     open(setDocumentRating);
     const modal = document.createElement('div');
     modal.setAttribute('aria-modal', 'true');
@@ -286,8 +291,8 @@ describe('CullMode persistence', () => {
   });
 
   it('announces a named settled destination exactly once and gives filmstrip items their rating and flag identity', async () => {
-    const setDocumentRating = vi.fn(async () => undefined);
-    open(setDocumentRating, vi.fn(async () => undefined), [
+    const setDocumentRating = vi.fn(async () => changed());
+    open(setDocumentRating, vi.fn(async () => changed()), [
       { ...documentRef('first'), rating: 3, flag: 'pick' },
       { ...documentRef('second'), rating: 5, flag: 'reject' },
     ]);
@@ -300,16 +305,16 @@ describe('CullMode persistence', () => {
   });
 
   it('puts a durable final-photo advance behind explicit re-entry', async () => {
-    const first = deferred<void>();
-    const second = deferred<void>();
+    const first = deferred<ProjectMutationResult>();
+    const second = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn()
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
-    open(setDocumentRating, vi.fn(async () => undefined), [documentRef('first')]);
+    open(setDocumentRating, vi.fn(async () => changed()), [documentRef('first')]);
 
     const root = screen.getByRole('dialog', { name: 'Cull mode' });
     fireEvent.keyDown(root, { key: '5' });
-    await act(async () => first.resolve());
+    await act(async () => first.resolve(changed()));
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
     expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
@@ -321,13 +326,13 @@ describe('CullMode persistence', () => {
     expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
-    await act(async () => second.resolve());
+    await act(async () => second.resolve(changed()));
     expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('2');
   });
 
   it('derives final-photo completion from the ordered set after a pending write settles', async () => {
-    const pending = deferred<void>();
+    const pending = deferred<ProjectMutationResult>();
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
@@ -336,7 +341,7 @@ describe('CullMode persistence', () => {
     act(() => {
       useLibraryStore.setState({ projects: [project([documentRef('first')])] });
     });
-    await act(async () => pending.resolve());
+    await act(async () => pending.resolve(changed()));
 
     expect(document.querySelector('[data-cull-complete]')).toBeTruthy();
     expect(currentId()).toBe('first');

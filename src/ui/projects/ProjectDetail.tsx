@@ -428,6 +428,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     },
     release: () => setWorking(false),
   });
+  const isCurrentSelectionView = selection.isCurrentView;
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
   useLayoutEffect(() => {
     const projectId = project.id;
@@ -447,10 +448,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const visit = restoreVisitRef.current;
     if (!visit || visit.active || restoreTarget !== null || working) return;
     restoreVisitRef.current = null;
-    if (!('focusOwner' in visit) || !selection.isCurrentView() || !visit.trigger?.isConnected || visit.trigger.disabled) return;
+    if (!('focusOwner' in visit) || !isCurrentSelectionView() || !visit.trigger?.isConnected || visit.trigger.disabled) return;
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
-  }, [restoreTarget, working, selection.isCurrentView]);
+  }, [restoreTarget, working, isCurrentSelectionView]);
   // Scroll the search-jumped tile into view while its flash is active (the hub
   // sets hubSearchHitRefId on a document search hit and clears it after a beat).
   //
@@ -520,7 +521,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         ingestOwnerRef.current = null;
       }
     };
-  }, [project.id]);
+  }, [project.id, setWorking]);
 
   useLayoutEffect(() => {
     if (!titleEditedRef.current) setTitleDraft(project.name);
@@ -532,7 +533,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       addCurrentRequestRef.current = null;
       setWorking(false);
     }
-  }, [activeDocument, activeDocument?.revision]);
+  }, [activeDocument, activeDocument?.revision, setWorking]);
 
   // Re-seed disclosure state for the shown project. Notes text comes directly
   // from the project-keyed session; cleanup flushes only the outgoing project.

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IngestSummary } from '@/lib/library/bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -46,6 +47,7 @@ import { ProjectDetail } from './ProjectDetail';
 import { discardProjectNotesDraft } from './projectNotesDraftSession';
 
 const initialLibrary = useLibraryStore.getState();
+const initialEditor = useEditorStore.getState();
 const ingest = vi.mocked(ingestFilesToProject);
 const getHandle = vi.mocked(getHandleFromDataTransferItem);
 
@@ -127,7 +129,8 @@ beforeEach(() => {
   discardProjectNotesDraft('project-2');
   ingest.mockClear();
   getHandle.mockReset();
-  useLibraryStore.setState({ projects: [project()] });
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [project()], hubSection: 'projects', hubProjectId: 'project-1', cullRequest: null, projectAutomationProjectId: null });
 });
 
 describe('Project Detail import ownership', () => {
@@ -203,6 +206,7 @@ afterEach(() => {
   discardProjectNotesDraft('project-1');
   discardProjectNotesDraft('project-2');
   useLibraryStore.setState(initialLibrary);
+  useEditorStore.setState(initialEditor);
 });
 
 describe('Project Detail notes recovery', () => {
@@ -238,7 +242,7 @@ describe('Project Detail notes recovery', () => {
 
 describe('Project Detail confirmation recovery', () => {
   it('retains the exact document after rejected removal and retries it once', async () => {
-    const remove = vi.fn().mockRejectedValueOnce(new Error('Removal write failed.')).mockResolvedValueOnce(undefined);
+    const remove = vi.fn().mockRejectedValueOnce(new Error('Removal write failed.')).mockResolvedValueOnce({ status: 'changed', project: project() });
     useLibraryStore.setState({ removeDocumentFromProject: remove });
     const user = userEvent.setup();
     renderDetail(project());
@@ -256,13 +260,13 @@ describe('Project Detail confirmation recovery', () => {
   });
 
   it('keeps the selected version identity and description after a list update and rejected restore', async () => {
-    const restore = vi.fn().mockRejectedValueOnce(new Error('Restore write failed.')).mockResolvedValueOnce(undefined);
+    const restore = vi.fn().mockRejectedValueOnce(new Error('Restore write failed.')).mockResolvedValueOnce({ status: 'changed', project: project() });
     useLibraryStore.setState({ restoreDocumentVersion: restore });
     const user = userEvent.setup();
     const original = project();
     const rendered = renderDetail(original);
     await user.click(screen.getByRole('button', { name: 'Versions of Portrait (2)' }));
-    await user.click(screen.getByRole('button', { name: /Restore Version 1 of 2 · “First state”/ }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(projectVersionDescription(original.documents[0].versions![0], 1, 2)) }));
 
     const description = projectVersionDescription(original.documents[0].versions![0], 1, 2);
     const body = PROJECT_DETAIL_COPY.restoreVersionBody(description, 'Portrait');
@@ -286,8 +290,17 @@ describe('Project Detail confirmation recovery', () => {
     expect(restore).toHaveBeenNthCalledWith(1, 'project-1', 'ref-1', 'version-1');
     expect(screen.getByRole('alertdialog', { name: 'Restore Version' }).textContent).toContain(body);
 
-    await user.click(screen.getByRole('button', { name: 'Restore Version' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Restore Version' })).toBeNull());
+    expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull();
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionView }));
+    expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull();
+    expect(restore).toHaveBeenCalledTimes(1);
+    const refreshedDescription = projectVersionDescription(updated.documents[0].versions![1], 2, 2);
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(refreshedDescription) }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }).textContent)
+      .toContain(PROJECT_DETAIL_COPY.restoreVersionBody(refreshedDescription, 'Portrait'));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull());
     expect(restore).toHaveBeenNthCalledWith(2, 'project-1', 'ref-1', 'version-1');
   });
 });

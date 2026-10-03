@@ -10,6 +10,7 @@ import {
   type BatchExportSummary,
   type ProjectExportDeps,
 } from './batchExport';
+import { batchExportFirstFailureDetail } from './batchExportCopy';
 import type { LibraryDocumentRef } from './types';
 
 function docRef(overrides: Partial<LibraryDocumentRef> & { id: string; title: string }): LibraryDocumentRef {
@@ -145,7 +146,7 @@ describe('summarizeProjectExport', () => {
   it('reports a total failure (singular and plural)', () => {
     expect(
       summarizeProjectExport(summary({ total: 1, failed: [{ id: 'a', title: 'x', reason: 'boom' }] })),
-    ).toBe('Could not export the document.');
+    ).toBe('Could not export the document. ' + batchExportFirstFailureDetail('x', 'boom'));
     expect(
       summarizeProjectExport(
         summary({
@@ -156,7 +157,7 @@ describe('summarizeProjectExport', () => {
           ],
         }),
       ),
-    ).toBe('Could not export any of the 2 documents.');
+    ).toBe('Could not export any of the 2 documents. ' + batchExportFirstFailureDetail('x', 'boom'));
   });
 
   it('reports a partial success', () => {
@@ -164,7 +165,7 @@ describe('summarizeProjectExport', () => {
       summarizeProjectExport(
         summary({ total: 3, succeeded: 2, failed: [{ id: 'c', title: 'z', reason: 'boom' }] }),
       ),
-    ).toBe('Exported 2 of 3 documents. 1 could not be exported.');
+    ).toBe('Exported 2 of 3 documents. 1 could not be exported. ' + batchExportFirstFailureDetail('z', 'boom'));
   });
 });
 

@@ -24,6 +24,10 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
   'utf8',
 );
+const PROJECT_VERSION_RESTORE_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/projects/ProjectVersionRestoreDialog.tsx'),
+  'utf8',
+);
 const PROJECT_BRIEF_LAZY_ENTRY_SOURCE = readFileSync(
   resolve(process.cwd(), 'src/ui/projects/agentProjectBriefEditorLazyEntry.ts'),
   'utf8',
@@ -239,7 +243,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenDocument'),
       PROJECT_DETAIL_SOURCE.indexOf('const handleOpenVersionCopy'),
     );
-    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\');');
+    expect(linkedOpen).toContain('const opened = await actions.openFileByMode(file, \'open\', { preserveHubOnOpen: true });');
     expect(linkedOpen).toContain('if (!opened.opened) {');
     expect(linkedOpen.indexOf('if (!opened.opened) {')).toBeLessThan(linkedOpen.indexOf('void touchProjectOpened'));
   });
@@ -276,9 +280,11 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_COPY.restoreVersionBody(first, 'Portrait')).toContain(first);
     expect(projectVersionDescription({ savedAt: Number.NaN, title: '' }, 1, 1)).toBe('Version 1 of 1 · Save time unavailable');
 
-    expect(PROJECT_DETAIL_SOURCE).toContain('setRestoreTarget({ ref, version, description })');
-    expect(PROJECT_DETAIL_SOURCE).toContain('PROJECT_DETAIL_COPY.restoreVersionBody(restoreTarget.description, restoreTarget.ref.title)');
-    expect(PROJECT_DETAIL_SOURCE).toContain('await restoreDocumentVersion(projectId, target.ref.id, target.version.id);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setRestoreTarget(target);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}');
+    expect(PROJECT_VERSION_RESTORE_SOURCE).toContain('COPY.restoreVersionBody(target.description, target.ref.title)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);');
   });
 
   it('reverts only the current refused rename to its live stored name', () => {

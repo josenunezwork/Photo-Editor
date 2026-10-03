@@ -221,6 +221,7 @@ describe('stopping a card ingest', () => {
         <TooltipProvider>
           <ProjectCard
             ingestProgress={{ done: 2, total: 5 }}
+            onDuplicate={() => false}
             onOpen={() => undefined}
             onStopIngest={() => undefined}
             project={project({ id: 'p1', name: 'Yosemite' })}

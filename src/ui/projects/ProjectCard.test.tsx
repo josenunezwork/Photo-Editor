@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,18 +11,14 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
 }));
 
 import type { LibraryProject } from '@/lib/library/types';
-import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { ProjectCard } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
 
-const originalDuplicateProject = useLibraryStore.getState().duplicateProject;
-
 afterEach(() => {
   cleanup();
   mocks.actions.current = null;
-  useLibraryStore.setState({ duplicateProject: originalDuplicateProject });
 });
 
 const project: LibraryProject = {
@@ -34,7 +30,7 @@ describe('ProjectCard ingest progress', () => {
     render(
       <CanvasActionsProvider>
         <HostedAccessGate>
-          <ProjectCard ingestProgress={{ done: 2, total: 5 }} onOpen={() => undefined} project={project} />
+          <ProjectCard ingestProgress={{ done: 2, total: 5 }} onDuplicate={() => false} onOpen={() => undefined} project={project} />
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
@@ -54,7 +50,7 @@ describe('ProjectCard ingest progress', () => {
     render(
       <CanvasActionsProvider>
         <HostedAccessGate>
-          <ProjectCard ingestProgress={{ done: 1, total: 1 }} onOpen={() => undefined} project={project} />
+          <ProjectCard ingestProgress={{ done: 1, total: 1 }} onDuplicate={() => false} onOpen={() => undefined} project={project} />
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
@@ -66,7 +62,7 @@ describe('ProjectCard ingest progress', () => {
     render(
       <CanvasActionsProvider>
         <HostedAccessGate>
-          <ProjectCard ingestPhase="preparing" onOpen={() => undefined} onStopIngest={onStopIngest} project={project} />
+          <ProjectCard ingestPhase="preparing" onDuplicate={() => false} onOpen={() => undefined} onStopIngest={onStopIngest} project={project} />
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
@@ -81,7 +77,7 @@ describe('ProjectCard ingest progress', () => {
     render(
       <CanvasActionsProvider>
         <HostedAccessGate>
-          <ProjectCard ingestPhase="stopping" ingestProgress={{ done: 2, total: 5 }} onOpen={() => undefined} onStopIngest={() => undefined} project={project} />
+          <ProjectCard ingestPhase="stopping" ingestProgress={{ done: 2, total: 5 }} onDuplicate={() => false} onOpen={() => undefined} onStopIngest={() => undefined} project={project} />
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
@@ -93,29 +89,41 @@ describe('ProjectCard ingest progress', () => {
 });
 
 describe('ProjectCard duplicate', () => {
-  it('toasts the refusal when the duplicate write rejects', async () => {
-    // The success path already toasts; a floating rejection closed the menu as
-    // if the copy had been made.
-    const showToast = vi.fn();
-    mocks.actions.current = { showToast };
-    useLibraryStore.setState({
-      duplicateProject: vi.fn(async () => {
-        throw new Error('Storage is unavailable.');
-      }) as unknown as typeof originalDuplicateProject,
-    });
+  it('hands the parent the exact source and connected overflow opener without opening the project', async () => {
+    const onDuplicate = vi.fn(() => true);
+    const onOpen = vi.fn();
     const user = userEvent.setup();
     render(
       <CanvasActionsProvider>
         <HostedAccessGate>
-          <ProjectCard onOpen={() => undefined} project={project} />
+          <ProjectCard onDuplicate={onDuplicate} onOpen={onOpen} project={project} />
         </HostedAccessGate>
       </CanvasActionsProvider>,
     );
 
+    const opener = screen.getByRole('button', { name: 'Project actions for Summer campaign' });
+    await user.click(opener);
+    await user.click(await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction }));
+    expect(onDuplicate).toHaveBeenCalledTimes(1);
+    expect(onDuplicate).toHaveBeenCalledWith(project.id, project.name, opener);
+    expect(opener.isConnected).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('keeps Duplicate unavailable while the parent owns a request', async () => {
+    const onDuplicate = vi.fn(() => true);
+    const user = userEvent.setup();
+    render(
+      <CanvasActionsProvider>
+        <HostedAccessGate>
+          <ProjectCard duplicateBusy onDuplicate={onDuplicate} onOpen={() => undefined} project={project} />
+        </HostedAccessGate>
+      </CanvasActionsProvider>,
+    );
     await user.click(screen.getByRole('button', { name: 'Project actions for Summer campaign' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate project' }));
-    await waitFor(() => {
-      expect(showToast).toHaveBeenCalledWith('Storage is unavailable.', 'error');
-    });
+    const duplicate = await screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.duplicateAction });
+    expect(duplicate.getAttribute('aria-disabled')).toBe('true');
+    await user.click(duplicate);
+    expect(onDuplicate).not.toHaveBeenCalled();
   });
 });
