@@ -10,7 +10,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createAlphaSelectionSlice,
@@ -1055,12 +1055,14 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
-  deleteCustomLayerStylePreset: (presetId: string) => void;
+  saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
+  deleteCustomLayerStylePreset: (presetId: string) => StylePresetDeleteResult;
   addTextLayer: (request?: Point | TextLayerOptions, options?: DocumentMutationOptions) => void;
   applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
-  deleteCustomTextStylePreset: (presetId: string) => void;
+  saveTextStylePreset: (candidate: TextStylePreset) => TextStylePresetSaveResult;
+  deleteCustomTextStylePreset: (presetId: string) => StylePresetDeleteResult;
   rasterizeTextLayer: (layerId?: string) => void;
   textLayerToSelection: (layerId?: string, mode?: SelectionCombineMode) => void;
   layerBoundsToSelection: (layerId?: string, mode?: SelectionCombineMode) => void;

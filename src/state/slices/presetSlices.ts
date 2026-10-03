@@ -1,6 +1,8 @@
 import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
+import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
+import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { captureLookPreset, detachPortableLookPreset, includedLookNodes } from '@/lib/effect/lookPresetCapture';
@@ -63,14 +65,16 @@ export interface LayerStylePresetSlice {
   customLayerStylePresets: LayerStylePreset[];
   applyLayerStylePreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentLayerStylesAsPreset(label?: string): void;
-  deleteCustomLayerStylePreset(presetId: string): void;
+  saveLayerStylePreset(candidate: LayerStylePreset): LayerStylePresetSaveResult;
+  deleteCustomLayerStylePreset(presetId: string): StylePresetDeleteResult;
 }
 
 export interface TextStylePresetSlice {
   customTextStylePresets: TextStylePreset[];
   applyTextStylePreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentTextStyleAsPreset(label?: string): void;
-  deleteCustomTextStylePreset(presetId: string): void;
+  saveTextStylePreset(candidate: TextStylePreset): TextStylePresetSaveResult;
+  deleteCustomTextStylePreset(presetId: string): StylePresetDeleteResult;
 }
 
 export function createOperationPresetSlice<State extends PresetSliceState>(ports: OperationPresetPorts<State>): OperationPresetSlice {
@@ -123,52 +127,115 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
   };
 }
 
+/** Snapshot callers reserve identity and normalized label once; native retries preserve both. */
+export type StylePresetWriteReason = LookPresetWriteReason | 'unavailable';
+export type StylePresetSaveResult<Preset> = Readonly<{ code: 'stored'; preset: Preset }>
+  | Readonly<{ code: 'refused' | 'uncertain'; preset: Preset | null; reason: StylePresetWriteReason }>;
+export type LayerStylePresetSaveResult = StylePresetSaveResult<LayerStylePreset>;
+export type TextStylePresetSaveResult = StylePresetSaveResult<TextStylePreset>;
+export type StylePresetDeleteResult = Readonly<{ code: 'deleted' }>
+  | Readonly<{ code: 'refused' | 'uncertain'; reason: StylePresetWriteReason }>;
+
+function sameStylePreset<Preset extends { id: string; label: string }>(left: Preset, right: Preset): boolean {
+  try { return JSON.stringify(left) === JSON.stringify(right); } catch { return false; }
+}
+
 export function createLayerStylePresetSlice<State extends PresetSliceState>(ports: LayerStylePresetPorts<State>): LayerStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyLayerStylePreset } = ports;
+  const saveLayerStylePreset = (candidate: LayerStylePreset): LayerStylePresetSaveResult => {
+    const input = detachLayerStylePreset(candidate);
+    if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ') || !input.styles.length) {
+      return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+    }
+    if (getLayerStylePreset(input.id)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+    const current = get().customLayerStylePresets;
+    const existing = current.find(preset => preset.id === input.id);
+    if (existing && !sameStylePreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+    const preset = existing ?? input;
+    const receipt = detachLayerStylePreset(preset);
+    if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+    const next = existing ? current : [...current, preset];
+    const storage = persistCustomLayerStylePresets(next);
+    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
+    if (get().customLayerStylePresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    try { set({ customLayerStylePresets: next }); } catch { /* Exact list and content determine publication after notification failure. */ }
+    return get().customLayerStylePresets === next && sameStylePreset(preset, receipt)
+      ? { code: 'stored', preset: receipt } : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+  };
   return {
     customLayerStylePresets: loadCustomLayerStylePresets(),
     applyLayerStylePreset: (presetId, options) => {
       const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
       if (preset?.styles.length) applyLayerStylePreset(preset, options);
     },
-    saveCurrentLayerStylesAsPreset: (label) => {
+    saveCurrentLayerStylesAsPreset: label => {
       const layer = activeLayerOf(get().document);
       if (!layer || layer.type === 'group' || !layer.styles.length) return;
-      const styles = layer.styles.map((style) => ({ type: style.type, enabled: style.enabled, params: JSON.parse(JSON.stringify(style.params)) as LayerStylePreset['styles'][number]['params'] }));
-      const currentPresets = get().customLayerStylePresets;
-      const customLayerStylePresets = [...currentPresets, { id: createId('stylepreset'), label: customPresetLabel(label, currentPresets), styles }];
-      persistCustomLayerStylePresets(customLayerStylePresets);
-      set({ customLayerStylePresets });
+      const styles = captureLayerStylePreset(layer.styles);
+      if (!styles) return;
+      const current = get().customLayerStylePresets;
+      saveLayerStylePreset({ id: createId('stylepreset'), label: customPresetLabel(label, current), styles });
     },
-    deleteCustomLayerStylePreset: (presetId) => {
-      const customLayerStylePresets = get().customLayerStylePresets.filter((preset) => preset.id !== presetId);
-      persistCustomLayerStylePresets(customLayerStylePresets);
-      set({ customLayerStylePresets });
+    saveLayerStylePreset,
+    deleteCustomLayerStylePreset: presetId => {
+      const current = get().customLayerStylePresets;
+      if (!current.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
+      const next = current.filter(preset => preset.id !== presetId);
+      const storage = persistCustomLayerStylePresets(next);
+      if (storage.code === 'refused') return storage;
+      if (get().customLayerStylePresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
+      try { set({ customLayerStylePresets: next }); } catch { /* Preserve a newer publication; never roll it back. */ }
+      return get().customLayerStylePresets === next && !next.some(preset => preset.id === presetId) ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
     },
   };
 }
 
 export function createTextStylePresetSlice<State extends PresetSliceState>(ports: TextStylePresetPorts<State>): TextStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyTextStylePreset } = ports;
+  const saveTextStylePreset = (candidate: TextStylePreset): TextStylePresetSaveResult => {
+    const input = detachTextStylePreset(candidate);
+    if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ')) {
+      return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+    }
+    if (getTextStylePreset(input.id)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+    const current = get().customTextStylePresets;
+    const existing = current.find(preset => preset.id === input.id);
+    if (existing && !sameStylePreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+    const preset = existing ?? input;
+    const receipt = detachTextStylePreset(preset);
+    if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+    const next = existing ? current : [...current, preset];
+    const storage = persistCustomTextStylePresets(next);
+    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
+    if (get().customTextStylePresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    try { set({ customTextStylePresets: next }); } catch { /* Exact list and content determine publication after notification failure. */ }
+    return get().customTextStylePresets === next && sameStylePreset(preset, receipt)
+      ? { code: 'stored', preset: receipt } : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+  };
   return {
     customTextStylePresets: loadCustomTextStylePresets(),
     applyTextStylePreset: (presetId, options) => {
       const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
       if (preset) applyTextStylePreset(preset, options);
     },
-    saveCurrentTextStyleAsPreset: (label) => {
+    saveCurrentTextStyleAsPreset: label => {
       const layer = activeLayerOf(get().document);
       if (!layer?.text) return;
-      const patch: TextStylePreset['patch'] = { align: layer.text.align, bold: layer.text.bold, color: layer.text.color, fontFamily: layer.text.fontFamily, fontSize: layer.text.fontSize, fontWeight: layer.text.fontWeight, fontStretch: layer.text.fontStretch, italic: layer.text.italic, letterSpacing: layer.text.letterSpacing, lineHeight: layer.text.lineHeight };
-      const currentPresets = get().customTextStylePresets;
-      const customTextStylePresets = [...currentPresets, { id: createId('textstyle'), label: customPresetLabel(label, [...TEXT_STYLE_PRESETS, ...currentPresets]), patch }];
-      persistCustomTextStylePresets(customTextStylePresets);
-      set({ customTextStylePresets });
+      const patch = captureTextStylePreset(layer.text);
+      if (!patch) return;
+      const current = get().customTextStylePresets;
+      saveTextStylePreset({ id: createId('textstyle'), label: customPresetLabel(label, [...TEXT_STYLE_PRESETS, ...current]), patch });
     },
-    deleteCustomTextStylePreset: (presetId) => {
-      const customTextStylePresets = get().customTextStylePresets.filter((preset) => preset.id !== presetId);
-      persistCustomTextStylePresets(customTextStylePresets);
-      set({ customTextStylePresets });
+    saveTextStylePreset,
+    deleteCustomTextStylePreset: presetId => {
+      const current = get().customTextStylePresets;
+      if (!current.some(preset => preset.id === presetId)) return { code: 'refused', reason: 'unavailable' };
+      const next = current.filter(preset => preset.id !== presetId);
+      const storage = persistCustomTextStylePresets(next);
+      if (storage.code === 'refused') return storage;
+      if (get().customTextStylePresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
+      try { set({ customTextStylePresets: next }); } catch { /* Preserve a newer publication; never roll it back. */ }
+      return get().customTextStylePresets === next && !next.some(preset => preset.id === presetId) ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
     },
   };
 }

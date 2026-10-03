@@ -138,12 +138,15 @@ export function loadCustomLayerStylePresets(): LayerStylePreset[] {
   }
 }
 
-export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): void {
+export type LayerStylePresetStorageResult = Readonly<{ code: 'stored' }>
+  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
+
+export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): LayerStylePresetStorageResult {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, JSON.stringify(presets));
-    }
+    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
+    localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, JSON.stringify(presets));
+    return { code: 'stored' };
   } catch {
-    // ignore storage quota / availability errors
+    return { code: 'refused', reason: 'storage-write-failed' };
   }
 }

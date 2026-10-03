@@ -281,7 +281,7 @@ function isTextAlign(value: unknown): value is TextContent['align'] {
   return parseTextAlign(value) !== undefined;
 }
 
-function parseTextStylePatch(value: unknown): TextStylePatch | null {
+export function parseTextStylePatch(value: unknown): TextStylePatch | null {
   if (!value || typeof value !== 'object') {
     return null;
   }
@@ -351,12 +351,15 @@ export function loadCustomTextStylePresets(): TextStylePreset[] {
   }
 }
 
-export function persistCustomTextStylePresets(presets: TextStylePreset[]): void {
+export type TextStylePresetStorageResult = Readonly<{ code: 'stored' }>
+  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
+
+export function persistCustomTextStylePresets(presets: TextStylePreset[]): TextStylePresetStorageResult {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, JSON.stringify(presets));
-    }
+    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
+    localStorage.setItem(CUSTOM_TEXT_STYLE_PRESETS_KEY, JSON.stringify(presets));
+    return { code: 'stored' };
   } catch {
-    // ignore storage quota / availability errors
+    return { code: 'refused', reason: 'storage-write-failed' };
   }
 }

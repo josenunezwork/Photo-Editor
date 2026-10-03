@@ -139,8 +139,7 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ConfirmDialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
@@ -152,6 +151,11 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
+import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
+import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
+import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
+import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
+import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel } from './properties/saveLookCopy';
 import { EffectStackSearch } from './properties/EffectStackSearch';
 import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
@@ -903,6 +907,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
+          active={active}
           layer={activeLayer}
           onTextHandoffOpenChange={(open) => setInspectorDisclosureOpen('text-handoff', open)}
           onTextStylesOpenChange={(open) => setInspectorDisclosureOpen('text-styles', open)}
@@ -1456,7 +1461,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           summary={countNoun(activeLayer.styles?.length ?? 0, 'style')}
           title="Layer Styles"
         >
-          <LayerStylesSection layer={activeLayer} />
+          <LayerStylesSection active={active} layer={activeLayer} />
         </InspectorDisclosure>
       ) : null}
       {layoutFramesLead ? null : layoutFrames}
@@ -1542,123 +1547,6 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
         The decoded pixels travel with this document. The original encoded file bytes and a live file handle are not retained; updating from disk requires reimporting the file.
       </p>
     </div>
-  );
-}
-
-function SaveLayerStylePresetDialog({
-  name,
-  onNameChange,
-  onOpenChange,
-  onSubmit,
-  open,
-  styleCount,
-}: {
-  name: string;
-  onNameChange: (name: string) => void;
-  onOpenChange: (open: boolean) => void;
-  onSubmit: () => void;
-  open: boolean;
-  styleCount: number;
-}) {
-  const canSave = name.trim().length > 0 && styleCount > 0;
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Save Layer Styles Preset">
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (canSave) {
-            onSubmit();
-          }
-        }}
-      >
-        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
-          <span className="text-[11px] text-muted">Name</span>
-          <input
-            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-            onChange={(event) => onNameChange(event.currentTarget.value)}
-            value={name}
-          />
-        </label>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          Saves {styleCount.toString()} layer {styleCount === 1 ? 'effect' : 'effects'} as a reusable preset.
-        </div>
-        <div className={DIALOG_FOOTER_CLASS}>
-          <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
-            disabled={!canSave}
-            type="submit"
-          >
-            Save
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-function SaveTextStylePresetDialog({
-  name,
-  onNameChange,
-  onOpenChange,
-  onSubmit,
-  open,
-}: {
-  name: string;
-  onNameChange: (name: string) => void;
-  onOpenChange: (open: boolean) => void;
-  onSubmit: () => void;
-  open: boolean;
-}) {
-  const canSave = name.trim().length > 0;
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Save Type Style">
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-
-          if (canSave) {
-            onSubmit();
-          }
-        }}
-      >
-        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
-          <span className="text-[11px] text-muted">Name</span>
-          <input
-            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
-            onChange={(event) => onNameChange(event.currentTarget.value)}
-            value={name}
-          />
-        </label>
-        <div className={DIALOG_FOOTER_CLASS}>
-          <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
-            Cancel
-          </button>
-          <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
-            disabled={!canSave}
-            type="submit"
-          >
-            Save
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
 
@@ -2152,12 +2040,14 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
 // ── 5. Text editing and shared controls ──────────────────────────────────────
 
 function TextEditorSection({
+  active,
   layer,
   onTextHandoffOpenChange,
   onTextStylesOpenChange,
   textHandoffOpen,
   textStylesOpen,
 }: {
+  active: boolean;
   layer: Layer;
   onTextHandoffOpenChange: (open: boolean) => void;
   onTextStylesOpenChange: (open: boolean) => void;
@@ -2168,11 +2058,9 @@ function TextEditorSection({
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
-  const deleteCustomTextStylePreset = useEditorStore((state) => state.deleteCustomTextStylePreset);
   const fitTextLayerToBounds = useEditorStore((state) => state.fitTextLayerToBounds);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
-  const saveCurrentTextStyleAsPreset = useEditorStore((state) => state.saveCurrentTextStyleAsPreset);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const commitTextSplices = useEditorStore((state) => state.commitTextSplices);
   const currentDocument = useEditorStore((state) => state.document);
@@ -2190,11 +2078,25 @@ function TextEditorSection({
   const contentBlurPendingRef = useRef(false);
   const contentDraftRef = useRef<typeof contentDraft>(null);
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
-  const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
-  const [saveTextStyleName, setSaveTextStyleName] = useState('Type Style');
   const [textStyleSearch, setTextStyleSearch] = useState('');
+  const textSectionRef = useRef<HTMLDivElement>(null);
+  const admitTextPreset = () => {
+    if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal
+      || (contentDraftRef.current?.session.current.spliceCount ?? 0) > 0) return false;
+    if (!admitStylePreset(textSectionRef.current)) return false;
+    return !contentComposingRef.current && !contentBlurPendingRef.current && !contentDraftRef.current?.retainAfterRefusal
+      && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0;
+  };
+  const textPreset = useTextStylePresetWorkflow(active, currentDocument?.id ?? null, layer.id, admitTextPreset);
+  useLayoutEffect(() => {
+    const request = textPreset.consumeReveal();
+    if (textStylesOpen && textStyleSearch === '') focusStylePresetResult(textSectionRef.current, request, 'data-type-preset-id');
+  });
+  const showSavedType = (id: string) => {
+    if (!useEditorStore.getState().customTextStylePresets.some(preset => preset.id === id)) return false;
+    setTextStyleSearch(''); onTextStylesOpenChange(true); return true;
+  };
   const filteredBuiltInTextStylePresets = useMemo(() => filterTextStylePresets(TEXT_STYLE_PRESETS, textStyleSearch), [textStyleSearch]);
   const filteredCustomTextStylePresets = useMemo(
     () => filterTextStylePresets(customTextStylePresets, textStyleSearch),
@@ -2335,23 +2237,8 @@ function TextEditorSection({
   const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
   const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
   const locked = layer.locked;
-  const textStylePresetPendingDelete = customTextStylePresets.find((preset) => preset.id === deleteTextStylePresetId) ?? null;
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
   const handoffDetail = textLayerHandoffDetail(handoffFormat, layer.name);
-  const openSaveTextStyleDialog = () => {
-    setSaveTextStyleName(layer.name.trim() ? layer.name.trim() + ' Type' : 'Type Style');
-    setSaveTextStyleDialogOpen(true);
-  };
-  const submitSaveTextStylePreset = () => {
-    saveCurrentTextStyleAsPreset(saveTextStyleName);
-    setSaveTextStyleDialogOpen(false);
-  };
-  const confirmDeleteTextStylePreset = () => {
-    if (deleteTextStylePresetId) {
-      deleteCustomTextStylePreset(deleteTextStylePresetId);
-      setDeleteTextStylePresetId(null);
-    }
-  };
   const copyTextFormat = async (format: TextLayerClipboardFormat) => {
     const payload = textLayerClipboardPayload(format, text, layer.name, layer.size.w, layer.size.h);
     try {
@@ -2364,7 +2251,7 @@ function TextEditorSection({
 
   return (
     <>
-      <div className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="text">
+      <div ref={textSectionRef} className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="text">
         <div className="flex items-center justify-between">
           <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
           <div className="flex items-center gap-1">
@@ -2738,6 +2625,7 @@ function TextEditorSection({
             <span
               className="inline-flex h-6 items-center rounded border border-accent-muted bg-panel text-[11px] text-secondary"
               key={preset.id}
+              data-type-preset-id={preset.id}
             >
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
@@ -2750,7 +2638,7 @@ function TextEditorSection({
               <button
                 aria-label={'Delete ' + preset.label}
                 className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                onClick={() => setDeleteTextStylePresetId(preset.id)}
+                onClick={() => textPreset.openDelete(preset.id)}
                 type="button"
               >
                 ×
@@ -2761,7 +2649,8 @@ function TextEditorSection({
           <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
             <button
               className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary"
-              onClick={openSaveTextStyleDialog}
+              onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
+              onClick={textPreset.open}
               type="button"
             >
               + Save Type
@@ -2808,29 +2697,13 @@ function TextEditorSection({
         </div>
       </InspectorInlineDisclosure>
       </div>
-      <SaveTextStylePresetDialog
-        name={saveTextStyleName}
-        onNameChange={setSaveTextStyleName}
-        onOpenChange={setSaveTextStyleDialogOpen}
-        onSubmit={submitSaveTextStylePreset}
-        open={saveTextStyleDialogOpen}
-      />
-      <ConfirmDialog
-        body={
-          textStylePresetPendingDelete
-            ? 'Delete the custom type style "' + textStylePresetPendingDelete.label + '"? This removes it from local storage.'
-            : 'Delete this custom type style? This removes it from local storage.'
-        }
-        confirmLabel="Delete Preset"
-        onConfirm={confirmDeleteTextStylePreset}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteTextStylePresetId(null);
-          }
-        }}
-        open={deleteTextStylePresetId !== null}
-        title="Delete Type Style"
-      />
+      <p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-secondary">{textPreset.notice}</p>
+      <TextStylePresetWorkspace review={textPreset.review} onNameChange={textPreset.changeName} onSave={textPreset.save}
+        onRefresh={textPreset.refresh} onClose={textPreset.close} onShow={() => textPreset.show(showSavedType)} />
+      <ConfirmDialog key={textPreset.deletion?.visit ?? 'closed-type-delete'}
+        body={deleteStylePresetText(textPreset.deletion?.label ?? '')} confirmLabel={STYLE_PRESET_COPY.delete}
+        onConfirm={textPreset.confirmDelete} onOpenChange={open => { if (!open && textPreset.deletion) textPreset.closeDelete(textPreset.deletion.visit); }}
+        open={textPreset.deletion !== null} title={STYLE_PRESET_COPY.deleteTypeTitle} />
     </>
   );
 }
@@ -3210,7 +3083,7 @@ function LayerStyleSliderControl({ accessibleLabel, spec, styleId, value, defaul
   );
 }
 
-function LayerStylesSection({ layer }: { layer: Layer }) {
+function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }) {
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
@@ -3222,32 +3095,28 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const resetLayerStyleParams = useEditorStore((state) => state.resetLayerStyleParams);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
   const customLayerStylePresets = useEditorStore((state) => state.customLayerStylePresets);
-  const saveCurrentLayerStylesAsPreset = useEditorStore((state) => state.saveCurrentLayerStylesAsPreset);
-  const deleteCustomLayerStylePreset = useEditorStore((state) => state.deleteCustomLayerStylePreset);
   const [draggingStyleId, setDraggingStyleId] = useState<string | null>(null);
   const [styleDropIndicator, setStyleDropIndicator] = useState<{ styleId: string; position: EffectDropPosition } | null>(
     null,
   );
-  const [saveStyleDialogOpen, setSaveStyleDialogOpen] = useState(false);
-  const [saveStyleName, setSaveStyleName] = useState('Layer FX');
-  const saveStyleOwnerRef = useRef<{ documentId: string; layerId: string } | null>(null);
-  const [deleteStylePresetId, setDeleteStylePresetId] = useState<string | null>(null);
   const [styleAddPopoverOpen, setStyleAddPopoverOpen] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
   const [stylePresetSearch, setStylePresetSearch] = useState('');
+  const styleSectionRef = useRef<HTMLDivElement>(null);
+  const stylePreset = useLayerStylePresetWorkflow(active, documentId, layer.id, () => admitStylePreset(styleSectionRef.current));
+  useLayoutEffect(() => {
+    const request = stylePreset.consumeReveal();
+    if (stylePresetSearch === '') focusStylePresetResult(styleSectionRef.current, request, 'data-fx-preset-id');
+  });
+  const showSavedFX = (id: string) => {
+    if (!useEditorStore.getState().customLayerStylePresets.some(preset => preset.id === id)) return false;
+    setStylePresetSearch(''); return true;
+  };
   const [activeStyleType, setActiveStyleType] = useState<LayerStyleType | null>(null);
   const styleSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
   const styleCount = styles.length;
-  useEffect(() => {
-    if (!saveStyleDialogOpen) return;
-    const owner = saveStyleOwnerRef.current;
-    if (!owner || owner.documentId !== documentId || owner.layerId !== layer.id || layer.type !== 'raster') {
-      saveStyleOwnerRef.current = null;
-      setSaveStyleDialogOpen(false);
-    }
-  }, [documentId, layer.id, layer.type, saveStyleDialogOpen]);
   const saveStyleMeta = layerStylePresetSaveMeta(styleCount);
   const enabledStyleCount = styles.filter((style) => style.enabled).length;
   const layerStylesToggle = layerStyleStackToggleMeta(layer.name, styleCount, enabledStyleCount);
@@ -3274,7 +3143,6 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const totalLayerStylePresetCount = LAYER_STYLE_PRESETS.length + customLayerStylePresets.length;
   const layerStylePresetEmptyState =
     visibleLayerStylePresetCount === 0 ? layerStylePresetSearchEmptyState(stylePresetSearch) : null;
-  const stylePresetPendingDelete = customLayerStylePresets.find((preset) => preset.id === deleteStylePresetId) ?? null;
   useEffect(() => {
     if (!styleAddPopoverOpen) {
       return;
@@ -3325,48 +3193,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const moveActiveStyle = (direction: -1 | 1) => {
     setActiveStyleType((currentType) => adjacentLayerStyleOption(filteredStyleOptions, currentType, direction)?.type ?? null);
   };
-  const openSaveStyleDialog = () => {
-    const current = useEditorStore.getState();
-    const currentLayer = findLayerById(current.document?.layers, current.activeLayerId);
-    if (!current.document || !currentLayer || currentLayer.id !== layer.id || currentLayer.type !== 'raster' || !currentLayer.styles?.length) return;
-
-    saveStyleOwnerRef.current = { documentId: current.document.id, layerId: currentLayer.id };
-    setSaveStyleName(currentLayer.name.trim() ? currentLayer.name.trim() + ' FX' : 'Layer FX');
-    setSaveStyleDialogOpen(true);
-  };
-  const closeSaveStyleDialog = () => {
-    saveStyleOwnerRef.current = null;
-    setSaveStyleDialogOpen(false);
-  };
-  const submitSaveStylePreset = () => {
-    const owner = saveStyleOwnerRef.current;
-    const current = useEditorStore.getState();
-    const currentLayer = findLayerById(current.document?.layers, current.activeLayerId);
-    if (!owner || !currentLayer || owner.documentId !== current.document?.id || owner.layerId !== currentLayer.id || currentLayer.type !== 'raster') {
-      closeSaveStyleDialog();
-      return;
-    }
-    if (!currentLayer.styles?.length) return;
-    saveCurrentLayerStylesAsPreset(saveStyleName);
-    closeSaveStyleDialog();
-  };
-  const saveStyleOwner = saveStyleOwnerRef.current;
-  const saveStyleDialogForOwner = Boolean(
-    saveStyleDialogOpen && saveStyleOwner
-    && saveStyleOwner.documentId === documentId
-    && saveStyleOwner.layerId === layer.id
-    && layer.type === 'raster',
-  );
-  const confirmDeleteStylePreset = () => {
-    if (deleteStylePresetId) {
-      deleteCustomLayerStylePreset(deleteStylePresetId);
-      setDeleteStylePresetId(null);
-    }
-  };
-
   return (
     <>
-      <div className="space-y-2 p-3">
+      <div ref={styleSectionRef} className="space-y-2 p-3">
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">Layer Styles</span>
         <div className="flex items-center gap-1">
@@ -3546,6 +3375,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
             <span
               className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
               key={preset.id}
+              data-fx-preset-id={preset.id}
             >
               <TooltipButton
                 className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
@@ -3558,7 +3388,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
               <button
                 aria-label={'Delete ' + preset.label}
                 className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                onClick={() => setDeleteStylePresetId(preset.id)}
+                onClick={() => stylePreset.openDelete(preset.id)}
                 type="button"
               >
                 ×
@@ -3570,7 +3400,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary"
           disabled={saveStyleMeta.disabled}
           label={saveStyleMeta.ariaLabel}
-          onClick={openSaveStyleDialog}
+          onClick={stylePreset.open}
           tooltip={saveStyleMeta.tooltip}
         >
           + Save styles
@@ -3795,30 +3625,14 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
         })
       )}
       </div>
-      <SaveLayerStylePresetDialog
-        name={saveStyleName}
-        onNameChange={setSaveStyleName}
-        onOpenChange={(open) => { if (!open) closeSaveStyleDialog(); }}
-        onSubmit={submitSaveStylePreset}
-        open={saveStyleDialogForOwner}
-        styleCount={styleCount}
-      />
-      <ConfirmDialog
-        body={
-          stylePresetPendingDelete
-            ? 'Delete the custom layer styles preset "' + stylePresetPendingDelete.label + '"? This removes it from local storage.'
-            : 'Delete this custom layer styles preset? This removes it from local storage.'
-        }
-        confirmLabel="Delete Preset"
-        onConfirm={confirmDeleteStylePreset}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteStylePresetId(null);
-          }
-        }}
-        open={deleteStylePresetId !== null}
-        title="Delete Layer Styles Preset"
-      />
+      <p role="status" aria-live="polite" aria-atomic="true" className="px-3 text-[12px] text-secondary">{stylePreset.notice}</p>
+      <LayerStylePresetWorkspace review={stylePreset.review} onNameChange={stylePreset.changeName} onSave={stylePreset.save}
+        onRefresh={stylePreset.refresh} onClose={stylePreset.close} onShow={() => stylePreset.show(showSavedFX)}
+        paramLabel={(type, name) => STYLE_PARAM_SPECS[type].find(spec => spec.name === name)?.label ?? name} />
+      <ConfirmDialog key={stylePreset.deletion?.visit ?? 'closed-fx-delete'}
+        body={deleteStylePresetText(stylePreset.deletion?.label ?? '')} confirmLabel={STYLE_PRESET_COPY.delete}
+        onConfirm={stylePreset.confirmDelete} onOpenChange={open => { if (!open && stylePreset.deletion) stylePreset.closeDelete(stylePreset.deletion.visit); }}
+        open={stylePreset.deletion !== null} title={STYLE_PRESET_COPY.deleteFXTitle} />
     </>
   );
 }
