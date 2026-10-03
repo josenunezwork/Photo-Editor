@@ -91,6 +91,7 @@ import { LayerMoveDialog } from './LayerMoveDialog';
 import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useLayerDragWorkflow } from './useLayerDragWorkflow';
+import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1496,6 +1497,14 @@ export function LayersPanel() {
     setRestoreFilterDisclosureFocus(true);
   };
 
+  const layerSelectionWorkspaceContext = {
+    document,
+    documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
+    activeLayerId,
+    activeEditTarget,
+    selectedLayerIds,
+  };
+
   useEffect(() => {
     if (!restoreFilterDisclosureFocus) {
       return;
@@ -2192,6 +2201,19 @@ export function LayersPanel() {
             );
           })}
         </div>
+      ) : null}
+
+      {document ? (
+        <LayerSelectionWorkspace
+          clearFilters={clearLayerFilters}
+          context={{ ...layerSelectionWorkspaceContext, document }}
+          displayedLayerIds={filteredLayerIdSet}
+          filterActive={layerFilterActive}
+          filterKey={JSON.stringify([layerSearch, layerColorFilter])}
+          key={document.id + ':' + layerSelectionWorkspaceContext.documentReplacementEpoch.toString()}
+          matchingLayerIds={layerSearchResult.matchingLayerIds}
+          setLayerSelection={setLayerSelection}
+        />
       ) : null}
 
       <div
