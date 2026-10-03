@@ -235,7 +235,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'zoom') {
-    return 'Click to zoom in, Alt-click to zoom out, or use the viewport controls.';
+    return 'Click to zoom in, Alt-click to zoom out, or Shift-drag with a mouse or pen to frame an area without changing the selection; Escape cancels the frame. Pinch with two fingers to zoom. Use the viewport controls for keyboard zoom.';
   }
 
   if (activeTool === 'hand') {

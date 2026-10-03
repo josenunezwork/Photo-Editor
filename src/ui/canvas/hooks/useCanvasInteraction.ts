@@ -184,6 +184,7 @@ import {
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
+import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -1010,6 +1011,7 @@ const liquifySessionMachine = createLayerSessionMachine<
 // ── 4. Interaction contracts ─────────────────────────────────────────────────
 
 export interface CanvasInteractionPorts {
+  readonly zoomRegionGesture?: ZoomRegionGesturePort;
   readonly state: CanvasInteractionState;
   readonly containerRef: MutableRefObject<HTMLElement | null>;
   readonly cropPreviewCompletionRef?: MutableRefObject<CropPreviewCompletion | null>;
@@ -1224,6 +1226,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     toolOptions,
     viewport,
     zoomAtPoint,
+    zoomRegionGesture,
   } = ports;
   /*
    * CR7 Cut 2 — the ring port is read through a ref so the keydown effect below
@@ -3617,6 +3620,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const cancelActiveMutationForTouchGesture = () => {
+    zoomRegionGesture?.cancel();
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
     const clone = cloneRef.current;
@@ -3757,7 +3761,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
+      zoomRegionGesture?.cancel();
       event.preventDefault();
       return;
     }
@@ -3882,6 +3888,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (shouldPan) {
+      zoomRegionGesture?.cancel();
       if (activeTool === 'wand') {
         clearWandPreview();
       }
@@ -3894,6 +3901,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       setIsPanning(true);
+      event.preventDefault();
+      return;
+    }
+
+    if (zoomRegionGesture && activeTool === 'zoom' && event.button === 0 && event.shiftKey && !event.altKey
+      && (event.pointerType === 'mouse' || event.pointerType === 'pen')) {
+      zoomRegionGesture.begin(event, docPoint, viewport);
       event.preventDefault();
       return;
     }
@@ -4469,6 +4483,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
+      zoomRegionGesture?.cancel();
       abandonPointerSessionsForBusyTab(event);
       event.preventDefault();
       return;
@@ -4523,8 +4538,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    updateCursor(point);
     const docPoint = screenToDocument(point);
+    if (zoomRegionGesture?.move(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+    updateCursor(point);
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
           const cropRect = clampRectToDocument(interaction.rect, document);
@@ -4825,7 +4844,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const endPointer = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
+      zoomRegionGesture?.cancel();
       abandonPointerSessionsForBusyTab(event);
+      event.preventDefault();
+      return;
+    }
+
+    if (zoomRegionGesture?.end(event, screenToDocument(getLocalPoint(event.clientX, event.clientY)),
+      event.pointerType === 'touch' && touchGesturePointerIdsRef.current.has(event.pointerId))) {
+      if (event.pointerType === 'touch') touchPointersRef.current.delete(event.pointerId);
       event.preventDefault();
       return;
     }
@@ -5109,6 +5136,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if ((event.key === 'Enter' || event.key === 'Escape')
         && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
 
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && activeTool === 'wand' && wandPreviewLastPointRef.current) {
         clearWandPreview();
         event.preventDefault();
@@ -5384,7 +5416,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -5392,6 +5424,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     event.preventDefault();
+    zoomRegionGesture?.cancel();
     const point = getLocalPoint(event.clientX, event.clientY);
     const factor = Math.exp(-event.deltaY * 0.0015);
     const nextZoom = viewport.zoom * factor;

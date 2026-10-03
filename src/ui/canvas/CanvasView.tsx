@@ -228,6 +228,8 @@ import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWork
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
@@ -8918,7 +8920,14 @@ export function CanvasView() {
     },
   });
 
+  const zoomRegionGesture = useZoomRegionGesture({
+    enabled: activeTool === 'zoom' && !hubOpen && !annotationPlacementActive
+      && !pixelProvenancePlacementActive && !creativePartnerRegionReview,
+    containerRef,
+    tabOperationBusyRef,
+  });
   const canvasInteractionHandlers = useCanvasInteraction({
+    zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,
     activeRasterLayer,
     activeTool,
@@ -9256,7 +9265,7 @@ export function CanvasView() {
   return (
     <section
       aria-busy={busyLabel !== null}
-      aria-describedby="canvas-guide-instructions"
+      aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions"
       aria-label="Canvas workspace"
       className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
@@ -9302,6 +9311,7 @@ export function CanvasView() {
         void handleCanvasDrop(files, handlePromises);
       }}
       onPointerCancel={endPointer}
+      onLostPointerCapture={(event) => { zoomRegionGesture.gesture.cancel(event.pointerId); }}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
       onPointerMove={onPointerMove}
@@ -9374,6 +9384,8 @@ export function CanvasView() {
         />
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
+        instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       {/*
         CR3 — the canvas-edge overlay host. It is deliberately EMPTY and
         agent-agnostic: an absolutely positioned, `pointer-events-none`
