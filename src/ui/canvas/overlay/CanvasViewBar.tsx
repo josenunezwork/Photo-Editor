@@ -18,15 +18,16 @@ import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
 import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';
+import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
  * The canvas's bottom-right view bar: zoom out, the zoom field, zoom in, Fit,
- * 100 %, Compare, Rulers and Pixel grid.
+ * 100 %, Compare, Rulers, Guides and Pixel grid.
  *
  * View values arrive through store selectors. `useViewportZoomDraft` owns
  * edited input lifetimes without capturing pan or replaying an older zoom.
- * The single prop shows CanvasView's transient zoom readout after a confirmed
- * input settlement or one of the bar's direct view actions.
+ * CanvasView supplies the transient zoom readout and a live, read-only check
+ * of pointer and preview ownership for the optional guide workspace.
  *
  * `React.memo` is deliberately absent: the bar re-rendered with CanvasView
  * before the move and re-renders on its own selectors now, which is strictly
@@ -39,9 +40,10 @@ export interface CanvasViewBarProps {
    * actions.
    */
   readonly onZoomReadout: (zoom: number) => void;
+  readonly guideEditIsActive: () => boolean;
 }
 
-export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
+export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBarProps) {
   const document = useEditorStore((state) => state.document);
   const zoom = useEditorStore((state) => state.viewport.zoom);
   const showRulers = useEditorStore((state) => state.showRulers);
@@ -213,6 +215,7 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
       <TooltipIconButton active={showRulers} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
         <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
+      <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
       <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
         <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>

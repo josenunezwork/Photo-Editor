@@ -1891,6 +1891,15 @@ export function CanvasView() {
     || sourceDocumentDraftIsActive()
   ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
 
+  const guideWorkflowEditIsActive = useCallback((): boolean => (
+    sourceDocumentEditIsActive()
+    || layerBlendPreviewRef.current !== null
+    || lookPresetPreviewRef.current !== null
+    || transientDocumentPreviewRef.current !== null
+    || effectSoloPreviewRef.current !== null
+    || historyScrubPreviewRef.current !== null
+  ), [sourceDocumentEditIsActive]);
+
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
   }, [activeDocumentTabIdRef]);
@@ -10033,7 +10042,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <SelectionRefinementMount workflow={selectionRefinement} />
-      <CanvasViewBar onZoomReadout={showZoomReadout} />
+      <CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />
       {circleItRegion ? (
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}
