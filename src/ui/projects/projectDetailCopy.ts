@@ -39,7 +39,17 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersion: (description: string): string => `Restore ${description}`,
   restoreVersionBody: (description: string, currentTitle: string): string =>
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
-  restoreVersionNotRestored: 'The selected version was not restored. Cancel to review the project, then reopen Versions if it is still available.',
+  restoreVersionTitle: 'Restore Version',
+  restoreVersionCancel: 'Cancel',
+  restoreVersionClose: 'Close',
+  restoreVersionWorking: 'Restoring…',
+  restoreVersionNotRestored: 'The selected version was not restored. View the available versions before choosing another restore.',
+  restoreVersionUnconfirmed: 'The restore outcome could not be confirmed. It may already have changed this document. View the available versions before choosing another restore.',
+  restoreVersionBusy: 'Finish the current document work, then review Versions before choosing Restore again.',
+  restoreVersionView: 'View Versions',
+  restoreVersionViewUnavailable: 'Versions are unavailable for this document in the current project. Close to review the project.',
+  restoreVersionViewBusy: 'Finish the current document work before viewing Versions.',
+  restoreVersionViewNotice: 'View Versions shows the versions currently displayed for this project; it does not refresh stored project data.',
 } as const;
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {

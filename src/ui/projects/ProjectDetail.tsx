@@ -89,6 +89,7 @@ import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow
 import { useProjectDocumentSelection } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
+import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
@@ -399,13 +400,11 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const filePickerProjectEpochRef = useRef(0);
   const filePickerIntentRef = useRef<{ projectEpoch: number; projectId: string } | null>(null);
   const detailTitleRef = useRef<HTMLInputElement | null>(null);
-  // Keep the selected version and its displayed list identity together while
-  // the confirmation survives the popover's close and later list changes.
-  const [restoreTarget, setRestoreTarget] = useState<{
-    ref: LibraryDocumentRef;
-    version: LibraryDocumentVersion;
-    description: string;
-  } | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<ProjectVersionRestoreTarget | null>(null);
+  const [versionsPopover, setVersionsPopover] = useState<{ projectId: string; refId: string } | null>(null);
+  const versionsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const restoreVisitRef = useRef<{ target: ProjectVersionRestoreTarget; trigger: HTMLButtonElement | null;
+    active: boolean; focusOwner?: Element | null } | null>(null);
   const [flattenedAddPending, setFlattenedAddPending] = useState<{
     document: EditorDocument;
     documentId: string;
@@ -430,6 +429,28 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     release: () => setWorking(false),
   });
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
+  useLayoutEffect(() => {
+    const projectId = project.id;
+    restoreVisitRef.current = null;
+    versionsTriggerRef.current = null;
+    setRestoreTarget(null); setVersionsPopover(null);
+    const unsubscribe = useLibraryStore.subscribe((next, previous) => {
+      if (next.hubSection === 'projects' && next.hubProjectId === projectId && next.cullRequest === null && next.projectAutomationProjectId === null
+        && previous.hubSection === 'projects' && previous.hubProjectId === projectId && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
+      restoreVisitRef.current = null;
+      versionsTriggerRef.current = null;
+      setRestoreTarget(null); setVersionsPopover(null);
+    });
+    return () => { restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
+  }, [project.id]);
+  useLayoutEffect(() => {
+    const visit = restoreVisitRef.current;
+    if (!visit || visit.active || restoreTarget !== null || working) return;
+    restoreVisitRef.current = null;
+    if (!('focusOwner' in visit) || !selection.isCurrentView() || !visit.trigger?.isConnected || visit.trigger.disabled) return;
+    const document = visit.trigger.ownerDocument;
+    if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
+  }, [restoreTarget, working, selection.isCurrentView]);
   // Scroll the search-jumped tile into view while its flash is active (the hub
   // sets hubSearchHitRefId on a document search hit and clears it after a beat).
   //
@@ -882,18 +903,45 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   };
 
-  // ConfirmDialog retains the selected version and reports restore failures inline.
-  // Only a changed durable result fulfills its confirmation.
-  const confirmRestoreVersion = async () => {
-    const target = restoreTarget;
-    const projectId = project.id;
-    if (!target) return;
-    if (documentWorkRef.current) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
-    setWorking(true);
+  const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string) => {
+    if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
+    const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description };
+    restoreVisitRef.current = { target, trigger: versionsTriggerRef.current, active: true };
+    setVersionsPopover(null);
+    setRestoreTarget(target);
+  };
+  const closeRestoreVersion = (target: ProjectVersionRestoreTarget, focusOwner?: Element | null) => {
+    const visit = restoreVisitRef.current;
+    if (!visit?.active || visit.target !== target) return;
+    visit.active = false;
+    if (focusOwner !== undefined) visit.focusOwner = focusOwner;
+    setRestoreTarget(current => current === target ? null : current);
+  };
+  const confirmRestoreVersion = async (target: ProjectVersionRestoreTarget): Promise<ProjectVersionRestoreOutcome> => {
+    const visit = restoreVisitRef.current;
+    if (!visit?.active || visit.target !== target) return { status: 'retired' };
+    const request = selection.reserveWork();
+    if (!request) return { status: 'busy' };
+    const projectId = target.projectId;
     try {
       const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
-      if (result.status !== 'changed') throw new Error(PROJECT_DETAIL_COPY.restoreVersionNotRestored);
-    } finally { setWorking(false); }
+      if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
+      return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
+    } catch (error) {
+      if (!request.current() || restoreVisitRef.current !== visit || !visit.active) return { status: 'retired' };
+      return { status: 'unconfirmed', ...(error instanceof Error ? { reason: error.message.slice(0, 1024) } : {}) };
+    } finally { request.finish(); }
+  };
+  const viewRestoreVersions = (target: ProjectVersionRestoreTarget): ProjectVersionViewOutcome => {
+    const visit = restoreVisitRef.current;
+    if (!visit?.active || visit.target !== target || target.projectId !== project.id || !selection.isCurrentView()) return 'unavailable';
+    if (documentWorkRef.current) return 'busy';
+    const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
+    if (ref?.source.kind !== 'snapshot') return 'unavailable';
+    setCullFilter('all');
+    setVersionsPopover({ projectId: target.projectId, refId: target.ref.id });
+    closeRestoreVersion(target);
+    return 'shown';
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
@@ -1743,6 +1791,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
             // no tile to copy). Rendered newest-first in the popover.
             const isSnapshot = ref.source.kind === 'snapshot';
             const versions = [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
+            const versionsOpen = versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id;
 
             return (
               <div
@@ -1943,7 +1992,12 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                       </Tooltip>
                     ) : null}
                     {isSnapshot ? (
-                      <Popover.Root>
+                      <Popover.Root open={versionsOpen}
+                        onOpenChange={open => {
+                          if (open) {
+                            if (!documentWorkRef.current && selection.isCurrentView()) setVersionsPopover({ projectId: project.id, refId: ref.id });
+                          } else setVersionsPopover(current => current?.projectId === project.id && current.refId === ref.id ? null : current);
+                        }}>
                         <Tooltip content="Version history" side="top">
                           <Popover.Trigger asChild>
                             <button
@@ -1951,6 +2005,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                               className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                               data-doc-versions={ref.id}
                               disabled={working}
+                              onClick={event => { versionsTriggerRef.current = event.currentTarget; }}
+                              ref={element => {
+                                if (versionsOpen) versionsTriggerRef.current = element;
+                              }}
                               type="button"
                             >
                               <History aria-hidden="true" className="h-3 w-3" />
@@ -1964,6 +2022,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                             aria-label={versionHistoryLabel(ref.title)}
                             className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
                             data-doc-versions-popover={ref.id}
+                            onCloseAutoFocus={event => { if (restoreVisitRef.current?.active) event.preventDefault(); }}
                             onPointerDown={(event) => event.stopPropagation()}
                             sideOffset={6}
                           >
@@ -2017,7 +2076,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                                           data-doc-version-restore={version.id}
                                           disabled={working}
-                                          onClick={() => setRestoreTarget({ ref, version, description })}
+                                          onClick={() => beginRestoreVersion(ref, version, description)}
                                           type="button"
                                         >
                                           <RotateCcw aria-hidden="true" className="h-3 w-3" />
@@ -2313,20 +2372,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         />
       ) : null}
 
-      <ConfirmDialog
-        body={restoreTarget
-          ? PROJECT_DETAIL_COPY.restoreVersionBody(restoreTarget.description, restoreTarget.ref.title)
-          : ''}
-        confirmLabel="Restore Version"
-        onConfirm={confirmRestoreVersion}
-        onOpenChange={(open) => {
-          if (!open) {
-            setRestoreTarget(null);
-          }
-        }}
-        open={restoreTarget !== null}
-        title="Restore Version"
-      />
+      {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}
+        close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
       <ConfirmDialog
         body={
