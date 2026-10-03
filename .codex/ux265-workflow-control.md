@@ -420,3 +420,7 @@ forward1,mount4; Context chooser4/projection12/destinationlookup1; satellite cho
 projection8/currentness4/inspection7/registration2/focus3/open5. Hidden Context lifetime stays.
 Pending repeated read-failure/recovery, exact navigation/focus/drafts and Context/controller readers
 remain; source review is underway.
+
+B integrated from229020e5 as b38121105; E from5c25f629 as dbfb424dc. Their product source reviews
+are complete with the known deferred fixture debt above. Root updated Layers, adjustments and
+export manuals to describe exact criteria, retained color reuse and per-file format settings.

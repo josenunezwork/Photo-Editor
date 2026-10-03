@@ -264,7 +264,7 @@ current stack. Text dragged from another application cannot reorder layers. Afte
 panel reports the native result; an uncertain result asks you to inspect Layers and History before
 trying again. Moving the pointer over a destination alone never changes the document.
 
-**Drag is disabled while a search or label filter is active.** Rows then show the title
+**Drag is disabled while a search, label, type or state filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.
 
 The footer's right-hand button group moves the active layer only, and only within its own parent's
@@ -811,12 +811,16 @@ names drawn in the accent colour; ancestors and descendants of a match are shown
 count chip beside the field reads `4/17`, and its tooltip distinguishes matches from context rows:
 "Showing 9 layers with context for 4 layers matching out of 17 layers total."
 
-Open **Filters** to filter by colour label. The first swatch is **All labels**; the dashed swatch is
-"unlabeled layers". Each tooltip includes how many layers currently carry that label. The **X**
-button beside **Filters** clears both the search text and the label filter ("Clear layer search and
-label filters"); it stays available when the swatches are collapsed. An active label filter is
-marked on the disclosure. The clear action is disabled with "No active layer filters to clear"
-when neither a query nor a label filter is active.
+Open **Filters** to combine an exact **Type**, **Visibility**, **Lock** and **Mask** with search and
+colour label. All chosen criteria must match. Type and state choices read layer properties rather
+than words in names: a raster layer named “Text” does not match the Text type. Eye On/Off describes
+the layer's own flag; a hidden parent can still hide an Eye On child. Enabled/Disabled Mask requires
+a stored mask, so a clipping relationship alone does not match Has Mask.
+
+The first label swatch is **All labels**; the dashed swatch is “unlabeled layers”. Each tooltip
+includes its count. The **X** beside Filters clears every criterion and remains available when the
+disclosure is collapsed. Clearing only the search field preserves the other choices. The disclosure
+reports active criteria; the clear action is unavailable when none are active.
 
 When nothing matches, the list shows **No matching layers** with a body naming the query and label,
 and a **Clear filters** button.
@@ -829,7 +833,7 @@ keeps layer selection unchanged and yields when you move focus or start another 
 
 ### Collecting search matches
 
-With search or a label filter active, **Select Matches** replaces the selection with exact matches;
+With any layer filter active, **Select Matches** replaces the selection with exact matches;
 **Add Matches** adds them to the existing selection. Contextual ancestors and descendants are
 included only if they match too. An empty match set leaves the selection alone.
 
@@ -852,7 +856,7 @@ collapsed groups, and adjustment layers. The compact row leaves more room for th
 The **Copy** button beside the search field copies a plain-text layer stack summary for handoff
 notes: document name, canvas size, total/visible/hidden/locked/group/collapsed-group/text/adjustment
 counts, the active layer, and one line per row (group rows note whether they are expanded or
-collapsed). When a search or label filter is active it copies
+collapsed). When a search, label, type or state filter is active it copies
 the filtered rows and marks the scope in the text, for example
 `Stack scope: Filtered layers (6/17 rows)`.
 

@@ -293,6 +293,19 @@ random seed so two instances do not look identical.
 | Color Fill | Overlay a solid color at adjustable opacity as a live fill effect. | Color (#3b82f6); Opacity (0..1, default 0.5) |
 | Split Toning | Tint shadows and highlights separately with balance and amount controls. | Shadows (#1f3a5f); Highlights (#f0c060); Balance (−1..1, default 0); Amount (0..1, default 0.4) |
 
+### Reusing colors in effect parameters
+
+Beside a scalar color parameter, **Edit Color…** opens a detached review while the platform picker
+remains available. Enter three- or six-digit HEX, or choose a captured Foreground, Background,
+Saved color, latest readout or pinned readout. These choices copy stored colors without sampling
+the image or changing your working palette. Their values stay fixed for that review.
+
+Compare the original and candidate swatches, use **Restore Original**, then **Apply** or **Cancel**.
+A changed Apply uses one native effect edit and Undo step; an unchanged normalized color does
+nothing. Document, effect, editing-context or presentation changes retire the review. An uncertain
+result asks you to inspect the current state before opening another review. Imported originals that
+are not supported six-digit opaque HEX remain untouched and cannot use this review.
+
 ### Reviewing a Gradient Map ramp
 
 With a Gradient Map selected, choose **Edit Ramp…** to compare the original and candidate ramp.

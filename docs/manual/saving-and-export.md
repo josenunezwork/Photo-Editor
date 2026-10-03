@@ -257,15 +257,32 @@ Changing scope or the document does not reuse dimensions from a different captur
   because browsers silently fall back to PNG for MIME types they do not support. If a remembered
   AVIF choice is unsupported, the format resets to PNG.
 - **Output matte** — **Alpha** (keep transparency), **W** (flatten onto white), **B** (flatten onto
-  black). JPEG and BMP always flatten; for those formats the **Alpha** option is disabled with the
+  black). JPEG and BMP always flatten; when exported alone the **Alpha** option is disabled with the
   tooltip *"JPEG requires an opaque matte"* / *"BMP requires an opaque matte"*, and a remembered
   transparent choice becomes white.
 - **Quality** — a 1–100 slider (default 92). Hidden for PNG, TIFF, BMP, and for PDF when the matte
-  is transparent, because those paths are lossless.
+  is transparent, because those paths are lossless; a lossy delivery companion exposes it too.
 - **Bit depth** — TIFF only: **8-bit** or **16-bit**. See below.
 
 The summary line above the preview restates the encoding as, for example, `PNG lossless`,
 `TIFF lossless`, `BMP lossless`, `PDF lossless`, `PDF JPEG 92%`, `JPEG 92%`, `WebP 80%`, `AVIF 60%`.
+
+### Delivery formats
+
+With PNG, JPEG or WebP as the primary format, choose companions under **Delivery formats** to
+export several encodings of the selected sizes together. **Planned Files** lists the exact names,
+dimensions, effective matte, quality, metadata inclusion and byte limit. The complete set must
+contain at most eight files; reduce sizes or formats if it exceeds that limit. Files are never
+dropped automatically. Order follows the full size queue, with the primary format first at each size.
+
+The preview and measured size describe the primary format only. Choosing companions performs no
+encoding or download. One quality value applies to lossy files. Alpha remains available for a set
+with transparent formats: JPEG uses white for that choice, while PNG and WebP keep transparency.
+Each planned file states whether it carries authored metadata. Other primary formats retain their
+single-format workflow.
+
+New dialog visits, preset application and primary-format changes clear companions. During a run,
+the format choices stay fixed; per-file settings remain in Export details for recovery.
 
 ### 16-bit TIFF (deep colour)
 
@@ -371,8 +388,8 @@ boundary:
 
 Points worth knowing:
 
-- Entries apply to **every selected file**.
-- If the current format cannot carry metadata, the fields are disabled and the panel says
+- Entries apply to **eligible selected files**; PNG/JPEG companions can carry them when WebP is primary.
+- If no selected format can carry metadata, the fields are disabled and the panel says
   *"GIMPshop Web does not embed metadata in <FORMAT> exports. Entries stay available if you switch
   formats."* Nothing is silently dropped; nothing is silently written either.
 - The header summary reads, for example, "2 fields set · Included in PNG", "1 field retained · Not
@@ -397,8 +414,9 @@ saving a new name never silently evicts another preset.
 
 Applying one reports its name and explains when its stored scope falls back to Document. The
 trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
-you save it again or apply another preset. File names, metadata, bit depth and file inclusion are
-excluded; applying a preset uses 8-bit output with the complete saved queue included.
+you save it again or apply another preset. File names, metadata, bit depth, file inclusion and
+companion formats are excluded; applying a preset uses 8-bit output with the complete saved queue
+included and only its primary format.
 
 If browser storage is unavailable, feedback says the preset is saved for this session. This does
 not promise it will survive closing the browser.
@@ -438,7 +456,7 @@ omitted files are excluded. Omission remains visible and does not claim delivery
 also remains visible after a later attempt because a duplicate may have been requested.
 
 Remaining uses the originally included, unfinished files while the exact reviewed source generation,
-settings and file inclusion still match. Changing them makes that route unavailable. **Restart
+settings, delivery formats and file inclusion still match. Changing them makes that route unavailable. **Restart
 Selected** uses the current subset, settings and a valid reviewed source, and warns that previously
 requested files may download again. Excluded queue sizes never appear as failed or unrequested
 files in that run's receipts. Single-file, first-file and final-file failures retain recovery choices.
