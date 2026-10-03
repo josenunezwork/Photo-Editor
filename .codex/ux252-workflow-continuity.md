@@ -8,6 +8,10 @@ agent-engine-ux checkout. The qualified main stays `b2ddd3c18cad99ff3353c9f11f2a
 This is a local implementation round under the continuing owner request; UX251 and all earlier
 unqualified work and reader debt remain intact.
 
+**Current status:** all seven packages implemented, independently source-reviewed and imported
+locally. Product freeze `63390bd8d011e039134fd43c5c549d6cf14f5c5f` contains 43 products +2613/-355.
+Combined source and records reviews are pending. No executable qualification or publication.
+
 Owner instructions override per-commit verification: no tests, quick/type/lint/docs/whitespace
 checks, scanners, builds, browser/smoke runs, dependency installs, new test material or landing gates
 until the owner authorizes the end. Source inspection and independent review are the available
@@ -499,3 +503,19 @@ Essentials; ordinary opening still shows home. Mandatory existing stale-group-fa
 commandPalette.test768 changes to exact scope while retaining group/availability behavior. All focus,
 announcement, paging, Ask-offer, MenuBar corpus/lazy and browser readers remain deferred. State and
 UX actual review, followed by one frozen combined-tree review, remain pending.
+
+G state/retention and UX reviews are SOURCE CLEAR. UX correction made the visible notice, live
+announcement and footer agree with available recovery: arrows/pointer when rows remain, Show All
+for exact empty group, Clear Search/new query for empty results. Two derived scalars and four copy
+strings, no navigation/hook changes. Six products +250/-77 imported from 4b51ef20 as 63390bd8d.
+
+## Combined source freeze (2026-10-03)
+
+All seven whole-checkout writers returned ownership. Root committed and imported each package
+serially with hooks disabled. D→G MenuBar dependency was respected. Product freeze is
+63390bd8d011e039134fd43c5c549d6cf14f5c5f: 43 products +2613/-355 against a0b5df45. Root manuals,
+architecture, Unreleased and ADR0068 describe the composed workflows, coupling and unrun obligations.
+Combined architecture and records/manual review now inspect this frozen product tree; no writer
+retains product ownership. Main remains clean b2ddd3c18 and no matching execution job was observed.
+No test/check/build/browser/install/reader material or publication ran. This checkpoint is part of
+the active autonomous round; it does not mark the owner's overall improvement round done.

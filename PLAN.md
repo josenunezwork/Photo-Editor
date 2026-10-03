@@ -7689,10 +7689,24 @@ ACTIVE; this checkpoint does not mark the user's overall improvement round done.
 
 ## UX252 — Workflow continuity across the editor (2026-10-03)
 
-🔵 **Source-only round in progress.** [UX252](.codex/ux252-workflow-continuity.md) starts from
+⚠️ **Seven packages implemented and source-reviewed locally; executable qualification deferred.** [UX252](.codex/ux252-workflow-continuity.md) starts from
 clean `a0b5df45cd41e22953be5f288e2687fe4931c419`. Seven independent Astra/Sol Fast discovery
 lanes cover Layers, export/save, Library organization, durable job outcomes, Ask, viewport tools and
 command/preferences navigation. Complete evidence-backed packages receive isolated writers and
 consolidated independent review; root owns documentation and serial integration. Main b2ddd3c18 is
 unchanged. All execution, new test material and landing remain owner-deferred, with UX251 and earlier
 reader/native/formal/emitted qualification debt preserved.
+
+### UX252 combined source freeze (2026-10-03) ⚠️
+
+Product freeze `63390bd8d011e039134fd43c5c549d6cf14f5c5f` contains 43 products +2613/-355 against
+a0b5df45. Seven packages deliver coherent Target Results review/CSV, retained Ask request reuse,
+owned zoom entry, prepared layered export review, chosen Library document actions, keyboard layer
+destinations and semantic Command Palette search continuity. Every isolated writer returned the
+whole checkout; independent actual-source reviews closed concrete source, outcome and focus findings.
+Root imported serially, with D's MenuBar preceding G, and recorded reader debt, actual coupling,
+retention and manual changes. Combined architecture and records reviews are pending.
+
+All tests/checks/scanners/builds/browsers/installs/new test material/landing remain owner-deferred.
+Existing UX244–251 debt remains separately open. Source review is not native/runtime/type/emitted
+qualification. Main remains clean b2ddd3c18; no publication. Astra/Sol Fast loop remains active.
