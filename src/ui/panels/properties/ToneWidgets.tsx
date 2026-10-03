@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useId, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
 import { normalizedPoints } from '@/engine/ops/curveMath';
@@ -15,15 +15,19 @@ import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
+  CURVE_EDIT_COPY,
   CURVE_ENDPOINT_DELETE_LABEL,
   CURVE_ENDPOINT_DELETE_TOOLTIP,
   CURVE_POINT_DELETE_LABEL,
   CURVE_POINT_DELETE_TOOLTIP,
+  curvePointCount,
+  curvePointLabel,
   HISTOGRAM_SOURCE_LABEL,
   HISTOGRAM_SOURCE_TOOLTIP,
 } from './toneWidgetsCopy';
 
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+import { useCurvePointEditing } from './useCurvePointEditing';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
@@ -85,131 +89,29 @@ interface CurvesWidgetProps {
   createGesture: EffectGestureFactory<CurveMap>;
   curves: CurveMap;
   histogram: HistogramData | null;
-  onSet: (curves: CurveMap) => void;
 }
 
-export function CurvesWidget({ createGesture, curves, histogram, onSet }: CurvesWidgetProps) {
-  const [channel, setChannel] = useState<CurveChannel>('value');
-  const [, setDragPointId] = useState<string | null>(null);
-  const dragRef = useRef<{ pointerId: number; handle: EffectGesture<Partial<CurveControlPoint>> } | null>(null);
-  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
-  const numericDraftRef = useRef<{ element: HTMLInputElement; handle: EffectGesture<Partial<CurveControlPoint>> } | null>(null);
-  useEffect(() => () => { dragRef.current = null; numericDraftRef.current = null; }, []);
+export function CurvesWidget({ createGesture, curves, histogram }: CurvesWidgetProps) {
+  const editing = useCurvePointEditing(curves, createGesture);
+  const { channel, points, selectedIndex, selectedPoint } = editing;
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const points = normalizedPoints(curves[channel]);
-  const selectedIndex = selectedPointId === null ? -1 : points.findIndex((point) => point.id === selectedPointId);
-  const selectedPoint = selectedIndex < 0 ? null : points[selectedIndex] ?? null;
+  const feedbackId = useId();
   const path = curvePath(points);
   const graphStroke = graphColorForChannel(channel);
-
-  const updatePoints = (nextPoints: CurveControlPoint[]) => {
-    onSet({ ...curves, [channel]: normalizedPoints(nextPoints) });
-  };
-  const createPointGesture = (id: string): EffectGesture<Partial<CurveControlPoint>> | null => {
-    const gesture = createGesture();
-    if (!gesture) return null;
-    let ownedPoints = points;
-    return {
-      preview: patch => {
-        ownedPoints = normalizedPoints(ownedPoints.map(entry => entry.id === id ? {
-          ...entry, x: clampFinite(patch.x ?? entry.x, 0, 1), y: clampFinite(patch.y ?? entry.y, 0, 1),
-        } : entry));
-        return gesture.preview({ ...curves, [channel]: ownedPoints });
-      },
-      commit: gesture.commit,
-      cancel: gesture.cancel,
-    };
-  };
-  const deleteSelectedPoint = () => {
-    if (!selectedPoint || selectedIndex === 0 || selectedIndex === points.length - 1) return;
-    updatePoints(points.filter((point) => point.id !== selectedPoint.id));
-    setSelectedPointId(null);
-  };
-
-  const addPoint = (point: CurveControlPoint) => {
-    if (points.length >= 64) return;
-    const id = `curve-point-${crypto.randomUUID()}`;
-    updatePoints([...points, { ...point, id }]);
-    setSelectedPointId(id);
-  };
-
-  const addKeyboardPoint = () => {
-    let gapStart = points[0]!;
-    let gapEnd = points[1]!;
-
-    for (let index = 1; index < points.length; index += 1) {
-      const candidateStart = points[index - 1]!;
-      const candidateEnd = points[index]!;
+  const addKeyboardPoint = () => editing.addPoint((currentPoints) => {
+    let gapStart = currentPoints[0]!;
+    let gapEnd = currentPoints[1]!;
+    for (let index = 1; index < currentPoints.length; index += 1) {
+      const candidateStart = currentPoints[index - 1]!;
+      const candidateEnd = currentPoints[index]!;
       if (candidateEnd.x - candidateStart.x > gapEnd.x - gapStart.x) {
         gapStart = candidateStart;
         gapEnd = candidateEnd;
       }
     }
-
     const x = (gapStart.x + gapEnd.x) / 2;
-    addPoint({ x, y: evaluateCurve(points, x) });
-  };
-
-  const onPointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
-    const index = points.findIndex((point) => point.id === id);
-    if (index < 0) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      setSelectedPointId(id);
-      return;
-    }
-    if (event.key === 'Backspace' || event.key === 'Delete') {
-      event.preventDefault();
-      if (index !== 0 && index !== points.length - 1) {
-        updatePoints(points.filter((_, pointIndex) => pointIndex !== index));
-        setSelectedPointId(null);
-      }
-      return;
-    }
-
-    const step = event.shiftKey ? 0.05 : 0.01;
-    const point = points[index];
-    if (!point) return;
-    const patch = event.key === 'ArrowLeft' ? { x: point.x - step }
-      : event.key === 'ArrowRight' ? { x: point.x + step }
-        : event.key === 'ArrowDown' ? { y: point.y - step }
-          : event.key === 'ArrowUp' ? { y: point.y + step } : null;
-    if (!patch) return;
-    event.preventDefault();
-    const handle = createPointGesture(id);
-    if (handle?.preview(patch)) handle.commit();
-  };
-
-  const beginNumericDraft = (event: FocusEvent<HTMLInputElement>) => {
-    if (!selectedPointId) return;
-    const handle = createPointGesture(selectedPointId);
-    numericDraftRef.current = handle ? { element: event.currentTarget, handle } : null;
-  };
-  const finishNumericDraft = (element?: HTMLInputElement, cancel = false): boolean => {
-    const draft = numericDraftRef.current;
-    if (!draft || (element && draft.element !== element)) return true;
-    numericDraftRef.current = null;
-    return cancel ? draft.handle.cancel() : draft.handle.commit();
-  };
-  const previewNumericDraft = (element: HTMLInputElement, patch: Partial<CurveControlPoint>) => {
-    const draft = numericDraftRef.current;
-    if (draft?.element === element && !draft.handle.preview(patch)) numericDraftRef.current = null;
-  };
-  const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault(); event.stopPropagation();
-      finishNumericDraft(event.currentTarget, true);
-      event.currentTarget.blur();
-    } else if (event.key === 'Enter') {
-      event.preventDefault(); event.currentTarget.blur();
-    }
-  };
-  const finishDrag = (pointerId?: number, cancel = false) => {
-    const drag = dragRef.current;
-    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
-    dragRef.current = null; setDragPointId(null);
-    if (cancel) drag.handle.cancel(); else drag.handle.commit();
-  };
+    return { x, y: evaluateCurve(currentPoints, x) };
+  });
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -225,16 +127,12 @@ export function CurvesWidget({ createGesture, curves, histogram, onSet }: Curves
   };
 
   return (
-    <div className="space-y-3 rounded border border-border bg-canvas p-2">
+    <div className="space-y-3 rounded border border-border bg-canvas p-2" onKeyDownCapture={editing.editorKeyDown}>
       <div className="grid grid-cols-[72px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Channel</span>
         <Select
           label="Curve channel"
-          onChange={(next) => {
-            finishNumericDraft(); finishDrag();
-            setChannel(next as CurveChannel);
-            setSelectedPointId(null);
-          }}
+          onChange={(next) => editing.changeChannel(next as CurveChannel)}
           options={TONE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
           value={channel}
         />
@@ -242,24 +140,15 @@ export function CurvesWidget({ createGesture, curves, histogram, onSet }: Curves
       <svg
         className="h-[178px] w-full rounded border border-border bg-input"
         onDoubleClick={(event) => {
-          addPoint(eventPoint(event));
+          editing.addPoint(eventPoint(event));
         }}
-        onPointerMove={(event) => {
-          const drag = dragRef.current;
-          if (drag?.pointerId === event.pointerId && !drag.handle.preview(eventPoint(event))) {
-            dragRef.current = null; setDragPointId(null);
-          }
-        }}
-        onPointerUp={(event) => finishDrag(event.pointerId)}
-        onPointerCancel={(event) => finishDrag(event.pointerId)}
-        onLostPointerCapture={(event) => finishDrag(event.pointerId)}
-        onKeyDownCapture={(event) => {
-          if (event.key === 'Escape' && dragRef.current) {
-            event.preventDefault(); event.stopPropagation(); finishDrag(undefined, true);
-          }
-        }}
+        onPointerMove={(event) => editing.movePointer(event.pointerId, eventPoint(event))}
+        onPointerUp={(event) => editing.finishPointer(event.pointerId)}
+        onPointerCancel={(event) => editing.finishPointer(event.pointerId)}
+        onLostPointerCapture={(event) => editing.finishPointer(event.pointerId)}
         ref={svgRef}
-        aria-label="Curve editor"
+        aria-label={CURVE_EDIT_COPY.editor}
+        aria-describedby={feedbackId}
         role="group"
         viewBox="0 0 256 178"
       >
@@ -271,35 +160,29 @@ export function CurvesWidget({ createGesture, curves, histogram, onSet }: Curves
           // for older in-memory drafts while rendering.
           const pointId = point.id ?? `curve-point-${index.toString()}`;
           return <circle
-            className="cursor-grab fill-[var(--bg-panel-raised)] active:cursor-grabbing"
+            className="focus-ring cursor-grab fill-[var(--bg-panel-raised)] focus-visible:stroke-[var(--accent-hover)] focus-visible:stroke-[3px] active:cursor-grabbing"
             cx={point.x * 256}
             cy={(1 - point.y) * 178}
             key={pointId}
             onPointerDown={(event) => {
-              if (event.button !== 0 || dragRef.current) return;
+              if (event.button !== 0 || !editing.startPointer(pointId, event.pointerId)) return;
               event.currentTarget.focus();
-              const handle = createPointGesture(pointId);
-              if (!handle) return;
-              dragRef.current = { pointerId: event.pointerId, handle };
-              setDragPointId(pointId);
-              setSelectedPointId(pointId);
-              // SVG pointer capture is unavailable in some embedded/browser
-              // implementations; dragging still works from the graph handler.
+              // Capture is optional in embedded SVG implementations; the graph
+              // still receives movement and normal completion when available.
               event.currentTarget.setPointerCapture?.(event.pointerId);
               event.stopPropagation();
             }}
-            onKeyDown={(event) => onPointKeyDown(event, pointId)}
-            onClick={() => setSelectedPointId(pointId)}
-            onFocus={() => setSelectedPointId(pointId)}
+            onKeyDown={(event) => editing.pointKeyDown(event, pointId)}
+            onKeyUp={editing.pointKeyUp}
+            onBlur={() => editing.finishPoint(pointId)}
+            onClick={() => editing.selectPoint(pointId)}
+            onFocus={() => editing.selectPoint(pointId)}
             onDoubleClick={(event) => {
               event.stopPropagation();
-              if (index !== 0 && index !== points.length - 1) {
-                updatePoints(points.filter((_, pointIndex) => pointIndex !== index));
-                setSelectedPointId(null);
-              }
+              editing.deletePoint(pointId);
             }}
-            aria-label={`Curve point ${index + 1}, input ${formatNumber(point.x)}, output ${formatNumber(point.y)}`}
-            aria-description="Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it."
+            aria-label={curvePointLabel(index, formatNumber(point.x), formatNumber(point.y))}
+            aria-description={CURVE_EDIT_COPY.pointHelp}
             role="button"
             r="5"
             stroke={graphStroke}
@@ -319,54 +202,49 @@ export function CurvesWidget({ createGesture, curves, histogram, onSet }: Curves
         </button>
         <button
           className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={() => updatePoints(identityPoints())}
+          onClick={() => editing.updatePoints(identityPoints, null)}
           type="button"
         >
           Reset channel
         </button>
         <div aria-atomic="true" aria-live="polite" className="numeric flex h-7 items-center justify-end rounded border border-border bg-input px-2 text-[11px] text-muted" role="status">
-          {points.length} points
+          {curvePointCount(points.length)}
         </div>
+      </div>
+      <div aria-atomic="true" aria-live="polite" className="h-12 overflow-y-auto text-[11px] leading-4 text-secondary" id={feedbackId} role="status">
+        {editing.feedback || CURVE_EDIT_COPY.help}
       </div>
       {selectedPoint ? (
         <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
           <label className="space-y-1 text-[11px] text-muted">
-            <span>Input</span>
+            <span>{CURVE_EDIT_COPY.input}</span>
             <input
-              aria-label="Curve point input"
+              {...editing.numericProps('x', selectedPoint)}
+              aria-label={CURVE_EDIT_COPY.inputLabel}
+              aria-describedby={feedbackId}
               className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
-              max="1"
-              min="0"
-              onChange={(event) => previewNumericDraft(event.currentTarget, { x: Number(event.currentTarget.value) })}
-              onFocus={beginNumericDraft}
-              onBlur={(event) => finishNumericDraft(event.currentTarget)}
-              onKeyDown={numericKeyDown}
-              step="0.001"
-              type="number"
-              value={selectedPoint.x.toFixed(3)}
+              inputMode="decimal"
+              maxLength={64}
+              type="text"
             />
           </label>
           <label className="space-y-1 text-[11px] text-muted">
-            <span>Output</span>
+            <span>{CURVE_EDIT_COPY.output}</span>
             <input
-              aria-label="Curve point output"
+              {...editing.numericProps('y', selectedPoint)}
+              aria-label={CURVE_EDIT_COPY.outputLabel}
+              aria-describedby={feedbackId}
               className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
-              max="1"
-              min="0"
-              onChange={(event) => previewNumericDraft(event.currentTarget, { y: Number(event.currentTarget.value) })}
-              onFocus={beginNumericDraft}
-              onBlur={(event) => finishNumericDraft(event.currentTarget)}
-              onKeyDown={numericKeyDown}
-              step="0.001"
-              type="number"
-              value={selectedPoint.y.toFixed(3)}
+              inputMode="decimal"
+              maxLength={64}
+              type="text"
             />
           </label>
           <TooltipButton
             className="focus-ring inline-flex h-7 items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
             label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
-            onClick={deleteSelectedPoint}
+            onClick={() => editing.deletePoint(selectedPoint.id ?? null)}
             tooltip={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_TOOLTIP : CURVE_POINT_DELETE_TOOLTIP}
           >
             Delete

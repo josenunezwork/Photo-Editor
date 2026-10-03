@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /**
  * Copy for the Inspector's tone widgets.
  *
@@ -24,3 +26,25 @@ export const CURVE_POINT_DELETE_TOOLTIP = CURVE_POINT_DELETE_LABEL;
 export const CURVE_ENDPOINT_DELETE_TOOLTIP =
   'Curve endpoints cannot be deleted · select an interior point to delete it';
 export const CURVE_ENDPOINT_DELETE_LABEL = `${CURVE_POINT_DELETE_LABEL} · ${CURVE_ENDPOINT_DELETE_TOOLTIP}`;
+
+export const CURVE_EDIT_COPY = {
+  editor: 'Curve editor',
+  input: 'Input',
+  output: 'Output',
+  inputLabel: 'Curve point input',
+  outputLabel: 'Curve point output',
+  help: 'Input and Output range from 0 to 1. Hold arrows on a point to move it; Escape cancels.',
+  pointHelp: 'Select this point, then edit its labelled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Escape cancels a move.',
+  limit: 'Point limit reached. Delete an interior point, or press Escape to cancel this edit.',
+  invalid: 'This curve cannot be applied. Correct the coordinate or press Escape to cancel the edit.',
+  refused: 'This edit could not finish. Press Escape to cancel, or use the adjustment recovery controls.',
+  changed: 'The adjustment changed outside this edit. Review the current curve before continuing.',
+} as const;
+
+export function curvePointCount(count: number): string {
+  return countNoun(count, 'point');
+}
+
+export function curvePointLabel(index: number, input: string, output: string): string {
+  return `Curve point ${index + 1}, input ${input}, output ${output}`;
+}

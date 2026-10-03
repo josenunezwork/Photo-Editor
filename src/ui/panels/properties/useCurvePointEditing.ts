@@ -1,0 +1,317 @@
+import { useEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import { normalizedPoints } from '@/engine/ops/curveMath';
+import { clampFinite } from '@/lib/mathUtils';
+import type { CurveChannel, CurveControlPoint, CurveMap } from '@/model/AdjustmentNode';
+import { useEditorStore } from '@/state/editorStore';
+import type { EffectDraftToken } from '@/state/effectDraft';
+import { admitCurvePoints, curveCoordinateValue, curveMovement, type CurveCoordinate } from './curvePointEditModel';
+import { CURVE_EDIT_COPY } from './toneWidgetsCopy';
+import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
+
+interface NumericEdit {
+  axis: CurveCoordinate;
+  element: HTMLInputElement;
+  text: string;
+  composing: boolean;
+  finishOnCompositionEnd: boolean;
+}
+
+interface PointEdit {
+  mode: 'numeric' | 'keyboard' | 'pointer' | 'discrete';
+  pointId: string | null;
+  before: CurveMap;
+  curves: CurveMap;
+  handle: EffectGesture<CurveMap> | null;
+  token: EffectDraftToken | null;
+  keys: Set<string>;
+  pointerId?: number;
+  numeric?: NumericEdit;
+  attempted: boolean;
+  candidateRejected: boolean;
+  refused: boolean;
+  busy: boolean;
+}
+
+/** Own one Curves interaction; native handles alone decide publication and rollback. */
+export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGestureFactory<CurveMap>) {
+  const [channel, setChannel] = useState<CurveChannel>('value');
+  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
+  const [numeric, setNumeric] = useState<NumericEdit | null>(null);
+  const session = useRef<PointEdit | null>(null);
+  const compositionOwner = useRef<PointEdit | null>(null);
+  const current = useRef(curves);
+  const finishRef = useRef<(() => boolean) | null>(null);
+  current.current = curves;
+  useEffect(() => {
+    const leaveWindow = () => {
+      if (session.current?.mode === 'keyboard') finishRef.current?.();
+    };
+    window.addEventListener('blur', leaveWindow);
+    return () => {
+      window.removeEventListener('blur', leaveWindow);
+      session.current = null;
+      compositionOwner.current = null;
+    };
+  }, []);
+
+  const clear = () => { session.current = null; compositionOwner.current = null; setNumeric(null); };
+  const refuse = () => { setFeedback(CURVE_EDIT_COPY.refused); return false; };
+  const retired = (edit: PointEdit): boolean => {
+    // A recovery action can settle the opaque handle elsewhere. Observe identity
+    // only; never use this token to invoke a native mutation.
+    if (!edit.token || useEditorStore.getState().effectDraft?.token === edit.token) return false;
+    clear();
+    setFeedback(CURVE_EDIT_COPY.changed);
+    return true;
+  };
+  const finish = (cancel = false): boolean => {
+    const edit = session.current;
+    if (!edit) return true;
+    if (edit.busy) return false;
+    if (retired(edit)) return false;
+    if (edit.numeric?.composing && !cancel) return false;
+    const discard = cancel || (!!edit.numeric && (edit.candidateRejected || curveCoordinateValue(edit.numeric.text) === null));
+    if (!discard && edit.refused) return false;
+    edit.keys.clear();
+    edit.busy = true;
+    try {
+      const settled = !edit.handle || (discard ? edit.handle.cancel() : edit.handle.commit());
+      if (session.current !== edit) return false;
+      if (!settled) return refuse();
+      if (edit.handle) current.current = discard ? edit.before : edit.curves;
+      clear();
+      if (discard) setFeedback('');
+      return true;
+    } catch {
+      return refuse();
+    } finally {
+      edit.busy = false;
+    }
+  };
+  finishRef.current = finish;
+  const open = (mode: PointEdit['mode'], pointId: string | null): PointEdit => {
+    const edit: PointEdit = {
+      mode, pointId, before: current.current, curves: current.current,
+      handle: null, token: null, keys: new Set(), attempted: false, candidateRejected: false, refused: false, busy: false,
+    };
+    session.current = edit;
+    return edit;
+  };
+  const acquire = (edit: PointEdit): boolean => {
+    if (edit.attempted) return edit.handle !== null;
+    edit.attempted = true;
+    edit.busy = true;
+    try {
+      edit.handle = createGesture();
+      edit.token = edit.handle ? useEditorStore.getState().effectDraft?.token ?? null : null;
+      if (edit.handle) return session.current === edit;
+    } catch { /* A refused Begin leaves native recovery in charge. */ }
+    finally { edit.busy = false; }
+    edit.refused = true;
+    return refuse();
+  };
+  const preview = (edit: PointEdit, nextPoints: CurveControlPoint[]): boolean => {
+    if (session.current !== edit || edit.busy || retired(edit)) return false;
+    const candidate = admitCurvePoints(edit.curves, channel, nextPoints);
+    if (!candidate.ok) {
+      edit.candidateRejected = true;
+      setFeedback(candidate.reason === 'limit' ? CURVE_EDIT_COPY.limit : CURVE_EDIT_COPY.invalid);
+      return false;
+    }
+    edit.candidateRejected = false;
+    if (!acquire(edit) || session.current !== edit) return false;
+    edit.busy = true;
+    try {
+      const previewed = edit.handle?.preview(candidate.curves) ?? false;
+      if (session.current !== edit) return false;
+      if (!previewed) {
+        edit.refused = true;
+        return refuse();
+      }
+      edit.curves = candidate.curves;
+      current.current = candidate.curves;
+      edit.refused = false;
+      setFeedback('');
+      return true;
+    } catch {
+      edit.refused = true;
+      return refuse();
+    } finally {
+      edit.busy = false;
+    }
+  };
+  const patch = (edit: PointEdit, value: Partial<CurveControlPoint>): boolean => {
+    const points = normalizedPoints(edit.curves[channel]);
+    if (!points.some(point => point.id === edit.pointId)) return refuse();
+    return preview(edit, points.map(point => point.id === edit.pointId ? {
+      ...point, x: clampFinite(value.x ?? point.x, 0, 1), y: clampFinite(value.y ?? point.y, 0, 1),
+    } : point));
+  };
+  const selectPoint = (id: string): boolean => {
+    if (session.current?.pointId === id && session.current.mode !== 'numeric') {
+      setSelectedPointId(id);
+      return true;
+    }
+    if (id === selectedPointId) return true;
+    if (!finish()) return false;
+    if (!normalizedPoints(current.current[channel]).some(point => point.id === id)) return false;
+    setSelectedPointId(id);
+    return true;
+  };
+  const changeChannel = (next: CurveChannel) => {
+    if (next === channel || !finish()) return;
+    setChannel(next); setSelectedPointId(null); setFeedback('');
+  };
+  const updatePoints = (update: (points: CurveControlPoint[]) => CurveControlPoint[] | null, selected: string | null): boolean => {
+    if (!finish()) return false;
+    const points = update(normalizedPoints(current.current[channel]));
+    if (!points) return false;
+    const edit = open('discrete', null);
+    if (!preview(edit, points)) {
+      // Admission before Begin owns no native work and must not block a correction.
+      if (!edit.handle) clear();
+      return false;
+    }
+    if (!finish()) return false;
+    setSelectedPointId(selected);
+    return true;
+  };
+  const deletePoint = (id: string | null) => updatePoints(points => {
+    const index = points.findIndex(point => point.id === id);
+    return index > 0 && index < points.length - 1 ? points.filter(point => point.id !== id) : null;
+  }, null);
+  const addPoint = (point: CurveControlPoint | ((points: CurveControlPoint[]) => CurveControlPoint)) => {
+    const id = `curve-point-${crypto.randomUUID()}`;
+    return updatePoints(points => [...points, { ...(typeof point === 'function' ? point(points) : point), id }], id);
+  };
+  const startPointer = (id: string, pointerId: number): boolean => {
+    if (session.current?.mode === 'pointer' && session.current.pointerId !== undefined) return false;
+    if (!finish() || !selectPoint(id)) return false;
+    const edit = open('pointer', id);
+    if (!acquire(edit)) { clear(); return false; }
+    edit.pointerId = pointerId;
+    return true;
+  };
+  const movePointer = (pointerId: number, point: CurveControlPoint) => {
+    const edit = session.current;
+    if (edit?.mode === 'pointer' && edit.pointerId === pointerId) patch(edit, point);
+  };
+  const finishPointer = (pointerId: number) => {
+    const edit = session.current;
+    if (edit?.mode === 'pointer' && edit.pointerId === pointerId) {
+      edit.pointerId = undefined;
+      finish();
+    }
+  };
+  const pointKeyDown = (event: KeyboardEvent<SVGCircleElement>, id: string) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (finish()) selectPoint(id);
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault(); deletePoint(id); return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!curveMovement(event.key, { x: 0, y: 0 }, 0)) return;
+    event.preventDefault();
+    let edit = session.current;
+    if (edit?.mode !== 'keyboard' || edit.pointId !== id) {
+      // Escape or document Undo ends ownership even while a movement key is held.
+      if (event.repeat) return;
+      if (!finish() || !selectPoint(id)) return;
+      edit = open('keyboard', id);
+    }
+    edit.keys.add(event.key);
+    const point = normalizedPoints(edit.curves[channel]).find(entry => entry.id === id);
+    if (point) patch(edit, curveMovement(event.key, point, event.shiftKey ? 0.05 : 0.01)!);
+  };
+  const pointKeyUp = (event: KeyboardEvent<SVGCircleElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const edit = session.current;
+    if (edit?.mode !== 'keyboard' || !edit.keys.delete(event.key)) return;
+    if (edit.keys.size === 0) finish();
+  };
+  const editorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.key === 'Escape' && session.current) {
+      event.preventDefault(); event.stopPropagation(); finish(true);
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z' && session.current) {
+      if (!finish()) { event.preventDefault(); event.stopPropagation(); }
+    }
+  };
+  const beginNumeric = (element: HTMLInputElement, axis: CurveCoordinate): PointEdit | null => {
+    if (session.current?.numeric?.element === element) return session.current;
+    if (!finish() || !selectedPointId) return null;
+    const edit = open('numeric', selectedPointId);
+    edit.numeric = { element, axis, text: element.value, composing: false, finishOnCompositionEnd: false };
+    setNumeric(edit.numeric);
+    acquire(edit);
+    return edit;
+  };
+  const numericOwner = (element: HTMLInputElement, axis: CurveCoordinate): PointEdit | null => {
+    const edit = session.current;
+    if (edit?.mode !== 'numeric' || edit.numeric?.element !== element || edit.numeric.axis !== axis || edit.busy || retired(edit)) return null;
+    return edit;
+  };
+  const changeNumeric = (edit: PointEdit, element: HTMLInputElement, axis: CurveCoordinate, composing?: boolean) => {
+    if (numericOwner(element, axis) !== edit || !edit.numeric) return;
+    edit.numeric = { ...edit.numeric, text: element.value, composing: composing ?? edit.numeric.composing };
+    setNumeric(edit.numeric);
+    const value = curveCoordinateValue(edit.numeric.text);
+    if (!edit.numeric.composing && value !== null) patch(edit, { [axis]: value });
+  };
+  const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      event.preventDefault(); event.stopPropagation();
+      if (finish(event.key === 'Escape')) event.currentTarget.blur();
+    }
+    // Text Undo remains the browser's input edit; its input event previews the result.
+  };
+  const numericProps = (axis: CurveCoordinate, point: CurveControlPoint) => ({
+    value: numeric?.axis === axis ? numeric.text : point[axis].toFixed(3),
+    'data-draft-active': numeric?.axis === axis ? 'true' : undefined,
+    onFocus: (event: FocusEvent<HTMLInputElement>) => { beginNumeric(event.currentTarget, axis); },
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      const edit = numericOwner(event.currentTarget, axis);
+      if (edit) changeNumeric(edit, event.currentTarget, axis);
+    },
+    onCompositionStart: (event: CompositionEvent<HTMLInputElement>) => {
+      const edit = numericOwner(event.currentTarget, axis);
+      if (!edit) return;
+      compositionOwner.current = edit;
+      changeNumeric(edit, event.currentTarget, axis, true);
+    },
+    onCompositionEnd: (event: CompositionEvent<HTMLInputElement>) => {
+      const edit = compositionOwner.current;
+      if (!edit || numericOwner(event.currentTarget, axis) !== edit || !edit.numeric?.composing) return;
+      compositionOwner.current = null;
+      const complete = edit.numeric.finishOnCompositionEnd;
+      edit.numeric.finishOnCompositionEnd = false;
+      changeNumeric(edit, event.currentTarget, axis, false);
+      if (complete && session.current === edit) finish();
+    },
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      const edit = numericOwner(event.currentTarget, axis);
+      if (!edit?.numeric) return;
+      if (edit.numeric.composing) edit.numeric.finishOnCompositionEnd = true;
+      else finish();
+    },
+    onKeyDown: numericKeyDown,
+  });
+  const points = normalizedPoints(curves[channel]);
+  const selectedIndex = points.findIndex(point => point.id === selectedPointId);
+  return {
+    channel, points, selectedIndex, selectedPoint: points[selectedIndex] ?? null, feedback,
+    changeChannel, selectPoint, addPoint, deletePoint, updatePoints, startPointer, movePointer,
+    finishPointer, pointKeyDown, pointKeyUp, editorKeyDown, numericProps,
+    finishPoint: (id: string) => {
+      const edit = session.current;
+      if (edit?.pointId === id && (edit.mode === 'keyboard' || edit.mode === 'pointer')) finish();
+    },
+  };
+}

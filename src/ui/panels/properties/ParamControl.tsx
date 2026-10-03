@@ -79,7 +79,7 @@ export function ParamControl({ createGesture, histogram, node, setParam, spec }:
   }
 
   if (spec.kind === 'curve') {
-    return <CurvesWidget createGesture={createGesture(spec.name)} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onSet={(curves) => setParam(spec.name, curves)} />;
+    return <CurvesWidget createGesture={createGesture(spec.name)} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} />;
   }
 
   if (spec.kind === 'gradient') {
