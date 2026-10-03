@@ -270,7 +270,7 @@ compact receipt until next keyed visit/unmount; no file bytes or resources are r
 refines the initial close-release expectation. Required reader migrations also include the visit
 predicate, stable-seat focus/disabled assertions and native tab-change copy. No checks were run.
 
-A imported from1b9e5299 as0b171fc98 after source clearance; eight products +154/-51.
+A imported from 1b9e5299 as 0b171fc98 after source clearance; eight products +154/-51.
 
 F actual independent review is SOURCE CLEAR, four products +45/-13. No mandatory reader migration
 identified. Selection startup now preserves unrelated general failure along with later local
@@ -286,6 +286,35 @@ change. Actual lexical prices supersede the writer's narrower local-only count: 
 inventory review10→11, select4, eligible4, runner10, settlement10; callback hooks4→6. State/ref and
 lifecycles unchanged, dialog props7→9/no hooks. Metadata O(n), no unconditional reader cap24, no
 new payload copies. Root's two Canvas callbacks integrate only after A has returned/imported.
+
+C wrap correction is SOURCE CLEAR. Root imported 106a7408 as 10e0fda57 (three products +137/-36)
+and added the one-line Canvas prop forwarding in d670c538 after A; combined review covers that seam.
+F imported ac9d9db9 as deae1234f. B is independently SOURCE CLEAR and imported 29bd3071 as f7443ea3f,
+five products +578/-9. Native database/digest/bridge remain unchanged. B projection retains11 scalar
+fields and at most48 journal rows of10 scalar fields; the presentation48 bound deliberately matches
+the native limit and must be revisited with any native change. Hook3refs/1state/1layout/9callbacks,
+view6props/1filterstate/1effect/1memo, parent4callbacks. One capture with temporary replacement;
+native non-abortable reads may finish. No new resources, polling, subscriptions or persistence.
+
+Saved-selection follow-up architecture confirms additional source constraints: raw slice set/get
+bypasses native document transitions, allowing map changes during native Save's document-only fence;
+oldest-key eviction does not consult open tabs or retained per-tab History. A prospective repair
+needs atomic target-only document/map/History publication, separate compressed-buffer billing and
+byte/key reservations across live and replay-retained data. Recommend fixed256 MiB over deduplicated
+live+retained union and no eviction of open/replay-owned keys, with explicit capacity refusal. These
+are design recommendations, not adopted native behavior. Full recovery/Library persistence requires
+separate additive format/cap decisions. No product writer/grant or completion claim for G.
+
+E independent actual review found and closed one trigger-witness gap: controlled View Versions can
+reveal/remount a filtered tile without clicking its trigger. Parent now captures the exact controlled
+project/ref trigger on mount, so a following Restore visit returns to the fresh connected trigger.
+One Boolean and one two-binding callback; no added lifecycle/native change. Final three-product
+candidate +180/-34 is SOURCE CLEAR. Parent adds one popover state, two refs, two layouts and one
+scoped Library subscription; satellite has four ports, one phase state, three refs and one layout.
+Targets are scalar; error reasons capped 1,024 characters. Manual native adapter3, View Versions8,
+begin7, close2, close-focus4, popover approximately5, satellite confirm7 (review convention includes
+runtime imports, excludes intrinsic globals). Native restore/store/chosen-set data remains unchanged.
+Reveal/remount focus joins the existing deferred Detail/source/interaction/offline/culling debt.
 
 ### G — Saved-selection metadata, architecture follow-up only
 

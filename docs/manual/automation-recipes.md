@@ -347,11 +347,26 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
 | **Review Project** | Job needs review and the project is available | Opens the project |
 | **Open Recovery in Agent Run** | An interactive recovery job has a continuable local checkpoint | Opens the recovery handoff in Agent Run; it does not resume or mutate by itself |
+| **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | *Job pinned; it is retained locally.* / *Job unpinned; normal retention applies.* |
+
+**Review Recovery Checkpoint** reads a captured checkpoint only when opened or explicitly refreshed.
+It shows the recorded time, counters, chronological journal and **All Records** / **Needs Review**
+filters. An uncertain mutation names its recorded operation and asks you to inspect the document and
+History. Settlement receipts can include reversals; they do not count edits still present in your
+document. The checkpoint contains no document locator or image, so it cannot identify your current
+document for you.
+
+Recorded requirements explain any source reopening, role binding or preview review that remains.
+For an eligible paused checkpoint, **Open Recovery in Agent Run** rereads and requires the exact
+checkpoint you reviewed before the existing handoff. A changed checkpoint requires **Refresh
+Checkpoint**. Opening recovery grants no execution and resumes nothing. Close retires presentation;
+an already-started local read may finish. A failed refresh can leave an explicitly older capture
+visible. Target Results and Recovery Review open one at a time.
 
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
 checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*

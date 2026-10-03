@@ -23,6 +23,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Choose which recovery checkpoints to restore while leaving other checkpoints available. Failed chosen rows remain checked for explicit retry; Discard All makes its whole-list scope clear.
 - Library version restoration starts a fresh confirmation each time and offers View Versions after a refused or unconfirmed result, without repeating the mutation.
 - Ask explains local reference inspection and image limits beside the chooser, with checking, readiness and recovery feedback separate from Save forms.
+- Jobs offers read-only review of interactive recovery checkpoints, including recorded operation outcomes and uncertainty. Eligible recovery handoffs require the exact reviewed checkpoint; changed evidence asks for an explicit refresh.
 
 ### Job results, Ask requests and zoom entry (2026-10-03)
 
