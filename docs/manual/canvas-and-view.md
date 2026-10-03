@@ -60,7 +60,7 @@ or history thumbnail.
 | **Cmd/Ctrl + +** | One zoom-in step (×1.2). Unlike the wheel it does not anchor on the pointer — the pan is left alone, so the document's top-left corner stays where it is. |
 | **Cmd/Ctrl + -** | One zoom-out step (÷1.2), same anchoring |
 | **View ▸ Zoom In** / **View ▸ Zoom Out** | The same steps from the menu |
-| The zoom field in the canvas zoom bar | Type a percentage and press **Enter** |
+| The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field |
 | Zoom tool (**Z**), click | Zoom in ×1.25 around the click point |
 | Zoom tool (**Z**), Alt-click | Zoom out (÷1.25) around the click point |
 | Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range |
@@ -77,6 +77,11 @@ range is clamped rather than rejected; a non-numeric entry is discarded and the 
 
 The Navigator's slider is deliberately logarithmic, so each doubling of zoom occupies the same
 amount of slider travel.
+
+The two zoom fields retain your typing until Enter or blur. Escape cancels it. Tool Options accepts
+fractional percentages; the canvas bar rounds to a whole percentage. If you change zoom elsewhere
+or switch documents while typing, the unfinished entry retires and the field shows the current
+zoom. Leaving that field cannot overwrite the newer view. Panning alone keeps the entry available.
 
 ### The zoom bar
 

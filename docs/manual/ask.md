@@ -179,6 +179,17 @@ menu.
    `Cmd/Ctrl+Shift+Z` puts it back. Undo after a Keep also withdraws that draft's authority — Ask
    will not re-keep something you have undone.
 
+### Revisit and revise a request
+
+Your messages carry stable **Request** numbers. **Use as Draft** copies that request's exact words
+into an empty composer so you can revise and send them against the current photo. It waits while
+source admission or another incoming request is pending, and keeps any words you are already writing.
+It does not submit a request or restore an earlier sharing agreement.
+
+**Clear Unsent Words** clears the composer and returns to its text field. An admitted request keeps
+running. **Latest Request** takes you to the newest user message when you choose it; new messages
+and updates preserve your reading position.
+
 ### What Ask can actually change
 
 Whole-photo requests map to seven treatments: **Exposure**, **Brightness and Contrast**,

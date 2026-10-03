@@ -350,6 +350,7 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
+| **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | *Job pinned; it is retained locally.* / *Job unpinned; normal retention applies.* |
 
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
@@ -367,6 +368,18 @@ five on-device File sources when the explicit test or batch starts. It is not pr
 grants no provider access to the originals; missing or revoked sources are skipped with a reason.
 After a successful **Resume**, Jobs announces the durable returned state and moves focus to that
 same job in its new section. **Cancel** does not revoke downloads already requested or completed.
+
+### Review each target
+
+**Review Target Results** reads one consistent snapshot of the local job and its target records.
+Choose **All** or **Needs Review** and page through up to fifty rows at a time. Missing, unreadable
+or mismatched evidence stays visibly unavailable; it is never treated as a successful or skipped
+target. The review remains open when the job moves between sections.
+
+If the job changes, the review explains that its snapshot is older. **Refresh** replaces it only
+when you choose. Downloading CSV from the review uses exactly that captured snapshot. Download
+counts describe browser requests, not files confirmed on disk. Reviewing results grants no retry,
+resume or edit authority.
 
 ### Health badges
 

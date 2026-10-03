@@ -282,3 +282,52 @@ reorder and group drop, selection normalization/clipping/Undo, context departure
 publication. Root updates Layers Reordering and Nesting (replace drag-only guidance) and corrects
 the existing color-label single-target description to match includeSelection behavior. No test
 material now and no claim of native accessibility or visual qualification.
+
+## G. Command Palette search continuity (after D MenuBar integration)
+
+Evidence: asynchronous alias loading rebuilds the corpus and resets activeIndex to the first runnable
+match, changing the intended command before Enter. Missing groups fall back to All and closing loses
+query/group/page/inspection. Preserve semantic command identity through corpus refresh, disabled-row
+inspection and sixty-row paging. User typing, clearing, choosing a suggested query or group are new
+intents and retain intentional reset. A page gesture selects its first inspectable row; a corpus
+refresh reconciles the selected ID and page together before activation. Missing selections announce
+their disappearance and require explicit navigation before another command can run. Missing groups
+remain an empty exact scope with an explicit Show All route, never implicit broadening.
+
+Deliver optional Resume Previous Search on ordinary reopening; normal home/autofocus stays. Capture
+only eligible query/group/page/ordinary command ID on close/dispatch. Resume re-evaluates fresh commands,
+restores exact scope and surviving identity, focuses search and dispatches nothing. Forget clears the
+snapshot and returns focus before its button leaves. Keep one parent ref, no persistence; query cap
+2,048 UTF-16 units for retention only, longer searches work and are not silently truncated. Synthetic
+Ask offers retain no executable synthetic ID; resumed text regenerates the current offer and consent.
+
+Sole products: src/ui/layout/CommandPalette.tsx, new sibling commandPaletteNavigation.ts;
+src/lib/command/commandPalette.ts, commandPaletteCopy.ts and new commandPaletteSearchSnapshot.ts
+(shared type-only contract); minimal parent snapshot bridge in MenuBar.tsx. D exclusively owns MenuBar
+first. Start G only after D returns and root imports it, then prepare G's isolated checkout from that
+combined head. Do not rewrite D's export wiring. Root owns ADR/manual/spec/Git.
+
+No ranking/alias/IDs/catalog/command predicates/actions/dispatch/favorites/MRU changes. Preserve IME,
+combobox/listbox, arrow wrapping, modified Home/End, disabled-row inspection, UX204 visibility and
+existing polite announcement region. Derive current identity/page synchronously, without an effect
+gap that binds an old row index to a new command. Resume/Forget wrap with existing coarse target
+rules; full query remains accessible. One bounded scalar snapshot, one O(n) identity lookup per
+refreshed scope, no second corpus, timers, provider, storage or dependency. Price MenuBar closure
+and local state costs in ADR0068 before import.
+
+Deferred readers: intentional query/group resets, pages/arrows/disabled sixty-row active descendant,
+missing group behavior, announcements and focus, synthetic Ask and delayed aliases, MenuBar corpus and
+lazy boundary. Root updates shortcuts-and-command-palette, architecture and Unreleased. No new test
+material; native focus/speech/responsive behavior, runtime races and emitted cost remain unqualified.
+
+## Implementation refinements (2026-10-03)
+
+- A preserves valid legacy batches without batchSummary; only a present conflicting total is corrupt.
+  The coherent readonly transaction checks one request AbortSignal before and between native item
+  reads so a retired review stops holding up writers after its current read settles. No timer/listener.
+- D uses an optional AbortSignal alongside reviewPrepared to prevent a resolved download choice from
+  surviving UI retirement before its native continuation. This adds no artifact registry or authority.
+- E's Detail remains mounted under Cull. One narrow synchronous subscription to the existing Library
+  navigation store permanently retires departure, including away/back; mount cleanup alone is
+  insufficient. This replaces Section E's no-new-subscription assumption, without a new navigation
+  epoch or durable state. Implementation must price this observer.
