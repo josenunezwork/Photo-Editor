@@ -635,3 +635,16 @@ unchanged source/tab state, and approval revocation after reopening.
 Final artifact reruns and the combined frozen-tree gate are still pending. The
 census baseline now retains only measured improvements: tablet Color clipping 8→0,
 phone Color clipping 14→11 and phone Essentials low-contrast 1→0. No limit was raised.
+
+
+The repaired standalone suite passes 21/21 and Agentic suite 24/24; both emitted
+privacy inspections pass. Agentic measures 1199.53 kB installed and 691.63 kB Agent
+JavaScript, below the authorized 1220/710 caps. Its existing output was temporarily
+placed at the checker's fixed `dist/` path for measurement, then both build directories
+were restored; no source routing or checker implementation changed.
+
+Gate `29864e9a` passed verify, then stopped at one stale skeleton source expectation:
+1,566 unit files passed, one failed (20,153 passing tests, one failure, 32 skipped).
+The reader now pins both the existing 32px fine-pointer height and the 48px coarse-pointer
+height on the live strip and its placeholder. All 16 focused skeleton cases pass.
+The product tree is unchanged by this reader correction. Final qualification remains pending.

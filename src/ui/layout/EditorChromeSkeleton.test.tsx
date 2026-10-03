@@ -61,11 +61,11 @@ const SEATS: ReadonlyArray<{
   {
     background: 'bg-app',
     border: 'border-b border-strong',
-    dimension: 'h-8 min-h-8',
+    dimension: 'h-8 min-h-8 [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
     seat: 'tabs',
     surface: 'DocumentTabStrip.tsx',
     surfaceRootFragments: [
-      'h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app"',
+      'h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12"',
     ],
   },
   {
