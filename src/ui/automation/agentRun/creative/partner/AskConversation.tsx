@@ -2,7 +2,8 @@ import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creative
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskMessage } from './askPresentationTypes';
-import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel } from './askCopy';
+import type { Ref } from 'react';
+import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel, askRequestLabel, askUseRequestLabel } from './askCopy';
 
 /**
  * The clauses this assignment has not served. They are listed, never counted into a disposition:
@@ -29,12 +30,20 @@ export interface AskConversationProps {
   readonly messages?: readonly AskMessage[];
   /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
   readonly onWithdrawClause?: (input: Extract<CreativeAssignmentInputV1, { type: 'withdraw-clause' }>) => void;
+  readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
+  readonly requestDraftDisabledReason?: string | null;
+  readonly requestDraftReasonId?: string;
+  readonly latestRequestRef?: Ref<HTMLLIElement>;
 }
 
-export function AskConversation({ view, messages = [], onWithdrawClause }: AskConversationProps) {
+export function AskConversation({ view, messages = [], onWithdrawClause, onUseRequestAsDraft,
+  requestDraftDisabledReason = null, requestDraftReasonId, latestRequestRef }: AskConversationProps) {
   const unmet = askUnmetClauses(view);
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
+  let latestRequestId: string | null = null;
+  for (const message of messages) if (message.role === 'user') latestRequestId = message.id;
+  let requestOrdinal = 0;
   return <div className="grid gap-3 text-[12px] leading-5 text-primary">
     {/* Conversation is the default body and the largest band, and before the first request it
         rendered nothing at all: the panel explained itself only in the manual. */}
@@ -43,11 +52,21 @@ export function AskConversation({ view, messages = [], onWithdrawClause }: AskCo
       <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyPrimer}</p>
       <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p>
     </div> : null}
-    {messages.length ? <ol className="grid gap-3">{messages.map(message => <li key={message.id}
-      className={message.role === 'user' ? 'rounded border border-border bg-input p-3' : 'px-1 py-2'}>
-      <p className="mb-1 text-[11px] font-medium text-secondary">{message.role === 'user' ? ASK_COPY.user : ASK_COPY.assistant}</p>
+    {onUseRequestAsDraft && requestDraftDisabledReason ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">{requestDraftDisabledReason}</p> : null}
+    {messages.length ? <ol className="grid gap-3">{messages.map(message => {
+      const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
+      if (ordinal !== null) requestOrdinal = ordinal;
+      return <li key={message.id} tabIndex={ordinal !== null ? -1 : undefined}
+      ref={message.id === latestRequestId ? latestRequestRef : undefined}
+      aria-label={ordinal !== null ? askRequestLabel(ordinal) : undefined}
+      className={message.role === 'user' ? 'focus-ring rounded border border-border bg-input p-3' : 'px-1 py-2'}>
+      <p className="mb-1 text-[11px] font-medium text-secondary">{ordinal !== null ? askRequestLabel(ordinal) : ASK_COPY.assistant}</p>
       <p className="whitespace-pre-wrap break-words">{message.text}</p>
-    </li>)}</ol> : view.brief ? <p className="whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
+      {ordinal !== null && onUseRequestAsDraft ? <button type="button" className={`${ASK_CONTROL_CLASS} mt-2`}
+        aria-label={askUseRequestLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
+        aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
+        onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}
+    </li>; })}</ol> : view.brief ? <p className="whitespace-pre-wrap break-words rounded border border-border bg-input p-3">{view.brief.originalText}</p> : null}
     {view.brief?.clauses.length ? <details className="rounded border border-border bg-panel">
       <summary className="focus-ring min-h-11 cursor-pointer px-3 py-3 text-[12px] font-medium">{ASK_COPY.interpretation}</summary>
       <ul className="grid gap-2 border-t border-border p-3">{view.brief.clauses.map(clause => <li key={clause.clauseId}>

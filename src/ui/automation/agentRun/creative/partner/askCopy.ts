@@ -1,5 +1,6 @@
 import type { CreativeAssignmentAssessmentV1, CreativeAssignmentClauseV1, CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentOperationValueV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import type { AskRequestDraftRefusal } from './askPresentationTypes';
 
 export const ASK_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border bg-panel px-3 py-2 text-[12px] text-primary transition-colors duration-150 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
 export const ASK_PRIMARY_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-action-border bg-action px-3 py-2 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -29,6 +30,7 @@ export const ASK_COPY = Object.freeze({
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
+  useAsDraft: 'Use as Draft', clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
   shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
@@ -67,6 +69,22 @@ export const ASK_COPY = Object.freeze({
   conversationEmptyBody: `Ask works with ${ASK_TREATMENT_LIST}. It prepares a draft on your photo and checks it; nothing changes your document until you choose Keep.`,
   conversationEmptyExample: 'For example: “warm this up and lift the shadows a little.”',
 });
+
+export const ASK_REQUEST_DRAFT_REFUSAL_COPY: Readonly<Record<AskRequestDraftRefusal, string>> = {
+  'unsent-words': 'Send or clear your unsent words before using an earlier request as a draft.',
+  'checking-source': 'Wait for the current photo check before using an earlier request as a draft.',
+  'pending-ingress': 'Another draft is waiting to enter Ask. Use it before choosing an earlier request.',
+  composing: 'Finish composing your words before using an earlier request as a draft.',
+  unavailable: 'This request is unavailable for drafting in the current Ask session.',
+};
+
+export function askRequestLabel(ordinal: number): string {
+  return `Request ${ordinal.toString()}`;
+}
+
+export function askUseRequestLabel(ordinal: number): string {
+  return `${ASK_COPY.useAsDraft}: ${askRequestLabel(ordinal)}`;
+}
 
 export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Readonly<{ label: string; description: string }>>> = {
   guide: { label: 'Guide Me', description: 'Help me make the important decisions.' },

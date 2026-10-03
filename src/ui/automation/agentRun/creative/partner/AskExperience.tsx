@@ -9,7 +9,7 @@ import { AskConversation } from './AskConversation';
 import { AskDecisionSlot } from './AskDecisionSlot';
 import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
-import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, askStageCopy } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
 
 export type { AskExperienceProps } from './askPresentationTypes';
@@ -26,12 +26,16 @@ function inputContextsMatch(a: CreativeAssignmentInputContextV1 | null, b: Creat
 export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, messages = [] } = props;
+    progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const decisionHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const conversationButtonRef = useRef<HTMLButtonElement | null>(null);
+  const conversationScrollRef = useRef<HTMLDivElement | null>(null);
+  const latestRequestRef = useRef<HTMLLIElement | null>(null);
+  const composingRef = useRef(false);
+  const [composing, setComposing] = useState(false);
   const priorBody = useRef(activeBody);
   const priorPresentation = useRef(presentation);
   const failureSequence = useRef(0);
@@ -101,6 +105,37 @@ export function AskExperience(props: AskExperienceProps) {
     else emit({ type: 'submit', text: draft.text, context: unboundAdmission ? null : draft.context });
   };
   const changeBody = (body: AskBodyView) => onBodyChange(body);
+  const restoreComposerFocus = (owner: HTMLButtonElement, priorFocus: Element | null) => {
+    const input = inputRef.current;
+    if (owner.isConnected && input?.isConnected &&
+      (document.activeElement === owner || document.activeElement === priorFocus)) input.focus({ preventScroll: true });
+  };
+  const clearUnsentWords = (owner: HTMLButtonElement) => {
+    if (composingRef.current || draft.text.length === 0) return;
+    const priorFocus = document.activeElement;
+    onDraftChange({ text: '', context: null });
+    restoreComposerFocus(owner, priorFocus);
+  };
+  const useRequestAsDraft = (messageId: string, owner: HTMLButtonElement) => {
+    if (!onUseRequestAsDraft) return;
+    if (composingRef.current) { publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY.composing); return; }
+    const priorFocus = document.activeElement;
+    try {
+      const result = onUseRequestAsDraft(messageId);
+      if (result.code === 'refused') publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY[result.reason]);
+      else { setFailure(null); restoreComposerFocus(owner, priorFocus); }
+    } catch { publishFailure(ASK_COPY.failedAction); }
+  };
+  const latestRequest = () => {
+    const container = conversationScrollRef.current;
+    const target = latestRequestRef.current;
+    if (activeBody !== 'conversation' || !container?.isConnected || !target?.isConnected || !container.contains(target)) return;
+    container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    target.focus({ preventScroll: true });
+  };
+  const reuseReason = composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing
+    : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null;
+  const hasRequests = messages.some(message => message.role === 'user');
   const showMarkArea = view.brief !== null && Boolean(onMarkArea) && view.decision?.kind !== 'target';
   const markedEligible = view.execution === 'idle' && view.sourceStatus === 'current' && view.presentation === 'exact-draft'
     && view.displayedFrame?.quality === 'exact' && view.publication !== 'committing' && view.publication !== 'uncertain';
@@ -161,6 +196,7 @@ export function AskExperience(props: AskExperienceProps) {
           disabled={!view.actions['reconcile-source'].enabled} onClick={onReconcileSource}>{ASK_COPY.reconcile}</button> : null}
         {!simplifiedEmpty ? slots?.sourceActions : null}
         <div className="flex flex-wrap gap-3">
+          {activeBody === 'conversation' && hasRequests ? <button type="button" className={ASK_CONTROL_CLASS} onClick={latestRequest}>{ASK_COPY.latestRequest}</button> : null}
           {stopVisible ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'stop' })}>{ASK_COPY.stop}</button> : null}
           {view.actions.continue.enabled && view.decision?.kind !== 'permission' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => emit({ type: 'continue' })}>{ASK_COPY.resume}</button> : null}
           {showMarkArea ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!markedEligible}
@@ -168,9 +204,11 @@ export function AskExperience(props: AskExperienceProps) {
         </div>
         {showMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
       </div>
-      <div id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
-        <AskConversation view={view} messages={messages} onWithdrawClause={emit} />
+        <AskConversation view={view} messages={messages} onWithdrawClause={emit}
+          onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
+          requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} />
         {simplifiedEmpty || slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="grid gap-3 border-t border-border p-3">
             {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
@@ -212,6 +250,7 @@ export function AskExperience(props: AskExperienceProps) {
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint' ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-        onSubmit={submit} inputRef={bindComposer} />
+        onSubmit={submit} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        onCompositionChange={value => { composingRef.current = value; setComposing(value); }} />
     </>} />;
 }

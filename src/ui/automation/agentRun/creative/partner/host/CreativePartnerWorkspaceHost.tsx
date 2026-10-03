@@ -18,7 +18,7 @@ import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activit
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
@@ -144,12 +144,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const pendingContext = useProjectContextHandoffStore(state => state.pending);
   const [contextHandoff, setContextHandoff] = useState<ProjectContextHandoffV1 | null>(null);
   const assignmentOccupied = !!view?.brief || draft.text.trim().length > 0;
   useLayoutEffect(() => { setProjectContextAssignmentOccupiedV1(assignmentOccupied); }, [assignmentOccupied]);
   useEffect(() => () => setProjectContextAssignmentOccupiedV1(false), []);
   const pendingDraft = useAskWorkspaceDraftStore(state => state.pending);
+  // Observe occupation releases so rendered reuse eligibility follows the live guard.
+  useAskWorkspaceDraftStore(state => state.composerOccupied);
   useLayoutEffect(() => { setAskWorkspaceComposerOccupied(draft.text.trim().length > 0); }, [draft.text]);
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
   useEffect(() => {
@@ -162,6 +166,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   }, [active, draft.text, pendingDraft]);
   const changeDraft = (next: AskDraft) => {
     setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
+    draftRef.current = next;
     setDraft(next);
   };
   const [body, setBody] = useState<AskBodyView>('conversation');
@@ -193,6 +198,23 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sourceLabel = useRef(COPY.currentPhoto as string);
   const activityUpdatedAt = useRef(Date.now());
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
+  const requestDraftRefusal = (): AskRequestDraftRefusal | null => {
+    if (!mounted.current || !active || !sessionRef.current) return 'unavailable';
+    if (checkingRef.current) return 'checking-source';
+    const ingress = useAskWorkspaceDraftStore.getState();
+    if (ingress.pending !== null) return 'pending-ingress';
+    if (draftRef.current.text.length > 0 || ingress.composerOccupied) return 'unsent-words';
+    return null;
+  };
+  const useRequestAsDraft = (messageId: string): AskRequestDraftResult => {
+    const refusal = requestDraftRefusal();
+    if (refusal) return { code: 'refused', reason: refusal };
+    const message = messages.find(entry => entry.id === messageId && entry.role === 'user');
+    const live = sessionRef.current;
+    if (!message || !live) return { code: 'refused', reason: 'unavailable' };
+    changeDraft({ text: message.text, context: live.client.getView().inputContext });
+    return { code: 'staged' };
+  };
 
   useLayoutEffect(() => {
     if (!retryFocusPending.current) return;
@@ -287,7 +309,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     returnToWorkspace();
   };
   const recordMessage = (text: string) => {
-    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text }]);
+    setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text,
+      requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
   const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>) => {
     recordMessage(input.text);
@@ -458,6 +481,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     </div> : <>
       {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
+        onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
         onKeep={async review => {

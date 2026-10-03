@@ -13,12 +13,16 @@ export interface AskComposerProps {
   readonly reasonId?: string;
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
+  readonly onClear: (owner: HTMLButtonElement) => void;
+  readonly composing: boolean;
+  readonly onCompositionChange: (composing: boolean) => void;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly primary?: boolean;
 }
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit, inputRef, primary = true }: AskComposerProps) {
+export function AskComposer({ text, continuation, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const describedReason = disabledReason ? `${id}-reason` : reasonId ?? null;
@@ -37,7 +41,8 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
       maxLength={CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters} value={text}
       placeholder={continuation ? ASK_COPY.correctionPlaceholder : ASK_COPY.initialPlaceholder}
       onChange={(event) => onChange(event.currentTarget.value)}
-      onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+      onCompositionStart={() => { composing.current = true; onCompositionChange(true); }}
+      onCompositionEnd={() => { composing.current = false; onCompositionChange(false); }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return;
         if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -47,7 +52,11 @@ export function AskComposer({ text, continuation, submitLabel, canSubmit, disabl
     {disabledReason ? <p className="text-[12px] leading-5 text-secondary" id={`${id}-reason`}>{disabledReason}</p> : null}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span aria-hidden="true" className="numeric text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span>
-      <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
+      <div className="flex flex-wrap gap-2">
+        <button className={ASK_CONTROL_CLASS} type="button" disabled={text.length === 0 || compositionActive}
+          onClick={event => { if (text.length > 0 && !composing.current) onClear(event.currentTarget); }}>{ASK_COPY.clearUnsentWords}</button>
+        <button className={primary ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} type="submit" disabled={!canSubmit}>{submitLabel}</button>
+      </div>
     </div>
     <p id={`${id}-hint`} className={`text-[11px] text-muted ${ASK_SHORT_CHROME.hideLine}`}>{ASK_COPY.shortcut}</p>
   </form>;

@@ -21,7 +21,11 @@ export interface AskMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly text: string;
+  readonly requestOrdinal?: number;
 }
+
+export type AskRequestDraftRefusal = 'unsent-words' | 'checking-source' | 'pending-ingress' | 'composing' | 'unavailable';
+export type AskRequestDraftResult = Readonly<{ code: 'staged' }> | Readonly<{ code: 'refused'; reason: AskRequestDraftRefusal }>;
 
 /**
  * A displayed full-resolution draft whose exact proof is still running (CP1 §7
@@ -73,6 +77,9 @@ export interface AskExperienceProps {
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
+  /** Stages captured words only; the host supplies fresh context and admission guards. */
+  readonly onUseRequestAsDraft?: (messageId: string) => AskRequestDraftResult;
+  readonly requestDraftDisabledReason?: AskRequestDraftRefusal | null;
   readonly slots?: AskSlots;
   readonly composerRef?: Ref<HTMLTextAreaElement>;
 }
