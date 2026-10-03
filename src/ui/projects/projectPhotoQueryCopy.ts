@@ -1,0 +1,49 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
+
+export const PROJECT_PHOTO_QUERY_COPY = {
+  titleLabel: 'Filter document titles', titlePlaceholder: 'Find a document in this project…',
+  filters: 'Filters', clear: 'Clear Filters', group: 'Project photo filters',
+  flag: 'Flag', rating: 'Rating', camera: 'Camera', capture: 'Capture Date',
+  from: 'From', to: 'To', anyFlag: 'Any flag', pick: 'Pick', reject: 'Reject', unflagged: 'Unflagged',
+  anyRating: 'Any rating', unrated: 'Unrated', anyCamera: 'Any camera', unknownCamera: 'Unknown camera',
+  anyCapture: 'Any capture date', knownCapture: 'Known capture date', unknownCapture: 'Unknown capture date',
+  dateHelp: 'Dates include both local calendar days. A date range excludes documents with an unknown capture date.',
+  metadataHelp: 'Unrated and unflagged describe stored metadata; they do not mean a document has never been reviewed.',
+  invalidDates: 'Enter valid dates to show matching documents.',
+  invertedDates: 'The From date must be on or before the To date.',
+  empty: 'No documents match these filters.',
+  removeRejects: 'Remove All Project Rejects',
+  removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
+  removeRejectsHelp: 'For removal limited to the shown set, enter selection mode, Clear Selection, Select Shown, then Remove Selected.',
+  exportShown: 'Export shown', exportPicks: 'Export picks',
+} as const;
+
+export function projectPhotoShownCount(shown: number, total: number): string {
+  return `${shown.toString()} of ${countNoun(total, 'document')} shown`;
+}
+
+export function projectPhotoMinimumRating(rating: number): string {
+  return `At least ${countNoun(rating, 'star')}`;
+}
+
+export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
+  const copy = PROJECT_PHOTO_QUERY_COPY;
+  const parts: string[] = [];
+  if (query.title.trim()) parts.push(`Title contains “${query.title.trim()}”`);
+  if (query.flag !== 'any') parts.push(query.flag === 'pick' ? copy.pick : query.flag === 'reject' ? copy.reject : copy.unflagged);
+  if (query.rating !== 'any') parts.push(query.rating === 'unrated' ? copy.unrated : projectPhotoMinimumRating(query.rating));
+  if (query.camera !== 'any') parts.push(query.camera === 'unknown' ? copy.unknownCamera : `Camera: “${query.camera.slice(7)}”`);
+  if (query.capture !== 'any') parts.push(query.capture === 'known' ? copy.knownCapture : copy.unknownCapture);
+  if (query.from) parts.push(`From ${query.from}`);
+  if (query.to) parts.push(`To ${query.to}`);
+  return parts.join(' · ');
+}
+
+export function projectPhotoCullTooltip(active: boolean, shown: number): string {
+  return active ? `Cull the ${countNoun(shown, 'document')} shown, keyboard-first` : 'Cull this project keyboard-first';
+}
+
+export function projectPhotoRemoveRejectsBody(project: string, count: number): string {
+  return `Remove all ${countNoun(count, 'rejected document')} from “${project}”, including those hidden by filters? Snapshot documents have their stored pixels deleted; linked files stay on your device.`;
+}

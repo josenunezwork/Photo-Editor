@@ -56,11 +56,13 @@ import { addCurrentDocument } from './addCurrentDocument';
 import {
   documentFlag,
   documentRating,
-  filterDocumentsByCull,
   sortDocuments,
-  type DocumentCullFilter,
   type DocumentSortOrder,
 } from './browserModel';
+import { useProjectPhotoQuery } from './useProjectPhotoQuery';
+import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
+import { projectPhotoHitNeedsReset } from './projectPhotoQueryModel';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoRemoveRejectsBody, projectPhotoShownCount } from './projectPhotoQueryCopy';
 import { PROJECT_COLOR_HEX, PROJECT_COLOR_TAGS } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { CLOUD_BACKUP_CHECKING } from './syncCopy';
@@ -107,19 +109,16 @@ import {
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import type { ArchiveResultItem } from './projectArchiveResultModel';
 import {
-  batchExportLabel,
+  photoQueryBatchExportLabel,
   buildMetadataRows,
   captureLine,
-  CULL_FILTER_OPTIONS,
-  cullFilterEmptyMessage,
-  cullTooltip,
+  photoQueryCullTooltip,
   cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
   nextRatingForStarClick,
   notesDefaultOpen,
   ratingLabel,
-  searchHitNeedsFilterReset,
   shouldShowNotesCounter,
   shouldShowSourceBadge,
 } from './detailModel';
@@ -367,8 +366,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
 
   // --- Ephemeral culling view state (never persisted) ---
-  const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
   const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
+  const photoQuery = useProjectPhotoQuery(project.id, project.documents, docSort);
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   const [rejectRemovalResult, setRejectRemovalResult] = useState<RejectRemovalResult | null>(null);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
@@ -415,11 +414,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
 
-  // Filtered + sorted documents for the grid; both pure engines run at render.
-  const visibleDocuments = useMemo(
-    () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
-    [project.documents, cullFilter, docSort],
-  );
+  const visibleDocuments = photoQuery.visibleDocuments;
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -452,15 +447,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
   }, [restoreTarget, working, isCurrentSelectionView]);
-  // Scroll the search-jumped tile into view while its flash is active (the hub
-  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
-  //
-  // The hit can name a document the active cull filter is hiding: when the detail
-  // is already open on this project `project.id` never changes, so the effect that
-  // resets the filter cannot re-run, and the grid renders no tile for the hit —
-  // the querySelector finds nothing and the scroll and flash are silent no-ops.
-  // Clear the filter first (the chips show the change, so no extra copy) and
-  // scroll on the next frame, once the tile exists.
+  // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
   useEffect(() => {
     if (searchHitRefId === null) {
       return undefined;
@@ -470,14 +457,14 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
         ?.scrollIntoView({ block: 'center' });
     };
-    if (!searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)) {
+    if (!projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId)) {
       scrollToHit();
       return undefined;
     }
-    setCullFilter('all');
+    photoQuery.clear();
     const frame = window.requestAnimationFrame(scrollToHit);
     return () => window.cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Keyed on the hit alone: `cullFilter` and `project.documents` are read at effect time, the state at the moment of the jump, and listing them would re-run this during the flash and snap a filter the user chose in that window back to All.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The hit owns one reveal; later query or metadata changes during its flash must not clear the user's new criteria.
   }, [searchHitRefId]);
 
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
@@ -535,9 +522,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     setBriefOpen(false);
     setContextOpen(false);
     setNotesOpen(retainedNotes !== null || notesDefaultOpen(project.notes));
-    // Culling view state is ephemeral and per-project: reset it so a stale filter
-    // never carries across into a different project's grid.
-    setCullFilter('all');
     setDocSort('added');
     setRemoveRejectsOpen(false);
     setRestoreTarget(null);
@@ -900,7 +884,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     if (documentWorkRef.current) return 'busy';
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
     if (ref?.source.kind !== 'snapshot') return 'unavailable';
-    setCullFilter('all');
+    photoQuery.clear();
     setVersionsPopover({ projectId: target.projectId, refId: target.ref.id });
     closeRestoreVersion(target);
     return 'shown';
@@ -1289,7 +1273,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const notesLength = notesDraft.length;
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
-  const filterActive = cullFilter !== 'all';
+  const filterActive = photoQuery.active;
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestPhase !== null;
 
@@ -1493,12 +1477,12 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
             </Tooltip>
           ) : null}
           {visibleDocuments.length > 0 ? (
-            <Tooltip content={cullTooltip(cullFilter, visibleDocuments.length)} side="left">
+            <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)} side="left">
               <button
                 aria-label="Cull documents"
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 data-cull-open="true"
-                onClick={() => openCull(project.id, 0, visibleDocuments.map((ref) => ref.id))}
+                onClick={() => { if (visibleDocuments.length > 0) openCull(project.id, 0, visibleDocuments.map((ref) => ref.id)); }}
                 type="button"
               >
                 <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1624,33 +1608,14 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </div>
       ) : null}
 
-      {/* Cull filter row + sort — visible whenever the project has documents. */}
+      {/* Discovery and sort share one projection for every shown-document action. */}
       {project.documents.length > 0 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1" data-doc-cull-filter="true" role="group" aria-label="Filter documents">
-            {CULL_FILTER_OPTIONS.map((option) => {
-              const active = cullFilter === option.value;
-              return (
-                <button
-                  aria-label={`Show ${option.label}`}
-                  aria-pressed={active}
-                  className={
-                    'focus-ring inline-flex h-6 items-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ' +
-                    (active
-                      ? 'border-accent bg-accent-muted text-primary'
-                      : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
-                  }
-                  data-doc-cull-filter-value={option.value.toString()}
-                  key={option.key}
-                  onClick={() => setCullFilter(option.value)}
-                  type="button"
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="ml-auto flex items-center gap-1.5" data-doc-sort="true">
+        <div>
+          <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
+            dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
+            total={project.documents.length} titleInputRef={photoQuery.titleInputRef} onChange={photoQuery.change}
+            onClear={photoQuery.clear} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion} />
+          <div className="mt-2 flex items-center justify-end gap-1.5" data-doc-sort="true">
             <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
             <Select
               className="h-6 [@media(pointer:coarse)]:min-h-11"
@@ -1663,18 +1628,18 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </div>
       ) : null}
 
-      {/* Batch bar — only while a cull filter narrows the grid. */}
+      {/* The batch bar exports the projection; reject removal always names its whole-project scope. */}
       {filterActive ? (
         <div
           className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
           data-doc-batch-bar="true"
         >
           <span className="numeric text-[11px] text-muted" data-doc-batch-count="true">
-            {`${countNoun(visibleDocuments.length, 'document')} shown`}
+            {projectPhotoShownCount(visibleDocuments.length, project.documents.length)}
           </span>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <button
-              aria-label={batchExportLabel(cullFilter)}
+              aria-label={photoQueryBatchExportLabel(photoQuery.query)}
               className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
               data-doc-batch-export="true"
               disabled={working || visibleDocuments.length === 0}
@@ -1682,11 +1647,11 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
               type="button"
             >
               <Download aria-hidden="true" className="h-3 w-3" />
-              {batchExportLabel(cullFilter)}
+              {photoQueryBatchExportLabel(photoQuery.query)}
             </button>
-            {cullFilter === 'rejects' ? (
+            {photoQuery.query.flag === 'reject' ? (
               <button
-                aria-label="Remove rejects"
+                aria-label={PROJECT_PHOTO_QUERY_COPY.removeRejectsScope}
                 className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
                 data-doc-batch-remove-rejects="true"
                 disabled={working || rejectDocuments.length === 0}
@@ -1694,10 +1659,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                 type="button"
               >
                 <Trash2 aria-hidden="true" className="h-3 w-3" />
-                Remove rejects
+                {PROJECT_PHOTO_QUERY_COPY.removeRejects}
               </button>
             ) : null}
           </div>
+          {photoQuery.query.flag === 'reject' ? <p className="w-full text-[11px] text-secondary">
+            {PROJECT_PHOTO_QUERY_COPY.removeRejectsHelp}
+          </p> : null}
         </div>
       ) : null}
 
@@ -1705,7 +1673,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onToggle={selection.toggleMode} onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
-        onReveal={() => setCullFilter('all')}
+        onReveal={photoQuery.clear}
         onCull={() => {
           if (documentWorkRef.current) return;
           const refs = captureSelectedDocuments();
@@ -1737,9 +1705,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           <p className="mt-1 text-[11px]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
         </div>
       ) : visibleDocuments.length === 0 ? (
-        <p className="mt-2 text-[12px] text-muted" data-doc-filter-empty="true">
-          {cullFilterEmptyMessage(cullFilter)}
-        </p>
+        <div className="mt-2 rounded border border-dashed border-border bg-input px-3 py-4 text-[12px] text-secondary" data-doc-filter-empty="true">
+          <p>{PROJECT_PHOTO_QUERY_COPY.empty}</p>
+          <button className="focus-ring mt-2 inline-flex h-8 items-center rounded border border-border bg-panel-raised px-2.5 text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); }} type="button">
+            {PROJECT_PHOTO_QUERY_COPY.clear}
+          </button>
+        </div>
       ) : (
         <div
           className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 max-sm:grid-cols-1"
@@ -2346,20 +2318,12 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
       <ConfirmDialog
-        body={
-          'Remove ' +
-          (rejectDocuments.length === 1
-            ? 'the 1 rejected document'
-            : rejectDocuments.length.toString() + ' rejected documents') +
-          ' from ' +
-          project.name +
-          '? Snapshot documents have their stored pixels deleted; linked files stay on your device.'
-        }
-        confirmLabel="Remove Rejects"
+        body={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        confirmLabel={PROJECT_PHOTO_QUERY_COPY.removeRejects}
         onConfirm={confirmRemoveRejects}
         onOpenChange={setRemoveRejectsOpen}
         open={removeRejectsOpen}
-        title="Remove Rejects"
+        title={PROJECT_PHOTO_QUERY_COPY.removeRejects}
       />
 
       {archiveExportResult?.projectId === project.id ? (

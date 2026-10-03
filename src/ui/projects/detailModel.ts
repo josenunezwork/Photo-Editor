@@ -21,6 +21,8 @@ import {
   type DocumentCullFilter,
 } from './browserModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
 
 /**
  * The notes counter appears only once the user is within this many characters of
@@ -268,6 +270,15 @@ export function cullTooltip(cull: DocumentCullFilter, shownCount: number): strin
  */
 export function batchExportLabel(cull: DocumentCullFilter): string {
   return cull === 'picks' ? 'Export picks' : 'Export shown';
+}
+
+/** Query labels describe the exact shown set; the legacy cull helpers retain their caller contract. */
+export function photoQueryCullTooltip(query: ProjectPhotoQuery, shownCount: number): string {
+  return projectPhotoCullTooltip(projectPhotoQueryActive(query), shownCount);
+}
+
+export function photoQueryBatchExportLabel(query: ProjectPhotoQuery): string {
+  return query.flag === 'pick' ? PROJECT_PHOTO_QUERY_COPY.exportPicks : PROJECT_PHOTO_QUERY_COPY.exportShown;
 }
 
 /**

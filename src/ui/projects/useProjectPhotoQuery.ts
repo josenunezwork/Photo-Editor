@@ -1,0 +1,31 @@
+import { useMemo, useRef, useState } from 'react';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { sortDocuments, type DocumentSortOrder } from './browserModel';
+import {
+  EMPTY_PROJECT_PHOTO_QUERY, PROJECT_PHOTO_TITLE_LIMIT, filterProjectPhotos,
+  projectPhotoCameraOptions, projectPhotoDateError, projectPhotoQueryActive,
+  type ProjectPhotoQuery,
+} from './projectPhotoQueryModel';
+
+/** Ephemeral project-scoped discovery; switching projects retires criteria before projecting the new grid. */
+export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder) {
+  const [scope, setScope] = useState({ projectId, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false, resetVersion: 0 });
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+  if (scope.projectId !== projectId) {
+    setScope({ projectId, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, expanded: false, resetVersion: 0 });
+  }
+  const query = scope.projectId === projectId ? scope.query : EMPTY_PROJECT_PHOTO_QUERY;
+  const expanded = scope.projectId === projectId && scope.expanded;
+  const change = (patch: Partial<ProjectPhotoQuery>) => setScope(current => current.projectId !== projectId ? current : {
+    ...current, query: { ...current.query, ...patch,
+      ...(patch.title !== undefined ? { title: patch.title.slice(0, PROJECT_PHOTO_TITLE_LIMIT) } : {}) },
+  });
+  const clear = () => setScope(current => current.projectId !== projectId ? current : {
+    ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
+  });
+  const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
+  const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query), sort), [documents, query, sort]);
+  const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
+  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, titleInputRef, resetVersion: scope.resetVersion,
+    active: projectPhotoQueryActive(query), dateError: projectPhotoDateError(query) };
+}

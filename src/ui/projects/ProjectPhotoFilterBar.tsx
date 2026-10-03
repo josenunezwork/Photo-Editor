@@ -1,0 +1,114 @@
+import { useId, type FormEvent, type RefObject } from 'react';
+import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { Select } from '@/ui/primitives';
+import {
+  PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
+  type ProjectPhotoFlag, type ProjectPhotoQuery, type ProjectPhotoRating,
+} from './projectPhotoQueryModel';
+import {
+  PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
+} from './projectPhotoQueryCopy';
+
+const FLAG_OPTIONS = [
+  { value: 'any', label: COPY.anyFlag }, { value: 'pick', label: COPY.pick },
+  { value: 'reject', label: COPY.reject }, { value: 'unflagged', label: COPY.unflagged },
+];
+const RATING_OPTIONS = [
+  { value: 'any', label: COPY.anyRating }, { value: 'unrated', label: COPY.unrated },
+  ...[1, 2, 3, 4, 5].map(value => ({ value: value.toString(), label: projectPhotoMinimumRating(value) })),
+];
+const CAPTURE_OPTIONS = [
+  { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
+  { value: 'unknown', label: COPY.unknownCapture },
+];
+const FIELD_CLASS = 'focus-ring h-8 min-w-0 w-full rounded border border-control bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+const BUTTON_CLASS = 'focus-ring inline-flex h-8 items-center justify-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11';
+
+interface ProjectPhotoFilterBarProps {
+  query: ProjectPhotoQuery;
+  active: boolean;
+  expanded: boolean;
+  dateError: ProjectPhotoDateError;
+  resetVersion: number;
+  cameraOptions: ProjectPhotoCameraOption[];
+  shown: number;
+  total: number;
+  titleInputRef: RefObject<HTMLInputElement>;
+  onChange: (patch: Partial<ProjectPhotoQuery>) => void;
+  onClear: () => void;
+  onExpandedChange: (expanded: boolean) => void;
+}
+
+export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, shown, total,
+  titleInputRef, onChange, onClear, onExpandedChange }: ProjectPhotoFilterBarProps) {
+  const disclosureId = useId();
+  const dateHelpId = useId();
+  const dateErrorId = useId();
+  const summary = projectPhotoFilterSummary(query);
+  const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
+  const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
+  return (
+    <div className="mt-2 min-w-0 space-y-2" data-project-photo-query="true">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative min-w-[160px] flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
+          <span className="sr-only">{COPY.titleLabel}</span>
+          <input className={FIELD_CLASS + ' pl-8'} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
+            onChange={event => onChange({ title: event.currentTarget.value })}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
+              if (query.title) { event.preventDefault(); event.stopPropagation(); onChange({ title: '' }); }
+            }}
+            placeholder={COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
+        </label>
+        <button aria-controls={disclosureId} aria-expanded={expanded} className={BUTTON_CLASS}
+          data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} type="button">
+          <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
+          {expanded ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}
+        </button>
+        {active ? <button className={BUTTON_CLASS} data-project-photo-clear="true" type="button"
+          onClick={() => { titleInputRef.current?.focus(); onClear(); }}>{COPY.clear}</button> : null}
+      </div>
+      <p aria-atomic="true" aria-live="polite" className="numeric text-[11px] text-secondary" data-project-photo-count="true">
+        {projectPhotoShownCount(shown, total)}
+      </p>
+      {summary ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
+      {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
+        id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates}</p> : null}
+      <div hidden={!expanded} id={disclosureId}>
+        {/* Remount only on explicit clearing so native date segments with an empty value cannot retain a partial entry. */}
+        <div aria-label={COPY.group} className="rounded border border-border bg-input p-2.5" key={resetVersion} role="group">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.flag}</span>
+              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.flag} options={FLAG_OPTIONS}
+                onChange={value => onChange({ flag: value as ProjectPhotoFlag })} value={query.flag} /></div>
+            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.rating}</span>
+              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.rating} options={RATING_OPTIONS}
+                onChange={value => onChange({ rating: (value === 'any' || value === 'unrated' ? value : Number(value)) as ProjectPhotoRating })}
+                value={query.rating.toString()} /></div>
+            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.camera}</span>
+              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.camera}
+                options={[{ value: 'any', label: COPY.anyCamera }, { value: 'unknown', label: COPY.unknownCamera }, ...cameraOptions]}
+                onChange={value => onChange({ camera: value })} value={query.camera} /></div>
+            <div className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.capture}</span>
+              <Select className="w-full [@media(pointer:coarse)]:min-h-11" label={COPY.capture} options={CAPTURE_OPTIONS}
+                onChange={value => onChange({ capture: value as ProjectPhotoQuery['capture'] })} value={query.capture} /></div>
+            <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.from}</span>
+              <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
+                className={FIELD_CLASS} data-project-photo-from="true" max="9999-12-31" min="0001-01-01"
+                onChange={changeFrom} onInput={changeFrom}
+                type="date" value={query.from} /></label>
+            <label className="min-w-0 space-y-1"><span className="text-[11px] text-secondary">{COPY.to}</span>
+              <input aria-describedby={dateError ? `${dateHelpId} ${dateErrorId}` : dateHelpId} aria-invalid={dateError !== null}
+                className={FIELD_CLASS} data-project-photo-to="true" max="9999-12-31" min="0001-01-01"
+                onChange={changeTo} onInput={changeTo}
+                type="date" value={query.to} /></label>
+          </div>
+          <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
+          <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
+        </div>
+      </div>
+    </div>
+  );
+}

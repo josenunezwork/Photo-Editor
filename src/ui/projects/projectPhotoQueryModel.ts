@@ -1,0 +1,115 @@
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { documentCamera, documentCapturedAt, documentFlag, documentRating } from './browserModel';
+
+export const PROJECT_PHOTO_TITLE_LIMIT = 512;
+export type ProjectPhotoFlag = 'any' | 'pick' | 'reject' | 'unflagged';
+export type ProjectPhotoRating = 'any' | 'unrated' | 1 | 2 | 3 | 4 | 5;
+export type ProjectPhotoCapture = 'any' | 'known' | 'unknown';
+
+/** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
+export interface ProjectPhotoQuery {
+  title: string;
+  flag: ProjectPhotoFlag;
+  rating: ProjectPhotoRating;
+  camera: string;
+  capture: ProjectPhotoCapture;
+  from: string;
+  to: string;
+  fromInvalid: boolean;
+  toInvalid: boolean;
+}
+
+export const EMPTY_PROJECT_PHOTO_QUERY: Readonly<ProjectPhotoQuery> = {
+  title: '', flag: 'any', rating: 'any', camera: 'any', capture: 'any',
+  from: '', to: '', fromInvalid: false, toInvalid: false,
+};
+
+export interface ProjectPhotoCameraOption { value: string; label: string }
+export type ProjectPhotoDateError = 'invalid' | 'inverted' | null;
+
+/** Local calendar construction avoids UTC date parsing and the special handling of years 0–99. */
+function localDay(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(0, 0, 0, 0);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+}
+
+function dateBounds(query: ProjectPhotoQuery): { error: ProjectPhotoDateError; from: number | null; until: number | null } {
+  const from = query.from ? localDay(query.from) : null;
+  const to = query.to ? localDay(query.to) : null;
+  if (query.fromInvalid || query.toInvalid || (query.from && !from) || (query.to && !to)) {
+    return { error: 'invalid', from: null, until: null };
+  }
+  if (from && to && from.getTime() > to.getTime()) return { error: 'inverted', from: null, until: null };
+  // Advance the calendar, not 24 hours: local days may cross a daylight-saving change.
+  if (to) to.setDate(to.getDate() + 1);
+  return { error: null, from: from?.getTime() ?? null, until: to?.getTime() ?? null };
+}
+
+export function projectPhotoDateError(query: ProjectPhotoQuery): ProjectPhotoDateError {
+  return dateBounds(query).error;
+}
+
+export function projectPhotoQueryActive(query: ProjectPhotoQuery): boolean {
+  return query.title.trim().length > 0 || query.flag !== 'any' || query.rating !== 'any'
+    || query.camera !== 'any' || query.capture !== 'any' || query.from !== '' || query.to !== ''
+    || query.fromInvalid || query.toInvalid;
+}
+
+function capturedTime(ref: LibraryDocumentRef): number | null {
+  const value = documentCapturedAt(ref);
+  return value !== null && Number.isFinite(new Date(value).getTime()) ? value : null;
+}
+
+function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
+  bounds: ReturnType<typeof dateBounds>): boolean {
+  if (bounds.error !== null) return false;
+  if (title && !ref.title.toLocaleLowerCase().includes(title)) return false;
+  const flag = documentFlag(ref);
+  if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
+  const rating = documentRating(ref);
+  if (query.rating === 'unrated' && rating !== null) return false;
+  if (typeof query.rating === 'number' && (rating === null || rating < query.rating)) return false;
+  if (query.camera !== 'any') {
+    const camera = documentCamera(ref);
+    if (query.camera === 'unknown' ? camera !== null : query.camera !== `camera:${camera ?? ''}`) return false;
+  }
+  if (query.capture === 'any' && bounds.from === null && bounds.until === null) return true;
+  const captured = capturedTime(ref);
+  if (query.capture === 'known' && captured === null) return false;
+  if (query.capture === 'unknown' && captured !== null) return false;
+  if (bounds.from !== null || bounds.until !== null) {
+    if (captured === null || (bounds.from !== null && captured < bounds.from)
+      || (bounds.until !== null && captured >= bounds.until)) return false;
+  }
+  return true;
+}
+
+/** Presentation-only reference projection; malformed dates refuse the entire scope. */
+export function filterProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery): LibraryDocumentRef[] {
+  const bounds = dateBounds(query);
+  const title = query.title.trim().toLocaleLowerCase();
+  return refs.filter(ref => matchesPhoto(ref, query, title, bounds));
+}
+
+export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string): boolean {
+  const ref = refs.find(entry => entry.id === refId);
+  return ref !== undefined && !matchesPhoto(ref, query, query.title.trim().toLocaleLowerCase(), dateBounds(query));
+}
+
+/** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */
+export function projectPhotoCameraOptions(refs: readonly LibraryDocumentRef[], selected: string): ProjectPhotoCameraOption[] {
+  const cameras = new Set<string>();
+  for (const ref of refs) {
+    const camera = documentCamera(ref);
+    if (camera !== null) cameras.add(camera);
+  }
+  if (selected.startsWith('camera:')) cameras.add(selected.slice(7));
+  return [...cameras].sort((a, b) => a.localeCompare(b)).map(label => ({ value: `camera:${label}`, label }));
+}
