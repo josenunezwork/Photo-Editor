@@ -86,6 +86,47 @@ arguments, native zero-work refusal, existing Stop/format/uncertainty assertions
 timing, failure/reentry, cleanup and emitted costs remain unrun. Root updates saving-and-export,
 architecture, Unreleased and a historical UX250 cross-reference without rewriting its receipt.
 
+### D — Duplicate Project Review and Result
+
+Evidence: ProjectCard.handleDuplicate starts native duplication directly, has no synchronous pending
+latch, silently accepts null, and identifies a created project only by a transient toast/nonunique
+copy name. Native duplicateProjectWithTileIntegrity already atomically reads source and inserts a
+fresh project with shared source references and omitted sync metadata; preserve it unchanged.
+
+Writer: agent-reference-lifecycle, codex/ux254-library. Own hub/ProjectsSection.tsx,
+projects/ProjectCard.tsx, projectCardCopy.ts, new useProjectDuplicateWorkflow.ts and
+ProjectDuplicateDialog.tsx. No store/DB/ingest/Cloud/codec/selection/version/shared Dialog changes.
+
+The card's existing Duplicate Project action opens a parent-owned review. Show captured source
+title and factual semantics: local-only copy, metadata/references copied, stored snapshot pixels
+and linked files shared; native uses available project data when it runs. No immutable-content,
+unique-name or independent-byte-backup promise. Cancel initially focused; Create Copy primary.
+Capture stable overflow opener before menu unmount, with existing restoration yielding to new focus.
+
+One exact foreground visit/request reserves before await; call duplicateProject once per visit.
+Returned record supplies retained actual created ID/name/count only, then release full project.
+Null means source unavailable and no copy from this request. Rejection is unconfirmed and may
+follow creation; detail at most1,024 characters. Pending disables Close/confirmation and promises
+no cancellation. Created offers Open Copy/Close; uncertainty offers View Projects/Close, no same-
+visit retry. A later explicit new visit is a new request.
+
+Open Copy verifies matching foreground and exact returned ID in current cache, then retires and
+selects existing Hub detail by ID. No name lookup, pixel open, permission request, filter/chosen-ID
+clear, or Cloud enablement. Missing cached copy retains historical result with explanation. A
+navigation publication throw cannot revive retired feedback or duplicate again. Own lifecycle in
+ProjectsSection so card filtering/sorting/removal preserves pending/result. One scoped Library
+navigation observer retires leaving grid, selecting project or entering Cull/automation, sticky
+across away/back; admitted native work may still finish. No late reopen/toast/navigation.
+
+No Detail document-work reservation is needed for this atomic metadata/reference operation; retain
+ingest ownership/Stop and do not imply inclusion of unfinished imports. Costs: small state/owner/
+lifetime refs, one cleanup/navigation lifecycle and subscription, Cancel/opener refs; no full-project
+clone, pixels/File/handle retention, timer, persistence or schema. Record actual captures. Existing
+ProjectCard/ProjectsSection direct mounts and old toast/browser-menu expectations need deferred
+migration; keep progress/Stop/color/selector, native shared-tile deletion and local-only assertions.
+Root updates project-hub and Unreleased. Native focus/speech/departure/publication/fit/typing and
+emitted qualification remain unrun.
+
 ### G — Reliable Jobs Control Outcomes
 
 Evidence: JobRow owns Pause/Start Now/Pin pending and feedback, but native queued Pause publishes a
