@@ -409,3 +409,34 @@ resource acquisition. Paths/maps/sets remain until dialog unmount. Added opener 
 debt includes filtered refusal count 2→3 and unscoped status/absence assertions near LayersPanel
 reader886/893: scope to the existing filtered-view notice while preserving its content/disappearance.
 Native group/clipping/Undo and all ownership/publication/notification acceptance remain unrun.
+
+F native focused correction review is SOURCE CLEAR. Imported 72f4ad2b as c291a3af8, +367/-0.
+The filter-notice status migration above remains required despite UX review's narrower statement
+that its own focused correction adds no further readers. Native and UX actual-source review are
+both complete; all execution remains deferred.
+
+### D — prepared layered exports, returned source candidate
+
+Nine products returned. Independent UX review closed focus continuity with stable mounted action
+seats, aria-disabled plus guarded click/form activation, and readOnly filename while frozen. No
+asynchronous autofocus. Native review corrected full-session over-fencing: scheduled thumbnails or
+viewport/picker updates cannot invalidate an unchanged source document. Preparation now captures
+exact document object and scalar replacement epoch plus existing tab/compositor/context guards;
+Save/restoration comparisons remain. Origin-classified preflight refusal preserves silent direct
+no-document and informational renderer refusal; codec/cleanup failure remains error. Typed reasons
+still reach review. Final native focused closure/import follow.
+
+Native preparation 18 outer runtime bindings, nested source assertion 14, delivery 8 and wrappers 1
+each; Menu opener3/closer1; UI preparation approximately11 including nested work. One native attempt
+ref; Menu two states/two callbacks; hook two states/two refs/one layout lifecycle/one retirement
+callback and one AbortController per attempt; dialog context consumer/input ref/ID. Focus correction
+adds two booleans and two guarded handlers capturing two bindings each, no hook growth. ADR0068
+records actual Menu/native costs. No timer/polling/global listener/upload/storage/permission change.
+
+One native-private Blob plus O(warnings) frozen metadata waits for review. 512 MiB is a held-artifact
+cap after encoding, not a peak codec working-memory cap. Existing PSD limits remain. Source/session/
+readback scope ends before review wait. An arbitrary external review callback must settle its promise;
+signal abortion alone cannot settle it. The shipped hook aborts and resolves discard together.
+Deferred typed result mocks, native source/lazy/UX232 readers, menu-tree and three catalog input flags,
+and explicit PSD prepare/review/download browser route retain their byte oracle. Native cleanup/
+thumbnail publication/source drift/focus/speech/layout/cold-load and emitted acceptance remain unrun.

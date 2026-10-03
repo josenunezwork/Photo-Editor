@@ -583,8 +583,8 @@ to project revision.
 > open a separate lazy review host, outside the idle-prefetched dialog group. Two states and two
 > callbacks retain request/mount identity; opener manually reads three outer bindings and closer
 > one. The native useDocumentIO preparation boundary stays beside document/session/tab/compositor
-> admission and cleanup: eighteen outer runtime bindings, with sixteen in its nested source guard,
-> are explicitly priced rather than described as a small interface. Delivery/review reads seven;
+> admission and cleanup: eighteen outer runtime bindings, with fourteen in its nested source guard,
+> are explicitly priced rather than described as a small interface. Delivery/review reads eight;
 > three format wrappers read one each. The review helper owns two states/two refs/one lifecycle
 > effect/one stable retirement callback and one AbortController per attempt. Its preparation closure
 > reads approximately eleven outer bindings including nested work. One private immutable Blob is
