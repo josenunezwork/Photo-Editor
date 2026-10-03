@@ -8,7 +8,7 @@ import { clsx } from 'clsx';
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
-import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat } from '@/lib/export/encode';
+import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat } from '@/lib/export/encode';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
   exportMetadataHasValues,
@@ -54,6 +54,8 @@ import {
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportPresetSaved, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
 import { useExportSourceReview, type ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
+import { ExportEncodingComparisonOwner, type ExportComparisonOwner, type SettledExportEncoding } from './exportEncodingComparisonOwner';
+import { EXPORT_ENCODING_COMPARISON_OWNER_COPY as EXPORT_COMPARISON_COPY } from './exportEncodingComparisonOwnerCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -151,6 +153,8 @@ interface ExportDialogProps {
 }
 
 interface ExportPreviewState {
+  publication: SettledExportEncoding | null;
+  comparisonNotice: { readonly encodingKey: string; readonly text: string } | null;
   byteSize: number | null;
   dataUrl: string | null;
   documentId: string | null;
@@ -177,6 +181,8 @@ const EXPORT_PRESET_MODIFIED = '__modified__';
 const DEEP_SIZE_TARGETS: ExportSizeTarget[] = [{ scale: 1, suffix: '' }];
 const EMPTY_EXPORT_METADATA: ExportMetadata = Object.freeze({});
 const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
+  publication: null,
+  comparisonNotice: null,
   byteSize: null,
   dataUrl: null,
   documentId: null,
@@ -248,7 +254,10 @@ export function ExportDialog({
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
+  const comparisonOwnerRef = useRef<ExportComparisonOwner>(null);
+  const comparisonCommitRef = useRef<{ encodingKey: string; visit: ExportDialogVisit } | null>(null);
   const retirePreview = useCallback(() => {
+    comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
     snapshotCacheRef.current = null;
     const url = previewObjectUrlRef.current;
@@ -288,6 +297,32 @@ export function ExportDialog({
     Boolean(exportMetadata[field]?.trim())
   )).length;
   const metadataForFormat = metadataSupported && hasMetadata ? exportMetadata : undefined;
+  const comparisonBinding = JSON.stringify([
+    review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, backgroundForFormat,
+    exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
+  ]);
+  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor]);
+  useLayoutEffect(() => {
+    const commit = open && visit.active ? { encodingKey: comparisonEncodingKey, visit } : null;
+    comparisonCommitRef.current = commit;
+    return () => {
+      if (comparisonCommitRef.current === commit) comparisonCommitRef.current = null;
+    };
+  }, [comparisonEncodingKey, open, visit]);
+  const comparisonIsCurrent = (publication: SettledExportEncoding): boolean => (
+    open && visit.active && mountedRef.current && sourceIsCurrent(review)
+    && publication === preview.publication && publication.requestId === previewRequestRef.current
+    && comparisonCommitRef.current?.encodingKey === publication.encodingKey && comparisonCommitRef.current.visit === visit
+    && publication.encodingKey === comparisonEncodingKey && !avifExportBlocked && !deepColor
+  );
+  const restoreComparisonSettings = (publication: SettledExportEncoding): boolean => {
+    if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || exporting
+      || !sourceIsCurrent(review) || publication.binding !== comparisonBinding) return false;
+    onFormatChange(publication.format);
+    if (!visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)) return false;
+    onQualityChange(publication.quality);
+    return true;
+  };
   const metadataFormatLabel = exportFormat === 'jpeg' ? 'JPEG' : exportFormat === 'webp' ? 'WebP' : exportFormat.toUpperCase();
   const metadataSupportSummary = metadataFieldCount > 0
     ? metadataFieldCount.toString()
@@ -530,6 +565,7 @@ export function ExportDialog({
 
     const requestId = previewRequestRef.current + 1;
     previewRequestRef.current = requestId;
+    const comparisonCommit = comparisonCommitRef.current;
     replacePreviewObjectUrl(null);
     if (avifExportBlocked) {
       setPreview(INITIAL_EXPORT_PREVIEW_STATE);
@@ -544,6 +580,8 @@ export function ExportDialog({
 
     setPreview((current) => ({
       ...current,
+      publication: null,
+      comparisonNotice: null,
       byteSize: null,
       dataUrl: null,
       error: null,
@@ -649,7 +687,9 @@ export function ExportDialog({
                 : !isBrowserDisplayableExportFormat(exportFormat)
                   ? 'unsupported'
                   : 'error';
-            setPreview({
+            const settledPreview: ExportPreviewState = {
+              publication: null,
+              comparisonNotice: encodedPreview ? { encodingKey: comparisonEncodingKey, text: EXPORT_COMPARISON_COPY.validating } : null,
               byteSize,
               dataUrl: encodedPreview ? replacePreviewObjectUrl(encodedPreviewBlob) : snapshot.dataUrl,
               documentId,
@@ -665,7 +705,39 @@ export function ExportDialog({
               sourceWidth: snapshot.sourceWidth,
               status: 'ready',
               width: snapshot.width,
-            });
+            };
+            setPreview(settledPreview);
+
+            if (encodedPreview && encodedPreviewBlob) {
+              const candidate: SettledExportEncoding = Object.freeze({
+                blob: encodedPreviewBlob,
+                binding: comparisonBinding,
+                encodingKey: comparisonEncodingKey,
+                requestId,
+                format: exportFormat,
+                quality: exportQuality,
+                width: encodedPreviewBlob === snapshot.blob ? snapshot.width : Math.max(1, Math.round(snapshot.width * activeTarget.scale)),
+                height: encodedPreviewBlob === snapshot.blob ? snapshot.height : Math.max(1, Math.round(snapshot.height * activeTarget.scale)),
+                metadataFields: metadataForFormat ? metadataFieldCount : 0,
+              });
+              const validationIsCurrent = () => !canceled && requestId === previewRequestRef.current
+                && mountedRef.current && sourceIsCurrent(review) && comparisonCommit !== null
+                && comparisonCommit.encodingKey === comparisonEncodingKey
+                && comparisonCommitRef.current === comparisonCommit;
+              if (!validationIsCurrent()) return;
+              let matches = false;
+              let comparisonNotice: string | null = null;
+              try {
+                matches = await blobMatchesExportFormat(candidate.blob, candidate.format);
+                if (!matches) comparisonNotice = EXPORT_COMPARISON_COPY.mismatch;
+              } catch {
+                comparisonNotice = EXPORT_COMPARISON_COPY.validationFailed;
+              }
+              if (!validationIsCurrent()) return;
+              setPreview((current) => current === settledPreview && validationIsCurrent()
+                ? { ...current, publication: matches ? candidate : null,
+                  comparisonNotice: comparisonNotice ? { encodingKey: comparisonEncodingKey, text: comparisonNotice } : null } : current);
+            }
           }
         } catch (error) {
           if (!canceled && requestId === previewRequestRef.current && sourceIsCurrent(review)) {
@@ -689,6 +761,8 @@ export function ExportDialog({
     activeTarget.scale,
     avifExportBlocked,
     backgroundForFormat,
+    comparisonBinding,
+    comparisonEncodingKey,
     deepMeasurementNote,
     documentDpi,
     documentHeight,
@@ -701,6 +775,7 @@ export function ExportDialog({
     exportQuality,
     exportScope,
     metadataForFormat,
+    metadataFieldCount,
     open,
     previewRetryGeneration,
     review,
@@ -739,6 +814,7 @@ export function ExportDialog({
 
   const retryPreview = () => {
     if (!sourceIsCurrent(review)) return;
+    comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
     snapshotCacheRef.current = null;
     setPreviewRetryGeneration((current) => current + 1);
@@ -1123,6 +1199,13 @@ export function ExportDialog({
                   </span>
                 </header>
 
+                <ExportEncodingComparisonOwner
+                  backdropStyle={backdropStyle} binding={comparisonBinding} exporting={exporting}
+                  isCurrent={comparisonIsCurrent} key={`${open && visit.active}`}
+                  ownerRef={comparisonOwnerRef} publication={displayedPreview.publication}
+                  publicationNotice={displayedPreview.comparisonNotice?.encodingKey === comparisonEncodingKey ? displayedPreview.comparisonNotice.text : null}
+                  restoreSettings={restoreComparisonSettings} visit={visit}
+                >
                 <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
                   {displayedPreview.dataUrl ? (
                     <img
@@ -1148,6 +1231,7 @@ export function ExportDialog({
                     </div>
                   ) : null}
                 </div>
+                </ExportEncodingComparisonOwner>
 
                 <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
                   <div className="text-[10px] text-secondary" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
