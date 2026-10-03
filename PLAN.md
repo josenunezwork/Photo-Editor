@@ -7878,9 +7878,13 @@ qualification, test material and publication remain owner-deferred; qualified ma
 🔵 [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab`, preserving UX255–257.
 Eight normal/default Sol/Astra discovery lanes produced seven isolated implementation packages;
 Library selection inspection and export share one writer because their coordinator overlaps.
-Tab recovery, owned effect drag, Library selection/export, ordinary History outcomes, foreground
-checkpoint recovery and Ask demonstration recheck are integrated locally through `22a89553c` after
-independent source review and bounded corrective readback. Named layer duplication has also returned its corrected frozen package. Its six correction
-readbacks join one combined source review before the local round receipt is finalized.
+All eight workflows are committed locally: tab recovery, exact named duplication, owned effect drag,
+selected Library inspection and stoppable export, ordinary History outcomes, foreground checkpoint
+recovery and Ask demonstration recheck. Package reviews produced bounded corrections for stale
+ownership, Stop/departure, focus, activation semantics, warning identity and factual copy.
+All writers returned ownership. Independent Astra/Sol combined source review of frozen `9698dc99a`
+reported no remaining findings in its correctness and UX/documentation scopes, including readback
+of all six duplication corrections. The spec records exact local commits, costs and reader debts.
 All tests, checks, builds, browsers, test material, formal measurements and publication remain
-owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified.
+owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified. Preserve
+UX255–UX258 for one authorized combined closeout. The normal/default Sol/Astra loop remains active.

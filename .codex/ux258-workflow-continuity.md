@@ -18,6 +18,14 @@ browsers, smoke runs, installs, gates, new or edited test material. Ordinary Git
 source searches/reads and independent source review are allowed. Commit with hooks disabled for
 that invocation; keep all work local and main unchanged. Source review is not runtime evidence.
 
+## Current disposition
+
+All seven isolated packages (eight workflows) are implemented and committed locally. Independent
+package review, corrective readback and the shared frozen-source reviews are complete. Astra and
+Sol reported no source blockers on `9698dc99a755aa5ee3d3216f8c088749926b998d`. The final receipt below
+supersedes chronological pending-review notes. All executable qualification remains owner-deferred;
+main is unchanged and no publication or runtime qualification is claimed.
+
 ## Discovery ownership
 
 Eight independent read-only lanes seek concrete complete workflows beyond UX255–UX257:
@@ -539,3 +547,52 @@ Close/finishClose manually read3/2 hook locals; exact native/store helpers remai
 reads. No capture/resource/network/global-listener/persistence increase. Correction readback is
 included in the final shared frozen-source review, alongside cross-package and documentation seams.
 This avoids rerunning unchanged package audits and does not substitute for deferred execution.
+
+## Final shared-source receipt (2026-10-03)
+
+Frozen combined product/source tree: `9698dc99a755aa5ee3d3216f8c088749926b998d`, compared with
+`6230c16abe7e2c7c265dd3ee4f4defbd5ffbb58f`. Independent default-service Astra and Sol leaves returned
+ownership with no remaining findings in their respective correctness and UX/documentation scopes.
+The combined review included all six B corrections and actual Radix close behavior from installed
+source; unchanged package audits were not repeated. The source freeze was clean. Final changes after
+that freeze are this receipt and PLAN status only.
+
+| Package | Isolated product commit | Integrated product commit |
+| --- | --- | --- |
+| A — tab recovery | `aa0e8de36` | `a12bf0a0e` |
+| B — named layer duplication | `4b303b9f4` | `9698dc99a` |
+| C — owned effect drag | `565578ca5` | `22a89553c` |
+| D/E — selected-set review and human export | `2ac57cb88` | `607a21bfe` |
+| F — ordinary History returns | `4ed30cda4` | `8c1dff1e0` |
+| G — checkpoint recovery | `0bc87d222` | `86e519b74` |
+| H — demonstration recheck | `87fdf29f8` | `7fe644169` |
+
+All original writers and corrective writers returned frozen ownership; all seven implementation
+checkouts are clean. The reserved export checkout is clean and unused because D/E deliberately had
+one owner. Root performed serial integration with hooks disabled. Primary main and local origin/main
+remain `94eb32eaf2e58707d911c5d3901d878ed872cf7e`; no network fetch, push or deployment occurred.
+Local tracking-ref equality is not a fresh remote publication check.
+
+Reports remain in `/private/tmp/photo-editor-ux258/` as discovery, implementation, review, correction,
+readback and combined-review records. Those temporary logs are supporting evidence; this committed
+receipt retains the decisions, costs, limitations and source-reader obligations needed for closeout.
+
+### Required later acceptance
+
+No tests, quick checks, type/lint/docs/whitespace checks, scanners, builds, browsers, smoke runs,
+installs, test-material edits or landing gates ran. No emitted size, closure inventory, native pixel/
+resource result, storage durability, browser interaction or accessibility result is claimed. The
+approved caps are unchanged. All UX255–UX257 obligations remain in the combined closeout scope.
+
+Concrete reader reconciliation includes DocumentTabStrip's optional-observer argument expectations;
+CreativePartnerWorkspaceHost's demonstration stub (`working`, `recovery`, `recheck`, `usePreviousNote`);
+controller late-settlement state expectations; visible History fixtures and repeat announcements;
+MenuBar mocks/pins, named-duplicate scope/copy/`finishClose`/warning identity; and the session canary's
+retained duplication outcome and Done action. Existing legacy export summaries, exact native resources,
+command classifications, provider/consent/Stop boundaries and fixed budget assertions must be preserved.
+
+When the owner authorizes testing, freeze UX255 onward together, reconcile readers without weakening
+their invariants, run the repository-required shared gate and applicable native/browser, artifact/
+offline/privacy, persistence/export, resource and accessibility acceptance, and fix observed failures.
+Keep those evidence classes separate. Publication remains a later authorized closeout action, never
+an implication of this source review. The normal/default Sol/Astra improvement heartbeat remains active.
