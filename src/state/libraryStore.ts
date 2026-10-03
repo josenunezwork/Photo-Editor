@@ -416,7 +416,7 @@ interface LibraryState {
    * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
    * `snapshot` source and `versionId` names one of its versions.
    */
-  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<void>;
+  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<ProjectMutationResult>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -850,6 +850,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const archivedHeadId = createId('library-doc-version');
     const result = await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
   },
 
   putRecentAsset: async (id, asset) => {

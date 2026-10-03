@@ -23,6 +23,7 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersion: (description: string): string => `Restore ${description}`,
   restoreVersionBody: (description: string, currentTitle: string): string =>
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
+  restoreVersionNotRestored: 'The selected version was not restored. Cancel to review the project, then reopen Versions if it is still available.',
 } as const;
 
 export function versionHistoryLabel(title: string): string {

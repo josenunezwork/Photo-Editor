@@ -831,13 +831,14 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   };
 
-  // ConfirmDialog retains the selected version and reports a rejected write
-  // inline; it closes through onOpenChange only after persistence resolves.
+  // ConfirmDialog retains the selected version and reports restore failures inline.
+  // Only a changed durable result fulfills its confirmation.
   const confirmRestoreVersion = async () => {
     const target = restoreTarget;
     const projectId = project.id;
     if (!target) return;
-    await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+    const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+    if (result.status !== 'changed') throw new Error(PROJECT_DETAIL_COPY.restoreVersionNotRestored);
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
