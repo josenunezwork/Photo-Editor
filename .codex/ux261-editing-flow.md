@@ -433,6 +433,140 @@ allocate beyond writer bounds; pending reads settle after retirement. Emitted co
 Loader failure/compatibility, recovery fixtures, adaptive action/source shape and existing dismissal
 copy readers need later reconciliation; all native focus/IME/speech/storage/race checks remain unrun.
 
+### A — Guide workspace implementation
+
+Nine assigned production files. Parent adds a six-capture read-only admission predicate and one
+mount binding, no state/ref/lifecycle. Resident launcher1state/4refs/2layouts; optional aggregate
+controller/body1state/3refs/1layout/2IDs. Open/dispatch/Locate/autofocus manually read8/6/7/2 local
+bindings. One editor subscription, one canvas/ancestor MutationObserver and four temporary
+focusin/blur/visibility/pagehide listeners; at most one cancellable focus frame. Four weak native/
+DOM witnesses plus one weak selected guide,50 scalar rows and <=64-character draft; O(N) identity
+validation and synchronous native push planning. Moves below1e-6px remain native no-ops. No pixel/
+URL/resource additions; History thumbnails and rendering remain real. Current source readers for
+view-bar mount spelling and required props need later reconciliation. Independent review pending.
+
+### B — Clipping relationships implementation
+
+Six assigned production files; Layers parent25 added lines, no new state/ref/effect. Resident
+hook1state/3refs/1layout; optional body0state/1ref/1ID. Visit owns one editor subscription, one
+MutationObserver and six departure listeners. After disposal, focus return may briefly own another
+editor subscription, three listeners and one cancellable frame. Start/import-success/publication/
+presentation/focus manually read10/6/8/9/8 bindings excluding platform globals/locals. At most64
+scalar before/after rows; O(undo+redo) weak command references and temporary ancestor list. Native
+projection can transiently allocate multiple full-stack wrappers;64 does not bound normalization,
+parent walks or repeated base resolution. Projected Documents/pixels are not retained between gestures.
+
+Native updateLayer also normalizes nonclipping metadata; unrelated or outside-set normalization
+refuses. Locked ancestors and IDs>256 characters refuse. Names96/path320/document-name160 bounds
+disclose shortening. Unavailable proposals preserve an admissible original chooser and state that
+no complete proposal exists. Existing native setters/History remain unchanged. Independent review
+pending; all native clipping/resource/Undo, source-reader, accessibility and emitted checks deferred.
+
+### C — Blend If implementation
+
+Nine assigned files; protected forwarding and captures priced in ADR0068 before integration.
+Resident1state/4refs/2layouts plus Widget presentation ref; optional2states/2refs and no per-field
+lifecycle. One scoped editor subscription, ancestor/canvas MutationObserver, four departure
+listeners and temporary Apply observer. Open/dispatch/publication/draft-replacement manual counts
+11/8/9/10 include helper/global references, unlike some other package count conventions. Five weak
+native and up to three weak DOM witnesses, one copied original, eight <=4-character drafts/channel.
+Overlong IME input is left in native text while the bounded model uses an invalid sentinel. Require
+valid edit target and settled state rather than native repair/settlement. O(layers)/O(History)/
+ancestor inspection, import lifetime and native Undo/rendering remain real. No new pixels, timers,
+workers, URLs or persistence. Independent review pending; readers and acceptance remain deferred.
+
+### D — Selected snapshot opening implementation
+
+Seven assigned production files. Resident1state/3refs/1layout; parent/body add no hooks. Four scoped
+subscriptions (Library, Editor, tabs, Creative Studio) and two page listeners differ from estimates.
+Parent launcher/native/linkage adapters manually read8/1/1 local bindings; owner begin/start8/5,
+publication Editor/tabs callbacks8each. Up to24 captured targets plus immutable outcome wrappers
+and weak tab descriptors coexist; this is not a total24-object limit. Baseline weak document/History/
+tabs and active source/output/History/up to24 weak tab documents. Shared Dialog retains its existing
+two refs/layout/effect/pending-opener timer/focus frame. No new pixels, Blobs, handles or persistence
+state. Reservation/subscriptions persist after departure only until admitted native work settles.
+
+Native pending-tab → document/epoch → captured-tab correspondence includes empty-tab reuse, and
+linkage uses the witnessed ID. Native IO/tabs/rollback/ordinary Open are unchanged. Sequential
+hydration still has native allocation peaks; retained tab resources release through normal close.
+Optional dialog/coordinator need explicit first-use routing. Independent review pending; linkage,
+capacity/Stop/departure/focus/resource and reader/emitted acceptance remain deferred.
+
+### E — Export width-set implementation
+
+Seven assigned production files. Parent adapter0state/1ref/1layout; owner1state/1ref/2layouts;
+optional3states/3refs/1layout, total4states/5refs/4layouts versus estimated4/6/2. Parent context/live/
+commit/apply/updater/queue render manually read16/11/2/2/5/12 local bindings; owner launch/success/
+failure/return4/4/3/3; optional review/apply/outcome7/6/6. No added subscription, observer, global
+listener, timer, worker, pixel, Blob, URL, handle or persistence. Up to8 previous+8 proposed scalar
+rows/fullnames<=320chars; validation temporarily overlaps another bounded plan. Existing queue/source
+references and weak source expectation remain; pending import retains bounded context until settlement.
+
+Native name helpers sanitize rather than expose an invalid-name predicate, so the new review
+refuses blank authored names or names altered by cleanup; ordinary export is unchanged. Filename
+cleanup scans existing full text before presentation bound. One guarded seed replacement keeps
+monotonic IDs and requires committed correspondence. Applying may trigger existing preview encoding;
+the package adds no direct encode/download. Independent review pending; existing readers, source/
+scope/queue races, text behavior and emitted/offline acceptance remain deferred.
+
+### G — Batch history implementation
+
+Seven assigned production files. Resident hook2states/2refs/1layout; optional snapshot1state/2refs/
+1layout, presentation1state/0refs; parent adds1layout. Parent launch/open/validate/read/snapshot
+manually read7/7/6/2/6 local bindings. One request, two weak DOM witnesses, optional lifetime token
+and serialized native read slot. No new subscription/listener/timer/polling/pixel/GPU/URL/storage.
+At most100 attempts,1000events and now1000phases,50 rendered rows total and512 characters/field.
+Phase omission is explicit because native decoding has no count bound. Native read allocation
+precedes projection and is nonabortable; normal events permit about15.6MiB serialized and imported
+storage can exceed that. Compact old/new projections can overlap. Plans/attachments/History graphs
+are not retained. Missing/unreadable/changed-kind/failure remain separate; refresh preserves failed
+portions and capture time. Independent review pending; all reader/native/runtime acceptance deferred.
+
+### H — Reviewed Areas implementation
+
+Twelve assigned production files. Authoritative graph getter freezes detached metadata; native
+inspection binds the accepted map entry and current source/anchor, permitting fresh reuse after
+Keep. Protection-only bindings remain inspectable but cannot be correction targets under unchanged
+capability/graph rules. Explicit Use consumes the inspection, synchronously releases preview and
+requires one accepted view revision, exact unchanged context/source/inventory/native ownership and
+foreground correspondence. Active-target use dispatches nothing; composer text/DOM are preserved.
+
+Workspace host1ref, launcher2states/4refs/2layouts/1ID, optional body1aggregate-selection-state/
+1canvas-ref/1cleanup-layout. Canvas host adds preview-release slot and in-flight work counter; native
+helper one inspection slot/work counter and per-inspection capture/binding/copy-once state. Getter/
+native-capture/eligibility/workspace-refresh/foreground/observer/open/Use/settlement/inspection
+manually read1/7/12/4/4/6/8/10/8/6 bindings. No new subscription/global listener/observer/timer/worker/
+URL/storage. Pending imports retain two weak witnesses rather than a session or native inspection.
+
+Ten async and six synchronous existing entry points get cleanup forwarding; async exclusion lasts
+through settlement, including source admission and retained-direction capture while an older adapter
+exists. Existing algorithms and authority remain unchanged. Three metadata bindings/one inspection/
+one bounded canvas remain; transient alpha/ImageData release after paint. The accepted source-derived
+allocation calculation is not runtime peak evidence. Root pins the focused native inspection helper
+to agent-run and the optional renderer to agent-reviewed-areas within the existing agent-lazy root.
+Native/resource and UX source reviewers are independent and pending. Interface fixtures/mocks,
+coordinator/adapter/Keep/Stop/reentry, composer/focus/IME and all emitted/resource acceptance remain
+deferred. No protection capability, binding allowance or byte limit is widened.
+
+## Package review and local integration
+
+All implementation and review routes use explicit normal/default processing; writers and reviewers
+return ownership before root stages exact owned files with hooks disabled for the testing deferral.
+Current receipts:
+
+| Package | Independent review | Isolated commit | Local integration |
+| --- | --- | --- | --- |
+| F recovery | Astra, no source blockers | 9e2e6503b | 7fa7a215a |
+| D snapshots | Astra, no source blockers | b036dcda7 | d78fdeeb5 |
+| E export widths | Sol, no source blockers | 3b89b59d3 | c86d4d850 |
+| B clipping | Astra, no source blockers | 2720ec5cf | ce1ce431b |
+| C Blend If | Sol, no source blockers | 0289ee64b | 21028c329 |
+
+A review identified pending-load Cancel omitted from focus ownership. G review identified conflicting
+desktop inset geometry and late modal presentation after another focus claimant. Sole isolated
+writers own these bounded corrections; independent readback is required before integration. H has
+separate native/resource and UX reviews. No runtime qualification follows from these source receipts.
+
 ### Routing
 
 Independent Sol review found no blockers in the four-file registration diff: six non-Agent roots

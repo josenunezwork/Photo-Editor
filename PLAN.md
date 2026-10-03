@@ -7930,9 +7930,10 @@ normal/default Sol/Astra improvement loop remains active.
 🔵 [UX261](.codex/ux261-editing-flow.md) starts from local `55edc0abb`, preserving UX255–UX260.
 Eight normal/default Sol/Astra discovery lanes identified precise guide editing, clipping relationship
 review, Blend If range drafts, selected local snapshot opening, export width sets, truthful recovery
-inventory, recorded batch history and return to accepted Ask areas. Seven isolated writers own the
-accepted packages; a bounded Ask architecture pass is resolving authoritative region continuity and
-preview accounting before its implementation grant. Root owns optional routing, records and serial
-integration. Independent source review follows each complete package and the frozen combined tree.
+inventory, recorded batch history and return to accepted Ask areas. All eight isolated writers have
+returned complete packages; Ask follows the additional accepted architecture review. Root is
+serially integrating clear packages while bounded guide-loading and Jobs geometry/focus repairs
+follow independent findings. Ask has distinct native/resource and UX source reviewers. Root owns
+optional routing, records and serial integration; frozen combined source review follows integration.
 All tests, checks, builds, browsers, scanners, new test material, measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this work is local and not runtime-qualified.
