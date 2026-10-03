@@ -8,7 +8,7 @@ The shared UX43–UX254 closeout at the end of ux254-owned-workflows.md supersed
 historical opening deferral. New integration work uses the clean attached agent-engine-ux
 checkout on `codex/agent-engine-ux`; published main remains unchanged.
 
-2026-10-03: eight independent discovery/design lanes are active. The owner requests broad,
+2026-10-03: eight independent discovery/design lanes produced the accepted packages below. The owner requests broad,
 substantial, tasteful improvements using only GPT-6.1 Sol and GPT-6 Astra at normal/default
 processing. Leaf agents use the app-bundled CLI with `service_tier="default"`; the selected
 model is recorded by each launch. No priority-only route, Luna or Terra is admitted.
@@ -72,7 +72,9 @@ unmount and Hub away/back permanently retire a pending presentation owner.
 Ownership: DocumentNavigator.tsx, documentNavigatorCopy.ts, new navigation/host siblings,
 SearchInput optional forwarding, shell/menuCommands.ts, agentCommandParityDecisions.ts; MenuBar
 only launcher state, Window item, dependency and lazy host. No I/O mutation implementation changes.
-The reviewed-local launcher grants no cross-document execution. Retain at most 24 summaries and
+The new `editor.window.open-documents` command is `reviewed-local` in
+`src/lib/automation/agent/agentCommandParityDecisions.ts`: it opens navigation input and a person
+chooses the working document. The launcher grants no cross-document execution. Retain at most 24 summaries and
 IDs, no extra sessions; O(24) selection reconciliation. Keep the new host lazy. Formal closures and
 bytes unmeasured. Deferred readers include catalog pin regeneration, primitive forwarding and
 document-tabs/Hub activation behavior. Manuals: documents/files, shortcuts, Hub, accessibility.
@@ -121,7 +123,7 @@ with no automatic or same-outcome retry. Hub keeps its successful destination; d
 
 Ownership: ProjectsSection.tsx, ProjectPanel.tsx creation regions only, new projects/
 useProjectCreationWorkflow.ts, ProjectCreateDialog.tsx and projectCreateCopy.ts. No DB/store API,
-Cloud opt-in, native document, History or provider changes. Retain bounded strings/scalars/refs and
+Cloud opt-in, native document, History or provider changes. Retain strings/scalars/refs and
 at most two scoped subscriptions; no document arrays. Shared code must not import the panel graph.
 Estimated 2–4kB gzip is unmeasured. Dock failure/settlement readers need later migration. Manuals:
 Project Hub and accessibility.
@@ -157,7 +159,8 @@ unchanged or divergent publication with return/throw; never restore, compensate 
 
 Ownership: HistoryPanel.tsx, MenuBar clear opener/dialog/dependency regions only, new
 useHistoryClearWorkflow.ts, ClearHistoryDialog.tsx and lib/history/historyClearCopy.ts. Keep lazy
-dialog, Cancel initial focus and guarded restoration. Existing command ID, destructive/manual-only
+dialog, Cancel initial focus and guarded restoration. Existing `editor.edit.clear-history` stays
+`manual-only` in the parity decisions because it irreversibly discards native recovery history; destructive
 policy, disposal, thumbnails, quarantine and saved-selection accounting stay native. Weak evidence,
 scalars and one scoped observer; no strongly retained command arrays. Existing native/source/focus
 readers retain their safety expectations; any adaptation deferred. Manual: History/Undo; ADR0068 pricing.
@@ -196,3 +199,168 @@ and pending owner, scoped subscriptions and no timers/pixels/persistence. Preser
 keyboard/focus, acknowledged Fresh, exact controller checks and recipient consent. Existing adapter/
 card/acknowledgement readers may need later presentation migration; native stale refusal stays.
 Manual: Ask. Formal cost, speech/focus and race acceptance deferred.
+
+## Implementation and source-review receipt
+
+### G — Jobs (returned and integrated locally)
+
+Sol returned the three-file checkout; independent Astra source review found no blockers. Root
+read the complete diff/helper and integrated `103b6730` as `fb74aa85a`. All service requests were
+explicitly default. The coordinator owns a replaceable observation generation; urgent/coalesced
+delivery contains only synchronous IDs-only observer throws. The provider attaches/retires that
+observer, schedules local work before peer publication, guards retired hydration/pumps and keeps
+the existing eight-second fallback poll. The helper retires channel identity before teardown and
+attempts close once. No durable/execution observer is contained or replayed.
+
+Manual outer-value counts: helper factory4 plus one callback port, nested closures at most4;
+provider publish8/flush6/lifecycle17 including globals. Added retention is one observer/generation,
+one channel owner and one active flag; existing sets/timers/polling remain. Helper imports only the
+resource-scope module under the existing lazy AutomationRoot. No emitted or formal measurement.
+The production observer is synchronous; arbitrary asynchronous observers remain outside this
+containment contract. Existing reader expectations have no source-confirmed mandatory migration.
+Fault injection, StrictMode/teardown, cross-tab fallback, real-error preservation, typing/contracts,
+accessibility and emitted-budget acceptance remain unrun. No tests/checks/new test material ran.
+
+### D — New Project (returned, corrected and integrated locally)
+
+Sol returned five files and independent Sol source review found one P2: hydration can leave a
+selected project ID whose record disappeared, while ProjectsSection already renders the grid.
+Root corrected isCreationSurface to admit that displayed grid and still retire its owner if the
+record reappears. No store API changed. The rest of the review found no source blockers. Root
+read the complete hook/dialog/host diff; `43e34ea1` integrated as `bfac99f4f`. Combined review
+will also inspect the correction. Creation/persistence and destination publication stay separate;
+dock View Projects explicitly opens the Hub, ordinary dock success stays in the editor.
+
+Manual cost: largest new async closure about9 outer values, host launchers1, dialog2props;
+two workflow refs/two dialog refs and two scoped subscriptions per mounted host. Exact-ID cache
+checks are O(project count). No arrays/pixels/handles/thumbnail ownership is added. A pending write
+retains its continuation until settlement, and a remount can admit another explicit write. Native
+name length and pending duration remain uncapped inherited limits, not bounded-byte guarantees.
+Shared code imports existing stores/primitives/focus/Hub facade, no panel graph or new persistence
+module. Size estimate remains unmeasured. Dock failure/settlement readers require later migration;
+IME/double-submit/dismissal/departure/remount/publication/focus/speech/typing/bundle checks are unrun.
+
+> **DEVIATION (source review, 2026-10-03):** literal-null Hub selection did not describe every
+> rendered grid. Admission now matches absent selected records as well as no selected ID, while
+> existing synchronous observation retires the owner when that selected record returns.
+
+### E — Export (returned and integrated locally)
+
+Astra returned nine files; independent Sol source review found no blockers. Root read the native
+handoff, MenuBar, dialog, manifest and model changes. `0afba6dd` integrated as `20420a040`.
+Both encoding paths track delivery around the unchanged browser helper. Human receipts preserve
+post-handoff warnings, while generic automation still rejects and awaits its external fence.
+Requested counts, subset-local indices and original queue positions are independent. Retry/omission
+requires a separate Export Remaining gesture; repeated attempts retain historical uncertainty.
+Single/first/final failures and all-omitted summaries remain inspectable. Stop/source/settings
+correspondence and native pixel algorithms stay unchanged.
+
+ADR0068 records MenuBar1, dialog submit37 (previous33), progress8/delivery9/recovery9,
+manifest4props/10runtime imports, human adapter6 manual outer reads. One obsolete count ref leaves;
+no new hooks. Eight receipts cap reasons at240characters and retain bounded decisions/indices only.
+The new shared module is import-free; no pixels/Blobs/documents/timers/persistence are added.
+Native-receipt/progress/callback mocks and prefix-recovery readers need end-of-round migration;
+generic rejection/source/quick-export assertions remain. Native failures/fences/reentry, repeated
+uncertainty, source/settings/Stop, focus/speech/touch, formal types/closure and emitted fit are unrun.
+
+### F — Clear History (returned, corrected and integrated locally)
+
+The initial five-file implementation was returned. Independent Astra source review found two
+blocking paths: ignoring the notification's previous state could miss reentrant Hub departure or
+replacement of the detached empty History, and refusing autofocus alone could allow a delayed lazy
+modal to open after presentation ownership was lost. Sol returned both corrections: previous/live
+evidence latches departure/staleness/uncertain publication, and explicit presentation admission
+precedes the modal effects. Competing interaction or departure before presentation retires it.
+Root found an additional missing local lazy-import boundary. The returned six-file package adds
+HistoryClearLoadBoundary to both hosts, contains only recognized module failures, retires the exact
+review and observers and shows a dismissible non-modal notice. Genuine app faults still propagate.
+No retry/reload or native clear occurs on load failure. Root read both corrected lifetimes and
+host bindings, then committed `ebce25d6` and integrated it locally. Combined review remains pending.
+
+Manual pricing: capture12/confirm8/admission5/pending-dismissal3; failure9/failure-focus6/dismissal4/
+failure-retirement2/shared-retirement5, excluding globals. Each host retains two states/four refs,
+weak document/History/opener evidence and bounded160-character name/scalars. Active review uses one
+store observer/two gesture listeners and one return frame; failure removes the observer/listeners
+and retains only weak document/opener metadata with a separate cancellable frame. The lazy dialog
+uses seven workflow members plus one admitted-visit state/layout pass. No command/pixel/thumbnail
+arrays, native store/disposal or authority changes. ADR0068 prices the eager workflow/copy/boundary
+and lazy dialog. Existing confirmation readers, nested publication, native cleanup failures,
+delayed/import failure/competing focus, speech, typing and emitted/resource acceptance remain unrun.
+
+### B — Layers (returned, corrected and integrated locally)
+
+Sol returned three files. Independent Astra review found a reentrant departure could remain hidden
+when only the live Zustand notification state was read. Root independently read the hook/host and
+corrected it to retire on either live or previous-state correspondence loss. The start-selection
+transition precedes owner admission, so it remains valid. No other source blocker was reported.
+`17437a84` integrated as `e119a7348`; combined review includes the two-state correction.
+
+Native selection can replace Document identity without revision; the hook narrowly permits that
+start transition, then binds the exact result. Ask can show manual panels with showPanels false;
+mounted ancestry/focus-surface visibility admits them, with showPanels still a visit witness. These
+are recorded implementation refinements, not authority changes. Eight explicit ports; manual outer
+reads: publisher4/capture12/admission5/drop9/lifecycle12/observer8/current-owner10/start12/hover9/
+drop-wrapper10/retire5/clear1. Seven hook calls replace two panel states and add two panel hooks.
+One subscription/nine listeners, six weak refs, selected IDs/moving membership and one feedback
+string; existing terminal notice retains strong Document/History evidence until retirement.
+Repeated native scans and final proof allocations are not described as linear. No timers/pixels/
+new resources or dependencies. Existing MIME/plain-text readers and foreground panel fixtures must
+migrate later; native drag/Ask/file/focus/Undo/reentry/typing/speech/size acceptance remains unrun.
+
+### A — Navigation (returned, corrected and integrated locally)
+
+Sol implementation and independent Sol review found three blockers: lazy-load failure containment,
+reopening-selection reconciliation and palette opener restoration. Returned correction contains
+recognized module failures locally, rethrows genuine application faults, makes initialization and
+disappearance reconciliation mutually exclusive, and uses the existing palette focus handoff.
+Root read the corrected launcher/boundary/finder/host and serially integrated `d6b6303e` as
+`909aeab76`. Ten package files; the added `DocumentNavigatorLoadBoundary` is a documented
+ownership extension to contain the new lazy entry. It adds no automatic retry or reload.
+
+Manual outer reads: launcher open9/close3/failure5/dismissal3/observer5; host4/owner3, keyboard11.
+Two visit states/four refs, one store subscription and one cancellable focus-return frame; a pending
+activation can retain the visit/opener until settlement. Finder adds semantic selection/composition,
+list identity and one cancellable350ms announcement timer. At most24 summaries, no extra sessions.
+Copy/boundary/launcher are eager and host stays lazy. Formal closure and bytes are unmeasured.
+Catalog pin regeneration, existing Hub/tab/forwarding readers, keyboard/IME/focus/speech, failed
+imports and departure/activation races remain deferred. No test material was changed.
+
+### C — Curves (returned, corrected and integrated locally)
+
+Sol returned five files; independent Sol review found rejected numeric-candidate completion could
+leave an owned edit unfinished, and late composition events could reacquire an edit after retirement.
+Returned correction separates candidate rejection from native refusal, cancels invalid completion,
+clears rejection after an admitted candidate and binds composition to its existing owner. Blur during
+composition defers completion to that owner's composition end; late retired events cannot acquire.
+Root read the corrected hook/model and native binding diff. `3c6c53f5` integrated as `afd9ee8ab`.
+
+Manual outer reads: finish7/acquire4/preview9/key9/numericProps8/numericOwner2/changeNumeric4.
+Four state cells/four refs, one window-blur listener, two CurveMap handles and at most four held
+keys; text fields cap at64characters. Existing native effect-token identity is read only to detect
+external settlement. No curve/LUT/native store changes, pixels, timers, dependency or loading changes.
+Coordinate fields use text/decimal input instead of native spinners to retain incomplete text and
+text Undo. Existing onSet/key-only/status readers require later migration; native refusal, 64-point
+endpoint admission, IME/blur/late events, Undo/focus/speech/type/size checks are unrun.
+
+### H — Ask (returned, corrected and integrated locally)
+
+Astra returned five files; independent Astra review found inventory inequality was not a successful
+read receipt, a failed later read could leave readiness active, empty-selection Fresh advice pointed
+to an unavailable control, and successful inclusion removed its focus seat. Returned correction owns
+an explicit successful inventory read/generation, retires it on later publication or failure, adds a
+separate native Start Fresh with acknowledged completion, and keeps the inclusion button mounted.
+Initial null inventory is loading unless failure is known. Root read both adapters and the satellite;
+`bbd5e82b` integrated as `b3779245c`. Native controller/DB/handoff/provider APIs remain unchanged.
+
+The correction adds one existing inventory read after each explicit controller refresh. This is
+an accepted cost deviation: its successful path uses3+2N readonly transactions (at most9 for three
+examples), validates up to three sequential previews (≤1MiB encoded/512px longest edge each) and
+closes decoded bitmaps through the native reader. UI retains one additional metadata inventory
+receipt (≤24 records), generation/failure/Fresh scalars and one scoped controller subscription.
+No UI-owned images/Blobs/URLs/timers/persistence. The reader's whole-store getAll scans have no
+strict total scan-memory bound, and an admitted read cannot cancel; retired results are discarded.
+Origin reads remain serialized with two scoped subscriptions and focus/visibility refresh listeners.
+Manual handler captures approximately8–12; formal closure/emitted costs unmeasured. Every later
+inventory publication conservatively invalidates staged review, including unchanged revisions.
+Races/reader failure/native acknowledgement/focus/speech, existing readers, typing and size/resource
+acceptance remain deferred. Source review is not executable qualification.

@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow continuity and explicit recovery (2026-10-03, UX255)
+
+- Find open documents through Search Commands, inspect results with the keyboard, and retain the search when switching is refused.
+- Layer drags stay tied to the originating stack and selection, show eligible destinations, and report the native move outcome.
+- Curves retains unfinished coordinate text, groups held-key movement into one History step, and refuses edits that exceed valid point limits.
+- New Project keeps pending and uncertain outcomes visible in both the Hub and dock, and delayed completion respects later navigation.
+- Export records each file's browser handoff separately and offers explicit retry or omission before continuing, preserving earlier uncertainty and avoiding automatic duplicate downloads.
+- Clear History reviews the exact document and timeline and distinguishes an empty timeline from uncertain cleanup.
+- Jobs continues through failures of optional change notifications while preserving native execution and lease failure handling.
+- Ask offers explicit saved-context refresh and renewed review of changed queued selections before inclusion.
+
 ### Final workflow repairs (2026-10-03)
 
 - Saved-selection Undo and Redo remain available after changing layer focus or undoing a paint operation, while Save still follows the exact document state.

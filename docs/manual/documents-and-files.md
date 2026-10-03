@@ -209,6 +209,15 @@ original position number. Selecting a result closes the navigator only after tha
 active; a refused switch leaves the list available. The same navigator is available in the Hub.
 Its **Review Recovery Checkpoints** action also works when no document is open.
 
+You can also open the finder through **Window → Open Documents…** or Search Commands, including
+from the Hub or Zen. With search focused, **Up/Down** inspect results and **Enter** requests the
+inspected document. Modified **Home/End** jump to the first or last result; bare Home/End still edit
+the search text. Browsing never changes the active document. If the inspected tab disappears,
+choose another result explicitly before Enter can activate it. Refused activation preserves the
+query and filters, and closing or leaving the originating view retires delayed navigation.
+If the finder's dialog cannot load, a dismissible notice leaves the editor available. It does not
+reload the app or retry the navigation automatically.
+
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip

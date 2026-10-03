@@ -352,17 +352,24 @@ the document pixels. Controls remain editable under **Next export settings**, so
 apply to a later run without altering the current file list or settings.
 
 Files run one at a time. **Download requested** means the browser was asked to download that file,
-not that it reached disk. A failure marks the current file **Completion not confirmed** and later
-files **Not attempted**. Check browser downloads before retrying the uncertain file, since its
-request may already have happened. A stopped run marks its untouched remainder **Not requested**.
-The dialog closes after the whole queue completes.
+not that it reached disk. An encoding or source-admission failure before browser handoff remains
+**Not requested**. A failure inside that handoff is **Download request unconfirmed**. If the request
+returned successfully but editor notifications failed, the requested receipt remains visible with
+that warning. A stopped run marks its untouched remainder **Not requested**.
 
-A stopped run with remaining targets, or a failed multi-file run with a completed prefix, offers
-**Export Remaining** and **Restart All**. Remaining uses the original settings and unfinished file
-list while the exact reviewed source generation and settings still match; changing either makes that route
-unavailable. Restart All uses current settings and still requires a valid reviewed source. A single-file or zero-completed failure retains its details
-and the ordinary Export action. If export cannot start, the footer explains the refusal over up
-to three lines and the dialog stays open.
+For an uncertain file, check browser downloads and choose **Retry This File** or **Continue Without
+This File**. The choice prepares the remaining list; it does not start a download. Then use
+**Export Remaining** to request the selected outstanding files. Already requested and explicitly
+omitted files are excluded. Omission remains visible and does not claim delivery. Earlier uncertainty
+also remains visible after a later attempt because a duplicate may have been requested.
+
+Remaining uses the original settings and selected unfinished files while the exact reviewed source
+generation and settings still match. Changing either makes that route unavailable. **Restart All**
+uses current settings and a valid reviewed source, and warns that previously requested files may
+download again. Single-file, first-file and final-file failures retain the same recovery choices.
+The dialog closes after ordinary complete success; warnings, omissions and historical uncertainty
+retain Export details for inspection. If export cannot start, the footer explains the refusal and
+the dialog stays open.
 
 ## What each format preserves and loses
 

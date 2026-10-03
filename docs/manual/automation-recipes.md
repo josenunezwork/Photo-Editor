@@ -449,6 +449,11 @@ throughout the app become disabled with:
 
 The app fails closed here rather than substituting a weaker in-page lock.
 
+Immediate notifications between tabs are optional. When that channel is unavailable, Jobs keeps
+its existing periodic discovery; another tab's changes may take longer to appear. A notification
+failure does not replay a job, rewrite its result or turn a successful lease renewal into lease loss.
+Database failures and actual coordination loss still use the interruption rules below.
+
 ### Interruption and recovery
 
 A batch checkpoints one target at a time. If a run stops without completing, the row says so

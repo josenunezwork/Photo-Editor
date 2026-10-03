@@ -411,20 +411,23 @@ that moment. Ordinary undo and redo never release them, because they are still n
 
 ## Clearing history
 
-There are two entry points, and they show slightly different confirmations.
-
-**History panel ▸ Clear** opens a **Clear History** dialog reading:
-
-> This permanently removes the undo and redo history for the current document. The current canvas
-> stays unchanged. Named snapshots that point into this timeline will also be removed.
-
-**Edit ▸ Clear History** opens a **Clear History** dialog reading:
-
-> This permanently removes the undo and redo history for the current document. The current canvas
-> stays unchanged.
+**History panel → Clear** and **Edit → Clear History** open the same review. It identifies the
+document, Undo and Redo counts, and declared retained-command memory. That accounting is not a
+promise of an exact GPU-memory release. The review explains that clearing is irreversible, leaves
+the current canvas unchanged and removes named snapshots tied to that timeline.
 
 Both confirm with a button labeled **Clear History**. The palette finds this under `clear history`
 (aliases `reset`, `undo`, `purge`).
+
+If the timeline changes during review, **Review Current History** captures a new review explicitly.
+Changing or replacing documents retires the old review permanently. Confirmation applies only to
+the reviewed document and timeline; returning to an earlier tab does not revive it.
+
+If history is already empty but cleanup or notification could not be confirmed, the dialog reports
+that distinction. It does not offer an automatic repeat or attempt to restore detached commands.
+Other uncertain outcomes remain visible for inspection. Cancel receives initial keyboard focus.
+If the review dialog cannot load, a dismissible notice leaves the editor available and no History
+clear is submitted. Continuing elsewhere while it is still loading retires that pending review.
 
 Clearing detaches the whole timeline, clears the thumbnail cache, and releases the snapshot
 resources those commands owned. Your pixels, layers, and selection are untouched — you simply can no

@@ -209,6 +209,11 @@ reach the slider rather than the readout. Other numeric fields remain ordinary i
 Reaching a value's minimum or maximum from the keyboard is therefore always possible without dragging.
 The double-click reset is pointer-only; there is no keyboard equivalent for it.
 
+Curves point buttons use arrows for movement and Shift for a larger step. Held movement keys form
+one gesture, with Escape cancellation. Coordinate fields preserve unfinished text and composition;
+blank completion cancels the field's owned preview. A failed settlement keeps recovery available
+before another point or channel is chosen. See [Curves](adjustments.md#the-curves-editor).
+
 ### Dialogs
 
 Dialogs are Radix modals: focus is trapped inside while one is open, **Esc** closes it, and clicking
@@ -218,6 +223,14 @@ names its dialog (for example *Close Pixel Provenance Inspector dialog*). A dial
 first meaningful field focused and its existing value selected, so the first thing you type replaces
 it rather than being appended. Confirmations are the deliberate exception: Close Document and the
 other destructive confirmations open on **Cancel**.
+
+Clear History identifies the reviewed document and timeline and opens on Cancel. A changed timeline
+requires explicit renewed review. New Project retains its name and pending status while the write
+finishes; an unconfirmed result remains available for inspection without submitting another creation.
+
+The Open Documents finder can be reached through Search Commands. Its search field exposes the
+inspected result, supports arrows and Enter, and preserves text-editing keys and composition.
+Inventory updates preserve result identity; a disappearing result requires a deliberate new choice.
 
 **Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`, and while it
 is holding an uncommitted edit the first `Escape` belongs to the field: it reverts to the committed

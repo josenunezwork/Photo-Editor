@@ -420,9 +420,19 @@ over the layer histogram with a dashed identity diagonal.
 
 - **Double-click** anywhere on the graph to add a control point.
 - **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it, Shift+Arrow uses a larger step, and Delete removes a non-endpoint point.
-- Numeric point fields retain their gesture while you edit them. **Cmd/Ctrl+Z** inside the numeric field remains text Undo; leaving the field or pressing Enter completes it, and Escape cancels its exact gesture.
+- Numeric point fields retain the text you are editing. Complete finite values preview live;
+  clearing the field does not move the point to zero. **Cmd/Ctrl+Z** inside the field remains text
+  Undo. Enter or blur finishes a valid edit; blank or invalid completion cancels its owned preview.
+  Escape cancels the exact gesture.
+- Holding an arrow on a point forms one gesture, including repeated key presses. Releasing the
+  movement keys or leaving the point finishes it as one History step; Escape cancels it. A refused
+  settlement keeps its recovery visible before another point or channel is selected.
 - **Reset channel** restores the identity curve for the current channel only.
 - The readout on the right shows how many points the current channel has.
+
+Each channel supports at most 64 normalized points, including its required domain endpoints.
+An edit that would need an extra endpoint beyond this limit keeps the valid curve and explains
+that an interior point must be removed first. The curve calculations and endpoint rules are unchanged.
 
 The math matches GIMP 2.10/3.0 (GIMP_ALGORITHMS.md §2.1): each channel's control points are baked to
 a **256-sample LUT** using piecewise cubic Bézier with inner control points at thirds, and the shader

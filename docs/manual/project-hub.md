@@ -34,6 +34,9 @@ undecided checkpoints stored and does not stop a Restore or Discard already star
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes
 active. A refused switch leaves your Hub view available. **Review Recovery Checkpoints** remains
 available here even without an open document, so recovery does not require restarting the app.
+Search Commands also exposes **Open Documents…**. Its search field supports Up/Down inspection and
+Enter activation. Leaving the originating Hub visit retires delayed navigation, including if you
+return to the Hub before the request settles.
 
 Four ways to return to the hub from the editor, all of which keep every open tab:
 
@@ -220,7 +223,15 @@ result visible without opening another project with a similar name.
 
 **Creating a project.** **New project** (or **Create your first project** in the empty
 state) opens the **New Project** dialog with one **Name** field, placeholder *"Untitled
-project"*. **Create** makes the project and opens its detail view straight away.
+project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
+creation is pending and prevents repeat submission or dismissal. When creation finishes during the
+same Hub visit, the exact returned project opens. Leaving that visit permanently retires its
+automatic navigation, even if you return before the write settles; the admitted write may still finish.
+
+If creation is unconfirmed, the dialog retains the submitted name and offers **View Projects** or
+**Close**. Inspect the list before creating another project because the first write may already have
+completed. If creation succeeded but opening its detail did not, recovery opens the returned project
+ID without creating another collection.
 
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
@@ -801,6 +812,10 @@ that project), **Add current document**, **Save version** (only when the active 
 was opened from that project's snapshot), **Export all documents**, **Rename
 project**, and **Delete project**. Individual documents can be opened or removed from the
 rows below. **New Project** sits in the panel header.
+
+New Project uses the same pending and outcome dialog as the Hub. Successful creation keeps you in
+the editor and returns to the project list. An unconfirmed result retains the submitted name for
+inspection; reopening creation is a new explicit request.
 
 Local projects have no fixed document-count quota, but they are bounded by the library's
 per-project metadata budget (4 MiB), per-snapshot and aggregate storage checks, the

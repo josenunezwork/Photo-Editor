@@ -542,6 +542,21 @@ an assignment or unsent draft is already open, *This project selection is queued
 assignment or unsent draft is open.* **Review Queued Project Context** claims it when you are
 ready, and **Include Reviewed Project Context** is the step that actually includes anything.
 
+The project's return card offers **Refresh Context** after an unreadable or outdated inventory.
+While refreshing, a previously displayed snapshot remains historical and cannot create a fresh
+handoff. Refreshing or reviewing never starts an assignment or sends context to a provider.
+
+If saved choices or the project brief changed after queuing, Ask explains which parts changed or
+became unavailable. **Review Updated Selection** stages the current versions of the original
+eligible choices. Newly added choices remain available through their individual controls; removed
+choices are listed as omissions. A separate inclusion action is required. Further changes invalidate
+that review again. An empty replacement exposes a separate **Start Fresh** action; it never silently
+starts fresh. A failed or superseded read cannot renew the review.
+
+The acknowledgement distinguishes context included in the workspace from context already consumed
+by a draft. The inclusion button stays mounted through completion so its keyboard focus target
+survives. Background refresh and review completion do not navigate.
+
 ---
 
 ## Activity

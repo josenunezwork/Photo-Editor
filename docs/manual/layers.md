@@ -233,7 +233,13 @@ document is open).
 
 Dragging a selected row moves the whole normalized selection as one ordered block; dragging an
 unselected row first makes it the only selection. A group can never be dropped into itself or into
-one of its own descendants — the move is simply refused.
+one of its own descendants; unavailable destinations do not show an insertion indicator.
+
+The drag belongs to the stack and selection where it began. Changing documents, editing the stack,
+changing the selection or filters, or leaving the window retires it. Start a new drag from the
+current stack. Text dragged from another application cannot reorder layers. After a drop, the
+panel reports the native result; an uncertain result asks you to inspect Layers and History before
+trying again. Moving the pointer over a destination alone never changes the document.
 
 **Drag is disabled while a search or label filter is active.** Rows then show the title
 "Clear filters to reorder layers". Clear the filters first.

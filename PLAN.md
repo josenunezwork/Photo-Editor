@@ -7823,10 +7823,17 @@ qualified published main unchanged during that resumed round.
 
 ## UX255 — Workflow refinement after qualification (2026-10-03)
 
-🔵 [UX255](.codex/ux255-workflow-refinement.md) begins from clean, qualified and published
-`94eb32eaf2e58707d911c5d3901d878ed872cf7e`. Eight independent Sol/Astra source discovery
-lanes cover navigation, Layers, Properties, Library, export/save, History, durable jobs and
-Ask. Normal/default processing is explicitly configured. Suitable clean worktrees are reused
-on new branches, with one writer per checkout, source review and serial local integration.
-Testing, checks, builds, browsers, new test material and publication are owner-deferred again.
-Main remains the qualified baseline; this round does not repeat the completed UX43–UX254 work.
+🔵 [UX255](.codex/ux255-workflow-refinement.md) combines eight local workflow packages above
+qualified published `94eb32eaf2e58707d911c5d3901d878ed872cf7e`: keyboard document finding,
+owned layer dragging, continuous Curves edits, retained New Project outcomes, per-file export
+recovery, exact Clear History review, isolated optional job notifications and renewed Ask context.
+Sol/Astra discovery, isolated implementation and independent source review used explicitly default
+processing. All eight writers returned ownership; serial integration ends at `e7fc8ea2c` before
+consolidated documentation. Material source findings were corrected; one combined source review
+is pending on the frozen combined tree. Manuals, native boundaries, source costs and existing-reader
+migrations are recorded together in the spec. This is not runtime qualification.
+
+Testing, checks, builds, browsers, new test material and publication remain owner-deferred. Native
+focus/IME/speech, failure/reentry/persistence/resource behavior, typing/contracts and emitted sizes
+are unrun; approved budgets are unchanged. Main remains the qualified baseline, and the continuing
+loop must preserve this local work rather than repeat it or assume it is ready to publish.

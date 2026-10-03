@@ -620,6 +620,31 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX255 navigation, History and export).** The document-finder launcher
+> adds one hook binding, two menu-memo runtime reads and one dependency; its host stays lazy.
+> Manual outer reads: launcher open9/close3/observer5, failure5/dismissal3, host activation4/owner3,
+> finder keyboard11. The launcher retains two visit states, four refs, one scoped subscription and
+> one cancellable focus-return frame. Each visit retains its opener; module-load failures stay in
+> a local boundary with dismissible feedback and genuine application faults still propagate. Finder state adds
+> semantic selection/composition/announcements, list refs/ID and a cancellable350ms announcement
+> timer; at most24 existing summaries are reconciled in O(24), without extra document sessions.
+> Clear History replaces its Boolean/native selector with one workflow binding and one memo opener.
+> The lazy dialog takes one object with seven consumed members; capture12/confirm8/admission5 are manual outer
+> application/module reads excluding globals. Each host has two states/four refs/focus ID. An active
+> review holds weak Document/History/opener evidence, scalars, one subscription, two gesture listeners
+> and one focus-return frame; no command arrays/pixels/thumbnails are retained. Local module-failure
+> containment adds a metadata-only failed visit, failure9/focus6/dismissal4/retirement2 outer reads
+> and a separate cancellable focus frame, with no new observer/listener. Its notice uses a body portal;
+> genuine application faults still propagate. Copy/workflow/boundary imports are static, dialog
+> presentation lazy. Export submission still captures actions
+> only, with no parent hook/import growth. The existing dialog submit reads37 outer values (from33),
+> progress8/delivery9/recovery9; manifest has4props/10module reads/no hooks, human adapter6 reads.
+> One completed-count ref leaves; at most8 compact delivery receipts retain240-character reasons,
+> decisions, earlier uncertainty, active index and announcement, plus a bounded resume-index list.
+> No new export buffers/Blobs/documents/timers/subscriptions/persistence. These are source prices,
+> not formal closure or emitted measurements. Reader migration, native keyboard/IME/focus, reentry,
+> resource and approved-size qualification remain owner-deferred; see UX255 for review/corrections.
+
 > **Addendum (2026-10-03, UX254 Ungroup review).** Remove the native Ungroup selector; add the shared
 > review selector, one lifetime ref and one cleanup effect (net two hook calls). Four runtime
 > bindings carry request, close, review store and the existing-group lazy host. The host has seven
