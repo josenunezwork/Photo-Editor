@@ -5252,6 +5252,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (event.key === 'Enter' && interaction?.type === 'crop') {
         if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target instanceof Element && event.target.closest('button')) return;
         event.preventDefault();
         if (!event.repeat) commitCropPreview();
         return;

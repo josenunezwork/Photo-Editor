@@ -160,7 +160,9 @@ none importing the store back.
 > **Addendum (2026-10-03, UX251 Crop preview).** The existing CropActionStrip owns all four-field
 > completion checks and a forwarded imperative preview handle. Canvas supplies one new completion
 > ref; its Apply and Cancel wrappers each read two closure identifiers. The interaction hook adds a
-> one-capture preview callback and routes only crop-preview Enter through it. Raw `commitCrop`, its
+> one-capture preview callback and routes only crop-preview Enter through it. Combined source review
+> adds a native-button ancestor guard in the Crop Enter branch so focused controls keep their own
+> activation; it adds no closure binding, state, listener or import. Raw `commitCrop`, its
 > ref and Crop to Selection remain in their existing native transaction boundary. The strip exposes
 > nine props plus the forwarded ref (ten boundary identifiers); its Apply, Cancel, imperative factory
 > and keyboard callbacks manually read five, three, one and two outer values. No new listener, timer,

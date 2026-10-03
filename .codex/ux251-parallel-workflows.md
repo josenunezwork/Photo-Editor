@@ -460,3 +460,15 @@ Root aligned manuals, Unreleased and protected seam prices; a separate records r
 one overbroad palette accessibility sentence to name only the six reviewed panel source actions.
 One combined architecture/source review and final records receipt remain before closing this local
 checkpoint. Every executable/native/formal/emitted qualification and main publication stays deferred.
+
+### Combined source correction: native button Enter (2026-10-03)
+
+Combined architecture review of frozen `07fa322f` / products `255cad061` found one cross-package
+issue. A Crop preview can coexist with B's Navigator/Hub recovery buttons, G's captured sample
+Copy/Save buttons and A's recovery controls. The window Crop Enter handler claimed their native
+activation before click. Root adds one native-button ancestor guard inside that Crop Enter branch,
+after its composition/modifier guards and before preventDefault. Enter on a button keeps its native
+action; bare Enter on the Canvas keeps preview completion. The existing Crop strip guard, repeat
+rule, Escape, global keymap, transform and raw Crop to Selection are unchanged. No new listener,
+import, state, ref or closure binding. Add these combined native-keyboard paths to deferred acceptance.
+The other integrated A–G boundaries read source clear; only this changed guard needs targeted rereview.
