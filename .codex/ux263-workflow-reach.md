@@ -329,14 +329,18 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   or peak-process memory claim applies. Product 785b6512 integrated as d6879b96f.
 - G: independent Sol review identified two P2 gaps: a tiny decimal can pass composer admission but
   fail native numeric-literal proof, and bridge refusal leaves an enabled launcher silent. The
-  original writer owns bounded corrections to composer representation admission and activation
-  feedback. Native grammar and execution policy remain unchanged; corrected source needs readback.
+  original writer returned bounded corrections to composer representation admission and activation
+  feedback. The existing load-state aggregate now carries explicit busy/stale feedback, and numeric
+  admission refuses canonical exponent spellings with a specific reason. No additional hook,
+  observer, timer or lifetime; capture counts stay unchanged. Native grammar and execution policy
+  remain unchanged; corrected source needs readback.
 - F: writer returned the nine owned files frozen. Root removed its unused duplicate menu-copy
   export because the committed launcher already uses MENU_BAR_COPY. Root's launcher is view/input,
   opening only human review; Delete retains its separate confirmation and native mutation guard.
   Independent Astra review of the actual root mapping and menu/catalog/parity wiring found no
   correctness blocker and confirmed the view/input launcher classification. The review corrected
   inherited History thumbnail cost accounting below; native behavior remains unchanged.
+  Product 35eab0fb integrated as d78897077, following root's reviewed native/menu bridge 589c087a.
 
 ### Additional returned package costs
 

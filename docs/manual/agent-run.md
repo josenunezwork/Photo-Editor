@@ -373,6 +373,9 @@ edits. Set each operation's numeric values, move it Up or Down, and inspect the 
 Unfinished values stay in the draft; the complete request must preserve every operation, value and
 position through the local planner before it can replace the goal. Sharpen keeps its native default
 strength and exposes only the radius and threshold supported by this request grammar.
+Values that the native number formatter represents with an exponent are unavailable in this
+composer; it explains the restriction before replacing the goal. If ongoing work blocks entry,
+the launcher explains that refusal. A stale goal, source or target requires fresh review.
 
 **Use This Request**, or **Replace Goal with This Request** when a goal is already present, changes
 only the goal through the ordinary editing path. Prepare and Run remain separate actions. Cancel
