@@ -7686,3 +7686,13 @@ Testing remains entirely deferred, including existing reader migrations and nati
 throwing-subscriber/ownership recovery, persistence, resource accounting, formal captures and fixed
 bundle limits. Nothing was published. The broader tasteful Astra/Sol Fast improvement loop stays
 ACTIVE; this checkpoint does not mark the user's overall improvement round done.
+
+## UX252 — Workflow continuity across the editor (2026-10-03)
+
+🔵 **Source-only round in progress.** [UX252](.codex/ux252-workflow-continuity.md) starts from
+clean `a0b5df45cd41e22953be5f288e2687fe4931c419`. Seven independent Astra/Sol Fast discovery
+lanes cover Layers, export/save, Library organization, durable job outcomes, Ask, viewport tools and
+command/preferences navigation. Complete evidence-backed packages receive isolated writers and
+consolidated independent review; root owns documentation and serial integration. Main b2ddd3c18 is
+unchanged. All execution, new test material and landing remain owner-deferred, with UX251 and earlier
+reader/native/formal/emitted qualification debt preserved.
