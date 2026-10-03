@@ -1049,6 +1049,29 @@ QR1b on 2026-09-01**.
 > LUT normalization still allocate transient data. No new subscription/listener/timer/pixel owner.
 > These are manual inventories; executable, native-accessibility and emitted acceptance are deferred.
 
+> **Addendum (2026-10-03, UX261 guide workspace).** Canvas adds a six-capture read-only pointer/
+> preview predicate and one view-bar binding, with no parent state, ref or effect. Resident launcher
+> owns one aggregate state, four refs and two layouts; optional controller/body one aggregate state,
+> three refs, one layout and two IDs. Open/native-dispatch/Locate/autofocus read8/6/7/2 local bindings.
+> One scoped editor subscription, canvas/ancestor MutationObserver and four temporary departure
+> listeners retire the visit; at most one cancellable frame restores confirmed guide focus. Four
+> weak native/DOM witnesses plus one weak guide and at most50 scalar rows survive gestures. O(N)
+> validation and native History/rendering costs remain; no pixel or URL resource is added. Native
+> moves below1e-6 px remain no-ops. These manual source costs precede integration; formal captures,
+> existing-reader reconciliation, native focus/Undo and emitted/offline qualification are deferred.
+
+> **Addendum (2026-10-03, UX261 Blend If review).** Properties forwards seven identifiers including
+> the component/global Boolean; its live preview callback reads three. Widget's launcher reads six
+> and adds one presentation ref. Resident controller owns one state/four refs/two layouts; optional
+> body two states/two refs and no added per-field lifecycle. Open/dispatch/publication observer/draft
+> replacement read11/8/9/10 identifiers under the writer's manual convention including imported
+> helpers/globals. One scoped editor subscription, ancestor/canvas observer and four temporary
+> listeners retire the visit; Apply briefly observes publication. Eight <=4-character draft strings,
+> channel, copied original setting and five weak native/up to three weak DOM witnesses retain no
+> pixels. O(layers), O(History), import lifetime and native Undo/rendering remain real. A valid
+> edit target and settled state are required instead of performing target repair or settlement.
+> Formal counts, native behavior, reader migrations and emitted costs remain owner-deferred.
+
 ## 3. What bigness actually costs here (kept honest)
 
 Merge parallelism and reviewability — not render performance (measured), not lint (the backlog

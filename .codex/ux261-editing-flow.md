@@ -63,8 +63,10 @@ No executable qualification is authorized by this record.
 
 ## Current disposition
 
-Eight independent source discovery lanes are active. Accepted implementation packages and their
-source-review receipts will be recorded here before local integration.
+All eight discovery packages are accepted. Seven writers have returned frozen ownership and
+independent reviews are active; Ask implementation follows the additional accepted architecture
+review. Recovery inventory is source-reviewed and integrated locally. Executable acceptance remains
+deferred for the entire UX255–UX261 round.
 
 ## Accepted C — Precise Blend If ranges
 
@@ -416,7 +418,9 @@ read API preserves the array compatibility wrapper; refresh releases old StoredS
 retains scalar rows/identity keys. Exact modern selection correspondence includes tab, tile-document,
 checkpoint ID and saved time; legacy/replaced/missing entries require reselection. No timestamp
 state was added: one adaptive read button and current request/lifetime fences serve retry/refresh.
-Native restore/delete/storage/normalizers remain unchanged. Independent source review is pending.
+Native restore/delete/storage/normalizers remain unchanged. Independent Astra source review found
+no blockers. Frozen isolated commit9e2e6503b88c83912cca8658611a6af0cf94e1c2 integrates as
+7fa7a215a7ceb529e938bb3f4cdc9b29682ccc02; explicit writer/reviewer ownership was returned.
 
 Hook stays one state/ref/layout/passive effect and nine callbacks, aggregate external bindings
 23→24. State/controller/row fields grow6→7/8→9/4→5. Read callback11, observe/close3, select/eligibility/
