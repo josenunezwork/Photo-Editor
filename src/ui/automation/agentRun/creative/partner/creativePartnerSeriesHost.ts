@@ -56,6 +56,11 @@ export function disposeCreativePartnerSeriesHostV1(): void {
   held?.dispose();
 }
 
+/** Activity observes only an already admitted runtime; lookup never creates native resources. */
+export function peekCreativePartnerSeriesRuntimeV1(): CreativePartnerSeriesRuntimeV1 | null {
+  return runtime;
+}
+
 /** Created only after explicit Series navigation; never hydrates stored records into runnable work. */
 export function getCreativePartnerSeriesRuntimeV1(): CreativePartnerSeriesRuntimeV1 {
   if (!runtime) {

@@ -6,8 +6,7 @@ import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuity
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
-import { projectSeriesActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
-import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { projectSeriesActivities } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { SeriesContactSheet } from './SeriesContactSheet';
 import { SeriesResultReview } from './SeriesResultReview';
@@ -17,16 +16,21 @@ import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesPutBackR
 import { createSeriesReviewController, type SeriesReviewController } from './seriesReviewController';
 
 const CONTROL = 'focus-ring min-h-11 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
-/** The application retains controller/runtime lifetime; mounting this view only subscribes. */
-export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead }: {
+const noSubscription = () => () => undefined;
+/** The application retains controller/runtime lifetime; only the visible review subscribes. */
+export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, onRetryProjectRead, onOpenActivity, subscriptionActive = true }: {
   readonly controller: SeriesReviewController;
   readonly onReturn: () => void;
   readonly onChooseAnotherProject?: () => void;
   readonly onRetryProjectRead?: () => void;
+  readonly onOpenActivity?: () => void;
+  readonly subscriptionActive?: boolean;
 }) {
   const id = useId();
-  const view = useSyncExternalStore(controller.subscribe, controller.getView, controller.getView);
+  // Keep reading the current snapshot on reentry without remounting the hidden Ask body.
+  const view = useSyncExternalStore(subscriptionActive ? controller.subscribe : noSubscription, controller.getView, controller.getView);
   const snapshot = view.snapshot;
+  const openActivity = onOpenActivity ?? controller.showActivity;
   const groupNames = Object.fromEntries(view.groups.map((group, index) => [group.groupId, seriesGroupName(/^lighting-group-[123]$/.test(group.groupId) ? Number(group.groupId.slice(-1)) - 1 : index)]));
   const groupProps = {
     groups: view.groups.map(group => ({ id: group.groupId, anchorRefId: group.anchorRefId, targetRefIds: group.targetRefIds })),
@@ -61,24 +65,10 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
       <SeriesContactSheet targets={view.savedReview.targets} filter={view.filter} onFilter={controller.setFilter} onSelect={() => undefined} onInspect={() => undefined} />
       <SeriesResultReview targets={view.savedReview.targets} partial={view.savedReview.card.partial} />
     </> : <p role="status">{CREATIVE_PARTNER_HOST_COPY.savedSeriesMissing}</p>}
-    <button type="button" className={CONTROL} onClick={controller.showActivity}>{COPY.openActivity}</button>
+    <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
   </section>;
-  const liveSnapshots = [snapshot, ...view.otherSeries];
-  const liveIds = new Set(liveSnapshots.map(entry => entry.preparation?.scope.seriesId));
   if (view.phase === 'activity') {
-    const cards = [...liveSnapshots.flatMap(entry => entry.preparation ? [projectSeriesActivity(entry.preparation,
-      { title: COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: entry.journal?.updatedAt ?? 0 }, view.presentations,
-      entry.journal ? { journal: entry.journal, live: true, putBackJournals: entry.putBackJournals } : undefined,
-      { live: true, busy: entry.busy, canStop: entry.busy && !entry.stopRequested, snapshotsAvailable: Object.keys(entry.previewUrls).length > 0 })] : []), ...view.savedReviews.filter(entry => !liveIds.has(entry.seriesId)).map(entry => entry.card)];
-    const unavailableReasons: Record<string, string> = {};
-    for (const card of cards) {
-      if (snapshot.busy && card.origin === 'live' && card.review.kind === 'series'
-        && card.review.id !== snapshot.preparation?.scope.seriesId
-        && view.otherSeries.some(entry => entry.preparation?.scope.seriesId === card.review.id)) {
-        unavailableReasons[card.key] = ASK_REFUSAL_COPY.busy;
-      }
-    }
-    const reviewUnavailableReasonsByKey: Readonly<Record<string, string>> = unavailableReasons;
+    const { cards, reviewUnavailableReasonsByKey } = projectSeriesActivities(view, view.savedReviews);
     return <div className="grid min-w-0 gap-3">
     <ActivityPanel savedReadState={view.savedStatus === 'ready' && view.unknownSavedRecords > 0 ? 'partial' : view.savedStatus} cards={cards}
       reviewUnavailableReasonsByKey={reviewUnavailableReasonsByKey}
@@ -109,7 +99,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
         disabled={snapshot.busy} onClick={() => controller.addGroup(target.documentRefId)}>{seriesTargetLabel(COPY.groupNew, target.name)}</button>)}</div> : null}
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} disabled={!view.canPrepare} onClick={() => { void controller.prepare(); }}>{COPY.prepare}</button>
-      <button type="button" className={CONTROL} onClick={controller.showActivity}>{COPY.openActivity}</button>
+      <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
     </div>
   </section>;
@@ -125,7 +115,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
   </section> : null;
   return <div className="grid min-w-0 gap-3">
     <div className="flex flex-wrap gap-3 px-3 pt-3">
-      <button type="button" className={CONTROL} onClick={() => controller.showActivity()}>{COPY.openActivity}</button>
+      <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} disabled={snapshot.preparation !== null} onClick={() => controller.editScope()}>{COPY.editScope}</button>
     </div>
     <SeriesReviewPanel state={snapshot.preparation} projectName={view.projectName} exampleName={view.exampleName}
@@ -156,10 +146,17 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
 // The weak key is the app-owned runtime. Closing this body neither ends its work nor
 // loses its exact review choices; releasing the runtime releases the binding too.
 const retainedControllers = new WeakMap<CreativePartnerSeriesRuntimeV1, SeriesReviewController>();
-export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
+/** Reading Activity cannot establish a controller or load its project. */
+export function peekSeriesReviewController(runtime: CreativePartnerSeriesRuntimeV1): SeriesReviewController | null {
+  return retainedControllers.get(runtime) ?? null;
+}
+
+export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection, onOpenActivity, subscriptionActive = true }: {
   readonly runtime: CreativePartnerSeriesRuntimeV1;
   readonly onReturn: () => void;
   readonly contextSelection?: ProjectContextSelectionV1;
+  readonly onOpenActivity?: () => void;
+  readonly subscriptionActive?: boolean;
 }) {
   const hosted = useHostedAccess();
   const [binding, setBinding] = useState<Readonly<{ runtime: CreativePartnerSeriesRuntimeV1; controller: SeriesReviewController }> | null>(null);
@@ -189,7 +186,7 @@ export function SeriesWorkspaceMount({ runtime, onReturn, contextSelection }: {
   const canRecoverController = () => controller !== null && foreground.current?.runtime === runtime
     && foreground.current.controller === controller && retainedControllers.get(runtime) === controller
     && controller.canRecoverInitialSetup(runtime);
-  if (controller) return <SeriesWorkspace controller={controller} onReturn={returnToPhoto} onRetryProjectRead={() => {
+  if (controller) return <SeriesWorkspace controller={controller} onReturn={returnToPhoto} onOpenActivity={onOpenActivity} subscriptionActive={subscriptionActive} onRetryProjectRead={() => {
     if (canRecoverController()) void controller.retryProjectRead();
   }} onChooseAnotherProject={() => {
     if (!canRecoverController()) return;

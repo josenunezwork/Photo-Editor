@@ -3,7 +3,9 @@ import type { SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner
 import { projectRecoveredSeriesJournalV1, projectRecoveredSeriesPreparationV1 } from '@/lib/automation/agent/creativePartner/series/seriesProjection';
 import type { SeriesDraftManifestV1, SeriesPublicationJournalV1, SeriesPreparationStateV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { correlatedSeriesPutBack, countSeriesTargets, projectSavedSeriesManifestTargets, projectSeriesTargets, type SeriesTargetView, type SeriesPublicationPresentation, type SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
-import { seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import { SERIES_COPY, seriesBudgetCopy, seriesCountCopy } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
+import type { SeriesReviewControllerView } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewController';
+import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
@@ -131,6 +133,37 @@ export interface SavedSeriesReviewView {
   readonly targets: readonly SeriesTargetView[];
   readonly card: ActivityCardView;
 }
+
+/** Live identities take precedence; saved-only cards retain their inert provenance. */
+export function projectSeriesActivities(view: Pick<SeriesReviewControllerView,
+  'snapshot' | 'otherSeries' | 'projectName' | 'exampleName' | 'presentations'> | null,
+savedReviews: readonly SavedSeriesReviewView[]): Readonly<{
+  cards: readonly ActivityCardView[];
+  reviewUnavailableReasonsByKey: Readonly<Record<string, string>>;
+}> {
+  const cards: ActivityCardView[] = [];
+  const ids = new Set<string>();
+  const reviewUnavailableReasonsByKey: Record<string, string> = {};
+  if (view) for (const snapshot of [view.snapshot, ...view.otherSeries]) {
+    const preparation = snapshot.preparation;
+    if (!preparation || ids.has(preparation.scope.seriesId)) continue;
+    ids.add(preparation.scope.seriesId);
+    const card = projectSeriesActivity(preparation,
+      { title: SERIES_COPY.title, project: view.projectName, direction: view.exampleName, updatedAt: snapshot.journal?.updatedAt ?? 0 },
+      view.presentations, snapshot.journal ? { journal: snapshot.journal, live: true, putBackJournals: snapshot.putBackJournals } : undefined,
+      { live: true, busy: snapshot.busy, canStop: snapshot.busy && !snapshot.stopRequested, snapshotsAvailable: Object.keys(snapshot.previewUrls).length > 0 });
+    cards.push(card);
+    if (view.snapshot.busy && preparation.scope.seriesId !== view.snapshot.preparation?.scope.seriesId) {
+      reviewUnavailableReasonsByKey[card.key] = ASK_REFUSAL_COPY.busy;
+    }
+  }
+  for (const entry of savedReviews) {
+    if (ids.has(entry.seriesId)) continue;
+    ids.add(entry.seriesId); cards.push(entry.card);
+  }
+  return { cards, reviewUnavailableReasonsByKey };
+}
+
 /** Inputs are the bounded, incarnation-verified metadata records returned by Jobs storage. */
 export async function projectSavedSeriesReviews(records: readonly SeriesDraftRecordV1[], identity: ActivityIdentity,
   presentation: readonly SeriesTargetPresentation[]): Promise<readonly SavedSeriesReviewView[]> {

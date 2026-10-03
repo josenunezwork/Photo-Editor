@@ -10,6 +10,7 @@ import { SERIES_COPY as COPY } from './seriesCopy';
 import { projectSeriesTargets, type SeriesFilter, type SeriesTargetPresentation, type SeriesTargetView } from './seriesView';
 
 type Runtime = ReturnType<typeof createCreativePartnerSeriesRuntimeV1>;
+export type SeriesLiveReviewAdmission = 'opened' | 'busy' | 'unavailable';
 export interface SeriesReviewControllerView {
   readonly phase: 'loading' | 'setup' | 'review' | 'activity' | 'saved-review' | 'unavailable';
   readonly projectName: string;
@@ -218,6 +219,23 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     retryProjectRead: () => load(true),
     showActivity() { if (!loading && !unavailable) { phase = 'activity'; savedReviewId = null; emit(); void refreshSaved(); } },
     refreshSaved,
+    showLiveReview(seriesId: string): SeriesLiveReviewAdmission {
+      if (disposed || loading || unavailable) return 'unavailable';
+      const current = runtime.getSnapshot();
+      const destination = current.preparation?.scope.seriesId === seriesId ? runtime
+        : [...savedChoices.keys()].find(value => value.getSnapshot().preparation?.scope.seriesId === seriesId);
+      if (!destination) return 'unavailable';
+      if (destination !== runtime && current.busy) return 'busy';
+      switchRuntime(destination);
+      if (pendingRemaining) {
+        const choices = savedChoices.get(pendingRemaining);
+        if (choices) restoreChoices(choices);
+        pendingRemaining = null;
+      }
+      savedReviewId = null; phase = 'review'; emit();
+      return !disposed && runtime === destination && phase === 'review'
+        && runtime.getSnapshot().preparation?.scope.seriesId === seriesId ? 'opened' : 'unavailable';
+    },
     showReview(seriesId?: string) {
       if (disposed || loading || unavailable) return;
       if (seriesId && snapshot.preparation?.scope.seriesId !== seriesId) {

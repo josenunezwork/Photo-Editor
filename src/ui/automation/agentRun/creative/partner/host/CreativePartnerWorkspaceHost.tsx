@@ -14,19 +14,19 @@ import type { CreativePartnerCanvasSessionV1, CreativePartnerRegionReviewV1 } fr
 import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
-import { ActivityPanel } from '@/ui/automation/agentRun/creative/partner/activity/ActivityPanel';
+import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { AskBodyView, AskDraft, AskMessage, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
-import { SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
+import { peekSeriesReviewController, SeriesWorkspaceMount } from '@/ui/automation/agentRun/creative/partner/series/SeriesWorkspace';
 import { SeriesContactSheet } from '@/ui/automation/agentRun/creative/partner/series/SeriesContactSheet';
 import { SeriesResultReview } from '@/ui/automation/agentRun/creative/partner/series/SeriesResultReview';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
 import type { SeriesFilter, SeriesTargetPresentation } from '@/ui/automation/agentRun/creative/partner/series/seriesView';
-import { getCreativePartnerSeriesRuntimeV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
+import { getCreativePartnerSeriesRuntimeV1, peekCreativePartnerSeriesRuntimeV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -541,17 +541,24 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           ? <SavedSeriesReviewBody key={savedSeriesId} entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
             onReturn={() => { setSavedSeriesId(null); setBody('activity'); }} />
           : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => setBody('conversation')}
+            onOpenActivity={() => setBody('activity')} subscriptionActive={active && body === 'series'}
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
         activity: <>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
-          <ActivityPanel savedReadState={savedSeriesStatus} cards={[...(view.brief ? [projectAssignmentActivity(view, {
+          {active && body === 'activity' ? <AskActivityBridge savedReadState={savedSeriesStatus} savedSeries={savedSeries}
+            assignment={view.brief ? projectAssignmentActivity(view, {
             title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
-          })] : []), ...savedSeries.map(entry => entry.card)]} onOpenReview={target => {
-            if (target.kind === 'series') { setSavedSeriesId(target.id); setBody('series'); return; }
-            if (target.kind === 'assignment' && target.id === view.assignmentId) { setBody('conversation'); requestReview(); }
-          }} onStop={target => {
-            if (target.kind === 'assignment' && target.id === view.assignmentId) onInput({ type: 'stop' });
-          }} />
+          }) : null} onOpenSavedSeries={id => { setSavedSeriesId(id); setBody('series'); }}
+            onOpenLiveSeries={(runtime, controller, id) => {
+              if (peekCreativePartnerSeriesRuntimeV1() !== runtime || peekSeriesReviewController(runtime) !== controller) return false;
+              const current = controller.getView();
+              if (current.phase !== 'review' || current.snapshot.preparation?.scope.seriesId !== id) return false;
+              setSavedSeriesId(null); setSeriesRuntime(runtime); setBody('series'); return true;
+            }} onOpenAssignment={id => {
+              if (sessionRef.current?.client.getView().assignmentId === id) { setBody('conversation'); requestReview(); }
+            }} onStopAssignment={id => {
+              if (sessionRef.current?.client.getView().assignmentId === id) onInput({ type: 'stop' });
+            }} /> : null}
           {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable' || savedSeriesStatus === 'partial'
             ? <div className="grid gap-2"><p role="status" className="text-[12px] leading-5 text-secondary">{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
               : savedSeriesStatus === 'partial' ? (savedSeries.length > 0 ? COPY.savedSeriesPartialWithReviews : COPY.savedSeriesPartial)
