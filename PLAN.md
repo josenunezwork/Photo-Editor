@@ -7705,8 +7705,26 @@ owned zoom entry, prepared layered export review, chosen Library document action
 destinations and semantic Command Palette search continuity. Every isolated writer returned the
 whole checkout; independent actual-source reviews closed concrete source, outcome and focus findings.
 Root imported serially, with D's MenuBar preceding G, and recorded reader debt, actual coupling,
-retention and manual changes. Combined architecture and records reviews are pending.
+retention and manual changes. Combined architecture and records reviews are clear at record HEAD
+`cd9216d4e2d165401a7bca3b76b9fbf8b787b929`; no additional source correction or reader migration
+emerged beyond the recorded obligations.
 
 All tests/checks/scanners/builds/browsers/installs/new test material/landing remain owner-deferred.
 Existing UX244–251 debt remains separately open. Source review is not native/runtime/type/emitted
 qualification. Main remains clean b2ddd3c18; no publication. Astra/Sol Fast loop remains active.
+
+### UX252 final local checkpoint (2026-10-03) ⚠️
+
+Seven workflows are implemented, independently reviewed, serially imported and combined SOURCE
+CLEAR. Product freeze remains `63390bd8d011e039134fd43c5c549d6cf14f5c5f` (43 products +2613/-355).
+The combined review covered Jobs and Ask request ownership, zoom settlement, native export cleanup,
+D→G MenuBar integration, Library work reservations, layer History proof and preserved UX251 behavior.
+Records/manual review cleared `cd9216d4` with the actual limits, retention, coupling and reader debt
+intact. All seven isolated checkouts and the reviewed integration HEAD were clean; root records this
+documentation-only receipt. Main remains clean at `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`.
+
+All executable and native qualification remains deferred, including existing reader repairs, typing,
+focus/speech/IME, Undo/publication evidence, persistence, large-ledger behavior, prepared-Blob cleanup,
+download outcomes, resource accounting, formal captures and fixed emitted budgets. No new test
+material, main integration or publication. UX244–251 and earlier debt remains open. The broader
+improvement loop remains ACTIVE until the owner says stop.

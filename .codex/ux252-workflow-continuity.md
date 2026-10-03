@@ -10,7 +10,8 @@ unqualified work and reader debt remain intact.
 
 **Current status:** all seven packages implemented, independently source-reviewed and imported
 locally. Product freeze `63390bd8d011e039134fd43c5c549d6cf14f5c5f` contains 43 products +2613/-355.
-Combined source and records reviews are pending. No executable qualification or publication.
+Combined source and records reviews are clear at `cd9216d4e2d165401a7bca3b76b9fbf8b787b929`.
+No executable qualification or publication.
 
 Owner instructions override per-commit verification: no tests, quick/type/lint/docs/whitespace
 checks, scanners, builds, browser/smoke runs, dependency installs, new test material or landing gates
@@ -519,3 +520,26 @@ Combined architecture and records/manual review now inspect this frozen product 
 retains product ownership. Main remains clean b2ddd3c18 and no matching execution job was observed.
 No test/check/build/browser/install/reader material or publication ran. This checkpoint is part of
 the active autonomous round; it does not mark the owner's overall improvement round done.
+
+## Final local checkpoint (2026-10-03)
+
+Combined architecture review is SOURCE CLEAR at record HEAD
+`cd9216d4e2d165401a7bca3b76b9fbf8b787b929`, with the unchanged product freeze
+`63390bd8d011e039134fd43c5c549d6cf14f5c5f`. No additional source correction or reader migration
+emerged beyond the recorded obligations. The review covered Jobs snapshot/visit ownership, fresh
+Ask ingress, zoom settlement, prepared export cleanup and D→G MenuBar composition, Library work
+reservation and retirement, layer mutation/History proof, semantic command selection, and preserved
+UX251 Crop/effect/recovery behavior. This is source composition evidence only.
+
+Independent records/manual review is clear at the same record HEAD: package counts, imported
+ancestry, seven manuals, architecture, Unreleased, ADR0068 prices and deferred obligations agree.
+All seven isolated checkouts were clean after return and import. The integration checkout was clean
+at the reviewed HEAD. Root owns this final documentation receipt; no further product edit follows
+the freeze. Primary main remains clean at `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`.
+
+No tests, checks, scanners, builds, browser work, dependency installs, new test material, main
+integration or publication ran. Existing reader repairs, native keyboard/focus/IME and accessibility,
+Undo/publication evidence, IndexedDB cancellation, large-ledger behavior, held-Blob cleanup, download
+outcomes, GL/resource failures, formal captures, fixed emitted budgets and the shared end gate remain
+unrun. All inherited UX244–251 and earlier obligations remain open. The broader improvement loop
+stays ACTIVE; this checkpoint does not mark the owner's overall round done.
