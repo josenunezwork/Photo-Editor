@@ -7775,3 +7775,12 @@ builds, browser/native acceptance, new test material, main integration and publi
 deferred. Existing UX244–252 and earlier debt stays open. Saved-selection native persistence/Undo
 work and the older FX/Type preset storage outcomes remain substantive follow-ups. The broader
 Astra/Sol Fast improvement loop remains ACTIVE until the owner says stop.
+
+## UX254 — Owned workflows across the editor (2026-10-03)
+
+🔵 Eight independent source discovery/design lanes begin from clean `394afe733bcc1f2e12b08854fce776a6a82d6581`.
+[UX254](.codex/ux254-owned-workflows.md) covers saved-selection data safety, FX/Type presets, Layers,
+Hub/Library, export, History, durable jobs and Ask. Coherent evidence-backed packages receive isolated
+whole-checkout writers, independent source review and serial integration. Astra/Sol priority/Fast
+remains configured. Testing and all executable checks/new test material remain owner-deferred;
+main b2ddd3c18 stays unchanged, with UX244–253 and earlier qualification debt retained.
