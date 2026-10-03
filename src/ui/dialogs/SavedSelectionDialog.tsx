@@ -6,6 +6,7 @@ import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from
 import type { SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DialogButtons, Select, ToggleGroup } from '@/ui/primitives';
+import { SavedSelectionLoadWorkflowHost } from './SavedSelectionLoadWorkflowHost';
 
 import {
   LOAD_MESSAGES,
@@ -32,8 +33,13 @@ import {
 
 const COMBINE_ITEMS = SAVED_SELECTION_DIALOG_COPY.combineItems;
 
-/** The form reviews the exact request captured before the lazy dialog loads. */
+/** Load owns a continuing modal; Save, Delete and the explicit fallback retain the compact form. */
 export function SavedSelectionDialog() {
+  return <SavedSelectionLoadWorkflowHost compact={<SavedSelectionCompactDialog />} />;
+}
+
+/** The form reviews the exact request captured before the lazy dialog loads. */
+function SavedSelectionCompactDialog() {
   const request = useEditorStore((state) => {
     const candidate = state.savedSelectionDialogRequest;
     return candidate && savedSelectionRequestIsCurrent(candidate, state) ? candidate : null;
