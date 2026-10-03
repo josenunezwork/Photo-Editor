@@ -1040,6 +1040,15 @@ QR1b on 2026-09-01**.
 > focus machinery remains. Synchronous settlement temporarily holds two strong source witnesses
 > and linearly inspects History suffixes; no native command array or pixel resource survives it.
 
+> **Addendum (2026-10-03, UX261 recovery inventory).** Canvas forwards inventory status and refresh
+> through its existing recoveryReview binding with no added closure. The resident recovery hook
+> remains one state, one ref, one layout, one passive effect and nine callbacks. State/controller/
+> row records grow 6→7, 8→9 and 4→5 fields; aggregate external bindings grow 23→24. The read callback
+> captures eleven bindings, native-run ten, deletion confirmation seven and other actions three to
+> four. One O(N) metadata display replaces old payload ownership during refresh; native reads and
+> LUT normalization still allocate transient data. No new subscription/listener/timer/pixel owner.
+> These are manual inventories; executable, native-accessibility and emitted acceptance are deferred.
+
 ## 3. What bigness actually costs here (kept honest)
 
 Merge parallelism and reviewability — not render performance (measured), not lint (the backlog

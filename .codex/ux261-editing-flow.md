@@ -402,3 +402,37 @@ subscriptions; no polling/timer/worker/global listener/storage. Pending imports 
 metadata/weak witnesses only. Deferred readers and acceptance include client/coordinator/canvas
 mocks, immediate acceptance/A→Whole→A/A↔B/threebindings, branch/Keep/Undo/source/Stop/reentry,
 protection/composer/focus/IME, synchronous release/allocation peaks, offline loading and bytes.
+
+
+## Source implementation accounting
+
+All counts here are manual source inventories, not executed measurements. Reports live under
+`/private/tmp/photo-editor-ux261/` during this session; durable findings and costs are recorded here.
+
+### F — Recovery inventory
+
+Five assigned production files, 125 insertions/44 deletions at writer return. The additive typed
+read API preserves the array compatibility wrapper; refresh releases old StoredSession offers and
+retains scalar rows/identity keys. Exact modern selection correspondence includes tab, tile-document,
+checkpoint ID and saved time; legacy/replaced/missing entries require reselection. No timestamp
+state was added: one adaptive read button and current request/lifetime fences serve retry/refresh.
+Native restore/delete/storage/normalizers remain unchanged. Independent source review is pending.
+
+Hook stays one state/ref/layout/passive effect and nine callbacks, aggregate external bindings
+23→24. State/controller/row fields grow6→7/8→9/4→5. Read callback11, observe/close3, select/eligibility/
+delete-review4, deletion-return3/confirm7, native-run10, refresh-entry2, retained publisher10,
+row-builder4 and identity helper1. Dialog retains4refs/1layout; added activation3. Canvas forwarding
+adds no closure. Prior metadata O(N), transient maps/sets O(N), no retained second payload array.
+No new observer/subscription/listener/timer/worker/pixel/GL/URL. Legacy reads and normalization may
+allocate beyond writer bounds; pending reads settle after retirement. Emitted costs remain unmeasured.
+
+Loader failure/compatibility, recovery fixtures, adaptive action/source shape and existing dismissal
+copy readers need later reconciliation; all native focus/IME/speech/storage/race checks remain unrun.
+
+### Routing
+
+Independent Sol review found no blockers in the four-file registration diff: six non-Agent roots
+are consistently pinned, emitted, enumerated, excluded from install precache and charged to the
+unchanged aggregate; agent-reviewed-areas is pinned before the broad UI prefix and uses existing
+agent-lazy enumeration/exclusion/Agent accounting. Actual consumer review remains pending product
+integration, and emitted graphs, bytes, offline behavior and formal measurements remain deferred.
