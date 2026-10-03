@@ -7848,6 +7848,10 @@ finishing review, selected-effect enablement, recoverable project renaming, laye
 revision, named History discovery, retained Resume outcomes and exact live Series review from
 Ask Activity. Independent package source review produced corrections for asynchronous focus,
 draft intent, IME, concurrent acknowledgement, hidden subscriptions and filtered navigation.
-All writers returned ownership; serial product integration ends at `f853f29cc`. Consolidated
-documentation and combined source review follow. Tests, checks, builds, browsers, test material,
-native acceptance and publication remain deferred; qualified main stays at `94eb32eaf`.
+All writers returned ownership; serial product integration ends at `f853f29cc`. Independent combined
+review of frozen `65ce7234a` found two focus issues; root corrected Search Commands mask-cancel
+fallback and the pending stored-name recovery control in `8aa3e9451`. A bounded independent source
+readback reported both resolved. Manuals, capture/resource costs and existing-reader migrations
+are consolidated in the spec. Tests, checks, builds, browsers, test material, native acceptance
+and publication remain deferred; qualified main stays at `94eb32eaf`. Preserve both UX255 and UX256
+in the next authorized acceptance scope; neither local batch is runtime-qualified.

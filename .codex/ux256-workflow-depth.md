@@ -8,6 +8,11 @@ the relevant subsystem specifications before implementation. Starting integratio
 `94eb32eaf2e58707d911c5d3901d878ed872cf7e`. UX255 is source-reviewed but unqualified.
 Its eight packages and recorded end-of-round reader migrations remain commitments.
 
+UX256 is implemented and source-reviewed locally. Eight isolated packages, consolidated manuals
+and two combined-review corrections are retained. Final product commit is `8aa3e9451`; all executable
+qualification, test-material changes and publication remain deferred. Preserve this batch on the
+next heartbeat instead of repeating it.
+
 The owner requests substantial tasteful improvements across many independent areas, using only
 GPT-6.1 Sol and GPT-6 Astra with explicitly normal/default service. The app-bundled CLI leaf route
 uses service_tier="default". No priority-only route, Luna/Terra, global setting change or delegation
@@ -313,7 +318,7 @@ host mocks need non-creating lookup; preserve no-runtime and saved-only assertio
   an interaction inside the review. Product copy describes consequences and factual History
   publication; native GPU qualification debt remains in this receipt.
 
-## Implementation receipt and pending combined source review
+## Implementation receipt and combined source review
 
 All eight implementation assignments used explicit default-service Sol/Astra leaf processes.
 No product tests, checkers, scanners, builds, browser work, installations or test-material edits
@@ -374,5 +379,32 @@ and current-owner focus. No existing reader was changed or run. UX255's prior ob
 | A — Navigator view memory | a99d0e174 | 9bcd74ee8 |
 | B — Exact mask finishing review | 316f8a5b0 | f853f29cc |
 
-All eight writers have returned ownership. Product integration ends at `f853f29cc`; consolidated
-documentation follows. Independent combined source review is pending on the frozen combined tree.
+All eight writers returned ownership. Initial product integration ends at `f853f29cc`, with
+consolidated documentation at `65ce7234a97a40a874acc20ae2fd25c66b8062d8`. Two independent default-service
+leaf reviewers inspected that frozen combined tree:
+
+- GPT-6 Astra reviewed correctness, native ownership/reentry, asynchronous recovery and host
+  lifetime. It reported no new actionable source findings in its assigned scope, including the
+  corrected effect intent, rename ownership, export release, concurrent Resume, exact Series
+  provenance, Navigator retirement and mask publication witness.
+- GPT-6.1 Sol reviewed focus, IME, presentation, lazy boundaries, copy/manuals and existing reader
+  implications. It found two P2s: mask Cancel could lose focus after Search Commands, and Check
+  Stored Name unmounted its focused button during the read.
+
+Root corrected both in `8aa3e9451dbc172ea7a2ee4a879fb76c0c15f363`. Mask opener capture excludes body/html;
+guarded Cancel returns to a viable opener or canvas while Inspect Layer keeps its row destination.
+The rename read control remains mounted and focusable with aria-disabled/busy through checking and
+settlement; the existing synchronous reservation still prevents repeated reads. No new state,
+observer, listener, timer, native operation or capture boundary was added by these corrections.
+A bounded independent GPT-6.1 Sol source readback reported both findings resolved and no new source
+blocker in the three-file correction. All reviewers returned ownership without edits or tooling.
+
+A tentative History focus concern was rejected after source inspection: New uses aria-disabled
+and remains focusable at capacity. No extra History correction was made. This adjudication avoids
+confusing disabled activation with a disabled native focus target.
+
+Native Search Commands → mask Cancel focus and pending stored-name read focus join the deferred
+acceptance list above. Reviewers used only source reads/searches and ordinary Git metadata/diffs.
+No tests, checks, scanners, builds, browser work, installations or test-material changes ran.
+Source review does not qualify native behavior, emitted sizes, accessibility or publication.
+Primary main and its locally recorded origin/main remain `94eb32eaf`; this round performed no push.
