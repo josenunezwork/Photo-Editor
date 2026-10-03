@@ -272,3 +272,113 @@ effect; no extra module/import/effect/subscription/timer/image/persisted record/
 actual captures. Existing real-controller workspace/controller/host/browser and native boundaries
 remain deferred; no mandatory migration identified yet. Root updates Ask manual/Unreleased. All
 read failure/retry/old completion/departure/prepared exclusion/focus/emitted acceptance stays unrun.
+
+### A — Owned, Reversible Saved-Selection Metadata
+
+Evidence and prior design: UX253 G. Raw slice writes leave Document/dirty/History unchanged although
+native project Save serializes records; clean Close can omit later metadata. Lazy dialog mode has
+no captured source. A separate markDirty publication or whole-map Undo cannot fix exact correspondence.
+
+Writer: agent-document-navigation, codex/ux254-selections. Own state/editorStore.ts;
+state/slices/selectionSlices.ts; state/history.ts; new state/savedSelectionHistory.ts;
+model/SavedSelection.ts; lib/document/documentTabs.ts; ui/canvas/hooks/useDocumentIO.ts;
+ui/dialogs/SavedSelectionDialog.tsx and savedSelectionDialogCopy.ts;
+new lib/selection/savedSelectionCopy.ts; lib/automation/agent/agentCommandParityDecisions.ts.
+Other store and MenuBar packages integrate serially; no native pixel, selection math or format change.
+
+Use a closed metadata extension of existing pushCompletedCommand, not a generic publisher. Slice
+ports carry exact predecessor Document, target entry-array identity, proposed entries, optional exact
+dialog request and closed Save/Replace/Delete kind. Admit before encoding and again at publication:
+idle History, ordinary mutation eligibility, settled effect/opacity, no tab busy/transition and no
+strict OR permissive automation isolation. Publish one shallow Document successor/revision increment,
+dirty state, only target map entry, and one selection-classified command atomically with native
+lineage/witnesses. Never publish map through resourceDo before Document. Delete leaves active selection.
+
+Undo/Redo require exact native transaction/command/direction/cursor, Document predecessor, expected
+target-array identity and live witness. Publish target postimage merged into current foreign map
+alongside replayed Document; outer native History owns cursor. Verify closed metadata tuple after
+publication. Throwing subscribers cannot cause double inverse; newer map/list owns its state and
+unprovable publication retains native failure boundaries. Normal tab switches do not invalidate
+legitimate native replay. Initial dialog request epoch governs only presentation.
+
+Fixed limits stay: eight live entries/document, 32 MiB/allocation, 64 MiB/live document, 24 retained
+keys, 256 MiB/session. Session bytes are deduplicated union of live plus replay-retained compressed
+buffers. Derive reservations from current/parked histories, exact transition rollback session,
+active replay/in-flight command and proposed command, via closure-private command→witness WeakMap.
+Do not add a strong registry pinning dropped timelines. Add separate retainedSavedSelectionBuffers
+Command descriptors and extend existing allocation union; preserve selection-mask billing. Reserve
+target key even for empty Delete postimage. Protect current/open/rollback/replay keys; only closed,
+unreserved cached keys may be pruned. Refuse excess before publication. Idempotent disposal clears
+nullable arrays/descriptors/witness on permanent trim/divergence/clear/session retirement, not Undo.
+
+Project opening supplies already decoded initialSavedSelections under exact transition to native
+setDocument/setLoadedDocument. Admit complete set, publish clean replacement and metadata together,
+no History or dirty edit. Missing legacy records mean empty; preserve remapping/codec validation.
+If full set cannot fit, refuse opening rather than install truncated clean metadata. Compatible
+hydrateSavedSelections entry requires intended current document and exact native transition ownership.
+
+Native Save captures exact target-array alongside saving session under transition, passes it to
+archive, and checks Document AND array at existing asynchronous/savepoint fences. Preserve Boolean
+authority and UX253 delivery receipts. Busy fence protects the transition-release/savepoint window;
+metadata commands/replay must respect it. No download/handle/Close semantic or archive-format change.
+
+Keep dialog mode compatibility, add immutable request minted before lazy load: token/mode/ID/epoch,
+weak Document and target-array witnesses. Normalize retirement before native/public notifications on
+relevant source change; old away/back cannot revive. Dialog validates before deriving form source,
+resets on request token, passes exact request to native and closes matching request only. Preserve
+input on capacity refusal, show owned refusal/uncertainty, retain ordinary focus seats. MenuBar and
+AgentRegionBriefPicker open calls stay. No async autofocus or request pixel copy.
+
+Save stays reviewed-local, Delete manual-only, Load agent-run; preserve ordinal addressing/redaction
+and IDs, correct rationale claiming no History/revision. Seven slice ports are an estimate. Command
+holds at most two eight-entry arrays/local union128 MiB subject to global256; compressed accounting
+does not bound raw/RLE encoding peaks. WeakMap/request add no subscription/timer/resources. Root
+prices actual native publisher/replay/store/I/O captures in ADR0068 before import. Deferred readers:
+slice harness/budgets, dialog/MenuBar/RegionPicker, History/billing/public-surface/tab/session/native
+I/O/project records. Root updates selection/files/save/History manuals and Unreleased. Recovery and
+Library formats STILL omit this map; no persistence or Cloud expansion is claimed. Native replay,
+reentry/disposal/capacity/hydration/persistence/focus/formal/emitted qualification remains unrun.
+
+### C — Review Ungroup Impact
+
+Evidence: row and menu immediately ungroup; native discards group mask/effects/styles/opacity/blend/
+visibility/transform/Blend If metadata and reparents children, with clipping/scope repair and LUT
+pruning. Organizational intent can therefore remove aggregate treatment or expose hidden children.
+
+Writer: agent-layers-ux, codex/ux254-layers. Own new lib/layer/layerUngroup.ts;
+state/editorStore.ts ungroup builder only; new ui/dialogs/layerUngroupReviewStore.ts,
+LayerUngroupDialogHost.tsx and layerUngroupCopy.ts; dialogs/menuBarDialogs.ts; layout/MenuBar.tsx;
+panels/LayersPanel.tsx; lib/automation/recipe/editorCommandCatalogPin.ts;
+lib/automation/agent/agentCommandParityDecisions.ts ungroup rationale only. Integrate after E MenuBar
+and A/B store changes; no compositor/resources/selection-math changes.
+
+Extract current pure native structural projection without changing its results, command label,
+post-selection filtering or replacement active layer. Review shares this helper, never a copied
+UI algorithm. Capture exact request before lazy load: weak Document/revision/epoch, group, active
+layer/edit target and ordered selection. Scoped synchronous subscription retires any correspondence
+loss before notification, including away/back. Consume before native call; confirm rereads/projections
+and dispatches existing ungroup once. Exact expected postimage/fresh command/normalized selection
+proves success; refusal can Review Again, uncertainty only Inspect Layers, no automatic replay.
+
+Show name/numbered path, destination, direct children in resulting order, descendants, settings
+removed (enabled/disabled honestly), and affected clipping/scope outside group. Plain groups get a
+short review; modified groups get concrete impact. No appearance-preservation or rendered-preview
+claim. Single target remains explicit even with other selections. Cancel changes nothing after the
+existing context-menu targeting rule; preserve its unselected-row activation behavior. Scroll lists,
+wrap long names, use semantic headings and primary/secondary text. Cancel initially focused. On
+successful row removal, event-owned focus uses visible replacement row or connected filter, yielding
+to newer focus; no filter clear, group expansion or fabricated selection.
+
+Keep pinned editor.layer.ungroup-layer ID and reversible-edit classification; menu declares
+opensDialog/requiresInput, so generic run-editor-command needs allowUi. No headless bypass. Agent
+manage_layer_stack ungroup remains one observed unlocked, unmasked group; preserve current mask
+refusal and agent-run tier, refine rationale only. No provider/recipe/consent authority expansion.
+
+Cost: one weak owner/scalar impact list/scoped observer/lazy host, O(layer metadata) projected
+wrappers released after facts; no GPU readback/pixel/mask/Blob copies. Native mask-resource callbacks,
+backup/disposal/memoryBytes are already absent for Ungroup; keep unchanged and explicitly retain
+masked-group resource/Undo qualification debt. This UI review does not establish native resource
+correctness. Price store/MenuBar/host captures in ADR0068. Existing panel/menu/catalog/input-gate/
+native selection-history/agent-mask readers need deferred migration; no reader changes now. Root
+updates Layers groups/scope/troubleshooting, automation guide and Unreleased. Native publication,
+clipping/adjustment/empty/nested groups, resource lifecycle, focus/speech/fit/budgets remain unrun.
