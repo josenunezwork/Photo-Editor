@@ -9,7 +9,7 @@ import {
 } from '@/lib/export/workspace';
 import { DraftNumberInput, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY as COPY, exportQueueEditLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportSelectedCount, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 const UNAVAILABLE_SURFACE_SELECTOR = '[hidden], [inert], [aria-hidden="true"], [data-state="closed"]';
@@ -133,6 +133,18 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           </Tooltip>
         </div>
       </div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="numeric text-[10px] text-secondary" role="status" aria-atomic="true">
+          {exportSelectedCount(rows.filter((row) => row.included).length, rows.length)}
+        </span>
+        <button
+          aria-label={deepColor ? COPY.includeAll + '. ' + COPY.deepLock : undefined}
+          className="focus-ring inline-flex h-7 items-center rounded border border-border bg-panel px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-9"
+          disabled={deepColor} onClick={() => { if (!deepColor) onEdit({ type: 'include-all' }); }}
+          title={deepColor ? COPY.deepLock : COPY.includeAllHint} type="button"
+        >{COPY.includeAll}</button>
+      </div>
+      {!deepColor ? <p className="text-[10px] leading-4 text-muted">{COPY.inclusionHint}</p> : null}
       {widthSetLauncher}
       <div className="space-y-1">
         <DraftNumberInput
@@ -175,7 +187,13 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           const descriptionId = 'export-size-description-' + row.id.toString();
           return (
             <div className={clsx('rounded border px-1.5 py-1', row.error ? 'border-danger bg-danger-surface' : row.id === queue.activeId || deepColor ? 'border-accent-muted bg-active' : 'border-border bg-panel')} key={row.id} role="listitem">
-              <div className="grid grid-cols-[minmax(0,1fr)_82px_28px] items-center gap-1">
+              <div className="grid grid-cols-[28px_minmax(0,1fr)_82px_28px] items-center gap-1 [@media(pointer:coarse)]:grid-cols-[36px_minmax(0,1fr)_82px_28px]">
+                <label className="flex min-h-7 cursor-pointer items-center justify-center rounded hover:bg-hover [@media(pointer:coarse)]:min-h-9">
+                  <input aria-describedby={descriptionId} aria-label={exportActionLabel(exportQueueIncludeLabel(index, row.width, row.height), deepColor ? COPY.deepNative : null)}
+                    checked={row.included} className="focus-ring h-4 w-4 accent-action disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={deepColor} onChange={(event) => { if (!deepColor) onEdit({ type: 'include', id: row.id, included: event.currentTarget.checked }); }}
+                    title={deepColor ? COPY.deepNative : undefined} type="checkbox" />
+                </label>
                 <button aria-describedby={descriptionId} aria-label={exportQueueEditLabel(index, row.width, row.height)} aria-pressed={deepColor || row.id === queue.activeId}
                   className="focus-ring min-h-7 min-w-0 rounded px-1 py-0.5 text-left [@media(pointer:coarse)]:min-h-9" data-export-edit-id={row.id}
                   onClick={() => { if (!deepColor) onEdit({ type: 'select', id: row.id }); }} type="button">

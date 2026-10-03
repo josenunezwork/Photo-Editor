@@ -17,7 +17,7 @@ export interface ExportPresetChoice extends StoredExportPreset {
   id: string;
   origin: 'stored' | 'session';
 }
-export interface ExportQueueItem extends ExportSizeTarget { id: number }
+export interface ExportQueueItem extends ExportSizeTarget { id: number; included: boolean }
 export interface ExportQueueDraft { activeId: number; items: ExportQueueItem[]; nextId: number }
 export interface ExportQueueRow extends ExportQueueItem {
   error: string | null;
@@ -49,6 +49,7 @@ export interface ExportRunRecord {
   scope: ExportScope;
   targets: ExportDownloadTarget[];
   total: number;
+  queuedCount: number;
   source: Readonly<ExportSourceSummary>;
   sourceGeneration: number;
 }
@@ -89,20 +90,26 @@ export interface ExportSubmission {
   readonly targets: readonly ExportDownloadTarget[];
 }
 
-/** IDs belong to the editable dialog draft and never enter persisted or admitted targets. */
+/** IDs and inclusion belong to the editable draft; presets and admitted targets contain only export settings. */
 export function seedExportQueue(sizes: readonly ExportSizeTarget[] = [{ scale: 1, suffix: '' }], nextId = 1): ExportQueueDraft {
-  const items = sizes.map((target, index) => ({ ...target, id: nextId + index }));
+  const items = sizes.map(({ scale, suffix }, index) => ({ scale, suffix, id: nextId + index, included: true }));
   return { activeId: items[0]?.id ?? nextId, items, nextId: nextId + items.length };
 }
 
 export type ExportQueueAction =
   | { type: 'select'; id: number }
+  | { type: 'include'; id: number; included: boolean }
+  | { type: 'include-all' }
   | { type: 'scale'; scale: number }
   | { type: 'suffix'; id: number; suffix: string }
   | { type: 'add'; scale: number }
   | { type: 'remove'; id: number };
 
 export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueAction): ExportQueueDraft {
+  if (action.type === 'include-all') {
+    return draft.items.every((item) => item.included) ? draft
+      : { ...draft, items: draft.items.map((item) => item.included ? item : { ...item, included: true }) };
+  }
   if (action.type === 'add') {
     const scale = clampExportScale(action.scale);
     const existing = draft.items.find((item) => Math.abs(item.scale - scale) < 0.0001);
@@ -112,16 +119,18 @@ export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueActi
       activeId: draft.nextId,
       nextId: draft.nextId + 1,
       items: [...draft.items.map((item) => item.suffix.trim() ? item : { ...item, suffix: suggestedExportSuffix(item.scale) }),
-        { id: draft.nextId, scale, suffix: suggestedExportSuffix(scale) }],
+        { id: draft.nextId, scale, suffix: suggestedExportSuffix(scale), included: true }],
     };
   }
   if (action.type === 'scale') {
     return { ...draft, items: draft.items.map((item) => item.id === draft.activeId
-      ? { ...withExportSizeScale(item, action.scale, draft.items.length > 1), id: item.id } : item) };
+      ? { ...item, ...withExportSizeScale(item, action.scale, draft.items.length > 1) } : item) };
   }
   const index = draft.items.findIndex((item) => item.id === action.id);
   if (index < 0) return draft;
   if (action.type === 'select') return { ...draft, activeId: action.id };
+  if (action.type === 'include') return draft.items[index]!.included === action.included ? draft
+    : { ...draft, items: draft.items.map((item) => item.id === action.id ? { ...item, included: action.included } : item) };
   if (action.type === 'suffix') return { ...draft, activeId: action.id, items: draft.items.map((item) =>
     item.id === action.id ? { ...item, suffix: action.suffix.slice(0, 32) } : item) };
   if (draft.items.length <= 1) return draft;
@@ -131,12 +140,13 @@ export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueActi
 }
 
 export function projectExportQueue(
-  items: readonly ExportQueueItem[], fileName: string, format: ExportFormat,
+  items: readonly (ExportSizeTarget & { id: number; included?: boolean })[], fileName: string, format: ExportFormat,
   width: number | null, height: number | null,
 ): ExportQueueRow[] {
   const names = items.map((item) => exportTargetFileName(fileName, format, item, items.length));
   return items.map((item, index) => ({
     ...item,
+    included: item.included ?? true,
     ...exportTargetDimensions(width, height, item.scale),
     fileName: names[index]!,
     error: items.some((other) => other.id !== item.id && Math.abs(other.scale - item.scale) < 0.0001)

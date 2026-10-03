@@ -5,6 +5,10 @@ import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const EXPORT_WORKSPACE_COPY = {
   queueTitle: 'Responsive size queue',
   queueLabel: 'Queued export sizes',
+  includeAll: 'Include All',
+  includeAllHint: 'Include every prepared size in the next export',
+  inclusionHint: 'Choose which prepared sizes to export. Editing a size changes the preview.',
+  noneSelected: 'Select at least one queued size before exporting.',
   addSize: 'Add size',
   addSizeHint: 'Queue another export size',
   queueFull: 'The export queue is full',
@@ -33,7 +37,7 @@ export const EXPORT_WORKSPACE_COPY = {
   replacementStale: 'Preset settings changed. Save again to review the replacement.',
   nameRequired: 'Enter a preset name before saving.',
   capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
-  presetExclusions: 'Presets store scope, format, matte, quality, preview backdrop, scales, and suffixes. File names, metadata, and bit depth are not stored. Applying a preset uses 8-bit output.',
+  presetExclusions: 'Presets store scope, format, matte, quality, preview backdrop, scales, and suffixes for the full queue. File names, metadata, bit depth, and file inclusion are not stored. Applying a preset uses 8-bit output with every size included.',
   retainedQueue: 'Retained 8-bit queue saved with this preset',
   retainedRepair: 'Switch to 8-bit to repair this queue. The native 16-bit export remains available.',
   exportPending: 'Wait for the current export to finish',
@@ -41,7 +45,7 @@ export const EXPORT_WORKSPACE_COPY = {
   settingsTitle: 'Next export settings',
   settingsHint: 'Changes here apply to your next export. The current export keeps the settings you chose when it started.',
   manifestTitle: 'Export details',
-  manifestHint: 'These are the source, settings, and file names you chose when you started. Each file captures this source; a source change prevents the next file from starting.',
+  manifestHint: 'These are the selected files, source, settings, and file names you chose when you started. Unselected queue sizes are outside this run. Each selected file captures this source; a source change prevents the next file from starting.',
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
@@ -58,12 +62,13 @@ export const EXPORT_WORKSPACE_COPY = {
   latestAttempt: 'Latest attempt',
   chooseRecovery: 'Choose whether to retry or omit each file with an unconfirmed request.',
   decisionHint: 'These choices prepare the remaining list. Use Export Remaining to request those files.',
-  nothingRemaining: 'No files remain selected. You can close these details or use Restart All.',
-  remainingHint: 'Export Remaining uses the reviewed source and settings. Requested and omitted files are excluded.',
-  changedHint: 'Export settings changed. Restart All uses the current settings and reviewed source.',
-  restart: 'Restart All',
+  nothingRemaining: 'No files remain in this selected subset. You can close these details or use Restart Selected.',
+  remainingHint: 'Export Remaining uses only the selected subset captured for this run, with its reviewed source and settings. Requested and omitted files are excluded.',
+  changedHint: 'Export settings or file inclusion changed. Restart Selected uses the current selected subset, settings, and reviewed source.',
+  restart: 'Restart Selected',
   remaining: 'Export Remaining',
-  restartHint: 'Restart All requests the whole current queue again. Previously requested files listed above, including unconfirmed requests, may download again.',
+  restartHint: 'Restart Selected requests only the currently selected files again. Previously requested files listed above, including unconfirmed requests, may download again.',
+  selectedMetadata: 'Applied to every selected file.',
   publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
   retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
@@ -75,6 +80,13 @@ export const EXPORT_WORKSPACE_COPY = {
 
 export const exportQueueEditLabel = (index: number, width: number | null, height: number | null) =>
   'Edit export size ' + (index + 1).toString() + ', ' + (width && height ? dimensionText(width, height) : EXPORT_WORKSPACE_COPY.unavailable);
+export const exportQueueIncludeLabel = (index: number, width: number | null, height: number | null) =>
+  'Include export size ' + (index + 1).toString() + ', ' + (width && height ? dimensionText(width, height) : EXPORT_WORKSPACE_COPY.unavailable);
+export const exportSelectedCount = (selected: number, queued: number) =>
+  countNoun(selected, 'selected file') + ' / ' + countNoun(queued, 'queued file');
+export const exportSelectedActionLabel = (selected: number) => 'Export ' + countNoun(selected, 'Selected File');
+export const exportSelectedFileSummary = (selected: number, queued: number, fileName: string | null) =>
+  exportSelectedCount(selected, queued) + (selected === 1 && fileName ? ' · ' + fileName : '');
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
 export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
   'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');

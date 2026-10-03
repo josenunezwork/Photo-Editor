@@ -36,7 +36,7 @@ import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitive
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
@@ -47,7 +47,7 @@ import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
   type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement, exportSelectedActionLabel, exportSelectedFileSummary } from './exportWorkspaceCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
 import {
   EXPORT_PRESET_INVENTORY_COPY, exportPresetApplied, exportPresetEntryLabel,
@@ -366,6 +366,10 @@ export function ExportDialog({
       ? buildExportDownloadTargets(exportFileName, exportFormat, effectiveSizeTargets, scopedSourceWidth, scopedSourceHeight)
       : []
   ), [exportFileName, exportFormat, scopedSourceHeight, scopedSourceWidth, effectiveSizeTargets]);
+  // Resolve the entire queue first: filtering sizes before naming changes responsive suffixes.
+  const selectedDownloadTargets = deepColor ? downloadTargets
+    : downloadTargets.filter((_target, index) => queue.items[index]?.included);
+  const selectedTargetCount = deepColor ? 1 : queue.items.filter((item) => item.included).length;
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
     .find((error): error is string => error !== null) ?? null;
@@ -395,7 +399,7 @@ export function ExportDialog({
   const displayedQueueError = awaitingScopedDimensions || !sourceCurrent ? duplicateConfigurationError : queueError;
   const retainedRows = projectExportQueue(queue.items, exportFileName, exportFormat, scopedSourceWidth, scopedSourceHeight);
   const effectiveQueueRows = deepColor
-    ? projectExportQueue([{ id: 0, scale: 1, suffix: '' }], exportFileName, exportFormat, scopedSourceWidth, scopedSourceHeight)
+    ? projectExportQueue([{ id: 0, scale: 1, suffix: '', included: true }], exportFileName, exportFormat, scopedSourceWidth, scopedSourceHeight)
     : retainedRows;
   const displayedRetainedRows = awaitingScopedDimensions || !sourceCurrent
     ? retainedRows.map((row) => row.error === targetValidationError ? { ...row, error: null } : row)
@@ -467,6 +471,7 @@ export function ExportDialog({
     quality: exportQuality,
     scope: exportScope,
     targets: downloadTargets,
+    included: deepColor ? [true] : queue.items.map((item) => item.included),
   });
   const partialBatch = runRecord && runRecord.outcome !== 'running' ? runRecord : null;
   const partialSourceInvalid = partialBatch !== null && (!sourceCurrent || partialBatch.sourceGeneration !== review?.generation);
@@ -516,6 +521,7 @@ export function ExportDialog({
     setExportProgress(null);
     setRunRecord(null);
     setByteLimitDraft(INITIAL_EXPORT_BYTE_LIMIT_DRAFT);
+    if (open && visit.active) setQueue((current) => editExportQueue(current, { type: 'include-all' }));
     return () => {
       mountedRef.current = false;
       exportAbortRef.current?.abort();
@@ -853,7 +859,8 @@ export function ExportDialog({
 
   const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
-      || byteLimit.error || queueError || downloadTargets.length === 0 || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
+      || byteLimit.error || queueError || selectedDownloadTargets.length === 0
+      || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
       return;
     }
     if (mode === 'fresh' && partialBatch) return;
@@ -871,13 +878,14 @@ export function ExportDialog({
       ...(byteLimit.maxBytes !== undefined ? { maxBytes: byteLimit.maxBytes } : {}),
       metadata: metadataForFormat ? { ...metadataForFormat } : undefined,
       outcome: 'running',
-      files: downloadTargets.map((target) => ({ status: 'not-requested', fileName: target.fileName, decision: null, hadUnconfirmedRequest: false })),
+      files: selectedDownloadTargets.map((target) => ({ status: 'not-requested', fileName: target.fileName, decision: null, hadUnconfirmedRequest: false })),
       activeIndex: null,
       announcement: '',
       quality: exportQuality,
       scope: exportScope,
-      targets: downloadTargets.map((target) => ({ ...target })),
-      total: downloadTargets.length,
+      targets: selectedDownloadTargets.map((target) => ({ ...target })),
+      total: selectedDownloadTargets.length,
+      queuedCount: effectiveSizeTargets.length,
       source: review.summary,
       sourceGeneration: review.generation,
     };
@@ -993,20 +1001,19 @@ export function ExportDialog({
    * honest progress to draw because one encode is one uninterruptible step, so
    * it keeps the spinner alone.
    */
-  const exportBatchTotal = exportProgress?.total ?? downloadTargets.length;
+  const exportBatchTotal = exportProgress?.total ?? selectedTargetCount;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
   const exportEncodingLabel = exportBatchEncodingLabel(exportProgress?.activeIndex ?? exportBatchCompleted, exportBatchTotal);
   const exportPrimaryLabel = exporting
     ? exportEncodingLabel
     : partialBatch
       ? EXPORT_WORKSPACE_COPY.remaining
-      : effectiveSizeTargets.length > 1
-        ? 'Export ' + countNoun(effectiveSizeTargets.length, 'file')
-        : 'Export file';
+      : exportSelectedActionLabel(selectedTargetCount);
   const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
     : sourceReason ?? byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
       : displayedQueueError ?? scopedDimensionsReason ?? queueError
-        ?? (downloadTargets.length === 0 ? EXPORT_WORKSPACE_COPY.queueEmpty : null));
+        ?? (effectiveSizeTargets.length === 0 ? EXPORT_WORKSPACE_COPY.queueEmpty
+          : selectedTargetCount === 0 ? EXPORT_WORKSPACE_COPY.noneSelected : null));
   const primaryDisabledReason = exportDisabledReason ?? (partialBatch ? remainingReason : null);
   const exportBatchProgress = exporting && exportBatchTotal > 1
     ? {
@@ -1451,7 +1458,7 @@ export function ExportDialog({
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
                       <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
                         {metadataSupported
-                          ? 'Applied to every queued file.'
+                          ? EXPORT_WORKSPACE_COPY.selectedMetadata
                           : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
                       </div>
                       <fieldset className="space-y-2" disabled={!metadataSupported}>
@@ -1525,14 +1532,11 @@ export function ExportDialog({
                   role={exportBatchProgress ? 'progressbar' : undefined}
                 >
                   <div className="truncate text-[11px] text-secondary">
-                    {exporting
-                      ? exportBatchTotal === 1
-                        ? countNoun(1, 'file') + (exportProgress?.singleFileName ? ' · ' + exportProgress.singleFileName : '')
-                        : countNoun(exportBatchTotal, 'file') + ' with responsive suffixes'
-                      : effectiveSizeTargets.length === 1
-                        ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
-                        : countNoun(effectiveSizeTargets.length, 'file') + ' with responsive suffixes'}
+                    {exporting && runRecord
+                      ? exportSelectedFileSummary(runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
+                      : exportSelectedFileSummary(selectedTargetCount, effectiveSizeTargets.length, selectedDownloadTargets[0]?.fileName ?? null)}
                   </div>
+                  {!exporting && selectedTargetCount === 0 ? <p className="mt-1 text-[10px] leading-4 text-primary" role="status">{EXPORT_WORKSPACE_COPY.noneSelected}</p> : null}
                   {exportBatchProgress ? (
                     <div className="mt-1 h-px w-full overflow-hidden rounded-full bg-input">
                       <div

@@ -2,7 +2,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { exportBatchSavedSummary } from './exportBatchCopy';
-import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportManifestCount, exportRecoveryChoiceLabel, exportSettingSummary } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceLabel, exportSelectedCount, exportSettingSummary } from './exportWorkspaceCopy';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { exportByteLimitSummary } from './exportByteLimitCopy';
 
@@ -14,7 +14,7 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
 }) {
   return (
     <section aria-label={COPY.manifestTitle} className="space-y-2 rounded border border-accent-muted bg-panel p-3">
-      <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle} · {exportManifestCount(run.total)}</h3>
+      <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle} · {exportSelectedCount(run.total, run.queuedCount)}</h3>
       <p className="text-[11px] text-primary">{exportBatchSavedSummary(run.completed, run.total)}</p>
       <p className="text-[10px] leading-4 text-muted">{COPY.manifestHint}</p>
       <p className="break-words text-[10px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
