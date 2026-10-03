@@ -7443,3 +7443,22 @@ Final indexed and actual independent roles, explicit whole-checkout returns, ser
 integration, combined architecture and final records precede source checkpoint closure.
 Broader Layers/engine design lanes continue independently. Astra/Sol only with Fast;
 all acceptance/landing/publication deferred, main fixed, broader loop ACTIVE.
+
+### 2026-10-02 — UX246 Recovery Condition and Broader Implementation Plan 🔵
+
+UX244/245 indexed roles return GO. UX246 architecture catches an overly broad recovery
+condition: a document can survive with a non-snapshot source while Versions is absent.
+Root records a dated deviation and corrects copy/manual conditions to availability of
+Versions before grant; renewed GOs follow. No implementation used the false premise.
+
+The owner explicitly asks for vast improvements, more agents and many app portions
+at once without restricting this loop to small changes. Root expands beyond the
+prepared Jobs/Save/Library slices: an Astra packet addresses Ask's complete reference
+ownership/busy/publication/teardown lifecycle; Sol architecture prepares Layers row-action
+focus continuity; additional Sol lanes design cohesive Inspector and Export workflows.
+These receive independent review before isolated implementation. Three new source-only
+worktrees are prepared with hooks disabled and no setup/install commands: agent-layers-ux,
+agent-reference-lifecycle and agent-inspector-ux, each initially at e4e95946 under
+/Users/josenunez/.codex/worktrees/ with its own codex/ branch. Existing engine/intake
+remain the first two writer lanes. Root owns all until explicit grants. Main unchanged;
+Astra/Sol Fast only, testing/new material deferred and broader implementation loop ACTIVE.

@@ -23,7 +23,7 @@ new material deferred. Primary main b2ddd3c1 remains fixed.
    when result.status !== 'changed'. Keep the confirmation wrapper Promise<void>,
    captured target/description and exact awaited-call source-reader substring.
 4. Copy: “The selected version was not restored. Cancel to review the project, then
-   reopen Versions if that document is still available.” Do not diagnose eviction
+   reopen Versions if it is still available.” Do not diagnose eviction
    alone or imply the document necessarily survives. Update only adjacent mechanism
    comments as needed; do not sweep unrelated copy/comments.
 5. Preserve ConfirmDialog pending/error/Cancel and target lifecycle. Missing project
@@ -44,7 +44,7 @@ new material deferred. Primary main b2ddd3c1 remains fixed.
    reader stays intact; no other required reader migration initially identified.
 9. Root updates the existing Restore bullet in docs/manual/project-hub.md: an unavailable
    version is reported without closing confirmation while project detail survives;
-   Cancel/review/reopen when the document is available. No missing-project or fresh-
+   Cancel/review/reopen when the Versions control is available. No missing-project or fresh-
    error guarantee and no unrelated manual reflow. No schema/manual data migration.
 10. Indexed architecture, adversarial/readers and matching UX GOs precede grant. Writer
     returns files AND whole checkout; actual frozen three-role SOURCE CLEAR precedes
@@ -62,3 +62,11 @@ automation:artifacts:check/docs:check). No tests/checks/scanners/type/lint/docs/
 whitespace/build/browser/server/install/gate/new test material now. Prior reader work
 stays unmade. Report source/cost/receipts/manual/ownership/commits and every unrun limit.
 Source review does not qualify data execution, native UX, main or publication.
+
+> **DEVIATION (implementation, 2026-10-02): Architecture finds the initial recovery
+> copy conditioned Versions on the document surviving, but ProjectDetail renders
+> Versions only for snapshot-backed references. A surviving non-snapshot ref is a
+> valid no-op cause with no Versions control. Root corrects clauses 4/9 to control
+> availability before source grant or reliance. Product scope/cost remain exact;
+> renewed indexed architecture/adversarial/UX approval is required. No source or
+> manual implementation used the false condition.**
