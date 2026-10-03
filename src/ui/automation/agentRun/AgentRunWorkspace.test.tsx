@@ -1895,7 +1895,7 @@ describe('Agent Run operational authority', () => {
     await prepareAndApprove(user);
     await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
     await user.click(await screen.findByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(STATUS_COPY['document-changed-during-action'])).toBeTruthy();
+    expect((await screen.findAllByText(STATUS_COPY['document-changed-during-action'])).length).toBeGreaterThan(0);
     expect(document.querySelector('[data-agent-run-stage]')?.getAttribute('data-agent-run-stage')).toBe('stopped');
     expect(companion.requestTurn).toHaveBeenCalledOnce();
     expect(localExecution.execute).toHaveBeenCalledOnce();

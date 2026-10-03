@@ -30,7 +30,7 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     expect(effect).toContain('window.requestAnimationFrame(() => {');
     expect(effect).toContain('const latestStore = useAutomationJobsStore.getState();');
     expect(dialog).toMatch(
-      /targetToken === null && visit !== null[\s\S]*?ordinaryRefreshOwner\.feedback = feedback;\n      latestHealthRefreshFeedbackRef\.current = feedback;\n      setHealthRefreshFeedback\(feedback\);\n      if \(feedback\.kind === 'status'\) setFocusAfterHealthRecovery\(true\);/u,
+      /targetToken === null && visit !== null[\s\S]*?ordinaryRefreshOwner\.feedback = feedback;\n {6}latestHealthRefreshFeedbackRef\.current = feedback;\n {6}setHealthRefreshFeedback\(feedback\);\n {6}if \(feedback\.kind === 'status'\) setFocusAfterHealthRecovery\(true\);/u,
     );
     expect(effect).toContain(
       `}, [

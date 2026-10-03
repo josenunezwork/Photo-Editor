@@ -619,7 +619,11 @@ export function AgentRunDecisionRegion({
     'proposalOptionInitial',
   );
   const proposalOptionInitialRegistration = useMemo(
-    () => Object.freeze({}),
+    () => Object.freeze({
+      comparison: proposalOptionComparison,
+      onAttachment: onProposalOptionInitialAttachment,
+      registry: proposalOptionInitialRegistry,
+    }),
     [
       onProposalOptionInitialAttachment,
       proposalOptionComparison,

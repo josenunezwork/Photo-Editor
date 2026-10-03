@@ -107,21 +107,27 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const effect = sourceRegion(
       dialog,
       'const opening = open && !wasOpenRef.current;',
-      '\n\n  useEffect(() => {\n    if (!open) {\n      return;',
+      '\n\n  useEffect(() => {\n    if (!open || !sourceCurrent) {',
     );
 
     expect(effect).toContain('}, [open]);');
   });
 
-  it('seeds Saved Selection form state only when the dialog mode opens or changes', () => {
+  it('seeds Saved Selection form state only when its exact reviewed request changes', () => {
     const dialog = source('../../dialogs/SavedSelectionDialog.tsx');
-    const effect = sourceRegion(
+    const reset = sourceRegion(
       dialog,
-      'useEffect(() => {\n    if (!mode) {',
-      '\n\n  if (!mode) {\n    return null;',
+      'if (request !== formRequest) {',
+      'if (!mode || !request) return null;',
     );
 
-    expect(effect).toContain('}, [mode]);');
+    expect(reset).toContain('setFormRequest(request);');
+    expect(reset).toContain("setName('');");
+    expect(reset).toContain('setInvert(false);');
+    expect(reset).toContain("setCombineMode('replace');");
+    expect(reset).toContain('setMessage(null);');
+    expect(reset).toContain("setSelectedId(savedSelections[0]?.id ?? '');");
+    expect(dialog).toContain('savedSelectionRequestIsCurrent(candidate, state)');
   });
 
   it('captures a history thumbnail for index and document-id changes, not every document revision', () => {

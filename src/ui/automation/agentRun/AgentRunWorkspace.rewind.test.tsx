@@ -426,7 +426,7 @@ async function runTwoMutationsToTerminal(
   await runOneReviewedMutation(user);
   await grantLayerPropertiesAndSelectMilestones(user);
   await consentAndContinue(user);
-  const milestoneReview = await screen.findByRole(
+  await screen.findByRole(
     'region',
     { name: 'Milestone review' },
     { timeout: 6000 },
@@ -446,7 +446,7 @@ async function runTwoMutationsToTerminal(
     ).getByRole('button', { name: 'Stop' }),
   );
   await user.click(
-    within(milestoneReview).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }),
+    within(await screen.findByRole('region', { name: 'Milestone review' })).getByRole('button', { name: /^Keep Edit Turn \d+ · /u }),
   );
 }
 

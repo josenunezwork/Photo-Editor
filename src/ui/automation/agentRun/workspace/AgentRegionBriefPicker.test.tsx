@@ -21,14 +21,10 @@ const DOCUMENT_ID = 'region-brief-picker-document';
 
 function park(name: string, offset: number) {
   const store = useEditorStore.getState();
-  const document = store.document!;
   const data = new Float32Array(4 * 3);
   data[offset] = 1;
   data[offset + 1] = 1;
-  store.setDocument({
-    ...document,
-    selection: createSelectionFromMask(4, 3, data),
-  });
+  store.applySelection(createSelectionFromMask(4, 3, data), 'replace');
   expect(useEditorStore.getState().saveActiveSelection(name)).toBe('saved');
 }
 

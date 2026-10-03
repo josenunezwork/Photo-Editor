@@ -262,12 +262,12 @@ async function approveExportEncoding(
   retainedHandles: readonly string[] = [],
 ) {
   const approve = await screen.findByRole('button', { name: 'Approve Encoding Locally' });
-  await waitFor(() => expect(approve).not.toBeDisabled());
+  await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
   expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledTimes(preparationCount - 1);
   expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
   fireEvent.click(approve);
   const download = await screen.findByRole('button', { name: 'Request Browser Download' });
-  expect(download).not.toBeDisabled();
+  expect((download as HTMLButtonElement).disabled).toBe(false);
   expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledTimes(preparationCount);
   expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
   expect(subject.handles).toEqual(new Set([...retainedHandles, subject.preparedHandle(preparationCount)]));
@@ -296,9 +296,9 @@ async function waitForReplacementExportReview(
 ) {
   await waitFor(() => expect(current.runtime.actions.snapshotComposite).toHaveBeenCalledTimes(kind === 'runtime' ? 1 : 2));
   const approve = screen.getByRole('button', { name: 'Approve Encoding Locally' });
-  await waitFor(() => expect(approve).not.toBeDisabled());
+  await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByRole('button', { name: 'Request Browser Download' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).not.toBeDisabled();
+  expect((screen.getByRole('button', { name: 'Reject and Remove Request' }) as HTMLButtonElement).disabled).toBe(false);
   return screen.getByRole('status').textContent;
 }
 
@@ -345,7 +345,7 @@ describe('Agent-requested export terminal feedback', () => {
     render(<ExportIntake runtime={subject.runtime} />);
     if (encoded) await approveExportEncoding(subject);
     const reject = await screen.findByRole('button', { name: 'Reject and Remove Request' });
-    await waitFor(() => expect(reject).not.toBeDisabled());
+    await waitFor(() => expect((reject as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(reject);
     await waitFor(() => expect(screen.getByTestId('export-terminal-feedback').textContent)
       .toBe(CHECKPOINT_STATUS_COPY['export-request-removed']));
@@ -394,8 +394,8 @@ describe('Agent-requested export terminal feedback', () => {
         fireEvent.click(await approveExportEncoding(subject));
         await waitFor(() => expect(fencePassed).toBe(true));
         expect(subject.runtime.actions.downloadPreparedExport).toHaveBeenCalledExactlyOnceWith('prepared-export', expect.any(Function));
-        expect(screen.getByRole('button', { name: 'Request Browser Download' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).toBeDisabled();
+        expect((screen.getByRole('button', { name: 'Request Browser Download' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Reject and Remove Request' }) as HTMLButtonElement).disabled).toBe(true);
         expect(executions).toHaveLength(1);
         expect(resolved).not.toHaveBeenCalled();
         let replacementStatus: string | null = null;
@@ -518,13 +518,13 @@ describe('Agent-requested export terminal feedback', () => {
       />);
       try {
         const approve = await screen.findByRole('button', { name: 'Approve Encoding Locally' });
-        await waitFor(() => expect(approve).not.toBeDisabled());
+        await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
         expect(subject.runtime.actions.prepareReviewedExport).not.toHaveBeenCalled();
         fireEvent.click(approve);
         await waitFor(() => expect(subject.handles).toEqual(new Set(['prepared-export'])));
         expect(subject.runtime.actions.prepareReviewedExport).toHaveBeenCalledOnce();
-        expect(approve).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Reject and Remove Request' })).toBeDisabled();
+        expect((approve as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Reject and Remove Request' }) as HTMLButtonElement).disabled).toBe(true);
         expect(subject.runtime.actions.downloadPreparedExport).not.toHaveBeenCalled();
         expect(executions).toHaveLength(1);
         const next = exportReplacementContext(kind, subject, replacement);
@@ -551,7 +551,7 @@ describe('Agent-requested export terminal feedback', () => {
         expect(resolved).not.toHaveBeenCalled();
         expect(screen.getByRole('status').textContent).toBe(replacementStatus);
         expect(screen.getByRole('button', { name: 'Request Browser Download' })).toBe(download);
-        expect(download).not.toBeDisabled();
+        expect((download as HTMLButtonElement).disabled).toBe(false);
         const handle = next.subject.preparedHandle(preparationCount);
         expect(next.subject.handles).toEqual(new Set([handle]));
         expect(next.subject.runtime.actions.prepareReviewedExport).toHaveBeenLastCalledWith(expect.objectContaining({

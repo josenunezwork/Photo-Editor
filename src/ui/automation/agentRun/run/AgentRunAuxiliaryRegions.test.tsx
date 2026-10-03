@@ -334,7 +334,7 @@ describe('Agent Run keyboard help in its persistent host', () => {
     await user.type(goal, 'warm');
     await user.keyboard('{Alt>}k{/Alt}');
     expect(document.activeElement).toBe(goal);
-    expect(goal).toHaveValue('warm');
+    expect((goal as HTMLTextAreaElement).value).toBe('warm');
     expect(screen.queryByRole('dialog')).toBeNull();
     const opener = screen.getByRole('button', { name: AGENT_RUN_SHORTCUTS_BUTTON_LABEL_COPY });
     expect(opener.getAttribute('aria-expanded')).toBe('false');

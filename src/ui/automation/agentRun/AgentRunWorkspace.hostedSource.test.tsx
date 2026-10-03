@@ -34,6 +34,31 @@ import {
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
 } from '@/ui/automation/agentRun/workspace/keylessLocalPlannerPresentation';
 
+// jsdom supplies no Web Locks; retain the real gate with a serial lock transport.
+vi.mock('@/lib/automation/recipe/executionGate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/automation/recipe/executionGate')>();
+  const tails = new Map<string, Promise<void>>();
+  const lockManager: import('@/lib/automation/recipe/executionGate').AutomationLockManager = {
+    request: async <T,>(name: string, options: { mode: 'exclusive'; signal?: AbortSignal }, callback: () => Promise<T> | T): Promise<T> => {
+      const previous = tails.get(name) ?? Promise.resolve();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      tails.set(name, previous.then(() => held));
+      await previous;
+      try {
+        options.signal?.throwIfAborted();
+        return await callback();
+      } finally {
+        release();
+      }
+    },
+  };
+  return {
+    ...actual,
+    automationExecutionGate: new actual.AutomationExecutionGate({ lockManager }),
+  };
+});
+
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
   requestTurn: vi.fn(),
@@ -111,6 +136,8 @@ function canvasActions(): CanvasActions {
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
+      sourceHeight: 32,
+      sourceWidth: 32,
     })),
     withRevertedDocumentState: vi.fn(
       async (run: (lease: unknown) => Promise<unknown>) => run({}),
@@ -490,6 +517,8 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
+      sourceHeight: 32,
+      sourceWidth: 32,
     };
     let releaseCapture: ((value: typeof snapshot) => void) | undefined;
     const heldCapture = new Promise<typeof snapshot>((resolve) => {

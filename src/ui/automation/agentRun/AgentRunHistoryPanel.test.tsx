@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
   AgentRunHistoryStore,
   type AgentRunHistoryEntryV1,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
@@ -521,7 +522,7 @@ describe('AgentRunHistoryPanel', () => {
       await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
       expect((screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.copying }) as HTMLButtonElement).disabled).toBe(true);
       expect(copyText).toHaveBeenCalledOnce();
-      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(first.receipt));
+      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(first.receipt, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET));
 
       await user.click(screen.getByRole('button', { name: 'Back to Stored Runs' }));
       await user.click(within(screen.getByRole('list', { name: 'Stored Agent Runs' })).getAllByRole('button')[1]);
@@ -553,7 +554,7 @@ describe('AgentRunHistoryPanel', () => {
       await user.click(screen.getByRole('button', { name: AGENT_RUN_HISTORY_RECEIPT_COPY.idle }));
       await waitFor(() => expect(screen.getByRole('status').textContent).toBe(RECEIPT_FEEDBACK_COPY['receipt-copied']));
       expect(copyText).toHaveBeenCalledTimes(2);
-      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(second.receipt));
+      expect(copyText).toHaveBeenLastCalledWith(canonicalStableJson(second.receipt, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET));
     },
   );
 

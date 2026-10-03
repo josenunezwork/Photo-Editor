@@ -1042,7 +1042,9 @@ describe('strength Escape returns only to its original available review', () => 
     await user.pointer({ target: lane(), coords: { clientY: 646 }, keys: '[MouseLeft>]' });
     expect(document.activeElement).toBe(thumb);
     expect(Element.prototype.setPointerCapture).toHaveBeenCalledWith(1);
-    fireEvent.pointerCancel(lane(), { pointerId: 1 });
+    const cancelledPointer = new Event('pointercancel', { bubbles: true });
+    Object.defineProperty(cancelledPointer, 'pointerId', { value: 1 });
+    fireEvent(lane(), cancelledPointer);
     await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
     expect(view.frames).toHaveLength(0);
     expect(subject.released).toHaveLength(0);
