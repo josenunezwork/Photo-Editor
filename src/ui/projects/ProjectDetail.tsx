@@ -97,6 +97,8 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
+import { useProjectSourceRecoveryWorkflow } from './useProjectSourceRecoveryWorkflow';
+import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
 import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
 import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
@@ -434,6 +436,17 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   });
   const subset = useProjectSubsetWorkflow(project.id, selection.reserveWork);
   const SubsetDialog = subset.DialogComponent;
+  const sourceRecoveryTriggerRef = useRef<HTMLButtonElement>(null);
+  const sourceRecovery = useProjectSourceRecoveryWorkflow(project.id, hosted.userId, hosted.enabled && Boolean(hosted.grant), selection.reserveWork,
+    (documentId, tileDocumentId) => {
+      if (documentWorkRef.current || !selection.isCurrentView()) return;
+      const currentProject = useLibraryStore.getState().projects.find(candidate => candidate.id === project.id);
+      const ref = currentProject?.documents.find(candidate => candidate.id === documentId);
+      if (currentProject && ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === tileDocumentId) {
+        void handleOpenDocument(ref, currentProject);
+      }
+    });
+  const SourceRecoveryBody = sourceRecovery.presentation?.Body;
   const inspectionRequest = useSyncExternalStore(subscribeProjectVersionInspectionRequest, getProjectVersionInspectionRequest);
   const [versionInspectionNotice, setVersionInspectionNotice] = useState<string | null>(null);
   const isCurrentSelectionView = selection.isCurrentView;
@@ -460,7 +473,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
   }, [restoreTarget, working, isCurrentSelectionView]);
-  const versionInspectionBlocked = subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const versionInspectionBlocked = sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
     || rejectRemovalResult !== null || selection.removal !== null;
   const clearPhotoQuery = photoQuery.clear;
@@ -589,8 +602,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1704,6 +1717,26 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </div>
       ) : null}
 
+      {hosted.enabled && hosted.grant ? <button
+        ref={sourceRecoveryTriggerRef}
+        className="focus-ring mt-3 min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-40"
+        aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || !getProjectSyncBackend()}
+        onClick={event => {
+          if (!documentWorkRef.current && !versionInspectionBlocked && restoreTarget === null) sourceRecovery.begin(event.currentTarget);
+        }} type="button">{PROJECT_SOURCE_RECOVERY_COPY.launch}</button> : null}
+      {sourceRecovery.presentation ? <Dialog open title={PROJECT_SOURCE_RECOVERY_COPY.title}
+        onOpenChange={open => { if (!open) sourceRecovery.close(); }} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]">
+        {SourceRecoveryBody && sourceRecovery.presentation.controller
+          ? <SourceRecoveryBody controller={sourceRecovery.presentation.controller} />
+          : <div className="space-y-3 py-3">
+            <p role="status" className="text-[12px] text-primary">{sourceRecovery.presentation.loading ? PROJECT_SOURCE_RECOVERY_COPY.loading : PROJECT_SOURCE_RECOVERY_COPY.loadFailed}</p>
+            {!sourceRecovery.presentation.loading ? <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+              onClick={sourceRecovery.retry} type="button">{PROJECT_SOURCE_RECOVERY_COPY.retryLoad}</button> : null}
+          </div>}
+        <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+          onClick={sourceRecovery.close} type="button">{PROJECT_SOURCE_RECOVERY_COPY.close}</button>
+      </Dialog> : null}
+
       <ProjectDocumentSelectionToolbar
         inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
         onInspect={selection.toggleInspection}
@@ -1830,7 +1863,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                       className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
                       data-project-doc-badge={ref.source.kind}
                     >
-                      {documentSourceBadge(ref)}
+                      {ref.source.kind === 'placeholder' && ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudBadge : documentSourceBadge(ref)}
                     </span>
                   ) : null}
                   {ref.source.kind === 'snapshot' ? (
@@ -1959,7 +1992,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                     </Tooltip>
                   </div>
                   <div className="mt-1.5 flex items-center gap-1">
-                    <Tooltip content={isPlaceholder ? 'This file lives on another device' : 'Open in a new tab'} side="top">
+                    <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : 'Open in a new tab'} side="top">
                       <button
                         aria-label={refusedProjectControlName(`Open ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
                         className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -1971,8 +2004,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                         <ExternalLink aria-hidden="true" className="h-3 w-3" />
                       </button>
                     </Tooltip>
-                    {isPlaceholder ? (
-                      <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title} />
+                    {ref.source.kind === 'placeholder' ? (
+                      <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title}
+                        source={ref.source} busy={working || versionInspectionBlocked || restoreTarget !== null}
+                        onRecover={(opener, documentId) => sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener, documentId)} />
                     ) : null}
                     {!isPlaceholder ? (
                       <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Export this document'} side="top">

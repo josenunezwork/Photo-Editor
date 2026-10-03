@@ -128,12 +128,13 @@ export default function ProjectSyncController({
                 );
               }
             },
-            materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation) => (
+            materializeRemotePendingDocument: (projectId, documentId, saved, expectedIncarnation, onAttached) => (
               useLibraryStore.getState().materializeRemotePendingDocument(
                 projectId,
                 documentId,
                 saved,
                 expectedIncarnation,
+                onAttached,
               )
             ),
             setRemoteProjects: (list) => useLibraryStore.getState().setRemoteProjects(list),

@@ -66,7 +66,7 @@ import type {
   ProjectSyncWriteReplayV2,
   ProjectSyncWriteRequestSnapshotV2,
 } from '@/lib/library/libraryDb';
-import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
+import type { ProjectSyncBackend, ProjectSourceRecoveryOutcome, RemoteProjectSummary } from '@/state/libraryStore';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Injected Contracts and Collaborators — Store, codec, snapshot, subscription, and engine ports define the closed boundary.
@@ -136,6 +136,7 @@ export interface SyncEngineStore {
     documentId: string,
     saved: SavedProjectDocumentSnapshot,
     expectedIncarnation: string,
+    onAttached?: (tileDocumentId: string) => void,
   ): Promise<ProjectMutationResult>;
   /** Replaces the cached remote-only summaries. */
   setRemoteProjects(list: RemoteProjectSummary[]): void;
@@ -1409,83 +1410,123 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     }
   }
 
-  async function downloadRemoteDocument(projectId: string, documentId: string): Promise<void> {
-    const prior = invalidateOwner(projectId);
-    if (prior) await prior;
-    const owner = ownerFor(projectId);
-    const generation = owner.generation;
-    const local = store.getProjects().find((project) => project.id === projectId);
-    if (!local) return;
-    const ref = local.documents.find((candidate) => candidate.id === documentId);
-    // Only a pending (archived) placeholder is downloadable; a device-file
-    // placeholder has no cloud artifact.
-    if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') return;
-    const incarnation = await store.readProjectIncarnation(projectId);
-    if (!incarnation || !ownerIsCurrent(owner, generation)) return;
-
-    const token = Symbol(projectId);
-    owner.busyToken = token;
-    store.setSyncBusy(projectId, 'Downloading 1 of 1…');
-    let saved: SavedProjectDocumentSnapshot | null = null;
-    try {
-      const row = requireReadableRemote(await api.fetchRemote(projectId));
-      if (!ownerIsCurrent(owner, generation)) return;
-      const remoteDocument = row?.documents.find((document) => document.id === documentId);
-      if (!remoteDocument?.archive) throw new Error('The cloud document is no longer downloadable.');
-      const bytes = await api.downloadDocumentArchive(remoteDocument.archive);
-      if (!ownerIsCurrent(owner, generation)) return;
-      const snapshot = await codec.syncArchiveToSnapshot(bytes);
-      if (!ownerIsCurrent(owner, generation)) return;
-      saved = await snapshots.saveProjectDocumentSnapshotDetailed({
-        document: snapshot.document,
-        composite: snapshot.composite,
-        readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
-        readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
-      });
-      if (!ownerIsCurrent(owner, generation)) return;
-      // The download/archive work above can take long enough for another tab to
-      // mutate or delete this project. This store call runs the precondition and
-      // source swap inside one durable transaction; never whole-row replace the
-      // stale project captured before the awaits.
-      const result = await store.materializeRemotePendingDocument(projectId, documentId, saved, incarnation);
-      if (result.status !== 'changed') {
-        await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
-        saved = null;
-        throw new Error('This Library document changed or was removed before its cloud download completed.');
-      }
-      saved = null;
-    } catch (error) {
-      if (saved) {
-        await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
-        saved = null;
-      }
-      let recorded = false;
-      if (ownerIsCurrent(owner, generation)) {
-        const authority = await store.readAuthority(projectId);
-        if (authority.status === 'enabled' && ownerIsCurrent(owner, generation)) {
-          const result = await store.commitSyncMeta(authority.fence, {
-            enabled: true,
-            syncedAt: authority.project.sync?.syncedAt ?? null,
-            remoteRev: authority.project.sync?.remoteRev ?? null,
-            lastError: messageOf(error),
-            replacedRemoteAt: authority.project.sync?.replacedRemoteAt ?? null,
-          });
+  async function recoverDocument(projectId: string, documentId: string): Promise<{
+    outcome: ProjectSourceRecoveryOutcome; rejection?: unknown;
+  }> {
+    const transfer: {
+      attachedTileId: string | null;
+      saved: SavedProjectDocumentSnapshot | null;
+      attachmentAttempted: boolean;
+      attachmentResolved: boolean;
+      materializationRefused: boolean;
+      outcome: ProjectSourceRecoveryOutcome;
+      rejection?: unknown;
+      clearBusy: (() => void) | null;
+    } = { attachedTileId: null, saved: null, attachmentAttempted: false, attachmentResolved: false,
+      materializationRefused: false, outcome: { status: 'refused' }, clearBusy: null };
+    const perform = async () => {
+      const prior = invalidateOwner(projectId);
+      if (prior) await prior;
+      const owner = ownerFor(projectId);
+      const generation = owner.generation;
+      const local = store.getProjects().find((project) => project.id === projectId);
+      const ref = local?.documents.find((candidate) => candidate.id === documentId);
+      if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') return;
+      const incarnation = await store.readProjectIncarnation(projectId);
+      if (!incarnation || !ownerIsCurrent(owner, generation)) return;
+      const token = Symbol(projectId);
+      owner.busyToken = token;
+      transfer.clearBusy = () => {
+        if (owner.busyToken === token) {
+          owner.busyToken = null;
+          store.setSyncBusy(projectId, null);
+        }
+      };
+      try {
+        store.setSyncBusy(projectId, 'Downloading 1 of 1…');
+        const row = requireReadableRemote(await api.fetchRemote(projectId));
+        if (!ownerIsCurrent(owner, generation)) return;
+        const remoteDocument = row?.documents.find((document) => document.id === documentId);
+        if (!remoteDocument?.archive) throw new Error('The cloud document is no longer downloadable.');
+        const bytes = await api.downloadDocumentArchive(remoteDocument.archive);
+        if (!ownerIsCurrent(owner, generation)) return;
+        const snapshot = await codec.syncArchiveToSnapshot(bytes);
+        if (!ownerIsCurrent(owner, generation)) return;
+        transfer.saved = await snapshots.saveProjectDocumentSnapshotDetailed({
+          document: snapshot.document,
+          composite: snapshot.composite,
+          readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
+          readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
+        });
+        if (!ownerIsCurrent(owner, generation)) return;
+        transfer.attachmentAttempted = true;
+        const result = await store.materializeRemotePendingDocument(projectId, documentId, transfer.saved, incarnation, tileId => {
+          transfer.attachedTileId = tileId;
+          transfer.saved = null;
+        });
+        transfer.attachmentResolved = true;
+        if (result.status !== 'changed') {
+          transfer.materializationRefused = true;
+          throw new Error('This Library document changed or was removed before its cloud download completed.');
+        }
+        // The return value also supports injected stores which do not publish cache state.
+        const attached = result.project.documents.find(document => document.id === documentId);
+        if (attached?.source.kind === 'snapshot') transfer.attachedTileId = attached.source.tileDocumentId;
+        transfer.saved = null;
+        transfer.outcome = transfer.attachedTileId
+          ? { status: 'confirmed', tileDocumentId: transfer.attachedTileId }
+          : { status: 'uncertain' };
+      } catch (error) {
+        if (transfer.attachedTileId || (transfer.attachmentAttempted && !transfer.attachmentResolved)) {
+          transfer.outcome = { status: 'uncertain', ...(transfer.attachedTileId ? { tileDocumentId: transfer.attachedTileId } : {}) };
+          transfer.rejection = error;
+        } else {
+          transfer.outcome = transfer.materializationRefused ? { status: 'refused' }
+            : { status: 'failed', reason: messageOf(error).slice(0, 500) };
+          let recorded = false;
           if (ownerIsCurrent(owner, generation)) {
-            store.publishMutation(result);
-            recorded = true;
+            const authority = await store.readAuthority(projectId);
+            if (authority.status === 'enabled' && ownerIsCurrent(owner, generation)) {
+              const result = await store.commitSyncMeta(authority.fence, {
+                enabled: true,
+                syncedAt: authority.project.sync?.syncedAt ?? null,
+                remoteRev: authority.project.sync?.remoteRev ?? null,
+                lastError: messageOf(error),
+                replacedRemoteAt: authority.project.sync?.replacedRemoteAt ?? null,
+              });
+              if (ownerIsCurrent(owner, generation)) { store.publishMutation(result); recorded = true; }
+            }
           }
+          if (!recorded) transfer.rejection = error;
         }
       }
-      if (!recorded) throw error;
+    };
+    try { await perform(); } catch (error) {
+      transfer.rejection = error;
+      transfer.outcome = { status: 'failed', reason: messageOf(error).slice(0, 500) };
     } finally {
-      if (saved) {
-        await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
+      // An unresolved attachment owns its tiles conservatively; cache failure must
+      // never turn an attached snapshot back into temporary cleanup work.
+      if (transfer.saved && (!transfer.attachmentAttempted || transfer.attachmentResolved)) {
+        try { await snapshots.deleteProjectDocumentSnapshot(transfer.saved.tileDocumentId); }
+        catch (error) { transfer.rejection = error; transfer.outcome = { status: 'failed', reason: messageOf(error).slice(0, 500) }; }
       }
-      if (owner.busyToken === token) {
-        owner.busyToken = null;
-        store.setSyncBusy(projectId, null);
+      try { transfer.clearBusy?.(); }
+      catch (error) {
+        transfer.rejection = error;
+        if (transfer.attachedTileId) transfer.outcome = { status: 'uncertain', tileDocumentId: transfer.attachedTileId };
       }
     }
+    return { outcome: transfer.outcome, rejection: transfer.rejection };
+  }
+
+  async function downloadRemoteDocument(projectId: string, documentId: string): Promise<void> {
+    const result = await recoverDocument(projectId, documentId);
+    if (result.rejection !== undefined) throw result.rejection;
+  }
+
+  async function recoverRemoteDocument(projectId: string, documentId: string): Promise<ProjectSourceRecoveryOutcome> {
+    return (await recoverDocument(projectId, documentId)).outcome;
   }
 
   async function deleteRemoteProject(remoteId: string): Promise<void> {
@@ -1625,6 +1666,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     backupNow,
     downloadRemoteProject,
     downloadRemoteDocument,
+    recoverRemoteDocument,
     deleteRemoteProject,
     deleteLocalAndCloudProject,
     invalidateForAuthChange,

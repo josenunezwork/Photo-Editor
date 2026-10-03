@@ -129,6 +129,12 @@ export type RemoteProjectSummary =
       readonly reason: 'unreadable-documents';
     });
 
+export type ProjectSourceRecoveryOutcome =
+  | { status: 'confirmed'; tileDocumentId: string }
+  | { status: 'uncertain'; tileDocumentId?: string }
+  | { status: 'refused' }
+  | { status: 'failed'; reason: string };
+
 /**
  * The wave-2 decoupling seam. The Projects-browser UI calls these methods; the
  * hosted sync engine (lazy, inside the hosted chunk) implements and registers
@@ -150,6 +156,8 @@ export interface ProjectSyncBackend {
   downloadRemoteProject(remoteId: string): Promise<void>;
   /** Downloads a single placeholder document's artifact into the local project. */
   downloadRemoteDocument(projectId: string, documentId: string): Promise<void>;
+  /** Reports attachment separately from cache publication for an explicit human recovery. */
+  recoverRemoteDocument(projectId: string, documentId: string): Promise<ProjectSourceRecoveryOutcome>;
   /** Deletes a project's cloud row + objects (local copy, if any, is untouched). */
   deleteRemoteProject(remoteId: string): Promise<void>;
   /** Orders remote cleanup and exact-incarnation local deletion behind one owner. */
@@ -484,6 +492,7 @@ interface LibraryState {
     documentId: string,
     saved: { tileDocumentId: string; estimatedBytes: number; fidelity?: SnapshotFidelity },
     expectedIncarnation?: string,
+    onAttached?: (tileDocumentId: string) => void,
   ) => Promise<ProjectMutationResult>;
 
   /** Switches the active hub nav-rail section. */
@@ -1040,8 +1049,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set((state) => ({ projects: upsertProject(state.projects, project) }));
   },
 
-  materializeRemotePendingDocument: async (projectId, documentId, saved, expectedIncarnation) => {
+  materializeRemotePendingDocument: async (projectId, documentId, saved, expectedIncarnation, onAttached) => {
     const result = await materializeRemotePendingProjectDocument(projectId, documentId, saved, expectedIncarnation);
+    // Durable attachment transfers tile ownership before cache listeners can throw.
+    if (result.status === 'changed') onAttached?.(saved.tileDocumentId);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     return result;
   },

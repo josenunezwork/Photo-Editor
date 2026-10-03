@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 
-import type { LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentPlaceholderSource, LibraryProject } from '@/lib/library/types';
 import {
   getProjectSyncBackend,
   getProjectSyncBootstrap,
@@ -21,6 +21,8 @@ import {
 } from '@/state/libraryStore';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+
+import { PROJECT_SOURCE_RECOVERY_COPY as RECOVERY_COPY } from './projectSourceRecoveryCopy';
 
 import {
   handleSourceDocCount,
@@ -40,7 +42,6 @@ import {
   CLOUD_COPY_RETAINED,
   CLOUD_DELETE_COPY,
   CLOUD_DELETE_PENDING,
-  CLOUD_DOCUMENT_DOWNLOAD_FAILED,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECT_DOWNLOAD_FAILED,
@@ -330,58 +331,33 @@ export function RemoteProjectActions({
   );
 }
 
-/**
- * Per-tile "Download" button for a placeholder ("On another device") document,
- * pulling its cloud artifact into the local project. Hosted-only.
- */
-export function PlaceholderDownloadButton({
-  projectId,
-  documentId,
-  title,
-}: {
+/** Source-aware entry into the owned review; opening never starts a download. */
+export function PlaceholderDownloadButton({ projectId, documentId, title, source, busy, onRecover }: {
   projectId: string;
   documentId: string;
   title: string;
+  source: LibraryDocumentPlaceholderSource;
+  busy: boolean;
+  onRecover: (opener: HTMLButtonElement, documentId: string) => void;
 }) {
   const hosted = useHostedAccess();
   const busyLabel = useLibraryStore((state) => state.syncBusy[projectId]);
-  const [error, setError] = useState<string | null>(null);
-  if (!hosted.enabled || !hosted.grant) {
-    return null;
+  if (source.reason === 'remote-handle') {
+    return <span className="text-[11px] text-secondary">{RECOVERY_COPY.remoteHandle}</span>;
   }
-  const backend = getProjectSyncBackend();
-  const disabled = !backend || Boolean(busyLabel);
-  const disabledReason = busyLabel ?? CLOUD_BACKUP_UNAVAILABLE;
-  const download = () => {
-    if (!backend) {
-      return;
-    }
-    setError(null);
-    void Promise.resolve(backend.downloadRemoteDocument(projectId, documentId))
-      .catch(() => setError(CLOUD_DOCUMENT_DOWNLOAD_FAILED));
-  };
-  return (<>
-    <Tooltip content={disabled ? disabledReason : 'Download this document from the cloud'} side="top">
-      {disabled ? (
-        <DisabledCloudAction
-          ariaLabel={'Download ' + title + ' from cloud'}
-          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro"
-          dataAttributes={{ 'data-project-doc-download': documentId }}
-        >
-          <Download aria-hidden="true" className="h-3 w-3" />
-        </DisabledCloudAction>
-      ) : <button
-        aria-label={'Download ' + title + ' from cloud'}
-        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-        data-project-doc-download={documentId}
-        onClick={download}
-        type="button"
-      >
-        <Download aria-hidden="true" className="h-3 w-3" />
-      </button>}
-    </Tooltip>
-    {error ? <span className="ml-1 text-[11px] text-primary" role="alert">{error}</span> : null}
-  </>);
+  if (!hosted.enabled || !hosted.grant) return null;
+  const disabled = !getProjectSyncBackend() || Boolean(busyLabel) || busy;
+  return <Tooltip content={disabled ? busyLabel ?? CLOUD_BACKUP_UNAVAILABLE : RECOVERY_COPY.cloudCopy} side="top">
+    {disabled ? <DisabledCloudAction ariaLabel={RECOVERY_COPY.launchOne(title)}
+      className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary"
+      dataAttributes={{ 'data-project-doc-download': documentId }}>
+      <Download aria-hidden="true" className="h-3 w-3" />
+    </DisabledCloudAction> : <button aria-label={RECOVERY_COPY.launchOne(title)}
+      className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary hover:border-border hover:bg-hover hover:text-primary"
+      data-project-doc-download={documentId} onClick={event => onRecover(event.currentTarget, documentId)} type="button">
+      <Download aria-hidden="true" className="h-3 w-3" />
+    </button>}
+  </Tooltip>;
 }
 
 /**
