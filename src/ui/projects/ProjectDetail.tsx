@@ -86,6 +86,9 @@ import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
+import { ProjectOpenSessionActions, ProjectOpenSessionStatus } from './ProjectOpenSessionActions';
+import { useProjectOpenSessionWorkflow } from './useProjectOpenSessionWorkflow';
+import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
@@ -501,6 +504,12 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
     modal: versionInspectionBlocked || restoreTarget !== null || flattenedAddPending !== null || versionsPopover !== null,
     busy: working, reserve: selection.reserveWork, isCurrentView: selection.isCurrentView, filterRef: photoQuery.titleInputRef,
+  });
+  const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
+    || flattenedAddPending !== null || versionsPopover !== null;
+  const openSession = useProjectOpenSessionWorkflow({
+    project, liveDocument: activeDocument, actions, blocked: openSessionBlocked,
+    reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
   const clearPhotoQuery = photoQuery.clear;
   useLayoutEffect(() => {
@@ -1812,6 +1821,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       />
 
       <ProjectTileCullStatus outcome={tileCull.outcome} onDismiss={tileCull.dismiss} />
+      <ProjectOpenSessionStatus status={openSession.status} onDismiss={openSession.dismiss} />
 
       {project.documents.length === 0 ? (
         <div
@@ -2020,17 +2030,20 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                       </button>
                     </Tooltip>
                   </div>
-                  <div className="mt-1.5 flex items-center gap-1">
-                    <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : 'Open in a new tab'} side="top">
+                  <ProjectOpenSessionActions refId={ref.id} title={ref.title} sessions={openSession.sessions.get(ref.id) ?? []}
+                    blocked={openSessionBlocked || actions === null} workflow={openSession} />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
                       <button
-                        aria-label={refusedProjectControlName(`Open ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={refusedProjectControlName(PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
+                        className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded border border-transparent px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                         data-project-doc-open={ref.id}
                         disabled={working || isPlaceholder}
                         onClick={() => void handleOpenDocument(ref)}
                         type="button"
                       >
                         <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                        <span>{PROJECT_OPEN_SESSION_COPY.savedSource}</span>
                       </button>
                     </Tooltip>
                     {ref.source.kind === 'placeholder' ? (
