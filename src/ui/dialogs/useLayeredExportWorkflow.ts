@@ -7,13 +7,14 @@ export interface LayeredExportDialogRequest {
   readonly mode: LayeredExportMode;
   readonly fileName: string;
 }
-type Phase = 'editing' | 'preparing' | 'ready' | 'requesting' | 'finished' | 'failed';
+type Phase = 'editing' | 'preparing' | 'ready' | 'releasing' | 'requesting' | 'finished' | 'failed';
 interface WorkflowState {
   phase: Phase;
   details: LayeredExportDetails | null;
   result: LayeredExportResult | null;
   error: string | null;
 }
+type ExportActions = Readonly<Record<LayeredExportMode, LayeredExportAction | null>>;
 interface Attempt {
   controller: AbortController;
   decision: ((decision: 'download' | 'discard') => void) | null;
@@ -21,11 +22,19 @@ interface Attempt {
 }
 const emptyState = (): WorkflowState => ({ phase: 'editing', details: null, result: null, error: null });
 
-export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | null, action: LayeredExportAction | null) {
+export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | null, actions: ExportActions) {
   const [fileName, setFileName] = useState(request?.fileName ?? '');
+  const [mode, setMode] = useState<LayeredExportMode>(request?.mode ?? 'openraster');
   const [state, setState] = useState<WorkflowState>(emptyState);
+  const stateRef = useRef(state);
   const requestRef = useRef(request);
   const attemptRef = useRef<Attempt | null>(null);
+  // Retirement clears presentation ownership; native settlement still gates the next capture.
+  const releaseRef = useRef<Promise<void> | null>(null);
+  const publish = useCallback((next: WorkflowState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
   const retire = useCallback(() => {
     const attempt = attemptRef.current;
     attemptRef.current = null;
@@ -34,68 +43,89 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
       attempt.decision?.('discard');
       attempt.decision = null;
     }
-    return attempt?.completion;
+    return releaseRef.current;
   }, []);
   useLayoutEffect(() => {
     requestRef.current = request;
     retire();
     setFileName(request?.fileName ?? '');
-    setState(emptyState());
+    setMode(request?.mode ?? 'openraster');
+    publish(emptyState());
     return () => {
       requestRef.current = null;
       retire();
     };
-  }, [request, retire]);
+  }, [request, retire, publish]);
 
   const prepare = () => {
-    if (!request || requestRef.current !== request || state.phase === 'preparing' || state.phase === 'requesting') return;
+    if (!request || requestRef.current !== request
+      || (stateRef.current.phase !== 'editing' && stateRef.current.phase !== 'failed')) return;
     if (!fileName.trim()) {
-      setState({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.invalidName });
+      publish({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.invalidName });
       return;
     }
-    const previous = retire();
+    const submitted = { mode, fileName };
+    const action = actions[submitted.mode];
+    const previous = releaseRef.current;
     const attempt: Attempt = { controller: new AbortController(), decision: null, completion: null };
     attemptRef.current = attempt;
     const current = () => requestRef.current === request && attemptRef.current === attempt && !attempt.controller.signal.aborted;
-    setState({ ...emptyState(), phase: 'preparing' });
+    publish({ ...emptyState(), phase: 'preparing' });
     const run = async () => {
-      // The previous native attempt releases its single held Blob before a new capture begins.
-      if (previous) await previous;
-      if (!current()) return;
-      if (!action) {
-        setState({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.unavailable });
-        return;
-      }
       try {
-        const result = await action(fileName, {
+        // Yield even without a predecessor so completion ownership is installed before native work.
+        await previous;
+        if (!current()) return;
+        if (!action) {
+          publish({ ...emptyState(), phase: 'failed', error: LAYERED_EXPORT_DIALOG_COPY.unavailable });
+          return;
+        }
+        const result = await action(submitted.fileName, {
           signal: attempt.controller.signal,
           reviewPrepared: (details) => {
             if (!current()) return Promise.resolve<'download' | 'discard'>('discard');
             return new Promise<'download' | 'discard'>((resolve) => {
               attempt.decision = resolve;
-              setState({ phase: 'ready', details, result: null, error: null });
+              publish({ phase: 'ready', details, result: null, error: null });
             });
           },
         });
         if (!current()) return;
-        setState({ phase: result.status === 'not-requested' ? 'failed' : 'finished',
+        publish({ phase: result.status === 'not-requested' ? 'failed' : 'finished',
           details: 'details' in result ? result.details : null, result,
           error: result.status === 'not-requested' ? result.reason : null });
       } catch (error) {
-        if (current()) setState({ ...emptyState(), phase: 'failed', error: errorMessage(error, LAYERED_EXPORT_DIALOG_COPY.failed) });
+        if (current()) publish({ ...emptyState(), phase: 'failed', error: errorMessage(error, LAYERED_EXPORT_DIALOG_COPY.failed) });
       } finally {
         attempt.decision = null;
+        if (attemptRef.current === attempt) attemptRef.current = null;
+        if (releaseRef.current === attempt.completion) releaseRef.current = null;
       }
     };
     attempt.completion = run();
+    releaseRef.current = attempt.completion;
+  };
+  const changeSettings = async () => {
+    if (!request || requestRef.current !== request || stateRef.current.phase !== 'ready') return;
+    const releasing: WorkflowState = { ...emptyState(), phase: 'releasing' };
+    publish(releasing);
+    await retire();
+    if (requestRef.current === request && stateRef.current === releasing) {
+      publish({ ...emptyState(), result: { status: 'discarded' } });
+    }
   };
   const download = () => {
     const attempt = attemptRef.current;
-    if (!request || requestRef.current !== request || !attempt?.decision || attempt.controller.signal.aborted) return;
+    if (!request || requestRef.current !== request || stateRef.current.phase !== 'ready'
+      || !attempt?.decision || attempt.controller.signal.aborted) return;
     const resolve = attempt.decision;
     attempt.decision = null;
-    setState(current => ({ ...current, phase: 'requesting' }));
+    publish({ ...stateRef.current, phase: 'requesting' });
     resolve('download');
   };
-  return { fileName, setFileName, state, prepare, download, retire };
+  const dismiss = () => {
+    requestRef.current = null;
+    retire();
+  };
+  return { fileName, setFileName, mode, setMode, state, prepare, changeSettings, download, dismiss };
 }
