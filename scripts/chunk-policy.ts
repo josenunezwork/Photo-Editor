@@ -313,6 +313,12 @@ export const TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['text-format'] a
 
 export const COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['color-comparison'] as const);
 
+/** Explicit Library subset creation; shared Library facades keep their existing residency. */
+export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-organization'] as const);
+
+/** Human selection refinement; native algorithms and the compact fallback retain their residency. */
+export const SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['selection-refinement'] as const);
+
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
  * anisotropic Kuwahara, …) and the 21 pixel-op modules only they import.
@@ -492,6 +498,14 @@ export function textFormatOnDemandChunkRoot(name: string): string | null {
 
 export function colorComparisonOnDemandChunkRoot(name: string): string | null {
   return (COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function libraryOrganizationOnDemandChunkRoot(name: string): string | null {
+  return (LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function selectionRefinementOnDemandChunkRoot(name: string): string | null {
+  return (SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {

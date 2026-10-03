@@ -22,6 +22,8 @@ import {
   editorCoachOnDemandChunkRoot,
   textFormatOnDemandChunkRoot,
   colorComparisonOnDemandChunkRoot,
+  libraryOrganizationOnDemandChunkRoot,
+  selectionRefinementOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -206,6 +208,8 @@ function hostedArtifactPostBuild() {
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
+        libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
+        selectionRefinement: emittedFiles(resolve(dist, 'selection-refinement-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -453,6 +457,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // keeps it out of install precache without coupling it to Agent Run.
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
+  { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
+  { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
   // first-use network unit: an action that touches one part pulls most of it.
   // The source split is for people; this chunk boundary is for requests.
@@ -889,6 +896,10 @@ export function emittedChunkFileName(chunkName: string): string {
   if (textFormatRoot) return `${textFormatRoot}/[name]-[hash].js`;
   const colorComparisonRoot = colorComparisonOnDemandChunkRoot(chunkName);
   if (colorComparisonRoot) return `${colorComparisonRoot}/[name]-[hash].js`;
+  const libraryOrganizationRoot = libraryOrganizationOnDemandChunkRoot(chunkName);
+  if (libraryOrganizationRoot) return `${libraryOrganizationRoot}/[name]-[hash].js`;
+  const selectionRefinementRoot = selectionRefinementOnDemandChunkRoot(chunkName);
+  if (selectionRefinementRoot) return `${selectionRefinementRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
