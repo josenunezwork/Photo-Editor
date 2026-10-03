@@ -43,7 +43,7 @@ export const EXPORT_ESTIMATE_MAX_PIXELS = 16_000_000;
 export const MAX_EXPORT_QUEUE_ITEMS = 8;
 export const MIN_EXPORT_SCALE = 0.01;
 export const MAX_EXPORT_SCALE = 8;
-const MAX_EXPORT_PRESETS = 12;
+export const MAX_EXPORT_PRESETS = 12;
 
 function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
@@ -252,23 +252,31 @@ export function buildExportDownloadTargets(
   sourceHeight: number,
 ): ExportDownloadTarget[] {
   const safeSizes = normalizeExportSizes(sizes);
-  const multiSize = safeSizes.length > 1;
-  const extension = '.' + exportExtension(format);
-  const normalizedName = exportFileNamePreview(fileName, format).downloadName;
-  const stem = normalizedName.slice(0, -extension.length);
-
   return safeSizes.map((target) => {
     const dimensions = exportTargetDimensions(sourceWidth, sourceHeight, target.scale);
-    const suffix = target.suffix.trim() || (multiSize ? suggestedExportSuffix(target.scale) : '');
-    const targetName = exportFileNamePreview(stem + suffix, format).downloadName;
 
     return {
       ...target,
-      fileName: targetName,
+      fileName: exportTargetFileName(fileName, format, target, safeSizes.length),
       height: dimensions.height ?? 1,
       width: dimensions.width ?? 1,
     };
   });
+}
+
+/** Resolves one name without normalizing away an editable queue row. */
+export function exportTargetFileName(
+  fileName: string,
+  format: ExportFormat,
+  target: ExportSizeTarget,
+  targetCount: number,
+): string {
+  const extension = '.' + exportExtension(format);
+  const normalizedName = exportFileNamePreview(fileName, format).downloadName;
+  const stem = normalizedName.slice(0, -extension.length);
+  const suffix = target.suffix.trim() || (targetCount > 1 ? suggestedExportSuffix(target.scale) : '');
+
+  return exportFileNamePreview(stem + suffix, format).downloadName;
 }
 
 export function createExportWorkspacePreset(

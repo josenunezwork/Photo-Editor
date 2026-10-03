@@ -1,0 +1,99 @@
+import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportMetadata } from '@/lib/export/metadata';
+import type { ExportBackground } from '@/lib/export/summary';
+import {
+  clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
+  MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
+  type ExportDownloadTarget, type ExportSizeTarget, type ExportWorkspacePreset,
+} from '@/lib/export/workspace';
+import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
+
+export type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
+export interface ExportQueueItem extends ExportSizeTarget { id: number }
+export interface ExportQueueDraft { activeId: number; items: ExportQueueItem[]; nextId: number }
+export interface ExportQueueRow extends ExportQueueItem {
+  error: string | null;
+  fileName: string;
+  height: number | null;
+  width: number | null;
+}
+export interface ExportPresetReplacement {
+  candidate: ScopedExportWorkspacePreset;
+  fingerprint: string;
+  existing: ScopedExportWorkspacePreset;
+  list: ScopedExportWorkspacePreset[];
+}
+export interface ExportRunRecord {
+  background: ExportBackground;
+  bitDepth: 8 | 16;
+  completed: number;
+  documentId: string | null;
+  documentRevision: number | null;
+  fingerprint: string;
+  format: ExportFormat;
+  metadata: ExportMetadata | undefined;
+  outcome: 'running' | 'stopped' | 'failed';
+  quality: number;
+  scope: ExportScope;
+  targets: ExportDownloadTarget[];
+  total: number;
+}
+
+/** IDs belong to the editable dialog draft and never enter persisted or admitted targets. */
+export function seedExportQueue(sizes: readonly ExportSizeTarget[] = [{ scale: 1, suffix: '' }], nextId = 1): ExportQueueDraft {
+  const items = sizes.map((target, index) => ({ ...target, id: nextId + index }));
+  return { activeId: items[0]?.id ?? nextId, items, nextId: nextId + items.length };
+}
+
+export type ExportQueueAction =
+  | { type: 'select'; id: number }
+  | { type: 'scale'; scale: number }
+  | { type: 'suffix'; id: number; suffix: string }
+  | { type: 'add'; scale: number }
+  | { type: 'remove'; id: number };
+
+export function editExportQueue(draft: ExportQueueDraft, action: ExportQueueAction): ExportQueueDraft {
+  if (action.type === 'add') {
+    const scale = clampExportScale(action.scale);
+    const existing = draft.items.find((item) => Math.abs(item.scale - scale) < 0.0001);
+    if (existing) return { ...draft, activeId: existing.id };
+    if (draft.items.length >= MAX_EXPORT_QUEUE_ITEMS) return draft;
+    return {
+      activeId: draft.nextId,
+      nextId: draft.nextId + 1,
+      items: [...draft.items.map((item) => item.suffix.trim() ? item : { ...item, suffix: suggestedExportSuffix(item.scale) }),
+        { id: draft.nextId, scale, suffix: suggestedExportSuffix(scale) }],
+    };
+  }
+  if (action.type === 'scale') {
+    return { ...draft, items: draft.items.map((item) => item.id === draft.activeId
+      ? { ...withExportSizeScale(item, action.scale, draft.items.length > 1), id: item.id } : item) };
+  }
+  const index = draft.items.findIndex((item) => item.id === action.id);
+  if (index < 0) return draft;
+  if (action.type === 'select') return { ...draft, activeId: action.id };
+  if (action.type === 'suffix') return { ...draft, activeId: action.id, items: draft.items.map((item) =>
+    item.id === action.id ? { ...item, suffix: action.suffix.slice(0, 32) } : item) };
+  if (draft.items.length <= 1) return draft;
+  const remaining = draft.items.filter((item) => item.id !== action.id);
+  const items = remaining.length === 1 ? [{ ...remaining[0]!, suffix: '' }] : remaining;
+  return { ...draft, items, activeId: draft.activeId === action.id ? items[Math.min(index, items.length - 1)]!.id : draft.activeId };
+}
+
+export function projectExportQueue(
+  items: readonly ExportQueueItem[], fileName: string, format: ExportFormat,
+  width: number | null, height: number | null,
+): ExportQueueRow[] {
+  const names = items.map((item) => exportTargetFileName(fileName, format, item, items.length));
+  return items.map((item, index) => ({
+    ...item,
+    ...exportTargetDimensions(width, height, item.scale),
+    fileName: names[index]!,
+    error: items.some((other) => other.id !== item.id && Math.abs(other.scale - item.scale) < 0.0001)
+      ? EXPORT_WORKSPACE_COPY.duplicateScale
+      : names.some((name, nameIndex) => nameIndex !== index && name.toLocaleLowerCase() === names[index]!.toLocaleLowerCase())
+        ? EXPORT_WORKSPACE_COPY.duplicateName
+        : exportTargetValidationError(width, height, item.scale),
+  }));
+}

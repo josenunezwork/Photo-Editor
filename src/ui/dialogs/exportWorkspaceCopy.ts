@@ -1,0 +1,80 @@
+import type { ExportFormat } from '@/lib/export/encode';
+import { exportSummary, type ExportBackground } from '@/lib/export/summary';
+import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+
+export const EXPORT_WORKSPACE_COPY = {
+  queueTitle: 'Responsive size queue',
+  queueLabel: 'Queued export sizes',
+  addSize: 'Add size',
+  addSizeHint: 'Queue another export size',
+  queueFull: 'The export queue is full',
+  keepOne: 'Keep at least one export size',
+  removeSize: 'Remove this export size',
+  deepLock: '16-bit TIFF locks the size queue',
+  deepNative: '16-bit TIFF exports at the native document size',
+  deepQueue: '16-bit TIFF exports one native-size file. Your 8-bit queue is retained in the preset settings.',
+  linkedDimensions: 'Width and height stay linked to the selected export scope.',
+  unavailable: 'Unavailable',
+  dimensionsPending: 'Dimensions are unavailable until the selected scope has been captured.',
+  dimensionsNoDocument: 'Open or create a document to configure export dimensions',
+  retryPreview: 'Retry Preview',
+  previewDocumentChanged: 'The document changed before preview capture. Retry the preview.',
+  measurementFailed: 'Encoded size could not be measured.',
+  duplicateScale: 'Each queued export must use a different scale.',
+  duplicateName: 'Each queued export must resolve to a unique file name.',
+  invalidPreset: 'Fix the retained size queue before saving this preset.',
+  presetTitle: 'Saved preset',
+  presetEmpty: 'Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings',
+  presetName: 'Export preset name',
+  presetPlaceholder: 'Name this setup',
+  save: 'Save',
+  replace: 'Replace Preset',
+  cancel: 'Cancel',
+  replacementStale: 'Preset settings changed. Save again to review the replacement.',
+  nameRequired: 'Enter a preset name before saving.',
+  capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
+  presetExclusions: 'Presets store scope, format, matte, quality, preview backdrop, scales, and suffixes. File names, metadata, and bit depth are not stored. Applying a preset uses 8-bit output.',
+  retainedQueue: 'Retained 8-bit queue saved with this preset',
+  retainedRepair: 'Switch to 8-bit to repair this queue. The native 16-bit export remains available.',
+  settingsTitle: 'Next export settings',
+  settingsHint: 'Changes here apply to your next export. The current export keeps the settings you chose when it started.',
+  manifestTitle: 'Export details',
+  manifestHint: 'These are the settings and file names you chose when you started. Each file captures the current scoped image; planned dimensions can change if the document changes.',
+  downloadRequested: 'Download requested',
+  encoding: 'Encoding…',
+  stopping: 'Finishing current file after Stop…',
+  unconfirmed: 'Completion not confirmed',
+  notAttempted: 'Not attempted',
+  notRequested: 'Not requested',
+  waiting: 'Waiting',
+  uncertainHint: 'Check browser downloads before retrying a file whose completion is not confirmed. It may already have been requested.',
+  remainingHint: 'Export Remaining uses the chosen settings and remaining file list. Each file captures the current scoped image.',
+  changedHint: 'Export settings or the document changed. Restart All uses the current settings.',
+  noMetadata: 'No metadata included',
+  planned: 'Planned dimensions',
+  scale: 'Scale %',
+  width: 'Width',
+  height: 'Height',
+} as const;
+
+export const exportQueueEditLabel = (index: number, width: number | null, height: number | null) =>
+  'Edit export size ' + (index + 1).toString() + ', ' + (width && height ? dimensionText(width, height) : EXPORT_WORKSPACE_COPY.unavailable);
+export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
+export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
+  'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');
+export const exportPresetReplacePrompt = (name: string) => 'Replace “' + name + '” with these settings?';
+export const exportPresetSaved = (name: string, persisted: boolean) => persisted
+  ? 'Saved “' + name + '” locally.'
+  : 'Saved “' + name + '” for this session, but browser storage is unavailable.';
+export const exportPresetDeleteLabel = (name: string | null) => name ? 'Delete “' + name + '”' : 'Delete saved export preset. Choose a saved preset to delete';
+export const exportManifestCount = (count: number) => countNoun(count, 'file');
+export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
+  const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });
+  return (scope === 'active-layer' ? 'Layer' : scope === 'selection' ? 'Selection' : 'Document')
+    + ' · ' + summary.encodingText + (bitDepth ? ' · ' + bitDepth.toString() + '-bit' : '')
+    + ' · Matte: ' + background;
+};
+export const exportBackdropSummary = (backdrop: string) => 'Preview backdrop: ' + backdrop;
+export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'Automatic suffix');
+
+export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
