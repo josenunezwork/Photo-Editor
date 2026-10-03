@@ -1073,6 +1073,16 @@ QR1b on 2026-09-01**.
 > pixels. O(layers), O(History), import lifetime and native Undo/rendering remain real. A valid
 > edit target and settled state are required instead of performing target repair or settlement.
 > Formal counts, native behavior, reader migrations and emitted costs remain owner-deferred.
+>
+> **Correction price (2026-10-03, UX261 pending range Close).** The resident controller now owns
+> six refs (was four) and at most one cancellable focus-return frame, retaining its one state/two
+> layouts. A mounted pending-button ref and exact visit token admit loading Close as owned focus;
+> the frame is cancelled on a new visit or unmount and refuses later focus claimants or concealed
+> panels. Close/open/focus-listener/unmount/frame read11/14/6/4/7 external values under the writer's
+> convention including helpers/platform globals/nested reads. Open exceeds the satellite shorthand
+> and is explicitly priced before integration. Geometry/style/ancestor walks have unmeasured layout
+> cost; native dispatch and the presented dialog's close lifecycle are unchanged. No extra observer,
+> subscription, listener, pixel or URL resource is added. Formal/runtime acceptance remains deferred.
 
 ## 3. What bigness actually costs here (kept honest)
 

@@ -604,8 +604,27 @@ and formal measurements remain deferred.
 
 ## Combined source review
 
-The complete implementation, routing, ADR accounting, manuals and release records are frozen for
-one shared source review. Independent normal/default Astra and Sol readers inspect cross-package
-native/resource/loading integration and UX/documentation respectively. This is not an executable
-landing gate. All UX255–UX261 acceptance and existing-reader reconciliation remain unrun until the
-owner explicitly authorizes closeout testing. No tests or new test material were added this round.
+The complete implementation, routing, ADR accounting, manuals and release records were frozen at
+9f1e1fc3b0cfe0f15d560450968fb4bdc085e498 for one shared source review. Independent normal/default
+Astra found no material native/resource/routing integration blockers, including A+F Canvas forwarding,
+H cleanup/interfaces and actual optional consumers. Sol found no documentation mismatch, but found
+two separate pending-exit focus paths: Blend If's loading Close is outside visit ownership, and
+Jobs' loading/failure Return neither binds its content nor invokes restoration. Sole isolated Sol
+writers based at the frozen tree own these two minimal fixes; source readback follows before serial
+integration. The unchanged combined review remains applicable outside those bounded paths.
+
+The C correction changes two production files (+32/−6 at writer return): stable pending-button ref/
+visit token, owned focus, and guarded cancellable return for explicit pre-presentation close. Resident
+controller refs4→6, at most1frame; state/layout counts unchanged. Close/open/focus/unmount/frame
+manually read11/14/6/4/7 values including helpers/globals/nested reads, priced in ADR0068 before import.
+Geometry/style/ancestor reads remain unmeasured; native/presented close paths are unchanged.
+G's two-file correction (+12/−3) keys/binds the fallback to its owner and closes/restores from the
+explicit Return gesture. Binding requires current owner, restoration visible/focused document and
+existing claimant/visit guards; connected Jobs content is fallback. No added hooks/resources.
+Gesture/nested-fallback read2/1 bindings; bindContent1→2, sharing the existing weak DOM slot.
+Both sole writers returned frozen ownership; independent readbacks are pending.
+
+This is not an executable landing gate. All UX255–UX261 acceptance and existing-reader reconciliation
+remain unrun until the owner explicitly authorizes closeout testing. No tests or new test material
+were added this round. Ordinary metadata shows all original eight isolated slices committed clean,
+and primary HEAD/main/recorded origin/main remain94eb32eaf. No remote refresh or publication occurred.
