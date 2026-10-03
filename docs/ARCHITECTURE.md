@@ -397,6 +397,12 @@ history prunes anchors that can no longer be reached. Pinned picker readouts fol
 `src/lib/color/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
 never claims to re-sample changed pixels.
 
+`src/ui/panels/useHistorySnapshotWorkflow.ts` captures weak exact Document/History identity before
+the naming dialog opens. Drift stays stale until explicit refresh, which renews the visit while
+preserving the name. Departure retires it. Snapshot return resolves the live anchor and confirms
+only a normal native return at that state in the same document epoch. It neither retains Commands
+nor replaces the native History transaction or resource accounting.
+
 `src/model/LayerClipping.ts` owns the clipping-stack invariant. A clipped layer resolves only through
 same-parent siblings and must terminate at a raster or group base; adjustment layers cannot anchor a run
 because they do not contribute independent source alpha. `createDocument` and `replaceLayers` normalize
@@ -1271,11 +1277,37 @@ integer outputs rather than relabeling a document-sized capture.
 The workspace keeps a live encoded preview and byte measurement, alpha/matte controls, PNG/JPEG/WebP quality,
 checker/white/black inspection backdrops, and locally persisted named presets. A responsive queue holds at most eight
 raw draft rows with stable local identities; invalid duplicates remain editable until admission. Canonical export
-targets have unique scales and resolved filenames. A run copies its settings and target list, while each native target
-captures the current scoped compositor image separately. The transient details distinguish requested downloads from
-an uncertain failed file; they do not prove arrival on disk or freeze pixel content. Export neither resizes the document
-nor enters history. Preview dimensions retain their captured scope, document ID and revision until another capture
-publishes. Preset replacement is explicit, and new presets refuse capacity rather than evict an existing preset.
+targets have unique scales and resolved filenames. `useExportSourceReview` binds captured source metadata to a
+weak exact Document/epoch witness and generation; a synchronous observer retires departure, including changes
+with the same revision. Preview caches, scoped dimensions, submitted settings and Remaining use that witness.
+Explicit refresh keeps settings, including metadata, and requires a new export decision. Each native target
+captures separately, checking the optional human-only expectation before 8-bit/deep readback. Once captured,
+that file finishes normally; later uncaptured targets refuse changed source. Stop remains between files.
+Transient details distinguish requested downloads, uncertain completion and an untouched remainder; they do not
+prove disk delivery or retain a batch pixel snapshot. Export neither resizes the document nor enters History.
+Preset replacement is explicit, and new presets refuse capacity rather than evict an existing preset.
+
+### Reviewed workflow ownership
+
+FX and Type preset workspaces capture detached family definitions after local edit admission. Their private
+hooks own source drift, exact candidate retries, typed storage outcomes and first-commit result reveal. The
+native preset slice publishes only after storage succeeds and never rolls back a newer list; legacy wrappers
+and native application stay. Capture helpers remain UI-neutral and no pixel or font bytes enter the preset.
+
+`ProjectsSection` owns Duplicate Project feedback outside individual cards. The request starts once on the
+existing menu action; exact Library/editor navigation observers retire presentation while the admitted native
+copy can settle. Open Copy uses the returned ID. Shared source/tile references and local-only duplication stay
+in the existing native path.
+
+Jobs owns Pause/Start Now/Pin outcomes above keyed rows. Exact visit/request sequence gates settlement;
+the latest result remains available across section/filter changes. Check Saved State performs one local read
+and preserves the earlier acknowledgement or uncertainty. Completed scalar outcomes are bounded separately
+from pending owners. Native controls, Cancel, coordinator and persistence remain authoritative.
+
+Series initial-load recovery is restricted to the original runtime with no observable prepared, remaining,
+Stop or refusal state. Metadata retry reuses load generations; rechoice removes only the exact failed cached
+controller. Foreground correspondence gates gestures and launcher settlement. Existing controller disposal
+releases subscriptions, while native runtime, private resources and retained prepared reviews keep their owners.
 
 ### Contextual command center
 

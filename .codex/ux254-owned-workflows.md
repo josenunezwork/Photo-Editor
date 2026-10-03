@@ -77,7 +77,8 @@ qualification ran; existing reader migrations and all inherited acceptance debt 
   Weak Document/History capture, one visit and bounded 160-character label; no retained Commands
   or thumbnail. Final jump resolution creates the existing temporary timeline arrays. Native
   History/resource paths stay. Action-target Cancel-class count, QR1 and snapshot readers remain
-  deferred alongside IME/focus/storage/replay and fixed budgets. These are source counts, not a
+  deferred alongside IME/focus/storage/replay and fixed budgets. The copy-policy formatter reader
+  also needs the new formatter's full arguments. These are source counts, not a
   formal capture measurement; HistoryPanel is outside ADR0068's seven protected products.
 - **G:** five products. Seven refs/two states/two layouts/ten callbacks; result five props.
   Thirty-two completed scalar outcomes plus one latest summary, with active request identities
@@ -96,6 +97,20 @@ qualification ran; existing reader migrations and all inherited acceptance debt 
   emitted acceptance are deferred.
 
 All receipts use source inspection only. Root owns documentation and hooks-disabled serial import.
+
+### First serial imports
+
+| Package | Isolated commit | Integration commit | Product diff |
+|---|---|---|---|
+| B | ab177fc3 | 634ab57dd | 12 files, +708/−284 |
+| D | 460fd78a | d4242ae49 | 5 files, +187/−11 |
+| E | d1e6a0c9 | 479b4e452 | 10 files, +336/−112 |
+| F | 08e32e32 | 17cf43dcf | 3 files, +225/−13 |
+| G | f9ca814d | a4436e0db | 5 files, +448/−73 |
+| H | f9cd4ce3 | e80cefa45 | 3 files, +85/−20 |
+
+Git's staged B receipt supersedes the writer's ordinary diff estimate. Each import was sequential
+and conflict-free; no checks/hooks ran. A/C and combined review remain pending at this checkpoint.
 
 ### E — Explicit Export Source Review
 

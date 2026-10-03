@@ -354,8 +354,8 @@ The dialog closes after the whole queue completes.
 
 A stopped run with remaining targets, or a failed multi-file run with a completed prefix, offers
 **Export Remaining** and **Restart All**. Remaining uses the original settings and unfinished file
-list while the document and settings still match; changing either makes that route unavailable.
-Restart All uses the current settings. A single-file or zero-completed failure retains its details
+list while the exact reviewed source generation and settings still match; changing either makes that route
+unavailable. Restart All uses current settings and still requires a valid reviewed source. A single-file or zero-completed failure retains its details
 and the ordinary Export action. If export cannot start, the footer explains the refusal over up
 to three lines and the dialog stays open.
 

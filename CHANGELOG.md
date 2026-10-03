@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Captured styles, exports and snapshot intent (2026-10-03)
+
+- Review captured FX stacks and Type typography before saving, retain storage outcomes, retry the same candidate and reveal the exact saved preset without applying it.
+- Export previews and queued files follow an explicit source review. Source changes retire old previews; Use Current Source keeps settings and starts a new review. Already captured files can finish while uncaptured files remain unrequested.
+- Name the History state captured when New was pressed. Refresh changed state explicitly while keeping the name, and receive factual feedback when a snapshot return is blocked or unconfirmed.
+
+### Project and automation recovery (2026-10-03)
+
+- Duplicate Project retains its result and opens the exact returned copy. Missing sources and uncertain completion remain visible, with no extra confirmation before copying.
+- Jobs retains Pause, Start Now and Pin outcomes when rows move. Check Saved State rereads local status without repeating the control or erasing earlier uncertainty.
+- Series setup offers explicit retry after a failed Library or project read, and a return to project choice before preparation. Prepared reviews and native Stop behavior retain their existing owners.
+
 ### Save outcome continuity (2026-10-03)
 
 - Save As retains a receipt after requesting a project download, including uncertain delivery and editor follow-up. Done returns to editing; a post-delivery failure no longer presents Download Copy as an ordinary retry.
