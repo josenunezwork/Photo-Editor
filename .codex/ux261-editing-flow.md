@@ -436,7 +436,7 @@ copy readers need later reconciliation; all native focus/IME/speech/storage/race
 ### A — Guide workspace implementation
 
 Nine assigned production files. Parent adds a six-capture read-only admission predicate and one
-mount binding, no state/ref/lifecycle. Resident launcher1state/4refs/2layouts; optional aggregate
+mount binding, no state/ref/lifecycle. Resident launcher1state/5refs/2layouts; optional aggregate
 controller/body1state/3refs/1layout/2IDs. Open/dispatch/Locate/autofocus manually read8/6/7/2 local
 bindings. One editor subscription, one canvas/ancestor MutationObserver and four temporary
 focusin/blur/visibility/pagehide listeners; at most one cancellable focus frame. Four weak native/
@@ -562,9 +562,14 @@ Current receipts:
 | B clipping | Astra, no source blockers | 2720ec5cf | ce1ce431b |
 | C Blend If | Sol, no source blockers | 0289ee64b | 21028c329 |
 
-A review identified pending-load Cancel omitted from focus ownership. G review identified conflicting
-desktop inset geometry and late modal presentation after another focus claimant. Sole isolated
-writers own these bounded corrections; independent readback is required before integration. H has
+A review identified pending-load Cancel omitted from focus ownership. The correction binds a fifth
+launcher ref and scalar visit token to the exact Cancel; observe/focus/close read6/3/6 bindings and
+retain the existing guarded frame. G review identified conflicting desktop inset geometry and late
+modal presentation after another focus claimant. The correction resets desktop insets, supplies a
+viewport-bounded height and independent evidence scrolling; lost-focus import settlement retains
+only the component cache and retires presentation until a fresh gesture. G adds no hooks/resources;
+import-success capture grows4→5. Sole writers returned these corrections; independent readback is
+required before integration. H has
 separate native/resource and UX reviews. No runtime qualification follows from these source receipts.
 
 ### Routing

@@ -1051,13 +1051,15 @@ QR1b on 2026-09-01**.
 
 > **Addendum (2026-10-03, UX261 guide workspace).** Canvas adds a six-capture read-only pointer/
 > preview predicate and one view-bar binding, with no parent state, ref or effect. Resident launcher
-> owns one aggregate state, four refs and two layouts; optional controller/body one aggregate state,
+> owns one aggregate state, five refs and two layouts; optional controller/body one aggregate state,
 > three refs, one layout and two IDs. Open/native-dispatch/Locate/autofocus read8/6/7/2 local bindings.
 > One scoped editor subscription, canvas/ancestor MutationObserver and four temporary departure
 > listeners retire the visit; at most one cancellable frame restores confirmed guide focus. Four
 > weak native/DOM witnesses plus one weak guide and at most50 scalar rows survive gestures. O(N)
 > validation and native History/rendering costs remain; no pixel or URL resource is added. Native
-> moves below1e-6 px remain no-ops. These manual source costs precede integration; formal captures,
+> moves below1e-6 px remain no-ops. The fifth ref identifies the pending-load Cancel button together
+> with its visit token; observe/focus/close manually read6/3/6 local bindings. This keeps cancellation
+> in the existing guarded focus-return path. These manual source costs precede integration; formal captures,
 > existing-reader reconciliation, native focus/Undo and emitted/offline qualification are deferred.
 
 > **Addendum (2026-10-03, UX261 Blend If review).** Properties forwards seven identifiers including
