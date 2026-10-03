@@ -128,6 +128,7 @@ import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, creat
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
+import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -249,6 +250,18 @@ export interface TextSpliceCommitRequest {
   readonly finalContent: string;
   readonly splices: readonly TextSplice[];
 }
+
+export interface TextRunStyleCommitRequest extends TextFormatRange {
+  readonly expectedDocument: Document;
+  readonly expectedText: TextContent;
+  readonly replacementEpoch: number;
+  readonly revision: number;
+  readonly change: TextRunFormatChange;
+}
+
+export type TextRunStyleCommitStatus = 'committed' | 'unchanged' | 'document-stale'
+  | 'target-unavailable' | 'resource-unavailable' | 'mutation-refused' | 'publication-unconfirmed'
+  | TextRunFormatFailure;
 
 export type TextSpliceCommitStatus =
   | 'committed'
@@ -1082,6 +1095,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
   /** Commits exact ordered input deltas against the current styled text sidecars. */
   commitTextSplices: (layerId: string, request: TextSpliceCommitRequest) => TextSpliceCommitStatus;
+  commitTextRunStyle: (layerId: string, request: TextRunStyleCommitRequest) => TextRunStyleCommitStatus;
   setLayoutFrames: (frames: readonly LayoutFrame[]) => void;
   addShapeLayer: (
     kind: VectorShapeKind,
@@ -5636,6 +5650,95 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         },
       );
+    },
+    commitTextRunStyle: (layerId, request) => {
+      const source = get();
+      const result: { status: TextRunStyleCommitStatus; after: Document | null; resourceEntered: boolean } = {
+        status: 'document-stale', after: null, resourceEntered: false,
+      };
+      let initialOwner: typeof source | null = source;
+      const install = (expected: Document, target: Document): void => {
+        const invocation = get();
+        const document = invocation.document;
+        const layer = findLayerById(document?.layers, layerId);
+        const expectedLayer = findLayerById(expected.layers, layerId);
+        const targetLayer = findLayerById(target.layers, layerId);
+        const bridge = invocation.resourceBridge;
+        if (!document || document.id !== target.id || !layer?.text || layer.locked
+          || layer.text !== expectedLayer?.text || !targetLayer?.text || !bridge
+          || (!bridge.replaceLayerPixelsChecked && !bridge.installLayerPixelsChecked)) {
+          throw new Error('Text formatting installation is unavailable.');
+        }
+        if (initialOwner && (document !== initialOwner.document
+          || invocation.documentReplacementEpoch !== initialOwner.documentReplacementEpoch
+          || invocation.history !== initialOwner.history || invocation.resourceBridge !== initialOwner.resourceBridge
+          || invocation.activeLayerId !== initialOwner.activeLayerId
+          || invocation.selectedLayerIds !== initialOwner.selectedLayerIds
+          || invocation.activeEditTarget !== initialOwner.activeEditTarget)) {
+          throw new Error('Text formatting lost its admitted owner.');
+        }
+        const revision = document.revision;
+        const text = layer.text;
+        const replace = bridge.replaceLayerPixelsChecked;
+        const installChecked = bridge.installLayerPixelsChecked;
+        // Replay binds to its own invocation; only initial Apply checks the
+        // admitted owner. A bridge callback cannot replace this native owner.
+        const assertOwner = (): void => {
+          const current = get();
+          const currentLayer = findLayerById(current.document?.layers, layerId);
+          if (current.document !== document || current.document?.revision !== revision
+            || current.documentReplacementEpoch !== invocation.documentReplacementEpoch
+            || current.history !== invocation.history || currentLayer !== layer || currentLayer?.text !== text || currentLayer?.locked
+            || current.activeLayerId !== invocation.activeLayerId
+            || current.selectedLayerIds !== invocation.selectedLayerIds || current.activeEditTarget !== invocation.activeEditTarget
+            || current.resourceBridge !== bridge || bridge.replaceLayerPixelsChecked !== replace
+            || bridge.installLayerPixelsChecked !== installChecked) {
+            throw new Error('Text formatting lost its installation owner.');
+          }
+        };
+        assertOwner();
+        result.resourceEntered = true;
+        renderTextLayerPixels(targetLayer);
+        assertOwner();
+      };
+      try {
+        runDocumentCommand(
+          'Format selected text',
+          (document) => {
+            if (document !== request.expectedDocument || document.revision !== request.revision
+              || source.documentReplacementEpoch !== request.replacementEpoch) return document;
+            const layer = findLayerById(document.layers, layerId);
+            if (source.activeLayerId !== layerId || !layer?.text || layer.locked || layer.text !== request.expectedText) {
+              result.status = 'target-unavailable';
+              return document;
+            }
+            const formatted = formatTextRuns(layer.text, request, request.change);
+            if (!formatted.ok) { result.status = formatted.reason; return document; }
+            if (!formatted.changed) { result.status = 'unchanged'; return document; }
+            if (!source.resourceBridge || (!source.resourceBridge.replaceLayerPixelsChecked && !source.resourceBridge.installLayerPixelsChecked)) {
+              result.status = 'resource-unavailable';
+              return document;
+            }
+            result.after = updateLayer(document, layerId, current => ({ ...current, text: formatted.text }));
+            return result.after;
+          },
+          (before, after) => install(before, after),
+          (before, after) => install(after, before),
+        );
+      } catch {
+        // Resource entry can precede model publication; neither a thrown bridge
+        // nor a later notification failure proves that the pixels stayed intact.
+        return result.resourceEntered || get().document !== source.document || get().history !== source.history
+          ? 'publication-unconfirmed' : 'mutation-refused';
+      } finally {
+        initialOwner = null;
+      }
+      if (!result.after) return result.status;
+      const state = get();
+      const command = publishedCommandsByDocument.get(result.after);
+      return state.document === result.after && command !== undefined
+        && state.history.undoStack[state.history.undoStack.length - 1] === command
+        ? 'committed' : 'publication-unconfirmed';
     },
     commitTextSplices: (layerId, request) => {
       let status: TextSpliceCommitStatus = 'document-stale';

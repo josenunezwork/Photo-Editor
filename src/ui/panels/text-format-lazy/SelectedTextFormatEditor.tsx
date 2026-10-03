@@ -1,0 +1,107 @@
+import { useId, useRef, useState } from 'react';
+import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunFormatting';
+import { FontBrowser } from '@/ui/panels/FontBrowser';
+import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
+import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
+import { EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, textFormatChange, type TextFormatNumber } from './textFormatModel';
+
+const controlClass = 'focus-ring min-h-8 min-w-0 w-full rounded border border-control bg-input px-2 py-1 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
+const buttonClass = 'focus-ring min-h-8 rounded border border-control px-2 py-1 text-[12px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]';
+const labels = { fontSize: COPY.size, fontWeight: COPY.weight, fontStretch: COPY.width, letterSpacing: COPY.tracking };
+
+export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
+  readonly summary: TextFormatSummary;
+  readonly disabled: boolean;
+  readonly onApply: (change: TextRunFormatChange) => void;
+}) {
+  const [draft, setDraft] = useState(EMPTY_TEXT_FORMAT_DRAFT);
+  const composingRef = useRef(false);
+  const id = useId();
+  const change = textFormatChange(draft);
+  const current = (value: string | number | boolean | null) => COPY.current(value === null ? COPY.mixed
+    : typeof value === 'boolean' ? value ? COPY.on : COPY.off : String(value));
+  const numericRow = (field: TextFormatNumber) => {
+    const bounds = TEXT_FORMAT_NUMBERS[field];
+    const value = draft[field];
+    const summaryValue = summary[field];
+    const initial = summaryValue !== null && summaryValue >= bounds.min && summaryValue <= bounds.max ? summaryValue : bounds.fallback;
+    return <div className="space-y-1" key={field}>
+      <label className="text-[12px] text-primary" htmlFor={`${id}-${field}`}>{labels[field]}</label>
+      <p className="text-[11px] text-secondary" id={`${id}-${field}-current`}>{current(summaryValue)}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <select aria-label={COPY.action(labels[field])} className={controlClass}
+          aria-describedby={field === 'fontStretch' ? `${id}-${field}-help` : undefined}
+          onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value === 'unchanged' ? null : String(initial) }))}
+          value={value === null ? 'unchanged' : 'set'}>
+          <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
+        </select>
+        <input aria-describedby={`${id}-${field}-current ${id}-${field}-range${field === 'fontStretch' ? ` ${id}-${field}-help` : ''}`} className={controlClass}
+          disabled={value === null} id={`${id}-${field}`} max={bounds.max} min={bounds.min}
+          onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))}
+          step={bounds.step} type="number" value={value ?? ''} />
+      </div>
+      <p className="text-[10px] text-secondary" id={`${id}-${field}-range`}>{COPY.range(bounds.min, bounds.max)}</p>
+      {field === 'fontStretch' ? <p className="text-[11px] leading-5 text-secondary" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
+      {field === 'fontWeight' ? <div className="flex flex-wrap gap-2">
+        <button className={buttonClass} onClick={() => setDraft(previous => ({ ...previous, fontWeight: '400' }))} type="button">{COPY.regular}</button>
+        <button className={buttonClass} onClick={() => setDraft(previous => ({ ...previous, fontWeight: '700' }))} type="button">{COPY.bold}</button>
+      </div> : null}
+    </div>;
+  };
+  return <form className="mt-3 space-y-3" noValidate
+    onKeyDownCapture={event => {
+      if ((event.key === 'Enter' || event.key === 'Escape')
+        && (composingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
+        event.preventDefault(); event.stopPropagation();
+      }
+    }}
+    onCompositionStartCapture={event => {
+      composingRef.current = true;
+      if (event.target instanceof Element) event.target.setAttribute(DRAFT_ACTIVE_ATTRIBUTE, 'true');
+    }}
+    onCompositionEndCapture={event => {
+      composingRef.current = false;
+      if (event.target instanceof Element) event.target.removeAttribute(DRAFT_ACTIVE_ATTRIBUTE);
+    }}
+    onSubmit={event => {
+      event.preventDefault();
+      if (!disabled && !composingRef.current && typeof change !== 'string') onApply(change);
+    }}>
+    <fieldset className="space-y-3" disabled={disabled}>
+      <label className="flex items-center gap-2 text-[12px] text-primary">
+        <input checked={draft.defaults} onChange={event => setDraft(previous => ({ ...previous, defaults: event.target.checked }))} type="checkbox" />
+        {COPY.defaults}
+      </label>
+      <p className="text-[11px] leading-5 text-secondary">{COPY.defaultsHelp}</p>
+      <fieldset className="space-y-3 disabled:opacity-50" disabled={draft.defaults}>
+        <div className="space-y-1">
+          <label className="text-[12px] text-primary" htmlFor={`${id}-font`}>{COPY.font}</label>
+          <p className="break-words text-[11px] text-secondary">{current(summary.fontFamily)}</p>
+          <select aria-label={COPY.action(COPY.font)} className={controlClass} id={`${id}-font`} value={draft.fontFamily === null ? 'unchanged' : 'set'}
+            onChange={event => setDraft(previous => ({ ...previous, fontFamily: event.target.value === 'unchanged' ? null : summary.fontFamily ?? 'sans-serif' }))}>
+            <option value="unchanged">{COPY.unchanged}</option><option value="set">{COPY.set}</option>
+          </select>
+          {draft.fontFamily !== null ? <FontBrowser disabled={disabled || draft.defaults} value={draft.fontFamily}
+            onChange={fontFamily => setDraft(previous => ({ ...previous, fontFamily }))} /> : null}
+        </div>
+        {numericRow('fontSize')}
+        {numericRow('fontWeight')}
+        <div className="space-y-1">
+          <label className="text-[12px] text-primary" htmlFor={`${id}-italic`}>{COPY.italic}</label>
+          <p className="text-[11px] text-secondary">{current(summary.italic)}</p>
+          <select className={controlClass} id={`${id}-italic`} value={draft.italic === null ? 'unchanged' : draft.italic ? 'on' : 'off'}
+            onChange={event => setDraft(previous => ({ ...previous, italic: event.target.value === 'unchanged' ? null : event.target.value === 'on' }))}>
+            <option value="unchanged">{COPY.unchanged}</option><option value="on">{COPY.on}</option><option value="off">{COPY.off}</option>
+          </select>
+        </div>
+        {numericRow('fontStretch')}
+        {numericRow('letterSpacing')}
+      </fieldset>
+    </fieldset>
+    <p className="text-[11px] text-secondary" id={`${id}-validation`} role="status">
+      {disabled ? '' : change === 'invalid' ? COPY.invalid : change === 'empty' ? COPY.noChanges : ''}
+    </p>
+    <button aria-describedby={`${id}-validation`} aria-disabled={disabled || typeof change === 'string'}
+      className={buttonClass + ' border-action-border bg-action text-white hover:bg-action-hover'} type="submit">{COPY.apply}</button>
+  </form>;
+}

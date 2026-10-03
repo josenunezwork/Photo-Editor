@@ -153,6 +153,9 @@ import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
+import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
+import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
+import { Dialog } from '@/ui/primitives/Dialog';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
@@ -2087,6 +2090,13 @@ function TextEditorSection({
   const contentBlurPendingRef = useRef(false);
   const contentDraftRef = useRef<typeof contentDraft>(null);
   const contentTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const formatCancelRef = useRef<HTMLButtonElement>(null);
+  const selectedTextFormatting = useSelectedTextFormatting({
+    active, documentId: currentDocument?.id ?? null, layerId: layer.id, textarea: contentTextAreaRef,
+    settled: () => !contentComposingRef.current && !contentBlurPendingRef.current
+      && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0,
+  });
+  const SelectedTextFormatEditor = selectedTextFormatting.review?.Editor;
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [textStyleSearch, setTextStyleSearch] = useState('');
   const textSectionRef = useRef<HTMLDivElement>(null);
@@ -2310,6 +2320,31 @@ function TextEditorSection({
         spellCheck={false}
         value={contentDraft?.session.current.currentText.content ?? text.content}
       />
+      <button aria-disabled={locked} className="focus-ring min-h-8 w-full rounded border border-control px-2 py-1 text-[11px] text-primary hover:bg-hover aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px]"
+        onPointerDown={event => event.preventDefault()}
+        onClick={() => { if (!locked) selectedTextFormatting.launch(); }} type="button">
+        {SELECTED_TEXT_FORMAT_COPY.launch}
+      </button>
+      <p className="text-[10px] leading-4 text-secondary">{SELECTED_TEXT_FORMAT_COPY.hint}</p>
+      <p aria-live="polite" className="text-[11px] text-secondary" role="status">{selectedTextFormatting.notice}</p>
+      {selectedTextFormatting.review ? <Dialog open title={SELECTED_TEXT_FORMAT_COPY.title}
+        description={SELECTED_TEXT_FORMAT_COPY.description} initialFocusRef={formatCancelRef}
+        onOpenChange={open => { if (!open) selectedTextFormatting.close(); }}>
+        <p className="mt-2 break-words text-[12px] text-primary">
+          {SELECTED_TEXT_FORMAT_COPY.selection(selectedTextFormatting.review.layerName, selectedTextFormatting.review.phrase)}
+        </p>
+        {SelectedTextFormatEditor ? <SelectedTextFormatEditor
+          disabled={selectedTextFormatting.review.phase !== 'review'} onApply={selectedTextFormatting.apply}
+          summary={selectedTextFormatting.review.summary} /> : null}
+        <p aria-live="polite" className="mt-3 text-[12px] text-secondary" role="status">{selectedTextFormatting.review.message}</p>
+        <div className="mt-3 flex justify-end">
+          <button className="focus-ring min-h-8 rounded border border-control px-3 py-1 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]"
+            onClick={selectedTextFormatting.close} ref={formatCancelRef} type="button">
+            {selectedTextFormatting.review.phase === 'loading' || selectedTextFormatting.review.phase === 'review'
+              ? SELECTED_TEXT_FORMAT_COPY.cancel : SELECTED_TEXT_FORMAT_COPY.close}
+          </button>
+        </div>
+      </Dialog> : null}
       <div className="space-y-1.5" data-inspector-text-quick-actions="true">
         <div className="grid gap-1">
           <TextQuickAction
@@ -2351,6 +2386,10 @@ function TextEditorSection({
             tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
           />
         </div>
+      </div>
+      <div className="border-t border-border pt-2">
+        <p className="text-[10px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <p className="mt-1 text-[10px] leading-4 text-secondary">{SELECTED_TEXT_FORMAT_COPY.defaultsHint}</p>
       </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
