@@ -7538,3 +7538,19 @@ No source commit yet for these larger packages; no tests/new material/publicatio
 Native draft-token architecture is ready as future serial work after UX249, because
 gesture callback identity requires its PropertiesPanel adapters and transition/save
 recovery integration. An unused core API would not complete that boundary.
+
+### 2026-10-02 — Ask and Layers Integrated; Inspector and Export in Parallel 🔵
+
+Ask's repaired ownership lifecycle receives all three renewed actual SOURCE CLEAR
+receipts and imports as 152b75ee7, with manual/Unreleased d8b3866f. Layers' focus
+continuity and bounded seam receive all three renewed actual SOURCE CLEAR receipts
+and import as 2e3c4cb9f. Specs record actual costs and unresolved native qualification.
+No tests, checks, builds, browser runs, installs or new acceptance material.
+
+Inspector's seven-product workspace is frozen after whole-checkout return; architecture
+is SOURCE CLEAR and independent adversarial/UX reviews are active. Export's seven-product
+workflow has one consolidated repair grant for capture ownership, prior recovery
+eligibility, unavailable/format-aware copy, deliberate removal focus and touch sizing.
+The root dated the material deviations before repair. Larger packages continue in
+parallel with one writer per checkout, followed by serial integration and a consolidated
+source/records closeout. Published main b2ddd3c1 remains fixed and the loop stays ACTIVE.

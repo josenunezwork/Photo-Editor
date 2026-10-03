@@ -705,6 +705,9 @@ and a **Clear filters** button.
 
 While any filter is active, groups are force-expanded and drag-reordering is disabled. Clearing
 filters restores each group's stored expansion state and returns keyboard focus to **Filters**.
+If an eye or Shift-click mask action removes the focused row from the filtered list, focus moves
+to the next surviving row, then the previous row, or **Filters** if neither remains. This handoff
+keeps layer selection unchanged and yields when you move focus or start another action.
 
 ### The stack status readout
 

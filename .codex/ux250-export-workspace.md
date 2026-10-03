@@ -136,3 +136,8 @@ preset schema needs no migration, prior downloads/replacements remain external o
 > prove connected dialog/panel/destination and consume before focus; the passive effect's
 > final body-focus check alone cannot establish that. Repair within existing seven-file
 > scope; report actual pending-listener/closure costs. Renew actual review after return.**
+
+Actual UX review also requires the new settings summary to describe lossless formats
+accurately rather than append Quality: 92% to PNG/TIFF/BMP/transparent PDF. The same
+consolidated repair aligns new Retry and Replace/Cancel controls with the existing
+coarse-pointer 44px floor. These are presentation corrections; encoders stay unchanged.

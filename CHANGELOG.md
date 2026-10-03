@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Layers keyboard continuity (2026-10-02)
+
+- When a visibility or mask action removes the focused layer from filtered results, keyboard focus follows the nearest surviving row or Filters when the original action still owns focus. Layer selection stays unchanged.
+
 ### Ask session reference ownership (2026-10-02)
 
 - Choosing a replacement clears the previous session reference while inspection runs. Obsolete reference results cannot replace the current selection or clear another operation's busy state; settled references remain available across a same-session reconnect.

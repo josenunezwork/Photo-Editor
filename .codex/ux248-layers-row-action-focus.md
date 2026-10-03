@@ -90,3 +90,22 @@ automation:artifacts:check/docs:check). No new test material now; no runtime cla
 > History proof also costs O(H) with temporary stack arrays/Set, beyond the originally
 > described O(N) survivor work. Run is memoized over fresh displayed IDs, not invariant
 > across renders; the stable retire callback still owns lifecycle subscriptions.**
+
+## Source checkpoint, 2026-10-02
+
+Indexed architecture, adversarial and UX renewals approved the amended empty-list and
+keyboard contract before sole Sol writer curves_implementation received the Layers
+checkout. After its whole-checkout return and the seam-only repair, all three actual
+reviewers returned SOURCE CLEAR: history_admission_design, small_batch_actual_review
+and layers_selection_discovery. Root committed 1b5fe908 and imported serially as
+2e3c4cb9f. Two products +309/-12, including the 278-line hook. No mandatory reader
+migration was identified. Existing Layers filter guidance and Unreleased are aligned.
+
+Manual captures: consuming effect 9, explicit module helper 5, run 11, lifecycle 5,
+capture 3, publication 1, arm 3, retire 1. One ref, two callbacks, two layout effects
+and six cleaned-up subscriptions; no timer or new authority. History evidence costs
+O(H) with temporary stack arrays and a Set; nearest surviving row work is O(N).
+Fresh displayed IDs change the run callback identity; stable retire owns subscriptions.
+Native focus timing, speech, Strict behavior, types, formal/emitted fit and acceptance
+remain unverified. Combined final source review follows the other workflow packages;
+all executable qualification and main integration remain deferred.

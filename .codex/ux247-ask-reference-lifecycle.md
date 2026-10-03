@@ -98,3 +98,27 @@ No sibling hook reader exists; no new reader is created during owner deferral.
 > false but yields cleanup of the preserved snapshot; genuinely stale unpublished
 > results still clear only their exact manager pointer. Repair is controller-only
 > before commit; renewed actual source review required. No runtime witness run.**
+
+## Source checkpoint, 2026-10-02
+
+All three indexed roles approved before sole Sol writer context_refusal_implementation
+received the isolated reference checkout. Initial actual reviews found the settled
+retirement issue above. After the controller-only repair, combined_source_architecture,
+native_controls_review and handoff_actual_ux independently returned SOURCE CLEAR.
+The writer returned the entire checkout; root committed 22bab8f7c96aa35659a893238467684d4c66a620
+and imported it serially as 152b75ee7. One product +106/-23; existing Ask paragraph and
+Unreleased were aligned in d8b3866f. No mandatory reader migration was found.
+
+Actual cost: seven helpers, ordinaryBusy, a three-field operation owner, and removal of
+the startup AbortController allocation. Manual outer reads: selection 14, admission
+callback 2, update 5, reference-current 4, published 3, snapshot 3, release 2, discard 4,
+failure 3, retire 5, remove 2, deactivate 9, dispose 16. This controller is outside
+ADR0068's satellite list. No new imports, listeners, timers, retained image, DB or
+provider boundary. Source and decoded 8 MiB limits remain exact.
+
+Ordinary Context operation finalizers retain their existing semantics; this package
+owns reference pending state only. A retired selection returns false even when a
+settled tuple intentionally survives reconnect. Native notification timing, decode/URL
+release, Strict reconnect, formal captures and emitted costs remain unverified.
+All acceptance and shared landing remain owner-deferred; combined final source review
+and records follow the other workflow packages. Main remains unchanged.
