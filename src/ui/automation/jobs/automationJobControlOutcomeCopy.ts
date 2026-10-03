@@ -1,0 +1,66 @@
+import type {
+  AutomationJobControlCommand,
+  AutomationJobSavedControlState,
+} from './automationJobControlOutcomes';
+
+export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
+  latestHeading: 'Latest Job Control Result',
+  check: 'Check Saved State',
+  checking: 'Checking Saved State…',
+  checkPending: 'Reading this job’s saved state.',
+  captured: 'Saved state captured by this read. It may change after the read; it does not establish what caused the saved state.',
+  missing: 'This read found no saved job record.',
+  corrupt: 'This read found an unreadable job record.',
+  readUnavailable: 'This job’s saved state could not be read. The prior control result remains unchanged.',
+  unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
+  priorUnconfirmed: 'The earlier control result remains unconfirmed; this read does not confirm that request.',
+  savedHeading: 'Captured Saved State',
+  status: 'Saved status',
+  control: 'Pending control',
+  pinned: 'Saved pin',
+  startFloor: 'Start time floor',
+  updated: 'Record updated',
+  noControl: 'None',
+  pauseControl: 'Pause requested',
+  cancelControl: 'Cancel requested',
+  pinOn: 'Pinned',
+  pinOff: 'Unpinned',
+  noStartFloor: 'None saved',
+} as const;
+
+export function automationJobControlPendingText(command: AutomationJobControlCommand): string {
+  if (command.kind === 'pause') return 'Saving the Pause request.';
+  if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
+  return command.requested ? 'Saving the pinned state.' : 'Saving the unpinned state.';
+}
+
+export function automationJobControlReturnedText(
+  command: AutomationJobControlCommand,
+  state: AutomationJobSavedControlState,
+): string {
+  if (command.kind === 'pin') return state.pinned
+    ? 'The returned record is pinned; local retention protects it.'
+    : 'The returned record is unpinned; normal local retention applies.';
+  if (command.kind === 'start-now') return state.notBeforeAt === null
+    ? 'The returned record has no start time floor. The queued job may start when the local runner next checks.'
+    : 'The returned record still has a start time floor. Check Saved State before trying again.';
+  if (state.control === 'cancel') return 'Cancellation already owns control in the returned record; this Pause request did not replace it.';
+  if (state.status === 'paused') return 'The returned record is paused.';
+  if (state.control === 'pause') return 'The returned record requests a pause at the next safe checkpoint; the job has not yet paused.';
+  return 'The returned record does not show a paused state or a pending Pause request. Check Saved State before trying again.';
+}
+
+export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition'): string {
+  if (status === 'missing') return 'This job no longer exists. Refresh the Jobs list.';
+  if (status === 'corrupt') return 'This job cannot be safely changed because its local record is unreadable.';
+  if (status === 'fenced') return 'Another runner now owns this job. Refresh the Jobs list before trying again.';
+  return 'That action is no longer safe for this job. Review its current state.';
+}
+
+export function automationJobSavedStateTime(value: number): string {
+  return new Date(value).toLocaleString();
+}
+
+export function automationJobControlAnnouncement(jobName: string, text: string): string {
+  return `“${jobName}”: ${text}`;
+}

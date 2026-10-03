@@ -77,6 +77,10 @@ import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agen
 import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/projectSeriesRestore';
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
+import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
+import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY } from './automationJobControlOutcomeCopy';
+import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
+import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
 import {
   AUTOMATION_JOB_NARRATION_IDLE_V1,
   type AutomationJobNarrationStateV1,
@@ -912,14 +916,17 @@ function MissionScopeDetails({
 
 // ── 4. Job Row Orchestration ──────────────────────────────────────────────────
 
-const AUTOMATION_JOB_CONTROL_SAVE_FAILED =
-  'This local change could not be saved. Retry after refreshing Jobs.';
+const AUTOMATION_JOB_CONTROL_SAVE_FAILED = AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed;
 
 type JobSummaryCopyKind = 'copy-report' | 'copy-model-activity';
 type JobSummaryCopyResult = { readonly text: string };
 
 function JobRow({
   cancelNotice,
+  controlPending,
+  controlOutcome,
+  onRunJobControl,
+  onCheckSavedState,
   clipboardBusy,
   isClipboardBusy,
   job,
@@ -954,6 +961,10 @@ function JobRow({
 }: {
   /** R107: the cancel sentence is held by the dialog, not by this row. */
   cancelNotice: string | null;
+  controlPending: AutomationJobControlKind | null;
+  controlOutcome: AutomationJobControlOutcomeRecord | null;
+  onRunJobControl: (jobId: string, jobName: string, command: AutomationJobControlCommand) => Promise<void>;
+  onCheckSavedState: (jobId: string, jobName: string) => Promise<void>;
   clipboardBusy: boolean;
   isClipboardBusy: () => boolean;
   job: AutomationJobRecord;
@@ -1023,7 +1034,7 @@ function JobRow({
     await Promise.all([useLibraryStore.getState().hydrateLibrary(), useAutomationJobsStore.getState().refresh()]);
     return result;
   }, [job.id]);
-  const { markJobReviewed, requestJobControl, setJobNotBefore, setJobPinned } =
+  const { markJobReviewed, requestJobControl } =
     useAutomationJobCoordinator();
   const [localFeedback, setLocalFeedback] = useState<string | null>(null);
   const setFeedback = (text: string | null) => {
@@ -1034,18 +1045,15 @@ function JobRow({
   const [rowPending, setPending] = useState<
     // No `cancel`: R107 leaves the cancel request un-`pending` on purpose, so
     // the runner's own transactions can never disable this row's controls.
-    | 'pause'
     | 'resume'
     | 'review'
-    | 'pin'
-    | 'not-before'
     | 'target-results'
     | 'copy-report'
     | 'copy-model-activity'
     | 'planning-receipt'
     | null
   >(null);
-  const pending = targetResultsPending ? 'target-results' : copyPending ?? rowPending;
+  const pending = controlPending ?? (targetResultsPending ? 'target-results' : copyPending ?? rowPending);
   const progress = automationJobProgress(job);
   const batchProgress = automationJobBatchProgress(job);
   const throughput = batchProgress
@@ -1126,52 +1134,27 @@ function JobRow({
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
   const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
-  const runControl = async (
-    action: 'pause' | 'resume',
-    trigger?: HTMLElement,
-  ) => {
-    const resumeRequest =
-      action === 'resume' && trigger ? onBeginResume(trigger) : null;
-    setPending(action);
+  const resume = async (trigger: HTMLElement) => {
+    const resumeRequest = onBeginResume(trigger);
+    setPending('resume');
     setFeedback(null);
     try {
-      const result = await requestJobControl(job.id, action);
-      if (result.status === 'updated' && action === 'resume') {
+      const result = await requestJobControl(job.id, 'resume');
+      if (result.status === 'updated') {
         onResumed(result.job, resumeRequest);
         return;
       }
-      setFeedback(
-        result.status === 'updated'
-          ? result.job.control.kind === 'cancel'
-            ? `Cancellation is already requested; the ${action} request was not recorded.`
-            : `${action === 'resume' ? 'Resume' : 'Pause'} request recorded.`
-          : automationJobControlError(result.status),
-      );
+      setFeedback(automationJobControlError(result.status));
     } catch {
       setFeedback(AUTOMATION_JOB_CONTROL_SAVE_FAILED);
     } finally {
-      if (action === 'resume') onResumeSettled(resumeRequest);
+      onResumeSettled(resumeRequest);
       setPending(null);
     }
   };
-  const startNow = async () => {
-    onRetireRowGesturePresentation();
-    setPending('not-before');
+  const runJobControl = (command: AutomationJobControlCommand) => {
     setFeedback(null);
-    try {
-      const result = await setJobNotBefore(job.id, null);
-      setFeedback(
-        result.status === 'updated'
-          ? 'Start time cleared. The queued job may start when the local runner next checks.'
-          : automationJobControlError(result.status),
-      );
-    } catch {
-      setFeedback(
-        'This local change could not be saved. Retry after refreshing Jobs.',
-      );
-    } finally {
-      setPending(null);
-    }
+    void onRunJobControl(job.id, displayName, command);
   };
   const copyReport = async () => {
     if (!report || isClipboardBusy()) return;
@@ -1216,9 +1199,7 @@ function JobRow({
       }
       setFeedback(automationJobControlError(result.status));
     } catch {
-      setFeedback(
-        'This local acknowledgement could not be saved. Retry after refreshing Jobs.',
-      );
+      setFeedback(AUTOMATION_JOB_CONTROL_SAVE_FAILED);
     } finally {
       onReviewSettled(reviewRequest);
       setPending(null);
@@ -1456,13 +1437,13 @@ function JobRow({
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions" role="group">
         {job.status === 'queued' && job.notBeforeAt !== undefined ? (
           <button
-            aria-busy={pending === 'not-before'}
+            aria-busy={pending === 'start-now'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
-            onClick={() => void startNow()}
+            onClick={() => runJobControl({ kind: 'start-now', requested: null })}
             type="button"
           >
-            {pending === 'not-before' ? (
+            {pending === 'start-now' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Play className="h-3.5 w-3.5" />
@@ -1496,9 +1477,10 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
           <button
+            aria-busy={controlPending === 'pause'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
-            onClick={() => void runControl('pause')}
+            onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
           >
             <Pause className="h-3.5 w-3.5" />
@@ -1507,9 +1489,10 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'running' ? (
           <button
+            aria-busy={controlPending === 'pause'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null || job.control.kind !== 'none'}
-            onClick={() => void runControl('pause')}
+            onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
             type="button"
           >
             <Pause className="h-3.5 w-3.5" />
@@ -1528,7 +1511,7 @@ function JobRow({
               }
               className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
               disabled={pending !== null || resumeAvailability.disabled}
-              onClick={(event) => void runControl('resume', event.currentTarget)}
+              onClick={(event) => void resume(event.currentTarget)}
               type="button"
             >
               <Play className="h-3.5 w-3.5" />
@@ -1548,7 +1531,7 @@ function JobRow({
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong"
             disabled={
-              (pending !== null && pending !== 'target-results') ||
+              rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'
             }
             onClick={() => onRequestCancel(job.id, cancelCopy)}
@@ -1656,34 +1639,27 @@ function JobRow({
           </>
         ) : null}
         <button
+          aria-busy={controlPending === 'pin'}
           className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
           disabled={pending !== null}
-          onClick={() => {
-            onRetireRowGesturePresentation();
-            void (async () => {
-              setPending('pin');
-              try {
-                const result = await setJobPinned(job.id, !job.pinned);
-                setFeedback(
-                  result.status === 'updated'
-                    ? job.pinned
-                      ? 'Job unpinned; normal retention applies.'
-                      : 'Job pinned; it is retained locally.'
-                    : automationJobControlError(result.status),
-                );
-              } catch {
-                setFeedback(
-                  'This local change could not be saved. Retry after refreshing Jobs.',
-                );
-              } finally {
-                setPending(null);
-              }
-            })();
-          }}
+          onClick={() => runJobControl({ kind: 'pin', requested: !job.pinned })}
           type="button"
         >
           <Pin className="h-3.5 w-3.5" />
           {job.pinned ? 'Unpin' : 'Pin'}
+        </button>
+        <button
+          aria-busy={controlPending === 'check'}
+          className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+          disabled={pending !== null}
+          onClick={() => {
+            void onCheckSavedState(job.id, displayName);
+          }}
+          type="button"
+        >
+          {controlPending === 'check' ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
+          {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
         </button>
       </div>
       {job.control.kind !== 'none' ? (
@@ -1697,6 +1673,7 @@ function JobRow({
             : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}
+      {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
       {cancelNotice ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
           {cancelNotice}
@@ -1992,6 +1969,7 @@ export function AutomationJobsDialog({
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const retireTargetResults = targetResults.retire;
   const checkpointDelivered = useCallback(() => {
+    recoveryOpenVisitRef.current = null;
     retireTargetResults();
     onOpenChange(false);
   }, [onOpenChange, retireTargetResults]);
@@ -2001,6 +1979,7 @@ export function AutomationJobsDialog({
   const retireCheckpointReview = checkpointReview.retire;
   const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
+      recoveryOpenVisitRef.current = null;
       retireTargetResults();
       retireCheckpointReview();
     }
@@ -2168,6 +2147,20 @@ export function AutomationJobsDialog({
   >(null);
   const [scopeRevalidationStatus, setScopeRevalidationStatus] =
     useState<MissionScopeRevalidationStatus>('idle');
+  const retireControlGesturePresentation = useCallback(() => {
+    retireRowGesturePresentation();
+    retryExactTargetFocusAllowance.current = null;
+    artifactPagerFocus.current = null;
+    recoveryRequestTokenRef.current = null;
+    retireTargetResults();
+    retireCheckpointReview();
+  }, [retireCheckpointReview, retireRowGesturePresentation, retireTargetResults]);
+  const controlOutcomes = useAutomationJobControlOutcomes(
+    open, getTargetResultsVisit, retireControlGesturePresentation, announceDialog,
+  );
+  useLayoutEffect(() => {
+    controlOutcomes.retirePresentation();
+  }, [exactTargetRequestToken, controlOutcomes.retirePresentation]);
   const [planningReceiptFeedback, setPlanningReceiptFeedback] = useState<{
     id: number;
     text: string;
@@ -3053,6 +3046,7 @@ export function AutomationJobsDialog({
           className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-1/2 sm:h-[min(800px,calc(100dvh-48px))] sm:max-h-[calc(100dvh-16px)] sm:w-[min(760px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-jobs-dialog="true"
           data-automation-workspace-host="true"
+          onClickCapture={controlOutcomes.retirePresentation}
           onFocusCapture={(event) => {
             const focus = artifactPagerFocus.current;
             if (focus && focus.element.isConnected && event.target !== focus.element)
@@ -3197,6 +3191,13 @@ export function AutomationJobsDialog({
               </div>
             </section>
 
+            {controlOutcomes.latest ? <AutomationJobControlOutcome
+              latest
+              outcome={controlOutcomes.latest}
+              pending={controlOutcomes.pendingFor(controlOutcomes.latest.jobId) !== null}
+              onCheckSavedState={controlOutcomes.checkSavedState}
+            /> : null}
+
             {corruptCount > 0 ? (
               <section
                 className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[12px] leading-5 text-primary"
@@ -3301,6 +3302,10 @@ export function AutomationJobsDialog({
                                     ? cancelNotice.text
                                     : null
                                 }
+                                controlPending={controlOutcomes.pendingFor(job.id)}
+                                controlOutcome={controlOutcomes.outcomeFor(job.id)}
+                                onRunJobControl={controlOutcomes.runControl}
+                                onCheckSavedState={controlOutcomes.checkSavedState}
                                 clipboardBusy={clipboardBusy}
                                 artifactPage={artifactPageForJob(job.id)}
                                 isClipboardBusy={() => clipboardBusyRef.current}
@@ -3533,6 +3538,7 @@ export function AutomationJobsDialog({
                             disabled={exactTargetRequestToken !== null}
                             onQueryChange={(query) => {
                               retirePresentation();
+                              controlOutcomes.retirePresentation();
                               setHistoryQuery(query);
                             }}
                             query={historyQuery}
@@ -3552,6 +3558,10 @@ export function AutomationJobsDialog({
                                     ? cancelNotice.text
                                     : null
                                 }
+                                controlPending={controlOutcomes.pendingFor(job.id)}
+                                controlOutcome={controlOutcomes.outcomeFor(job.id)}
+                                onRunJobControl={controlOutcomes.runControl}
+                                onCheckSavedState={controlOutcomes.checkSavedState}
                                 clipboardBusy={clipboardBusy}
                                 artifactPage={artifactPageForJob(job.id)}
                                 isClipboardBusy={() => clipboardBusyRef.current}
