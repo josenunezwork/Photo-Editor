@@ -657,6 +657,21 @@ zero props) to follow.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
 
+> **Addendum (2026-10-03, UX253 reviewed Looks).** Save Look becomes a detached portable-subset
+> review with typed storage outcomes. Parent removes two states, one ref, one passive effect and
+> its save-action selector. New hook has four semantic arguments, one state/five refs/two layouts
+> and one capture-scoped store observer; Workspace has seven props and one ref/ID. Module bindings
+> are11 for the hook and15 for Workspace, explicitly exceeding the small-seam guidance. Manual
+> outer counts: open9/save9/refresh8, observation setup7/callback6, close3/current3/show5, render
+> guard4/cleanup3, slice save6/legacy6/delete3, parent apply10/native2/owner4/reveal4/delete4, row map8.
+> EditorStore adds only a typed snapshot-save action and delete result; native apply/History stay.
+> Retention is proportional detached portable parameters, metadata/selection and candidate subset
+> references; Refresh can overlap old/new captures. Weak Document witness retains no source pixels,
+> LUT binaries, Command or GPU snapshot. No new timer, schema or generic authority. Existing lazy
+> panel residency remains. Source review, manual capture inventories and successful storage calls
+> do not establish native durability, focus, typing, formal counts or fixed emitted-budget fit;
+> those remain deferred under `.codex/ux253-workflow-recovery.md`.
+
 > **Addendum (2026-10-03, UX251 adjustment recovery).** Real effect controls obtain opaque handles
 > through a private gesture hook. Five draft-action selectors leave Properties; recovery adds its
 > draft selector and one explicit native-store observer while mounted. The recovery component

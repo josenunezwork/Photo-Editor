@@ -316,6 +316,26 @@ begin7, close2, close-focus4, popover approximately5, satellite confirm7 (review
 runtime imports, excludes intrinsic globals). Native restore/store/chosen-set data remains unchanged.
 Reveal/remount focus joins the existing deferred Detail/source/interaction/offline/culling debt.
 
+E imported fd9b43ac as e350dc7ee. D returns eight products +384/-159 for independent architecture
+and UX actual review. Public saveLookPreset(candidate) returns typed results; legacy void save is
+source-compatible, delete returns typed result. One reserved candidate survives Retry; explicit
+Refresh starts a new capture/candidate with uncertainty warning. Hook has four semantic arguments,
+one state, five refs, two layouts and one capture-scoped store observer. Workspace seven ports,
+one ref/ID. Parent removes two states, one ref, one passive effect and save selector. Retention is
+detached supported params, metadata, included IDs and candidate subset references, weak Document
+witness, temporary old/new capture overlap. Actual manual module reads: hook11, Workspace15;
+open9/save9/refresh8, observer setup7/callback6, close3/current3/show5, render guard4/cleanup3,
+slice save6/legacy6/delete3, parent apply10/native2/owner4/reveal4/delete4, row map8. Formal counts
+and emitted costs remain unmeasured. Required public-surface JSON and Save review/footer/readers
+remain deferred along with all previous UX249/251 native debt.
+
+D actual reviews hold integration for one consolidated correction pass: detach both public
+saveLookPreset input and returned objects from mutable stored preset data; wrap the three-action
+footer; guard implicit submission during IME composition; show Save/Refresh admission refusal in
+the review rather than only the obscured parent; and reveal the exact saved Look with event-owned
+scroll/focus and no audition/application. Existing native apply/draft/History code remains unchanged.
+Actual retention and capture prices above are preliminary until the writer returns these repairs.
+
 ### G — Saved-selection metadata, architecture follow-up only
 
 Discovery confirmed Save/Replace/Delete changes only the session-global savedSelections map, without

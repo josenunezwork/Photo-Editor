@@ -544,6 +544,14 @@ grant consent, acknowledge recovery, and choose a local region.
 run coordinators. The domain modules under `src/lib/automation/` stay UI-neutral
 and accept dependencies at their boundary; they do not import UI components
 to obtain authority.
+
+Jobs provides explicit interactive-checkpoint review through its existing validated local loader.
+The presentation holds a bounded scalar journal projection and recorded recovery prerequisites;
+it has no document locator or live-document proof. Refresh is explicit. A handoff rereads the exact
+reviewed digest and existing paused/quarantine eligibility before the unchanged foreground bridge.
+It grants no authority and resumes nothing. Its request lifetime is independent of row placement,
+and the parent makes checkpoint review and project Target Results mutually exclusive.
+
 `src/lib/automation/agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
 implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed

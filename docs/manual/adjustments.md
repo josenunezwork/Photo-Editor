@@ -573,19 +573,28 @@ restores"*.
   exact pre-preview appearance. Touch does not hover, so a tap applies directly.
 - **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
   labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
-  preview becomes editable. One undo removes the whole look. A live region announces, for example,
-  *"Vivid applied. 2 editable adjustment nodes added as one undoable step."*
+  preview becomes editable. One undo removes the whole look. Successful native publication is
+  announced with the added-node count and contextual Undo. If application cannot be confirmed,
+  inspect the effect stack before applying again.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **+ Save look** captures the active layer's portable nodes. A 3D LUT node is
-  omitted because its binary asset cannot be embedded faithfully in a reusable Look; a stack that
-  contains only 3D LUT nodes produces no saved preset. The button is disabled with *"Add an effect
-  before saving a reusable look preset"* when the raw stack is empty; otherwise its tooltip counts
-  the raw stack even though LUT nodes are omitted. The default name is `{Layer name} Look`.
+- **Save your own.** **+ Save look** captures the settled active layer's effects for review. Choose
+  portable effects in their existing processing order; the review shows strength, enabled state,
+  and excluded operations. LUT binary data and unavailable operations are not saved. All portable
+  effects start selected, with the default name `{Layer name} Look`. This selection does not edit
+  the layer. Changing the source requires **Refresh Capture**, which replaces the chosen set with
+  all portable effects in the new capture. Leaving the source retires the review.
+- **Save outcome.** A browser-storage refusal keeps the reviewed capture for **Retry Save**. Retry
+  uses the same reserved Look identity; uncertainty means the earlier save may already be stored.
+  Refresh after uncertainty starts a new reviewed save. Successful saving shows the actual name
+  even when the current Looks search hides it. **Show Saved Look** clears that search and opens
+  Looks without auditioning or applying anything.
 - **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
   *"Delete the custom look preset "{Name}"? This removes it from local storage."* and the button
-  **Delete Preset**.
+  **Delete Preset**. If browser storage refuses deletion, the confirmation stays open for retry or
+  Cancel. An unconfirmed publication asks you to review the list. Deleting a saved Look leaves
+  already-applied document effects intact.
 
 Custom looks are stored in this browser's local storage on this device. They are not part of the
 document and are not written into `.gimpshop` files.

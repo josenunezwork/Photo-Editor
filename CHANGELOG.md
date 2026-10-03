@@ -25,6 +25,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Ask explains local reference inspection and image limits beside the chooser, with checking, readiness and recovery feedback separate from Save forms.
 - Jobs offers read-only review of interactive recovery checkpoints, including recorded operation outcomes and uncertainty. Eligible recovery handoffs require the exact reviewed checkpoint; changed evidence asks for an explicit refresh.
 
+### Reviewed reusable Looks (2026-10-03)
+
+- Choose portable effects from a captured stack before saving a Look, inspect exclusions, refresh changed source explicitly, and reveal the saved result. Save and Delete report browser-storage failures; Retry Save retains its reserved identity.
+- Look application feedback and contextual Undo follow native publication evidence. Unconfirmed application asks for an effect-stack review before another attempt.
+
 ### Job results, Ask requests and zoom entry (2026-10-03)
 
 - Review named per-photo job results and unavailable evidence in a consistent snapshot. Refresh explicitly or download the same captured results as CSV.
