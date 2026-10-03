@@ -77,7 +77,13 @@ export type ProposalPlanRelation = 'none' | 'matched' | 'departed';
 
 export type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: 'tool-call' }>;
 
-export interface PendingProposalReview {
+/** UI-only identities; an action id survives a genuine proposal substitution. */
+export interface ProposalFeedbackReviewIdentity {
+  readonly reviewIdentity: symbol;
+  readonly proposalVersion: symbol;
+}
+
+export interface PendingProposalReview extends ProposalFeedbackReviewIdentity {
   /** The turn's action id, carried so review UI can publish consent identity. Local-only. */
   readonly actionId: string;
   readonly conversation: AgentConversationInputV1;

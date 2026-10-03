@@ -1,4 +1,6 @@
 import { RetainedDirectionsWorkspacePanel } from '@/ui/automation/agentRun/creative/instruments/RetainedDirectionsWorkspacePanel';
+import { scheduleProposalFeedbackInspectionReturn, useProposalFeedbackDraft } from '@/ui/automation/agentRun/proposal/useProposalFeedbackDraft';
+import type { ProposalFeedbackReviewIdentity } from '@/ui/automation/agentRun/workspace/types';
 import { isCreativeSeriesOwnedTransientV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import { createCreativePreferenceChoicesV1 } from '@/ui/automation/agentRun/creative/references/creativePreferenceChoices';
 import { InstrumentDeck } from '@/ui/automation/agentRun/creative/instruments/InstrumentDeck';
@@ -1220,6 +1222,12 @@ export function AgentRunWorkspace({
     useState<AgentAuthorityProfileId>('interactive-s');
   const [pendingProposalReview, setPendingProposalReview] =
     useState<PendingProposalReview | null>(null);
+  const {
+    begin: beginProposalFeedbackDraft,
+    substitute: substituteProposalFeedbackDraft,
+    retire: retireProposalFeedbackDraft,
+    bind: bindProposalFeedbackDraft,
+  } = useProposalFeedbackDraft();
   /**
    * CR7 — the one reviewed-region composite awaiting its exact preview.
    *
@@ -2974,6 +2982,7 @@ export function AgentRunWorkspace({
       readonly runDocument: EditorDocument | null;
       readonly resetInteractionFlags: boolean;
     }) => {
+      retireProposalFeedbackDraft();
       providerExecutionGenerationRef.current += 1;
       runIdRef.current = null;
       runGoalRef.current = null;
@@ -3010,7 +3019,7 @@ export function AgentRunWorkspace({
       invalidatePreviewAuthority();
       if (options.resetInteractionFlags) setRendererRecoveryRequired(false);
     },
-    [invalidatePreviewAuthority, resetRepairState],
+    [invalidatePreviewAuthority, resetRepairState, retireProposalFeedbackDraft],
   );
 
   /** Resolves exactly once; a late click cannot revive a discarded proposal. */
@@ -3282,13 +3291,19 @@ export function AgentRunWorkspace({
   }, []);
 
   const resolvePendingProposalReview = useCallback(
-    (decision: ProposalDecision) => {
+    (decision: ProposalDecision, expected?: ProposalFeedbackReviewIdentity) => {
+      const pending = pendingProposalReviewRef.current;
+      if (expected && (!pending || pending.reviewIdentity !== expected.reviewIdentity ||
+        pending.proposalVersion !== expected.proposalVersion || !mountedRef.current || stopRequestedRef.current ||
+        controllerRef.current === null || controllerRef.current.signal.aborted || runIdRef.current === null ||
+        runDocumentRef.current !== pending.document || proposalPreviewOperationRef.current !== null ||
+        proposalOptionComparisonRef.current !== null || useEditorStore.getState().document !== pending.document)) return;
+      retireProposalFeedbackDraft(pending?.reviewIdentity);
       if (decision === 'stop') approvedPlanReviewRef.current = null;
       // A pending plan card is a review surface too, and the two are never
       // pending at once, so this runs before the early return below.
       resolvePendingPlanReview('decline');
-      const pending = pendingProposalReviewRef.current;
-      if (!pending) return;
+      if (!pending || pendingProposalReviewRef.current !== pending) return;
       let revisionSettled = false;
       if (decision === 'revise') {
         scheduleAgentRunProposalRevisionFocus({
@@ -3332,6 +3347,7 @@ export function AgentRunWorkspace({
       clearCanvasReplyFrame,
       focus,
       resolvePendingPlanReview,
+      retireProposalFeedbackDraft,
       retireProposalOptionFocusIntent,
       teardownProposalPreview,
     ],
@@ -3349,10 +3365,13 @@ export function AgentRunWorkspace({
       signal: AbortSignal,
     ): Promise<ProposalDecision> =>
       new Promise((resolve) => {
+        const reviewIdentity = Symbol();
+        const proposalVersion = Symbol();
         let settled = false;
         const finish = (decision: ProposalDecision) => {
           if (settled) return false;
           settled = true;
+          retireProposalFeedbackDraft(reviewIdentity);
           signal.removeEventListener('abort', abort);
           resolve(decision);
           return true;
@@ -3364,6 +3383,8 @@ export function AgentRunWorkspace({
         if (signal.aborted) return abort();
         const pending: PendingProposalReview = Object.freeze({
           actionId,
+          reviewIdentity,
+          proposalVersion,
           conversation,
           details,
           expectation,
@@ -3375,6 +3396,7 @@ export function AgentRunWorkspace({
         });
         retireCircleItReview();
         retireProposalOptionFocusIntent();
+        beginProposalFeedbackDraft({ reviewIdentity, proposalVersion });
         pendingProposalReviewRef.current = pending;
         // ADR 0062: the opt-in is card-local and default-unchecked, exactly
         // like the plan card's share-previews checkbox above.
@@ -3382,7 +3404,7 @@ export function AgentRunWorkspace({
         setPreauthorizeRepairChecked(false);
         setPendingProposalReview(pending);
       }),
-    [retireCircleItReview, retireProposalOptionFocusIntent],
+    [beginProposalFeedbackDraft, retireCircleItReview, retireProposalFeedbackDraft, retireProposalOptionFocusIntent],
   );
 
   /** ADR 0062 — the opt-in's onChange; consumed at approve time, below. */
@@ -11126,6 +11148,38 @@ export function AgentRunWorkspace({
     commitRepairOffer(null);
   }, [commitRepairOffer]);
 
+  const feedbackReviewIdentity = pendingProposalReview === null ? null : {
+    reviewIdentity: pendingProposalReview.reviewIdentity,
+    proposalVersion: pendingProposalReview.proposalVersion,
+  };
+  const returnFromProposalInspection = (
+    { reviewIdentity, proposalVersion }: ProposalFeedbackReviewIdentity,
+    target: AgentRunFocusTarget,
+    origin: Element | null,
+  ) => scheduleProposalFeedbackInspectionReturn({
+    focus, target, origin,
+    isCurrent: () => {
+      const pending = pendingProposalReviewRef.current;
+      return mountedRef.current && pending !== null && pending.reviewIdentity === reviewIdentity &&
+        pending.proposalVersion === proposalVersion && !stopRequestedRef.current &&
+        useEditorStore.getState().document === pending.document;
+    },
+  });
+  const proposalFeedbackDraft = feedbackReviewIdentity === null ? null : bindProposalFeedbackDraft(
+    feedbackReviewIdentity,
+    () => {
+      const pending = pendingProposalReviewRef.current;
+      return mountedRef.current && pending !== null &&
+        pending.reviewIdentity === feedbackReviewIdentity.reviewIdentity &&
+        pending.proposalVersion === feedbackReviewIdentity.proposalVersion &&
+        !stopRequestedRef.current && controllerRef.current !== null &&
+        !controllerRef.current.signal.aborted && runIdRef.current !== null &&
+        runDocumentRef.current === pending.document &&
+        useEditorStore.getState().document === pending.document &&
+        proposalPreviewOperationRef.current === null && proposalOptionComparisonRef.current === null;
+    },
+  );
+
   /**
    * ADR 0009 steering without teardown. The typed text is classified through
    * the closed operator-feedback policy with the protocol's literal consent
@@ -11133,7 +11187,11 @@ export function AgentRunWorkspace({
    * acknowledged exactly when this reviewed segment's provider-transfer
    * consent was consumed and has not been broken since.
    */
-  const submitOperatorFeedback = (text: string) => {
+  const submitOperatorFeedback = (text: string, expected: ProposalFeedbackReviewIdentity) => {
+    const pending = pendingProposalReviewRef.current;
+    if (!pending || pending.reviewIdentity !== expected.reviewIdentity ||
+      pending.proposalVersion !== expected.proposalVersion ||
+      !proposalFeedbackDraft?.canSend(text)) return;
     const segmentConsentAcknowledged =
       previewTransferState === 'sent-or-may-have-been-sent' &&
       !stopRequestedRef.current;
@@ -11151,7 +11209,7 @@ export function AgentRunWorkspace({
       return;
     }
     pendingOperatorFeedbackRef.current = classified.feedback;
-    resolvePendingProposalReview('feedback');
+    resolvePendingProposalReview('feedback', expected);
   };
 
   /**
@@ -11373,6 +11431,7 @@ export function AgentRunWorkspace({
   );
 
   const discardProposalOptions = () => {
+    const origin = document.activeElement;
     retireProposalOptionFocusIntent();
     const comparison = proposalOptionComparisonRef.current;
     if (comparison)
@@ -11381,7 +11440,7 @@ export function AgentRunWorkspace({
       );
     proposalOptionComparisonRef.current = null;
     setProposalOptionComparison(null);
-    focus.afterFrame({ preventScroll: true, target: 'compareOptionsButton' });
+    if (comparison) returnFromProposalInspection(comparison.review, 'compareOptionsButton', origin);
   };
 
   /*
@@ -12454,6 +12513,7 @@ export function AgentRunWorkspace({
    * dropped because it predicted the original strength.
    */
   const selectStrengthVariant = (variant: ProposalStrengthVariantEntryV1) => {
+    const origin = document.activeElement;
     retireProposalOptionFocusIntent();
     const pending = pendingProposalReviewRef.current;
     const comparison = proposalOptionComparisonRef.current;
@@ -12476,10 +12536,7 @@ export function AgentRunWorkspace({
       setProposalPreviewNotice(
         PROPOSAL_PREVIEW_COPY['comparison-expired'],
       );
-      focus.afterFrame({
-        preventScroll: true,
-        target: 'compareOptionsButton',
-      });
+      returnFromProposalInspection(pending, 'compareOptionsButton', origin);
       return;
     }
     const selectedVariant = selection.variant;
@@ -12500,10 +12557,7 @@ export function AgentRunWorkspace({
       setProposalPreviewNotice(
         PROPOSAL_PREVIEW_COPY['proposed-variant-kept'],
       );
-      focus.afterFrame({
-        preventScroll: true,
-        target: 'proposalDetailsHeading',
-      });
+      returnFromProposalInspection(pending, 'proposalDetailsHeading', origin);
       return;
     }
     const swapped: AgentToolCallProposalV1 = Object.freeze({
@@ -12513,6 +12567,8 @@ export function AgentRunWorkspace({
     });
     const next: PendingProposalReview = Object.freeze({
       actionId: pending.actionId,
+      reviewIdentity: pending.reviewIdentity,
+      proposalVersion: Symbol(),
       conversation: proposalConversation(
         pending.conversation.goal,
         swapped,
@@ -12528,6 +12584,8 @@ export function AgentRunWorkspace({
       resolve: pending.resolve,
     });
     retireCircleItReview();
+    substituteProposalFeedbackDraft(pending, next.proposalVersion);
+    setFeedbackNotice(null);
     approvedProposalOverrideRef.current = swapped;
     pendingProposalReviewRef.current = next;
     setProposalOutcomeMemory(null);
@@ -12540,10 +12598,7 @@ export function AgentRunWorkspace({
           : 'variant-selected'
       ],
     );
-    focus.afterFrame({
-      preventScroll: true,
-      target: 'proposalDetailsHeading',
-    });
+    returnFromProposalInspection(next, 'proposalDetailsHeading', origin);
   };
 
   const removeDeferredResult = (key: string) => {
@@ -14016,13 +14071,19 @@ export function AgentRunWorkspace({
       stage,
     },
     {
-      onApproveProposal: () => resolvePendingProposalReview('approve'),
+      onApproveProposal: () => {
+        if (feedbackReviewIdentity && proposalFeedbackDraft?.canInspect())
+          resolvePendingProposalReview('approve', feedbackReviewIdentity);
+      },
       onDismissSheet: discardProposalOptions,
       onOpenFeedback: () => {
         focus.now({ target: 'feedbackField' });
       },
       onPreparePreview: prepareFromButton,
-      onRequestRevision: () => resolvePendingProposalReview('revise'),
+      onRequestRevision: () => {
+        if (feedbackReviewIdentity && proposalFeedbackDraft?.canInspect())
+          resolvePendingProposalReview('revise', feedbackReviewIdentity);
+      },
       onStopRun: stopOrClear,
       /*
         The same two callbacks the chip's press-and-hold uses (§ 3.8's
@@ -14549,11 +14610,14 @@ export function AgentRunWorkspace({
               canvasReplyFrameMeasurements={canvasReplyAndInstantMeasurements}
               canvasReplySelectCommittedFrame={selectCommittedCanvasFrame}
               canvasReplySelectProposalFrame={selectProposalCanvasFrame}
-              compareProposalOptions={compareProposalOptions}
+              compareProposalOptions={async () => {
+                if (proposalFeedbackDraft?.canInspect()) await compareProposalOptions();
+              }}
               declineRepairOffer={declineRepairOffer}
               deferredResults={deferredResults}
               discardProposalOptions={discardProposalOptions}
               feedbackNotice={feedbackNotice}
+              proposalFeedbackDraft={proposalFeedbackDraft}
               handoffBusy={handoffBusy}
               hasRunReceipt={hasRunReceipt}
               /* ── CR9b seam — the two published values, side by side ── */
@@ -14580,7 +14644,9 @@ export function AgentRunWorkspace({
               preauthorizeRepairRetryEligible={
                 preauthorizeRepairRetryEligible
               }
-              previewPendingProposal={previewPendingProposal}
+              previewPendingProposal={async () => {
+                if (proposalFeedbackDraft?.canInspect()) await previewPendingProposal();
+              }}
               proposalOptionComparison={proposalOptionComparison}
               onProposalOptionInitialAttachment={
                 onProposalOptionInitialAttachment

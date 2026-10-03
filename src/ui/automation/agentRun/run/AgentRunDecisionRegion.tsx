@@ -82,11 +82,13 @@ import type {
   DeferredMilestoneResult,
   PendingProposalReview,
   ProposalDecision,
+  ProposalFeedbackReviewIdentity,
   ResultDiffPresentation,
 } from '@/ui/automation/agentRun/workspace/types';
 import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { AgentProposalStrengthPresentationV1 } from '@/ui/automation/agentRun/proposal/AgentProposalStrengthRail';
 import type { AgentProposalStrengthBindingV1 } from '@/ui/automation/agentRun/proposal/agentProposalStrengthSession';
+import type { ProposalFeedbackDraftBinding } from '@/ui/automation/agentRun/proposal/useProposalFeedbackDraft';
 
 const AgentConversationThread = lazy(async () => ({
   default: (await import('@/ui/automation/agentRun/AgentConversationThread')).AgentConversationThread,
@@ -344,6 +346,7 @@ export interface AgentRunDecisionRegionProps {
   readonly deferredResults: readonly DeferredMilestoneResult[];
   readonly discardProposalOptions: () => void;
   readonly feedbackNotice: string | null;
+  readonly proposalFeedbackDraft: ProposalFeedbackDraftBinding | null;
   readonly handoffBusy: boolean;
   readonly hasRunReceipt: boolean;
   /*
@@ -456,6 +459,7 @@ export interface AgentRunDecisionRegionProps {
   ) => void;
   readonly resolvePendingProposalReview: (
     decision: ProposalDecision,
+    expected?: ProposalFeedbackReviewIdentity,
   ) => void;
   readonly resultDiff: ResultDiffPresentation | null;
   readonly resultVerdict: AgentOutcomeEvaluationV1 | null;
@@ -488,7 +492,7 @@ export interface AgentRunDecisionRegionProps {
   }> | null;
   readonly setRememberKeptResult: (remember: boolean) => void;
   readonly stopOrClear: () => void;
-  readonly submitOperatorFeedback: (text: string) => void;
+  readonly submitOperatorFeedback: (text: string, expected: ProposalFeedbackReviewIdentity) => void;
   readonly terminalStage: boolean;
   readonly trustDialModeRef: MutableRefObject<AgentTrustModeV1>;
   readonly undoDeferredResult: (card: DeferredMilestoneResult) => void;
@@ -540,6 +544,7 @@ export function AgentRunDecisionRegion({
   deferredResults,
   discardProposalOptions,
   feedbackNotice,
+  proposalFeedbackDraft,
   handoffBusy,
   hasRunReceipt,
   // ── CR9b seam ────────────────────────────────────────────────────────────
@@ -886,31 +891,31 @@ export function AgentRunDecisionRegion({
                 runId={runIdRef.current ?? ''}
                 trustMode={trustDialModeRef.current}
               />
-              {!proposalPreviewBusy ? (
-                <AgentRunDeferredSurface>
-                  <AgentConversationThread
-                    conversation={pendingProposalReview.conversation}
-                    feedbackFieldRef={focus.bind('feedbackField')}
-                    feedbackNotice={feedbackNotice}
-                    feedbackRecipientLabel={agentRunProviderRecipientLabelV1(
-                      activeRunSource,
-                    )}
-                    proposalActionId={pendingProposalReview.actionId}
-                    onApprove={() =>
-                      resolvePendingProposalReview('approve')
-                    }
-                    onRevise={() => resolvePendingProposalReview('revise')}
-                    onSendFeedback={
-                      activeRunSource === 'local-planner'
-                        ? undefined
-                        : submitOperatorFeedback
-                    }
-                    onStop={stopOrClear}
-                  />
-                </AgentRunDeferredSurface>
-              ) : null}
             </>
           )}
+          {/* Inspection hides the conversation without replacing its native feedback field. */}
+          <div hidden={proposalOptionComparison !== null || proposalPreviewBusy}>
+            <AgentRunDeferredSurface>
+              <AgentConversationThread
+                conversation={pendingProposalReview.conversation}
+                feedbackDraft={proposalFeedbackDraft}
+                feedbackFieldRef={proposalOptionComparison !== null || proposalPreviewBusy ? undefined : focus.bind('feedbackField')}
+                feedbackNotice={feedbackNotice}
+                feedbackRecipientLabel={agentRunProviderRecipientLabelV1(
+                  activeRunSource,
+                )}
+                proposalActionId={pendingProposalReview.actionId}
+                onApprove={() => {
+                  if (proposalFeedbackDraft?.canInspect()) resolvePendingProposalReview('approve', pendingProposalReview);
+                }}
+                onRevise={() => {
+                  if (proposalFeedbackDraft?.canInspect()) resolvePendingProposalReview('revise', pendingProposalReview);
+                }}
+                onSendFeedback={activeRunSource === 'local-planner' ? undefined : (text) => submitOperatorFeedback(text, pendingProposalReview)}
+                onStop={stopOrClear}
+              />
+            </AgentRunDeferredSurface>
+          </div>
         </>
       ) : null}
       {/*
