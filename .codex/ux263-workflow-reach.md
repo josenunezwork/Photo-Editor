@@ -50,7 +50,9 @@ publication. None of this acceptance runs during the present improvement round.
 
 ## Admitted packages
 
-Discovery is in progress. Only the packages explicitly admitted below may begin implementation.
+Eight independent source discoveries returned. The following packages are admitted; history waits
+for the Layers/export owners to return before editing their shared native store/menu files. Root
+alone owns CanvasActionsContext.tsx and publishes its human-only type bridges before A/E start.
 
 ### B — Named grouping with visible structure
 
@@ -116,3 +118,140 @@ scalar outcomes, no copied inventory/Blobs/previews. Existing preview URLs/nativ
 stay. Existing Agent residency/caps apply; report actual captures/lifetimes/deviations. Defer context
 panel/controller/host/continuity readers and runtime exact-install/no-op/cancel/stale/failure/reentry/
 Included-vs-Consumed/IME/focus/resource acceptance. Root owns manuals, ADR, routing and shared records.
+
+### A — Enter precise Crop without first drawing
+
+Crop options expose ratios, while the existing four-field CropActionStrip appears only after a
+drawn rectangle. Offer Start from Canvas and Start from Selection to seed the existing transient
+preview, with first-field focus, leaving exact native geometry/commit/rounding/Undo untouched.
+Seed bounds exactly, without ratio fitting. Repeated canvas entry focuses an existing preview
+without losing unfinished text; selection entry refuses to replace one. Admit only the current
+Crop tool, usable foreground canvas and settled native/presentation context. No synthetic pointer
+capture, no mutation until Apply, no new command or automation authority. Preview disappearance
+is not proof of successful crop. Cancel, departure and loading/focus ownership stay truthful.
+
+Own ToolOptionsBar.tsx Crop branch, toolOptionsBarCopy.ts, CanvasView.tsx satellite/gateway/strip
+mount only, new canvas/hooks/useCropPreviewEntry.ts and focused copy if needed, CropActionStrip.tsx
+focus request only, lib/shell/toolHints.ts Crop hint only. Root supplies CanvasActionsContext's
+optional human startCropPreview(source, opener) boolean bridge. Existing interactions, rectTransform,
+native store/geometry, MenuBar and automation implementations remain read-only. Budget zero state,
+one focus request ref/layout and no new observers/listeners/timers/pixels; disclose actual costs.
+Root prices Canvas captures before import. Defer Crop/ToolOptions/native geometry/Undo/focus/IME/
+selection identity/async refusal readers and runtime/offline acceptance. Correct manual crop claims
+against native behavior, not assumptions about identity crops or clearing selection.
+
+### C — Review Levels, including Alpha, as one edit
+
+Native Levels supports five channels, but the quick widget exposes Value/R/G/B with slider-only
+endpoints. Add Edit Levels… on a selected Levels effect while preserving that widget. Detached
+five-channel numeric drafts expose input/output black/white, Gamma and clamps, retain edits across
+channel switches, offer Reset Channel and Restore Original, and summarize originals/candidates.
+Apply one complete params.levels map through the existing native setter and one Undo. No image or
+histogram preview: never label luminance data as Alpha. Explain transparency endpoints and Value
+independence. Preserve TRC/space, opacity/enabled, stack/masks/transforms and other params.
+
+Own PropertiesPanel.tsx launcher mount, properties/useEffectStackBrowser.ts reviewed dispatch only;
+new properties/LevelsReviewLauncher.tsx, useLevelsReview.ts, levelsReviewOwner.ts, levelsReviewCopy.ts;
+new panels/levels-review-lazy/LevelsReview.tsx, levelsReviewModel.ts, levelsReviewCopy.ts. Native
+setters/drafts, quick widgets/ParamControl, registry/shaders/histograms/codecs/automation read-only.
+Admit exact settled document/history/target/node/panel visit; retire foreign edits, replacement,
+Undo, isolation, preview or departure. Endpoints 0…1, Gamma0.1…10, black≤white with equality; preserve
+invalid/blank/composing drafts, reject Apply without clamp/sort. Unsupported originals unavailable.
+No-op dispatches nothing; confirm native successor, separate History publication and final command
+witness, including trimming/reentry. Refusal/unconfirmed never retry or compensate Undo.
+
+Budget resident one state/six refs/two layouts, optional body three states/four refs/two layouts/ID;
+two fixed maps (25 numbers/10 booleans each), 25 strings≤32 chars, weak native/DOM witnesses. One
+active editor subscription, narrow presentation observer/four departure listeners and cancellable
+focus frame as justified, no strong document/history, pixels/GL/Blob/storage/polling. Root prices
+captures and four routing consumers. Existing Levels/Properties/admission/History/persistence,
+transparency rendering, native resources and full keyboard/IME/focus/offline acceptance deferred.
+
+### D — Review saved Library versions visually
+
+Version actions currently offer metadata plus Open Copy/Restore; image inspection consumes a tab
+and hydrates a document. Offer Review Versions… using existing local snapshot headers/composites.
+Show the captured saved Library head and a chosen saved version side by side, each fitted to its
+own dimensions; explicitly distinguish unsaved editor state and avoid aligned-pixel claims. Chooser
+is newest-first, at most five versions, with identity/time/fidelity. Missing/corrupt/oversize results
+are truthful; no thumbnail substitution. Open Copy/Restore hand off existing exact actions, with
+their own confirmation/revalidation. Direct actions stay. Closing preserves filters/selection.
+
+Own ProjectDetail.tsx launch/mount/adapters/modal coordination, new projects/useProjectVersionReviewWorkflow.ts
+and projectVersionReviewCopy.ts, version-review-lazy/ProjectVersionReviewDialog.tsx,
+versionReviewModel.ts, useVersionReviewPreviews.ts, versionReviewCopy.ts. Native DB/store/selection
+reservation/restore dialog/codecs/Cloud read-only. Preview cannot touch/open/update a project, auto
+download Cloud content, or create execution authority. No atomic cross-window guarantee.
+
+Budget resident two states/four refs/lifecycle, optional body two states/three refs/two effects,
+at most two active Library/editor observations plus justified departure listeners. Sequential local
+reads with newest pending choice, retired late settlements and existing detail-work reservation held
+through settlement. Two fitted canvases plus one preparing full composite, metadata-first admission
+within existing96MiB Cull allowance accounting retained previews too; native tile/header scratch is
+additional and not a peak-process cap. No Cull cache import, Blob URL, persisted thumbnail or full
+Document. Root registers library-version-review in all four policies; caps unchanged. Defer Library
+version/restore/native resource/read failure/selection/modal/focus/keyboard/offline acceptance.
+
+### E — Optional maximum size for each exported file
+
+Export preview bytes are advisory and sometimes unavailable. The native human export paths hold
+the final Blob before download. Add an optional positive integer maximum in explicit units; default
+unlimited, per queued file. Freeze it with the exact export submission/run, show it in the manifest,
+and include it in the remaining-run fingerprint. Preview comparison is advisory only; pending,
+stale and unmeasured remain unknown. Validate before costly work; inspect final Blob.size in both
+ordinary and deep TIFF paths before beforeDownload/URL/Recents/success. Oversize refuses the request
+with actual and maximum bytes, stops the queue, retains prior requests and leaves later files
+unrequested. Revise settings/limit manually for a new run; no automatic quality/resize/retry.
+
+Own ExportDialog.tsx draft/fingerprint/capture/mount, exportWorkspaceModel.ts, ExportRunManifest.tsx,
+MenuBar.tsx submitExport forwarding only, canvas/hooks/useCompositeExport.ts admission/final size
+only, lib/export/exportDeliveryOutcome.ts helper/copy; new dialogs/ExportByteLimitPanel.tsx,
+exportByteLimitModel.ts, exportByteLimitCopy.ts. Root adds InteractiveExportRequest.maxBytes optional
+human-only type. Encoders, compositor, browser download, Save/Library/presets/History/automation
+read-only. Scope outside persisted presets. Budget one raw draft state/scalars, no resources beyond
+existing encoding. Size is a delivery limit, not a memory limit: full encoding still costs memory.
+Root prices MenuBar captures before import. Defer export/run/queue/ordinary/TIFF/actual Blob refusal/
+Recents/Stop/source invalidation/persistence/keyboard/focus/emitted acceptance and reader reconciliation.
+
+### F — Manage saved selection names and entries (serialized after B/E)
+
+Saved selections have no metadata-only Rename; load/save/delete changes pixels/identity/slot.
+Add Select → Manage Saved Selections… with bounded eight-row inventory, exact Rename/Delete review,
+repeated results and Done. Rename only name with existing metadata History; retain ID/order/encoded
+bytes/bounds. Normalized no-op adds no History; empty/colliding name refuses without overwrite.
+Delete warns of slot renumbering and uses existing native Undo; no decode/re-encode/load operation.
+Retire foreign source/context/replay/reentry; renew only a confirmed own native successor. Existing
+Load/Delete routes remain. Native outcomes distinguish applied, unchanged, refused and unconfirmed.
+
+Own selectionSlices.ts manage request/rename, savedSelectionHistory.ts rename kind, savedSelectionCopy.ts
+native/history copy, editorStore.ts metadata admission mapping only; SavedSelectionDialog.tsx manage
+host route, new SavedSelectionManagementHost.tsx and saved-selection-management-lazy review/hook/model/copy;
+MenuBar.tsx Select launcher only. Root owns new editor.select.manage-saved-selections catalog/parity,
+manual-only with explicit sideEffect, routing/ADR/docs. No automation rename capability. This writer
+starts only after B and E return and integrate; do not overlap native store or MenuBar ownership.
+Budget three states/five refs, bounded eight scalar rows/name/outcome/weak witnesses, one visit editor
+observer plus justified presentation/departure detection. Native wrappers/History still retain data.
+No new pixels, codecs or persistent schema. Defer metadata/Undo/Redo/identity/collision/menu/catalog/
+dialogs/native reentry/history trim/focus/IME/offline acceptance and reader reconciliation.
+
+### G — Compose an ordered local request
+
+Agent Run helpers replace the goal with one fixed starter; native local planning admits eleven
+whole-image operations and at most seven distinct clauses. Add secondary Compose Local Request…
+with 1–7 distinct supported operations, exact numeric fields, Up/Down/Remove and generated text
+preview. Use native parameter definitions/bindings and pure planning checks, not raw starter-string
+concatenation; all-or-refuse, no silent partial plan or unsafe Sharpen alias. Preserve unfinished
+drafts and the original goal until explicit Use This Request (honest replacement label). Cancel is
+inert. Exact goal/source/target ownership retires on foreign changes. Final action uses existing
+updateGoal/writeGoal, retiring old consent/evidence; never automatically Prepare/Run.
+
+Own workspace/GoalComposer.tsx, run/AgentRunIntakeRegion.tsx identity/callback forwarding only; new
+workspace/useLocalRequestComposer.ts and localRequestComposerCopy.ts, request-composer-lazy/
+LocalRequestComposer.tsx, localRequestComposerModel.ts, localRequestComposerCopy.ts. Workspace native
+runtime, planner/lexicon/protocol/execution/store/Jobs/Ask read-only; report if synchronous freshness
+cannot be assured without expanding ownership. Target resident two states/three refs, body one
+state/two–three refs, at most seven bounded command drafts, no subscription/listener/timer/pixel/
+persistence/provider resources. Root adds specific optional routing before broad Agent pins, without
+raising caps. Defer goal/planner/parser/form/import staleness/consent/Stop/accessibility/offline and
+existing source-reader acceptance. Source validation during user interaction is product behavior;
+do not execute it as a check during this round.

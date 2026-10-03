@@ -135,6 +135,7 @@ export interface NewDocumentRequest {
 
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
+  maxBytes?: number;
   metadata?: ExportMetadata;
   sourceExpectation?: ExportSourceExpectation;
   /**
@@ -251,6 +252,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   closeDocumentTab: (tabId: string, observer?: DocumentTabTransitionObserver) => Promise<void>;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
+  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement) => boolean;
   openFilePicker: () => Promise<void>;
   /** Opens the existing human document setup dialog; creates nothing by itself. */
   openNewDocumentSetup?: () => void;
