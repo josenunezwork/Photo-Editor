@@ -217,3 +217,53 @@ native list bound); no pixel/tile copies, schema/network/timer/persistence. Repo
 ProjectDetail outside ADR0068 seven. Root updates project-hub/Unreleased. Deferred Detail interaction/
 source/satellite, offline/culling and UX246 changed-mock readers preserve exact IDs/native semantics.
 Focus handoff/speech, publication throws, persistence timing and emitted proof remain unrun.
+
+### F — Ask reference selection guidance and local recovery
+
+Evidence: shared ReferenceTray comparison-purpose copy conflicts with Ask inspection-only scope.
+Typed admission failures become generic Context feedback, which can appear inside an unrelated open
+Save form while the usable reference picker has no pending/refusal guidance. UX243/247 lifecycle is
+already correct for its documented boundaries; preserve exact owners, resources, URLs and returns.
+
+Writer owns four existing products in src/ui/automation/agentRun/creative: partner/context/
+projectContextController.ts, ProjectContextWorkspaceAdapter.tsx, contextCopy.ts and
+references/ReferenceTray.tsx. Checkout agent-layers-ux, branch codex/ux253-references.
+
+Add localReferencePending derived from existing ReferenceOwner.pending at every existing snapshot
+write, and localReferenceFailure (capacity-refused/invalid-input/unavailable/null). No second owner.
+Fresh select/retirement/removal clears local refusal. Map only exact-current admission/URL/publication
+failures here; selection failures no longer use unrelated general failure. Ordinary Context failures
+retain their existing channel and cannot erase local refusal. Keep derived global busy and all
+UX247 notification, teardown, Strict reconnect and exact release fences intact.
+
+Adapter shows pending, local refusal, published reference+URL readiness, or empty in that priority.
+Supply inspection-only purpose before/after selection, remove duplicate withheld paragraph, and use
+existing admission constants for PNG/JPEG/WebP, <=8 MiB encoded and <=2,097,152 pixels decoded guidance.
+Capacity cannot identify which bound failed; invalid-input does not diagnose a specific decode error.
+Same picker gives explicit choose-again/another recovery; same-file reset remains. Never infer ready
+from returned Boolean. Tray accepts optional purpose/guidance/status and described-by IDs; defaults
+keep CreativeReferencesPanel comparison behavior/actions unchanged. No autofocus effect.
+
+Cost: two snapshot scalars, three optional strings, one ID/text association, bounded copy/branches;
+no new request/ref/effect/subscription/timer/image/DB/provider authority. Four products outside ADR0068.
+Root updates Ask manual/Unreleased. Existing controller/adapter Strict/form/default tray/comparison
+browser readers remain deferred; no mandatory migration currently identified. Native selection,
+capacity/decode/URL failures, open Save forms, reentry, retry/removal, focus/speech/fit and fixed emitted
+limits remain unqualified.
+
+### G — Saved-selection metadata, architecture follow-up only
+
+Discovery confirmed Save/Replace/Delete changes only the session-global savedSelections map, without
+document dirty/revision/History. Native .gimpshop Save serializes it, but clean Close can skip prompting,
+so later saved-region changes can be omitted from the file. Cold lazy dialog intent captures only mode,
+allowing a different live document to become its source. Existing irreversible replacement/deletion
+copy is honest; no implemented Undo repair is claimed here.
+
+A full reversible repair needs exact atomic document+target-map publication and byte/key reservations
+across per-tab History and global caps (8 entries,32 MiB/entry,64 MiB/document,24 keys,256 MiB/session).
+Whole-map Undo could overwrite another tab; undoing deletion after another consumes capacity can
+overflow. Existing retainedSelectionBuffers is overwritten by native billing, so compressed-record
+accounting cannot be casually added there. Tiled recovery/Library snapshots also omit this map.
+No writer is granted while these native accounting/replay decisions remain unresolved. Record as a
+substantive follow-up, not a completed persistence fix or a reason to substitute cosmetic work.
+Preserve existing Save reviewed-local/Delete manual-only/Load agent-run tiers and command IDs.
