@@ -323,10 +323,11 @@ processes; assignments were not duplicated. No executable checks or test-materia
 | B — Layer selection | `119925855` | Astra found review copy implied a mask target had already changed. Copy now describes only the explicit collection/removal actions. |
 | C — Selected text | `fb21179ed` | Sol found four native/capability/disclosure issues. Astra corrected them; bounded Sol readback reported all resolved with no additional source blocker. |
 | D — Library filters | `3b7c8a8c8` | Sol found additive Select Shown could include hidden selections; guidance now explicitly clears selection first. |
-| E — Save details | `9fd38b3f6` | Sol found lost opener ownership and incomplete unlink disclosure. The writer corrected both and bounded the new savepoint display; combined review includes the correction. |
+| E — Save details | `9fd38b3f6` | Sol found lost opener ownership and incomplete unlink disclosure. The writer corrected both and bounded the new savepoint display; combined Sol UX review confirms the corrected flow. |
 | F — Captured colors | `a613674a2` | Sol source review reported no blockers. Root owns first-use registration. |
 | G — Plan tailoring | `55f4d314b` | Astra found indistinguishable step controls and an overbroad post-drift review promise. Controls now reference step headings/targets; copy respects independent run permissions. |
 | H — Ask comparison | `dfd5dae11` | Astra found Escape missing when focus stayed on the trigger; the enclosing chooser section now handles dismissal. |
+| Native file continuity | `799e09806` | Combined review exposed missing native ancestry after edits and active-layer selection. A Sol correction and independent Astra source readback resolve the finding without changing Save's correspondence guard. |
 
 All eight packages have returned ownership and are serially integrated. E's Sol review found dialog replacement
 lost the original status opener and SaveAs unlink disclosure omitted incomplete completion. Root
@@ -436,7 +437,35 @@ provider authority or test material is added. Report actual weak-reference/captu
 remaining reader obligations. Root owns documentation, Git and serial integration, followed by a
 bounded independent source readback of the native correction and manual wording.
 
-No executable landing gate, browser or runtime qualification has run; main remains untouched.
+The Sol correction writer returned frozen ownership of the native store. Ordinary publication now
+records ancestry only with the active command's exact source document and History. Completed
+publication records it alongside the initial postimage before notification. Replay requires its
+exact command, phase and source History plus the previously established file label on the current
+document. Active-layer wrappers receive a separate file edge without widening their History
+checkpoint proof. Existing command-ownership registration and resource failure/replay semantics
+remain unchanged. Save's correspondence guard remains intact; an already deleted handle is not
+recreated by this correction.
+
+Cost: one private weak command map with an opaque label per registered command; existing weak
+document associations retain no document graph, handles or pixels. Added bookkeeping is O(1).
+Manual helper captures7; ordinary updater7 (previously6); completed publication and each of two
+active-layer updaters gain one helper binding. No new subscription, listener, timer, Blob, URL,
+backup or persistent record. Independent Astra correction readback reports no actionable source
+blockers and resolves the native finding and manual wording. Root integrated the reviewed native
+diff from `9b79f7bf` as `799e09806`; no further product edits follow that readback.
+
+Existing reader obligations include editorStore lineage and agent-publication readers, resource
+replay/quarantine and saved-selection History, useDocumentIO, selected text, layer selection and
+Save correspondence. Native opened-file Save after edits and Undo/Redo, immediate subscriber reads,
+throw/replacement, failed resource preparation, replay loss/quarantine, restored sessions, clone
+rejection and fresh-canvas wrappers remain unrun. No reader or test material has been changed.
+
+Both combined reviews and the bounded correction review have returned ownership. All accepted
+packages and source-review corrections are committed locally, with manuals and cost accounting
+consolidated here. No executable landing gate, browser or runtime qualification has run; main
+remains untouched at `94eb32eaf`. Future heartbeats should preserve these workflows and choose new
+evidence-backed packages instead of repeating this work. UX255 through UX257 share the next
+owner-authorized qualification boundary.
 
 ## Deferred closeout
 
@@ -447,7 +476,8 @@ zero radius, while native Border subtracts equal grow/shrink clones and returns 
 Root changes only that summary branch and its manual statement. The existing algorithm, command,
 History and resource path remain untouched. No added state/import/dependency/capture. The existing
 selection-adjust summary reader requires a changed Border expectation at authorized closeout;
-no test material or executable validation runs now. Combined source review will include this edit.
+no test material or executable validation runs now. Combined source review included this edit and
+reported no source blocker.
 
 ### Adjacent root-owned correction — composition Escape
 
@@ -455,7 +485,8 @@ A's reviewer traced the installed Radix capture-phase Escape callback to shared 
 search could dismiss the retained Open Recent workflow before a field's bubble handler ran. Root
 prevents dismissal for native isComposing or keyCode229 at that callback, retaining ordinary Escape
 and active numeric-draft handling. No new state/listener or product authority. Existing Dialog/IME
-readers and actual native composition acceptance remain deferred; combined review includes the seam.
+readers and actual native composition acceptance remain deferred; combined review included the seam
+and reported no source blocker.
 
 When the owner authorizes testing, reconcile the specifically identified existing readers without
 weakening assertions, freeze the combined UX255 onward tree and run the shared repository gate and

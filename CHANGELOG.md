@@ -21,6 +21,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Format selected words in the Inspector through one explicit History operation.
 - Combine title, rating, flag, camera and capture-date filters across Library shown-set actions.
 - Inspect ordinary Save destination and delivery details before deliberate recovery.
+- Keep an opened project's file association through native edits, layer selection and Undo/Redo.
 - Compare two captured colors without replacing working swatches.
 - Tailor an ordinary Agent Run plan's approved prefix and exact step reviews before approval.
 - Choose Exposure or Warmth for an eligible Ask treatment comparison.

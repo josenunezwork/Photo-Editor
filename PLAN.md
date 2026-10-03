@@ -7865,7 +7865,10 @@ captured-color comparison, reviewed plan tailoring and explicit Ask comparison p
 All writers returned ownership. Independent source review produced corrections for native text
 replay/reentry and grapheme admission, save focus/unlink disclosure, destructive-scope guidance,
 step labels and chooser dismissal. Text corrections received bounded independent source readback.
-Serial product integration ends at `9fd38b3f6`; one combined source review follows the frozen
-documentation tree. First-use routing preserves approved budgets, with actual costs unmeasured.
-All executable qualification, test material and publication remain owner-deferred; qualified main
-remains `94eb32eaf`. UX255 onward requires one authorized combined closeout before landing.
+The combined reviews of frozen `be2eca46c` found missing native opened-file ancestry and two stale
+manual review promises. Sol corrected the native publication/replay and active-layer wrappers;
+root corrected the manual. Bounded Astra readback reported both resolved, with no remaining source
+blockers. Final product integration is `799e09806`; all writers and reviewers returned ownership.
+First-use routing preserves approved budgets, with actual costs unmeasured. All executable
+qualification, test material and publication remain owner-deferred; qualified main remains
+`94eb32eaf`. Preserve UX255–UX257 for one authorized combined closeout before landing.

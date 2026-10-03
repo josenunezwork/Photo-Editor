@@ -55,6 +55,17 @@ Named, test-enforced mechanisms — not taste:
 
 ### `src/state/editorStore.ts` — better big
 
+> **Addendum (2026-10-03, UX257 file continuity).** Native publication records exact file ancestry
+> before notification, separately from command ownership and History checkpoint identity. One
+> private weak command map stores an opaque label; the existing weak document map retains no
+> predecessor graph or pixel resource. The ordinary publisher admits only its exact source
+> document and History; replay requires its current source to carry the command's label.
+> Completed publication and legitimate active-layer wrappers record the same narrow file proof.
+> Manual captures: helper7, ordinary publication updater7 (previously6); completed publication
+> and both active-layer updaters gain one helper binding each. Added bookkeeping is O(1), with
+> no new public action, subscription or persistence. Formal captures, native Save/Undo/reentry
+> acceptance, existing-reader reconciliation and emitted bytes remain deferred.
+
 > **Addendum (2026-10-03, UX257 selected text).** The native range-style action adds one checked
 > History command through the existing text rasterization and resource bridge. Manual outer reads:
 > action7/build7/Do1/Undo1/install6/invocation assertion11 after source-review corrections.
