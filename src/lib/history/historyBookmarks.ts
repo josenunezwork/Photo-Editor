@@ -4,6 +4,7 @@ import {
   type Command,
   type HistoryState,
 } from '@/state/history';
+import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 export const MAX_HISTORY_BOOKMARKS = 24;
 export const MAX_HISTORY_BOOKMARK_NAME_LENGTH = 80;
@@ -440,7 +441,7 @@ export function createHistoryBookmark(
     id: options.id ?? createRuntimeId('history-bookmark'),
     name: normalizedName,
     createdAt: finiteTimestamp(options.now) ? options.now : Date.now(),
-    targetLabel: command?.label ?? 'Opened document',
+    targetLabel: command?.label ?? HISTORY_BASELINE_LABEL,
     anchor: {
       sessionId: options.sessionId ?? runtimeSessionId,
       commandToken: command ? tokenForCommand(command) : null,
@@ -526,7 +527,7 @@ export function reconcileHistoryBookmarks(
       }
     }
 
-    const targetLabel = entryIndex >= 0 ? commands[entryIndex]?.label ?? bookmark.targetLabel : 'Opened document';
+    const targetLabel = entryIndex >= 0 ? commands[entryIndex]?.label ?? bookmark.targetLabel : HISTORY_BASELINE_LABEL;
 
     if (nextBookmark.anchor.indexHint !== entryIndex || nextBookmark.targetLabel !== targetLabel) {
       nextBookmark = {

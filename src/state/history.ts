@@ -1,3 +1,5 @@
+import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+
 export interface Command {
   label: string;
   do: () => void;
@@ -547,7 +549,7 @@ export function historyIconForCommand(command: Command | null): HistoryIcon {
 
 export function historyTimelineEntries(history: HistoryState): HistoryTimelineEntry[] {
   return [
-    { command: null, index: -1, label: 'Opened document' },
+    { command: null, index: -1, label: HISTORY_BASELINE_LABEL },
     ...allHistoryEntries(history).map((command, index) => ({ command, index, label: command.label })),
   ];
 }

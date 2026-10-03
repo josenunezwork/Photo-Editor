@@ -1,4 +1,5 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 import {
   currentHistoryIndex,
@@ -70,7 +71,7 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
   const documentName = options.documentName?.trim();
   const scopeLabel = options.scope?.label.trim();
   const activeIndex = currentHistoryIndex(history);
-  const currentLabel = entries.find((entry) => entry.index === activeIndex)?.label ?? 'Opened document';
+  const currentLabel = entries.find((entry) => entry.index === activeIndex)?.label ?? HISTORY_BASELINE_LABEL;
   const memoryPercentLabel = historyMemoryUsagePercent(stats.retainedMemoryBytes, stats.maxMemoryBytes).toString() + '%';
   const timelineLines = timelineEntries.length > 0 ? timelineEntries.map((entry, timelineIndex) => {
     const phase = historyEntryPhase(entry.index, activeIndex);
