@@ -100,9 +100,68 @@ const toolbarEntry = (id: ToolId): ToolbarEntry => ({ id, icon: toolIcons[id] })
 type ToolbarOverflow = Readonly<{ atEnd: boolean; atStart: boolean; present: boolean }>;
 const NO_TOOLBAR_OVERFLOW: ToolbarOverflow = { atEnd: true, atStart: true, present: false };
 const TOOLBAR_OVERFLOW_HINT_ID = 'editor-tool-overflow-hint';
+const TOOLBAR_KEYBOARD_HINT_ID = 'editor-tool-keyboard-hint';
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
+function revealToolbarStop(
+  viewport: HTMLDivElement | null,
+  button: HTMLButtonElement | undefined,
+  behavior: ScrollBehavior,
+) {
+  if (!viewport || !button || !viewport.contains(button)) {
+    return;
+  }
+
+  const viewportBounds = viewport.getBoundingClientRect();
+  const buttonBounds = button.getBoundingClientRect();
+  const visibleTop = viewportBounds.top + viewport.clientTop;
+  let visibleBottom = visibleTop + viewport.clientHeight;
+  const moreBlock = viewport.querySelector<HTMLElement>('[data-toolbar-more]');
+
+  // Direct stops must clear the entire pinned block, including its divider
+  // and padding. More itself uses the full viewport because it is the cover.
+  if (moreBlock && !moreBlock.contains(button)) {
+    visibleBottom = Math.max(visibleTop, Math.min(visibleBottom, moreBlock.getBoundingClientRect().top));
+  }
+
+  const delta = buttonBounds.top < visibleTop
+    ? buttonBounds.top - visibleTop
+    : Math.max(0, buttonBounds.bottom - visibleBottom);
+
+  // An immediate focus reveal also cancels an earlier smooth rail scroll,
+  // even when the button already fits, so that scroll cannot carry it away.
+  if (delta !== 0 || behavior === 'auto') {
+    viewport.scrollTo({ behavior, top: viewport.scrollTop + delta });
+  }
+}
+
+function focusedToolbarStopKey(
+  viewport: HTMLDivElement | null,
+  buttons: ReadonlyMap<string, HTMLButtonElement>,
+): string | null {
+  if (!viewport) {
+    return null;
+  }
+
+  const focused = viewport.ownerDocument.activeElement;
+
+  for (const [key, button] of buttons) {
+    if (button === focused && viewport.contains(button)) {
+      return key;
+    }
+  }
+
+  return null;
+}
+
+function toolbarFocusTargetVisible(element: HTMLElement): boolean {
+  return element.isConnected
+    && !element.closest('[inert], [hidden], [aria-hidden="true"]')
+    && element.getClientRects().length > 0
+    && element.ownerDocument.defaultView?.getComputedStyle(element).visibility === 'visible';
 }
 
 // Order and the Essentials/More split come from the registry, so a new tool appears here by
@@ -168,15 +227,15 @@ export function Toolbar() {
       ? TOOLBAR_MORE_STOP_KEY
       : stops[0]?.key ?? '';
 
-  // Focus can rest on the menu trigger without selecting anything, so track the
-  // roving focus separately and fall back to the active tool's stop. Resetting
-  // on active-tool changes keeps Tab landing on the selected tool after an
-  // external switch (e.g. the V/B/E global shortcuts).
+  // Exploration owns focus, while the native tool owns pressed state and Tool
+  // Options. External selection keeps the actual rail claimant visible; only
+  // departure releases its Tab seat to the active tool. Removed mode stops
+  // cannot retain a seat because focusedToolbarStopKey reads the live map.
   const [focusedStopKey, setFocusedStopKey] = useState<string | null>(null);
 
   useEffect(() => {
-    setFocusedStopKey(null);
-  }, [activeStopKey]);
+    setFocusedStopKey(focusedToolbarStopKey(toolViewportRef.current, stopRefs.current));
+  }, [activeStopKey, activeTool, experienceMode]);
 
   // In Pro the rail lists all 26 tools in one column — 1,036px of buttons in a
   // box the window bounds to roughly 490px at 1280x720 — and `overflow-y-auto`
@@ -191,31 +250,26 @@ export function Toolbar() {
   const previousRevealTargetRef = useRef<{ mode: typeof experienceMode; stopKey: string } | null>(null);
 
   useEffect(() => {
-    const previousTarget = previousRevealTargetRef.current;
-    previousRevealTargetRef.current = { mode: experienceMode, stopKey: activeStopKey };
-
-    if (previousTarget === null || (previousTarget.mode === experienceMode && previousTarget.stopKey === activeStopKey)) {
-      return;
-    }
-
     const viewport = toolViewportRef.current;
-    const selectedTool = stopRefs.current.get(activeStopKey);
+    const focusedKey = focusedToolbarStopKey(viewport, stopRefs.current);
+    const trigger = stopRefs.current.get(TOOLBAR_MORE_STOP_KEY);
 
-    if (!viewport || !selectedTool) {
+    // An open portaled menu retains Radix's focus journey. Selection reveal
+    // resumes when its trigger regains focus or the rail is departed.
+    if (trigger?.getAttribute('data-state') === 'open') {
       return;
     }
 
-    const viewportBounds = viewport.getBoundingClientRect();
-    const selectedBounds = selectedTool.getBoundingClientRect();
-    const visibleTop = viewportBounds.top + viewport.clientTop;
-    const visibleBottom = visibleTop + viewport.clientHeight;
+    const revealKey = focusedKey ?? activeStopKey;
+    const previousTarget = previousRevealTargetRef.current;
+    previousRevealTargetRef.current = { mode: experienceMode, stopKey: revealKey };
 
-    if (selectedBounds.top < visibleTop) {
-      viewport.scrollBy({ behavior: scrollBehavior(), top: selectedBounds.top - visibleTop });
-    } else if (selectedBounds.bottom > visibleBottom) {
-      viewport.scrollBy({ behavior: scrollBehavior(), top: selectedBounds.bottom - visibleBottom });
+    if (previousTarget === null || (previousTarget.mode === experienceMode && previousTarget.stopKey === revealKey)) {
+      return;
     }
-  }, [activeStopKey, experienceMode]);
+
+    revealToolbarStop(viewport, stopRefs.current.get(revealKey), focusedKey === null ? scrollBehavior() : 'auto');
+  }, [activeStopKey, activeTool, experienceMode, focusedStopKey]);
 
   useEffect(() => {
     const viewport = toolViewportRef.current;
@@ -263,7 +317,9 @@ export function Toolbar() {
     });
   };
 
-  const tabbableStopKey = focusedStopKey ?? activeStopKey;
+  const tabbableStopKey = stops.some((stop) => stop.key === focusedStopKey)
+    ? focusedStopKey
+    : activeStopKey;
 
   const registerStop = (key: string) => (node: HTMLButtonElement | null) => {
     if (node) {
@@ -273,29 +329,103 @@ export function Toolbar() {
     }
   };
 
+  const handleToolbarBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+
+    if (next instanceof Node && event.currentTarget.contains(next)) {
+      return;
+    }
+
+    // Radix's portaled menu remains part of this trigger's focus journey. A
+    // later blur from that menu to another surface still retires exploration.
+    const trigger = stopRefs.current.get(TOOLBAR_MORE_STOP_KEY);
+    const menuId = trigger?.getAttribute('aria-controls');
+    const menu = menuId ? event.currentTarget.ownerDocument.getElementById(menuId) : null;
+
+    if (trigger?.getAttribute('data-state') === 'open' && next instanceof Node && menu?.contains(next)) {
+      return;
+    }
+
+    setFocusedStopKey(null);
+  };
+
+  const handleStopFocus = (key: string, button: HTMLButtonElement) => {
+    setFocusedStopKey(key);
+    revealToolbarStop(toolViewportRef.current, button, 'auto');
+  };
+
   const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || document === null) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       return;
     }
 
-    const action = toolbarRovingKeyboardAction(event.key, tabbableStopKey, stops);
+    // Portaled menu events bubble through React, but only exact registered
+    // buttons belong to the rail's keyboard model.
+    const stop = stops.find((candidate) => stopRefs.current.get(candidate.key) === event.target);
 
-    if (!action) {
+    if (!stop || !(event.target instanceof HTMLButtonElement)) {
       return;
     }
 
-    // Claim the key so the canvas nudge handler (window keydown) does not also
-    // act while the user is roving the palette.
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      if (stop.toolId !== null) {
+        // Modified canvas keys belong to the direct button too. Activation
+        // retains the native default; tool letters and command chords bubble.
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.stopPropagation();
+        } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Delete', 'Backspace', 'Escape'].includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+
+      return;
+    }
+
+    const action = toolbarRovingKeyboardAction(event.key, stop.key, stops);
+
+    if (action) {
+      event.preventDefault();
+      event.stopPropagation();
+      stopRefs.current.get(action.key)?.focus({ preventScroll: true });
+      return;
+    }
+
+    if (stop.toolId === null
+      && (event.key !== 'Escape' || event.target.getAttribute('data-state') === 'open')) {
+      return;
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      // Keep the button's native click default, while withholding its keydown
+      // from canvas draft handlers and the temporary-pan latch.
+      event.stopPropagation();
+      return;
+    }
+
+    if (!['ArrowLeft', 'ArrowRight', 'Delete', 'Backspace', 'Escape'].includes(event.key)) {
+      return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
 
-    setFocusedStopKey(action.key);
-
-    if (action.type === 'select') {
-      setActiveTool(action.toolId);
+    if (event.key !== 'Escape') {
+      return;
     }
 
-    stopRefs.current.get(action.key)?.focus();
+    const ownerDocument = event.currentTarget.ownerDocument;
+    const canvas = ownerDocument.getElementById('canvas-workspace');
+    const current = useEditorStore.getState();
+
+    if (!document || current.document !== document || current.hubOpen || current.zenMode
+      || ownerDocument.visibilityState !== 'visible' || ownerDocument.activeElement !== event.target
+      || !toolbarFocusTargetVisible(event.currentTarget)
+      || !(canvas instanceof HTMLElement) || !toolbarFocusTargetVisible(canvas)) {
+      return;
+    }
+
+    canvas.focus({ preventScroll: true });
   };
 
   return (
@@ -309,6 +439,7 @@ export function Toolbar() {
       id="editor-tool-rail"
       tabIndex={-1}
     >
+      <p className="sr-only" id={TOOLBAR_KEYBOARD_HINT_ID}>{TOOLBAR_COPY.keyboardInstructions}</p>
       {overflow.present ? <p className="sr-only" id={TOOLBAR_OVERFLOW_HINT_ID}>{TOOLBAR_COPY.overflowHint}</p> : null}
       {overflow.present ? (
         <button
@@ -323,10 +454,11 @@ export function Toolbar() {
         </button>
       ) : null}
       <div
-        aria-describedby={overflow.present ? TOOLBAR_OVERFLOW_HINT_ID : undefined}
+        aria-describedby={overflow.present ? TOOLBAR_KEYBOARD_HINT_ID + ' ' + TOOLBAR_OVERFLOW_HINT_ID : TOOLBAR_KEYBOARD_HINT_ID}
         aria-label="Editor tools"
         aria-orientation="vertical"
         className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1"
+        onBlur={handleToolbarBlur}
         onKeyDown={handleToolbarKeyDown}
         ref={toolViewportRef}
         role="toolbar"
@@ -356,7 +488,7 @@ export function Toolbar() {
                 className={clsx(document === null && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
                 label={document ? meta.ariaLabel : meta.ariaLabel + '. Open or create a document to use this tool.'}
                 onClick={document ? () => setActiveTool(tool.id) : undefined}
-                onFocus={() => setFocusedStopKey(tool.id)}
+                onFocus={(event) => handleStopFocus(tool.id, event.currentTarget)}
                 ref={registerStop(tool.id)}
                 tabIndex={tabbableStopKey === tool.id ? 0 : -1}
               >
@@ -375,6 +507,7 @@ export function Toolbar() {
         */}
         {experienceMode === 'essentials' ? (
           <div
+            data-toolbar-more=""
             className={clsx(
               'sticky bottom-0 z-10 flex shrink-0 flex-col items-center gap-1 pb-0.5 pt-1',
               document ? 'bg-panel' : 'bg-app',
@@ -399,7 +532,7 @@ export function Toolbar() {
                 <IconButton
                   active={document !== null && activeMoreTool !== null}
                   label={moreToolsLabel}
-                  onFocus={() => setFocusedStopKey(TOOLBAR_MORE_STOP_KEY)}
+                  onFocus={(event) => handleStopFocus(TOOLBAR_MORE_STOP_KEY, event.currentTarget)}
                   ref={registerStop(TOOLBAR_MORE_STOP_KEY)}
                   tabIndex={tabbableStopKey === TOOLBAR_MORE_STOP_KEY ? 0 : -1}
                 >

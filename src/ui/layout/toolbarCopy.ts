@@ -14,6 +14,7 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const TOOLBAR_COPY = {
+  keyboardInstructions: 'Up and Down or Home and End explore tools. Enter or Space chooses a tool. Escape returns to the canvas.',
   next: 'Show more tools',
   overflowHint: 'More tools are available in this column.',
   previous: 'Show previous tools',

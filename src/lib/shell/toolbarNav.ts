@@ -6,20 +6,19 @@ export const TOOLBAR_MORE_STOP_KEY = 'more-tools';
 export interface ToolbarStop {
   /** Stable roving key: a `ToolId` for tool buttons, or `TOOLBAR_MORE_STOP_KEY` for the menu trigger. */
   key: string;
-  /** The tool this stop selects, or `null` for the "More tools" menu-button trigger (focus-only). */
+  /** The tool this button chooses, or `null` for the "More tools" menu-button trigger. */
   toolId: ToolId | null;
 }
 
-export type ToolbarRovingAction =
-  | { type: 'focus'; key: string }
-  | { type: 'select'; key: string; toolId: ToolId };
+export type ToolbarRovingAction = { type: 'focus'; key: string };
 
 /**
  * Maps a keydown on the vertical tool palette to a roving-tabindex intent,
- * following the WAI-ARIA APG toolbar pattern with automatic activation (mirrors
- * the document tab strip): ArrowUp/ArrowDown move focus with wrap-around and,
- * for tool stops, also select the tool; Home/End jump to the ends. The
- * "More tools" menu-button trigger participates as the last stop but is
+ * following the WAI-ARIA APG toolbar pattern with explicit activation:
+ * ArrowUp/ArrowDown move focus with wrap-around; Home/End jump to the ends.
+ * Choosing a tool belongs to its native button click, so exploration cannot
+ * abandon an unfinished canvas interaction. The "More tools" menu-button
+ * trigger participates as the last stop but is
  * focus-only — moving onto it never selects, and once it already holds focus
  * both arrows are deferred (return `null`) so its native open-on-arrow
  * menu-button behavior is preserved. Home/End still rove away from it. Returns
@@ -63,7 +62,5 @@ export function toolbarRovingKeyboardAction(
 
   const target = stops[targetIndex];
 
-  return target.toolId === null
-    ? { type: 'focus', key: target.key }
-    : { type: 'select', key: target.key, toolId: target.toolId };
+  return { type: 'focus', key: target.key };
 }
