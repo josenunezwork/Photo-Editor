@@ -502,7 +502,10 @@ saved version newest-first by relative age, stored size, and fidelity (**Editabl
 - **Restore** — makes that version the document's current head. A confirmation spells it
   out: *"Restore the *time* version of "*title*"? Current version becomes a saved
   version."* Because the outgoing head is archived rather than deleted, a restore is
-  reversible and discards nothing.
+  reversible and discards nothing. If the selected version is no longer available,
+  the confirmation reports that it was not restored and stays open while Project
+  Detail remains available. Cancel to review the project, then reopen **Versions**
+  if that control is still available.
 
 With no versions yet the popover reads *"No saved versions yet. Use 'Save version' in the
 Project panel while this document is open."* The popover's footer is the honest boundary:

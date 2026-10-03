@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Library version restoration (2026-10-02)
+
+- Restoring an unavailable saved version reports that the restore did not happen. While Project Detail remains available, the confirmation stays open with guidance to review the project.
+
 ### Jobs and Save recovery guidance (2026-10-02)
 
 - Jobs explains that Resume continues remaining targets, including batches paused before their first target.
