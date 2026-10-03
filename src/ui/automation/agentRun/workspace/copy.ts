@@ -441,9 +441,6 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-saved'
   | 'checkpoint-save-refused'
   | 'checkpoint-save-failed'
-  | 'checkpoint-resume-failed'
-  | 'checkpoint-resume-blocked-by-live-run'
-  | 'checkpoint-resume-blocked-by-pending-run'
   | 'checkpoint-resumed-redacted'
   | 'checkpoint-resumed-with-goal'
   | 'keep-result-ineligible'
@@ -497,12 +494,6 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The recovery checkpoint was not saved: the local Jobs store turned the write down. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
   'checkpoint-save-failed':
     'The recovery checkpoint could not be saved. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
-  'checkpoint-resume-failed':
-    'The recovery checkpoint could not be opened. Refresh Jobs and try again.',
-  'checkpoint-resume-blocked-by-live-run':
-    'The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.',
-  'checkpoint-resume-blocked-by-pending-run':
-    'The checkpoint was not opened while a run was being prepared in this tab. Try again from Jobs after that preparation settles.',
   'checkpoint-resumed-redacted':
     "Your document was not changed. Only the interrupted run's redacted progress was loaded — no goal text, no proposal, and no permission to change anything came back with it. Re-enter the matching goal and prepare a new exact source preview to carry on.",
   // AX9: the rehydrating sibling of the sentence above. The run itself still

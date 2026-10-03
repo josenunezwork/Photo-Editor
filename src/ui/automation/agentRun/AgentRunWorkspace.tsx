@@ -655,6 +655,8 @@ import {
   useAgentRunReceipt,
 } from '@/ui/automation/agentRun/hooks/useAgentRunReceipt';
 import { useAgentRunReceiptActions } from '@/ui/automation/agentRun/hooks/useAgentRunReceiptActions';
+import { useInteractiveRecoveryOutcome } from '@/ui/automation/agentRun/hooks/useInteractiveRecoveryOutcome';
+import { InteractiveRecoveryOutcomeNotice } from '@/ui/automation/agentRun/run/InteractiveRecoveryOutcomeNotice';
 import { AgentRunPreRunChrome } from '@/ui/automation/agentRun/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
@@ -2039,6 +2041,13 @@ export function AgentRunWorkspace({
    */
   const mutationsRef = useRef(0);
   const mountedRef = useRef(true);
+  const {
+    outcome: interactiveRecoveryOutcome,
+    begin: beginInteractiveRecoveryOutcome,
+    publish: publishInteractiveRecoveryOutcome,
+    showSavedJob: showInteractiveRecoverySavedJob,
+    dismiss: dismissInteractiveRecoveryOutcome,
+  } = useInteractiveRecoveryOutcome(mountedRef);
   const pendingProposalReviewRef = useRef<PendingProposalReview | null>(null);
   /** The synchronous twin of `circleItReview`; the run loop reads this one. */
   const circleItReviewRef = useRef<ReviewedRegionCompositePreparationV1 | null>(null);
@@ -13091,6 +13100,7 @@ export function AgentRunWorkspace({
         isInteractiveAgentRunRecoveryRequestCurrent(recoveryRequestToken) &&
         commonRunAdmissionRef.current === recoveryAdmission;
       if (!isCurrent()) return;
+      const recoveryAttempt = beginInteractiveRecoveryOutcome(detail.jobId, recoveryRequestToken);
       // Do not race a live transport/executor with a hydration request. The
       // person can Stop, wait for settlement, then Continue from Jobs.
       if (
@@ -13099,16 +13109,12 @@ export function AgentRunWorkspace({
         pendingProposalReviewRef.current
       ) {
         if (!isCurrent()) return;
-        setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-live-run'],
-        );
+        publishInteractiveRecoveryOutcome(recoveryAttempt, 'blocked-by-live-work');
         return;
       }
       if (recoveryAdmission?.pending) {
         if (!isCurrent()) return;
-        setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-pending-run'],
-        );
+        publishInteractiveRecoveryOutcome(recoveryAttempt, 'blocked-by-preparation');
         return;
       }
       void automationJobsDatabase
@@ -13120,9 +13126,10 @@ export function AgentRunWorkspace({
         .then((loaded) => {
           if (!isCurrent()) return;
           if (loaded.status !== 'loaded') {
-            setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-resume-failed']);
+            publishInteractiveRecoveryOutcome(recoveryAttempt, 'checkpoint-unconfirmed');
             return;
           }
+          publishInteractiveRecoveryOutcome(recoveryAttempt, null);
           if (!isCurrent()) return;
           retireCircleItReview();
           resolvePendingProposalReview('stop');
@@ -13213,13 +13220,15 @@ export function AgentRunWorkspace({
           });
         }, () => {
           if (!isCurrent()) return;
-          setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-resume-failed']);
+          publishInteractiveRecoveryOutcome(recoveryAttempt, 'checkpoint-unconfirmed');
         });
     };
     return subscribeInteractiveAgentRunRecovery(resume);
   }, [
+    beginInteractiveRecoveryOutcome,
     focus,
     invalidatePreviewAuthority,
+    publishInteractiveRecoveryOutcome,
     retireCircleItReview,
     retireHistoryRetention,
     resetRepairState,
@@ -14278,6 +14287,12 @@ export function AgentRunWorkspace({
         procedureRunPresentation={procedureRunPresentation}
         revertDetachedProcedure={revertDetachedProcedure}
         statusCode={statusCode}
+      />
+      <InteractiveRecoveryOutcomeNotice
+        outcome={interactiveRecoveryOutcome}
+        onShowSavedJob={showInteractiveRecoverySavedJob}
+        onDismiss={dismissInteractiveRecoveryOutcome}
+        presentation={presentation}
       />
       {authorityProfile === 'interactive-s' ? (
         <AgentRunCoreContext.Provider value={runCore}>
