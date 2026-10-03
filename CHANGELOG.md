@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow clarity and reach (2026-10-03, UX263)
+
+- Start a precise Crop preview from the canvas or selection without drawing first.
+- Review selected layers' placement and structural consequences before creating a named group.
+- Edit all five Levels channels, including Alpha, as one reviewed change.
+- Compare saved Library heads and versions before opening or restoring them.
+- Set an optional maximum size for each exported file, enforced before its download request.
+- Rename or delete stored selections through a continuing metadata review.
+- Compose an ordered local Agent Run request with exact numeric values and explicit goal replacement.
+- Stage the complete Ask context selection before applying it once.
+
+These packages are local and undergoing source integration. All tests, emitted measurements,
+runtime qualification and publication remain deferred until the owner authorizes closeout.
+
 ### Everyday workflow continuity (2026-10-03, UX262)
 
 - Explore tools with the keyboard before choosing one, preserving unfinished canvas work.

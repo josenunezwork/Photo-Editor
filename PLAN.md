@@ -7960,3 +7960,15 @@ All tests, checks, builds, browsers, scanners, test material and qualification r
 Published main remains `94eb32eaf`; no runtime or emitted-size claims apply to this round.
 Preserve UX255–UX262 for the next authorized combined closeout. The normal/default Sol/Astra loop
 remains active, with this eight-package batch complete locally and unqualified at runtime.
+
+## UX263 — Workflow clarity and reach (2026-10-03)
+
+🔵 [UX263](.codex/ux263-workflow-reach.md) starts at clean local `279565c80`.
+Eight normal/default Sol/Astra leaf discoveries admitted precise Crop entry, named grouping,
+five-channel Levels review, saved-version comparison, per-file export size limits, stored-selection
+management, ordered local request composition and staged Ask context. Independent isolated owners
+preserve native operations and return frozen source for review; shared native/menu wiring belongs
+to root. Four packages are reviewed and integrated; remaining implementation/review is in progress.
+The request composer needs an explicitly admitted exact Workspace goal bridge. All testing and
+new test material remain owner-deferred; published main stays `94eb32eaf`. Costs, source limitations,
+reader obligations and the eventual combined source receipt live in the package spec.

@@ -1233,3 +1233,7 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
 - **Saved-selection manager launcher:** MenuBar adds one explicit view command with input required,
   a one-import onSelect closure, and copy through its existing MENU_BAR_COPY binding. No parent
   hook/resource changes. Native metadata admission remains a separately priced seam below.
+- **Saved-selection metadata admission:** the existing five outer bindings stay unchanged; a local
+  request-kind predicate admits only Rename/Delete through Manage, preserving Save/Replace/Delete
+  legacy modes. No source identity, History, capacity or isolation guard is widened. Native metadata
+  commands retain their existing record-array and shared encoded-buffer ownership.

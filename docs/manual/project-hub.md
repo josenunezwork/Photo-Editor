@@ -611,6 +611,17 @@ missing or busy, the notice explains that Versions could not be opened.
 
 Each document keeps **up to five** versions; saving a sixth evicts the oldest.
 
+Choose **Review Versions…** in the Versions popover to compare the current saved Library head with
+one saved version. Each preview fits its own dimensions; this is not an aligned pixel comparison.
+Unsaved editor changes are not shown. The head identifies when its Library reference was added,
+since its own save time is not recorded; archived versions show their recorded timestamps.
+
+Reviewing reads local saved composites without opening a tab, changing the project or transferring
+Cloud content. Missing, unreadable or oversized composites have an explanation instead of a
+substitute thumbnail. **Open Copy** uses the existing tab-opening action; **Restore…** opens its
+separate confirmation and rechecks the saved source. A changed inventory requires a fresh review.
+The direct Open Copy and Restore actions remain available from the popover.
+
 On a snapshot document's tile, the **Versions (N)** button opens a popover listing each
 saved version newest-first by relative age, stored size, and fidelity (**Editable**,
 **Flattened**, or **Legacy snapshot**), with two actions each:

@@ -306,6 +306,37 @@ All figures here are manual source inventories, not executed scanners or emitted
 
 ## Source review disposition
 
+The parent turn interruption stopped unfinished leaves. Their partial source was preserved and
+process inventory confirmed no owned agent remained before resuming G/F implementation and C/D
+reviews. No reset, duplicated writer, test or publication was introduced.
+
+- A: independent Astra review found no important new defect. Layout/event observation does not
+  detect every complete away/back transition; do not claim comprehensive departure detection.
+  Product444cb15c integrated9e6893b12. Root separately aligned legacy Crop-to-Selection prose.
+- B: independent Sol review confirmed source extraction parity, full structural consequences and
+  native publication/History correspondence with no important finding. e67b1982 integrated4636244eb.
+- H: independent Astra review found no important source defect or undisclosed material cost.
+  bdeed509 integrated15d58bd1d. Actual Included/Consumed remains separate from proposed selection.
+
 - E: independent Astra review found no important source defect. Controls are lazy-parsed but
   install-precached; validation is Canvas-reachable. Emitted size and native acceptance remain unrun.
   Product commit92adb548 is integrated as508b0b525; root's human type bridge preceded implementation.
+
+### Additional returned package costs
+
+- A: zero states, one aggregate ref/layout; six weak witnesses/six scalars. Eager Canvas argument
+  seam17 plus hook, busy predicate10, gateway1, Apply3/change2/focus1. Existing geometry/strip remains.
+  Synchronous visibility/layout reads and layout-on-render add work; no new observer/listener/resource.
+- C: protected mount9, preview2, dispatch12/successor10/observer9/native8. Resident one state/six
+  refs/two layouts; body three states/three refs/layout/ID. One active editor observer, ancestor/
+  canvas observer, four departure listeners, at most one loading-focus frame. Five weak native/
+  three weak DOM witnesses, original25-number/10-boolean map, candidate only during Apply,25 strings
+  bounded32 characters plus10 draft booleans. Native rendering/History/traversal remain costs.
+- D: resident two states/three refs/layout; optional body one state/three refs/layout/ID. Library
+  and Editor observations plus pagehide/visibility listeners last only for a visit; outstanding
+  retired reads keep their reservation until settlement. Two≤1024-square canvases, one preparing
+  composite/ImageData and temporary resized bitmap, with96MiB admission accounting backing bytes,
+  conversion and three fitted surfaces. Header/tile/browser scratch remains additional. No BlobURL,
+  persistent thumbnail or full document. Native adapters frozen at admission; existing Dialog
+  opener timer/frame remain. Parent Open1/Restore1/launcher7/dismiss1, confirmation+1; lifecycle5,
+  optional lifecycle7. Head save time is unknown; show reference-added time honestly. No Cloud read.

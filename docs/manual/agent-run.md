@@ -366,6 +366,20 @@ preview it was granted for.
 While a run is going, the goal and the choices beside it stay locked. The reason is printed once
 under the goal: a run is going, and these stay locked until it ends or you Stop it.
 
+### Compose an ordered local request
+
+**Compose Local Request…** lets you build a request from one to seven distinct supported whole-image
+edits. Set each operation's numeric values, move it Up or Down, and inspect the generated text.
+Unfinished values stay in the draft; the complete request must preserve every operation, value and
+position through the local planner before it can replace the goal. Sharpen keeps its native default
+strength and exposes only the radius and threshold supported by this request grammar.
+
+**Use This Request**, or **Replace Goal with This Request** when a goal is already present, changes
+only the goal through the ordinary editing path. Prepare and Run remain separate actions. Cancel
+preserves the original goal. A changed goal, source or target makes the older draft unable to replace
+it; close and start a fresh composer. Existing preview and consent teardown still applies to a
+confirmed goal replacement.
+
 ### Local Reference Descriptions
 
 The **Local Reference Descriptions** disclosure turns local images into inspectable text that you

@@ -1516,6 +1516,28 @@ decoding/combination/History allocation remain unchanged. First use and repeated
 are recorded separately from the bounded metadata UI; the optional root joins existing non-Agent
 accounting without increasing its cap.
 
+Precise Crop entry seeds the existing transient tool preview from exact canvas or selection bounds.
+It adds no geometry algorithm or commit path. Named grouping shares the native structural projection
+between detached review and one named command. Levels review stages a complete five-channel map
+and confirms native document/History publication; its quick controls and shaders stay independent.
+
+Saved-version comparison reads local metadata and composites serially under the existing project
+work reservation. Its independently fitted previews have a bounded display/conversion allowance;
+native storage reconstruction remains additional work. Open/Restore hand off to existing native
+actions only after current saved-source checks. Export's optional maximum is a human request scalar,
+outside presets and automation, checked against the final Blob before browser delivery.
+
+Saved-selection management adds metadata Rename to existing shared-buffer History. Manage requests
+admit Rename/Delete only, with exact source and publication evidence before continuing review.
+The new menu entry is a manual-only input surface. Ask context selection stages a complete bounded
+record/brief set and invokes existing includeReviewed once on changed Apply; actual included/consumed
+state remains distinct. Local request composition generates only bounded goal text and uses an exact
+Workspace freshness bridge before writeGoal; ordinary preparation and consent teardown remain native.
+
+Grouping, Levels, version comparison and saved-selection management have separately routed optional
+non-Agent bodies. The request composer is optional within the existing Agent family. Resident hooks,
+native bridges, resource costs and deferred acceptance are recorded in UX263; caps remain unchanged.
+
 ### Contextual command center
 
 `src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts

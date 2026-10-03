@@ -38,7 +38,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Delete Saved Selection… |
+| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
@@ -387,7 +387,7 @@ rather than adding a duplicate.
 The dialog says so before it happens. It lists what the document already has, with the count against
 the eight-per-document cap; it names the slot a repeated name would replace and calls the action
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
-selections are reversible document edits: Save, Replace and Delete each mark the document unsaved
+selections are reversible document edits: Save, Replace, Rename and Delete each mark the document unsaved
 and add one History entry. Undo restores the previous stored records. **Load** and **Delete**
 open with the keyboard on the **Source** picker, the control those modes exist to use.
 
@@ -432,6 +432,19 @@ Load refusals:
 
 - "That stored selection no longer covers any pixels in this document."
 - "That stored selection is no longer available."
+
+### Manage Saved Selections…
+
+Use **Select → Manage Saved Selections…** to rename or delete stored entries in one continuing
+review. The inventory shows each slot, name and coverage summary. Rename changes only the name;
+identity, slot, coverage and bounds stay intact, and Undo restores the prior name. An unchanged
+normalized name creates no History entry. Empty or colliding names are refused.
+
+**Review Delete…** shows the exact entry and warns that later entries move down one slot, including
+slots addressed by Automation and Agent Run requests. **Delete This Selection** removes it with one
+Undo step; **Keep Selection** returns to the review. The active selection is unchanged. A confirmed
+edit renews the review for the next action. Foreign changes or an uncertain result require explicit
+**Review Current Source**; the last result remains visible. **Done** closes management.
 
 ### Delete Saved Selection…
 
