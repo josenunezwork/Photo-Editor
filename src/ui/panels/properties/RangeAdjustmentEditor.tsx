@@ -1,0 +1,130 @@
+import { useRef, useState } from 'react';
+
+import { HUE_RANGE_LABELS, SELECTIVE_COLOR_RANGES, type OpDefinition, type ParamSpec, type SliderParamSpec } from '@/engine/ops/registry';
+import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { HistogramData } from '@/model/Histogram';
+import { Select } from '@/ui/primitives';
+
+import { ArraySliderEntryControl, ParamControl } from './ParamControl';
+import { BALANCE_RANGE_LABELS, RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
+import type { EffectGestureFactory } from './useEffectDraftGesture';
+
+interface RangeConfiguration {
+  labels: readonly string[];
+  parameters: readonly string[];
+  selectorLabel: string;
+  scope: string;
+  sharedName: string;
+  sharedKind: ParamSpec['kind'];
+}
+
+const CONFIGURATIONS = {
+  'hue-saturation': {
+    labels: HUE_RANGE_LABELS, parameters: ['hue', 'saturation', 'lightness'],
+    selectorLabel: COPY.colorRange, scope: COPY.overlapScope, sharedName: 'overlap', sharedKind: 'slider',
+  },
+  'color-balance': {
+    labels: BALANCE_RANGE_LABELS, parameters: ['cyanRed', 'magentaGreen', 'yellowBlue'],
+    selectorLabel: COPY.tonalRange, scope: COPY.luminosityScope, sharedName: 'preserveLuminosity', sharedKind: 'checkbox',
+  },
+  'selective-color': {
+    labels: SELECTIVE_COLOR_RANGES, parameters: ['cyan', 'magenta', 'yellow', 'black'],
+    selectorLabel: COPY.colorRange, scope: COPY.methodScope, sharedName: 'mode', sharedKind: 'choice',
+  },
+} satisfies Record<string, RangeConfiguration>;
+
+interface RangeParameter {
+  spec: SliderParamSpec;
+  value: number[];
+}
+
+interface RangeAdjustmentLayout {
+  configuration: RangeConfiguration;
+  parameters: RangeParameter[];
+  shared: ParamSpec;
+}
+
+/** Unknown or malformed shapes remain with ParamControl; this projection never normalizes nodes. */
+export function rangeAdjustmentLayout(node: AdjustmentNode, definition: OpDefinition): RangeAdjustmentLayout | null {
+  if (node.type !== 'hue-saturation' && node.type !== 'color-balance' && node.type !== 'selective-color') return null;
+  const configuration = CONFIGURATIONS[node.type];
+  if (definition.type !== node.type || definition.params.length !== configuration.parameters.length + 1) return null;
+  const parameters: RangeParameter[] = [];
+  for (const [index, name] of configuration.parameters.entries()) {
+    const spec = definition.params[index];
+    const value = node.params[name];
+    const defaults = spec?.defaultValue;
+    if (!spec || spec.name !== name || (spec.kind !== 'slider' && spec.kind !== 'angle')
+      || !Array.isArray(value) || value.length !== configuration.labels.length
+      || !configuration.labels.every((_label, entryIndex) => typeof value[entryIndex] === 'number' && Number.isFinite(value[entryIndex]))
+      || !Array.isArray(defaults) || defaults.length !== value.length
+      || !configuration.labels.every((_label, entryIndex) => Number.isFinite(defaults[entryIndex]))) return null;
+    parameters.push({ spec, value });
+  }
+  const shared = definition.params[configuration.parameters.length];
+  if (!shared || shared.name !== configuration.sharedName || shared.kind !== configuration.sharedKind) return null;
+  const sharedValue = node.params[shared.name];
+  if ((shared.kind === 'slider' && (typeof sharedValue !== 'number' || !Number.isFinite(sharedValue)))
+    || (shared.kind === 'checkbox' && typeof sharedValue !== 'boolean')
+    || (shared.kind === 'choice' && (typeof sharedValue !== 'string' || !shared.options.some(option => option.value === sharedValue)))) return null;
+  return { configuration, parameters, shared };
+}
+
+interface RangeAdjustmentEditorProps {
+  admit: () => boolean;
+  createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
+  histogram: HistogramData | null;
+  isComposing: () => boolean;
+  layout: RangeAdjustmentLayout;
+  node: AdjustmentNode;
+  setParam: (paramName: string, value: AdjustmentParamValue) => void;
+}
+
+export function RangeAdjustmentEditor({ admit, createGesture, histogram, isComposing, layout, node, setParam }: RangeAdjustmentEditorProps) {
+  const [rangeIndex, setRangeIndex] = useState(0);
+  const selectorRef = useRef<HTMLButtonElement | null>(null);
+  const { configuration, parameters, shared } = layout;
+  const rangeLabel = configuration.labels[rangeIndex]!;
+  const options = configuration.labels.map((label, index) => ({ label, value: String(index) }));
+
+  return <div className="space-y-3">
+    <div className="space-y-1"
+      onPointerDownCapture={event => {
+        if (!isComposing()) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClickCapture={event => {
+        if (!isComposing()) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onKeyDownCapture={event => {
+        if (!isComposing() && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}>
+      <div className="text-[11px] font-medium text-secondary">{configuration.selectorLabel}</div>
+      <Select className="w-full" label={configuration.selectorLabel} options={options}
+        triggerRef={selectorRef} value={String(rangeIndex)} onChange={next => {
+          const nextIndex = options.findIndex(option => option.value === next);
+          if (nextIndex < 0 || nextIndex === rangeIndex || isComposing() || !admit()) return;
+          setRangeIndex(nextIndex);
+          selectorRef.current?.focus({ preventScroll: true });
+        }} />
+    </div>
+    <div className="space-y-3 rounded border border-border bg-canvas p-2" role="group" aria-label={rangeLabel}>
+      {parameters.map(({ spec, value }) => <ArraySliderEntryControl
+        createGesture={createGesture(spec.name)}
+        displayLabel={node.type === 'hue-saturation' && (spec.name === 'hue' || spec.name === 'saturation' || spec.name === 'lightness')
+          ? COPY[spec.name] : spec.label}
+        index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
+        onSet={next => setParam(spec.name, next)} scrubLabel={spec.label + ' ' + rangeLabel} spec={spec} value={value} />)}
+    </div>
+    <div className="space-y-2 border-t border-border pt-3" role="group" aria-label={COPY.effectWide}>
+      <div className="text-[11px] font-medium text-secondary">{COPY.effectWide}</div>
+      <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
+      <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
+    </div>
+  </div>;
+}

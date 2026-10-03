@@ -18,8 +18,7 @@ import { GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-
-const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
+import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
 
 interface ParamControlProps {
   createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
@@ -108,60 +107,74 @@ interface ArraySliderControlProps {
 }
 
 function ArraySliderControl({ createGesture, spec, value, onSet }: ArraySliderControlProps) {
-  const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGES;
+  const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGE_LABELS;
 
   return (
     <div className="space-y-2 rounded border border-border bg-canvas p-2">
       <div className="text-[11px] font-medium text-secondary">{spec.label}</div>
-      {value.map((entry, index) => {
+      {value.map((_entry, index) => {
         const label = labels[index] ?? 'Value ' + (index + 1).toString();
-        const update = (next: number) => {
-          const copy = [...value];
-          copy[index] = clampFinite(next, spec.min, spec.max);
-
-          onSet(copy);
-        };
-
-        const entryGesture = mapEffectGesture(createGesture, (next: number) => {
-          const copy = [...value];
-          copy[index] = clampFinite(next, spec.min, spec.max);
-          return copy;
-        });
-        const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
-          ? (spec.defaultValue[index] as number)
-          : undefined;
-
         return (
-          <div className="space-y-1" key={label}>
-            <div className="flex justify-between text-[10px] text-muted">
-              <span>{label}</span>
-              <ScrubValue
-                createGesture={entryGesture}
-                defaultValue={entryDefault}
-                format={formatNumber}
-                label={label}
-                max={spec.max}
-                min={spec.min}
-                pointerOnly
-                step={spec.step}
-                value={entry}
-              />
-            </div>
-            <div className="grid grid-cols-[1fr_62px] items-center gap-2">
-              <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
-              <DraftNumberInput
-                aria-label={spec.label + ' ' + label + ' value'}
-                label=""
-                max={spec.max}
-                min={spec.min}
-                onCommit={update}
-                step={spec.step}
-                value={Number(entry.toFixed(3))}
-              />
-            </div>
-          </div>
+          <ArraySliderEntryControl createGesture={createGesture} index={index} key={label}
+            label={label} onSet={onSet} spec={spec} value={value} />
         );
       })}
+    </div>
+  );
+}
+
+interface ArraySliderEntryControlProps extends ArraySliderControlProps {
+  index: number;
+  label: string;
+  displayLabel?: string;
+  scrubLabel?: string;
+}
+
+/** The gesture mapper retains the original array and index for its native token. */
+export function ArraySliderEntryControl({ createGesture, displayLabel, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
+  const entry = value[index]!;
+  const update = (next: number) => {
+    const copy = [...value];
+    copy[index] = clampFinite(next, spec.min, spec.max);
+    onSet(copy);
+  };
+  const entryGesture = mapEffectGesture(createGesture, (next: number) => {
+    const copy = [...value];
+    copy[index] = clampFinite(next, spec.min, spec.max);
+    return copy;
+  });
+  const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
+    ? (spec.defaultValue[index] as number)
+    : undefined;
+
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-[10px] text-muted">
+        <span>{displayLabel ?? label}</span>
+        <ScrubValue
+          createGesture={entryGesture}
+          defaultValue={entryDefault}
+          format={formatNumber}
+          label={scrubLabel ?? label}
+          max={spec.max}
+          min={spec.min}
+          pointerOnly
+          step={spec.step}
+          value={entry}
+        />
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
+        <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
+        <DraftNumberInput
+          aria-label={spec.label + ' ' + label + ' value'}
+          label=""
+          max={spec.max}
+          min={spec.min}
+          onCommit={update}
+          step={spec.step}
+          value={Number(entry.toFixed(3))}
+        />
+      </div>
     </div>
   );
 }

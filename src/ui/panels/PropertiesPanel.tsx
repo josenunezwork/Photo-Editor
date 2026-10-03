@@ -143,6 +143,7 @@ import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, 
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
+import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
 import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { useEffectDraftGesture } from './properties/useEffectDraftGesture';
 import { HistogramStrip } from './properties/ToneWidgets';
@@ -1196,6 +1197,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   {EFFECT_WORKSPACE_COPY.missingLutHelp}
                 </div>
               ) : <NodeEditor
+                admit={effectBrowser.admit}
                 histogram={histogram}
                 key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
                 layerId={activeLayer.id}
@@ -3770,6 +3772,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
 }
 
 interface NodeEditorProps {
+  admit: () => boolean;
   histogram: HistogramData | null;
   layerId: string;
   node: AdjustmentNode;
@@ -3778,6 +3781,7 @@ interface NodeEditorProps {
 }
 
 function NodeEditor({
+  admit,
   histogram,
   layerId,
   node,
@@ -3785,13 +3789,17 @@ function NodeEditor({
   setEffectParam,
 }: NodeEditorProps) {
   const gestures = useEffectDraftGesture(layerId, node.id);
+  const rangeComposingRef = useRef(false);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
   const opacityPercent = effectOpacityPercent(node);
+  const rangeLayout = rangeAdjustmentLayout(node, definition);
 
   return (
-    <div className="min-h-0 rounded border border-border bg-input">
+    <div className="min-h-0 rounded border border-border bg-input"
+      onCompositionStartCapture={() => { rangeComposingRef.current = true; }}
+      onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-center justify-between text-[11px] text-muted">
           <span>Adjustment/filter opacity</span>
@@ -3822,6 +3830,9 @@ function NodeEditor({
           <div className="rounded border border-border bg-canvas px-3 py-4 text-center text-[12px] text-muted">
             This node has no editable parameters.
           </div>
+        ) : rangeLayout ? (
+          <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}
+            isComposing={() => rangeComposingRef.current} key={node.type} layout={rangeLayout} node={node} setParam={setParam} />
         ) : (
           definition.params.map((spec) => (
             <ParamControl
