@@ -43,6 +43,24 @@ export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
 export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
   'This snapshot is no longer available. Select another snapshot or create a new one.';
 
+export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
+  'The document or History changed. Use Current State to review a fresh state while keeping this name.';
+
+export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
+  'This review belongs to a document that was closed or replaced. Close this dialog and create a new snapshot.';
+
+export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
+  'The snapshot state was not confirmed as current. Review the timeline before returning to a snapshot again.';
+
+export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
+  'The snapshot return could not be confirmed. History may have moved. Review the current timeline before continuing.';
+
+export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Use Current State';
+
+export function historySnapshotReviewedState(entryIndex: number, label: string): string {
+  return 'Reviewed state: ' + historyStateLabel(entryIndex) + ' · ' + label;
+}
+
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
 export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Create named snapshot at the current history state';
 

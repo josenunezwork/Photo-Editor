@@ -49,7 +49,6 @@ import {
   persistHistoryBookmarks,
   reconcileHistoryBookmarks,
   renameHistoryBookmark,
-  resolveHistoryBookmark,
   type HistoryBookmark,
   type HistoryBookmarkStorageState,
   type ResolvedHistoryBookmark,
@@ -102,11 +101,16 @@ import {
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
+  HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE,
+  HISTORY_SNAPSHOT_REFRESH_LABEL,
   historyCurrentStateReadout,
+  historySnapshotReviewedState,
   historySnapshotLimitLabel,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
 } from './historyPanelCopy';
+import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -133,7 +137,7 @@ interface HistoryBookmarkPanelState {
 }
 
 type HistoryBookmarkDialogState =
-  | { kind: 'create' }
+  | { kind: 'create'; visit: object }
   | { bookmarkId: string; kind: 'rename' }
   | null;
 
@@ -276,6 +280,7 @@ export function HistoryPanel() {
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const [bookmarkStorageState, setBookmarkStorageState] = useState<HistoryBookmarkStorageState>('persistent');
+  const snapshotWorkflow = useHistorySnapshotWorkflow();
   const bookmarkFocusRequestRef = useRef<{
     bookmarkId: string | null;
     documentId: string;
@@ -486,6 +491,7 @@ export function HistoryPanel() {
   }, [actions]);
 
   useEffect(() => {
+    snapshotWorkflow.close();
     if (documentId === null) {
       setBookmarkState({ documentId: null, bookmarks: [] });
       setBookmarkDialog(null);
@@ -577,11 +583,14 @@ export function HistoryPanel() {
   }, [activeBookmarks, bookmarkDialog, documentId]);
 
   const openCreateBookmarkDialog = () => {
+    const review = snapshotWorkflow.begin();
+    if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
-    setBookmarkDialog({ kind: 'create' });
+    setBookmarkDialog({ kind: 'create', visit: review.visit });
   };
 
   const openRenameBookmarkDialog = (bookmark: HistoryBookmark) => {
+    snapshotWorkflow.close();
     setBookmarkDraftName(bookmark.name);
     setBookmarkDialog({ kind: 'rename', bookmarkId: bookmark.id });
   };
@@ -592,7 +601,9 @@ export function HistoryPanel() {
     }
 
     if (bookmarkDialog.kind === 'create') {
-      const result = createHistoryBookmark(activeBookmarks, history, bookmarkDraftName);
+      const reviewedHistory = snapshotWorkflow.read(bookmarkDialog.visit);
+      if (!reviewedHistory) return;
+      const result = createHistoryBookmark(activeBookmarks, reviewedHistory, bookmarkDraftName);
 
       if (!result.bookmark) {
         actions?.showToast(
@@ -604,6 +615,7 @@ export function HistoryPanel() {
         return;
       }
 
+      if (!snapshotWorkflow.consume(bookmarkDialog.visit)) return;
       commitBookmarks(result.bookmarks);
       setBookmarkDialog(null);
       setBookmarkNotice(null);
@@ -640,17 +652,21 @@ export function HistoryPanel() {
   };
 
   const jumpToBookmark = (bookmark: HistoryBookmark) => {
-    const resolved = resolveHistoryBookmark(bookmark, history);
+    const outcome = snapshotWorkflow.jump(bookmark, documentId);
 
-    if (!resolved) {
-      const reconciliation = reconcileHistoryBookmarks(activeBookmarks, history);
+    if (outcome.status === 'missing') {
+      const reconciliation = reconcileHistoryBookmarks(activeBookmarks, outcome.history);
       commitBookmarks(reconciliation.bookmarks);
       setBookmarkNotice(historyStaleSnapshotNotice(Math.max(1, reconciliation.prunedCount)));
       return;
     }
 
-    jumpToHistory(resolved.entryIndex);
-    actions?.showToast(historySnapshotJumpedToast(resolved.name), 'success');
+    if (outcome.status !== 'confirmed') {
+      setBookmarkNotice(outcome.notice);
+      return;
+    }
+    setBookmarkNotice(null);
+    actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
   };
 
   const removeBookmark = (bookmark: HistoryBookmark) => {
@@ -985,9 +1001,16 @@ export function HistoryPanel() {
         onNameChange={setBookmarkDraftName}
         onOpenChange={(open) => {
           if (!open) {
-            setBookmarkDialog(null);
+            if (bookmarkDialog?.kind === 'create') snapshotWorkflow.close(bookmarkDialog.visit);
+            setBookmarkDialog((current) => current === bookmarkDialog ? null : current);
           }
         }}
+        onRefresh={() => {
+          if (bookmarkDialog?.kind !== 'create') return;
+          const refreshed = snapshotWorkflow.refresh(bookmarkDialog.visit);
+          if (refreshed) setBookmarkDialog({ kind: 'create', visit: refreshed.visit });
+        }}
+        review={bookmarkDialog?.kind === 'create' ? snapshotWorkflow.review : null}
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
@@ -1189,18 +1212,26 @@ function HistoryBookmarkNameDialog({
   name,
   onNameChange,
   onOpenChange,
+  onRefresh,
   onSubmit,
   open,
+  review,
 }: {
   mode: 'create' | 'rename';
   name: string;
   onNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
+  onRefresh: () => void;
   onSubmit: () => void;
   open: boolean;
+  review: HistorySnapshotReview | null;
 }) {
   const normalizedName = normalizeHistoryBookmarkName(name);
   const creating = mode === 'create';
+  const composingRef = useRef(false);
+  const canSubmit = Boolean(normalizedName) && (!creating || review?.phase === 'reviewed');
+
+  useEffect(() => { composingRef.current = false; }, [open]);
 
   return (
     <Dialog
@@ -1213,11 +1244,26 @@ function HistoryBookmarkNameDialog({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (normalizedName) {
+          if (canSubmit && !composingRef.current) {
             onSubmit();
           }
         }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.nativeEvent.isComposing || composingRef.current
+            || event.nativeEvent.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) {
+            event.preventDefault();
+          }
+        }}
       >
+        {creating && review ? (
+          <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+            <p>{historySnapshotReviewedState(review.index, review.label)}</p>
+            <p aria-live="polite" role="status">
+              {review.phase === 'stale' ? HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE
+                : review.phase === 'retired' ? HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE : null}
+            </p>
+          </div>
+        ) : null}
         <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
           <span className="text-[11px] text-muted">Name</span>
           <input
@@ -1226,13 +1272,25 @@ function HistoryBookmarkNameDialog({
             className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
             maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
             onChange={(event) => onNameChange(event.currentTarget.value)}
+            onCompositionStart={() => { composingRef.current = true; }}
+            onCompositionEnd={() => { composingRef.current = false; }}
             value={name}
           />
         </label>
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           {HISTORY_SNAPSHOT_BOUNDARY}
         </div>
-        <div className="flex justify-end gap-2 border-t border-border pt-3">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+          {creating ? (
+            <button
+              className={DIALOG_CANCEL_BUTTON_CLASS}
+              disabled={!review || review.phase === 'retired'}
+              onClick={onRefresh}
+              type="button"
+            >
+              {HISTORY_SNAPSHOT_REFRESH_LABEL}
+            </button>
+          ) : null}
           <button
             className={DIALOG_CANCEL_BUTTON_CLASS}
             onClick={() => onOpenChange(false)}
@@ -1242,7 +1300,7 @@ function HistoryBookmarkNameDialog({
           </button>
           <button
             className={DIALOG_SUBMIT_BUTTON_CLASS}
-            disabled={!normalizedName}
+            disabled={!canSubmit}
             type="submit"
           >
             {creating ? 'Create Snapshot' : 'Save Name'}
