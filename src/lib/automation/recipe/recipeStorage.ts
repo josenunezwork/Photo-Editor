@@ -53,6 +53,68 @@ export function persistCustomAutomationRecipesChecked(recipes: readonly Automati
  * deletes a key whose prior value was not successfully read.
  */
 export function persistCustomAutomationRecipesResult(recipes: readonly AutomationRecipe[]): CustomAutomationRecipePersistenceResult {
+  return persistRecipeInventory(recipes);
+}
+
+export type StrictCustomAutomationRecipeInventory =
+  | { readonly status: 'readable'; readonly raw: string | null; readonly recipes: readonly AutomationRecipe[] }
+  | { readonly status: 'unreadable' };
+
+/** Unlike the forgiving catalog loader, append admission must preserve every stored row. */
+export function readStrictCustomAutomationRecipeInventory(): StrictCustomAutomationRecipeInventory {
+  try {
+    if (typeof localStorage === 'undefined') return { status: 'unreadable' };
+    const raw = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
+    if (raw === null) return { status: 'readable', raw, recipes: [] };
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { status: 'unreadable' };
+    const recipes: AutomationRecipe[] = [];
+    const ids = new Set<string>();
+    for (const value of parsed) {
+      const recipe = parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe;
+      if (!recipe || ids.has(recipe.id)) return { status: 'unreadable' };
+      ids.add(recipe.id);
+      recipes.push(recipe);
+    }
+    return { status: 'readable', raw, recipes };
+  } catch {
+    return { status: 'unreadable' };
+  }
+}
+
+export type StrictCustomAutomationRecipeAppendResult = CustomAutomationRecipePersistenceResult
+  | { readonly status: 'unreadable' | 'drifted' | 'conflict' | 'already-readable' | 'refused' };
+
+/** Expected-prior admission is observational; localStorage has no cross-window transaction. */
+export function appendCustomAutomationRecipeStrict(
+  recipe: AutomationRecipe,
+  expectedPrior: string | null,
+  stillAdmitted?: () => boolean,
+): StrictCustomAutomationRecipeAppendResult {
+  const inventory = readStrictCustomAutomationRecipeInventory();
+  if (inventory.status !== 'readable') return { status: 'unreadable' };
+  if (inventory.raw !== expectedPrior) return { status: 'drifted' };
+  try {
+    const detached = cloneAutomationRecipe(recipe);
+    if (!validateAutomationRecipe(detached).ok) return { status: 'conflict' };
+    const existing = inventory.recipes.find((entry) => entry.id === detached.id);
+    if (existing) return {
+      status: JSON.stringify(cloneAutomationRecipe(existing)) === JSON.stringify(detached)
+        ? 'already-readable' : 'conflict',
+    };
+    return persistRecipeInventory([...inventory.recipes, detached], { raw: expectedPrior, stillAdmitted });
+  } catch {
+    return { status: 'uncertain' };
+  }
+}
+
+function persistRecipeInventory(recipes: readonly AutomationRecipe[]): CustomAutomationRecipePersistenceResult;
+function persistRecipeInventory(recipes: readonly AutomationRecipe[], expectedPrior: { readonly raw: string | null; readonly stillAdmitted?: () => boolean }):
+  CustomAutomationRecipePersistenceResult | { readonly status: 'drifted' | 'refused' };
+function persistRecipeInventory(
+  recipes: readonly AutomationRecipe[],
+  expectedPrior?: { readonly raw: string | null; readonly stillAdmitted?: () => boolean },
+): CustomAutomationRecipePersistenceResult | { readonly status: 'drifted' | 'refused' } {
   let encoded: string;
   try {
     const detached = recipes.map((recipe) => cloneAutomationRecipe(recipe));
@@ -68,6 +130,10 @@ export function persistCustomAutomationRecipesResult(recipes: readonly Automatio
     if (typeof localStorage === 'undefined') return { status: 'uncertain' };
     previous = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
     priorRead = true;
+    if (expectedPrior && previous !== expectedPrior.raw) return { status: 'drifted' };
+    try {
+      if (expectedPrior?.stillAdmitted && !expectedPrior.stillAdmitted()) return { status: 'refused' };
+    } catch { return { status: 'refused' }; }
     if (previous === encoded) return { status: 'saved' };
     localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
     const readBack = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);

@@ -1,119 +1,125 @@
-import { useEffect, useMemo, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { useLayoutEffect, useRef, useState } from 'react';
 
+import { historyRecipeMintBlockerCopy } from '@/lib/automation/recipe/historyRecipeRecorder';
 import {
-  historyRecipeMintBlockerCopy,
-  historyRecipeStepLabel,
-  mintHistoryRecipeV1,
-} from '@/lib/automation/recipe/historyRecipeRecorder';
-import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
-import { loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
-import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/recipeValidation';
-import type { Command } from '@/state/history';
-import { Dialog } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+  DIALOG_BODY_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_HEADER_CLASS,
+  DIALOG_SURFACE_CLASS,
+  DIALOG_TITLE_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from '@/ui/primitives/dialogLayout';
+import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { HistoryRecorderDetails } from '@/ui/panels/history-recorder-lazy/HistoryRecorderDetails';
+import {
+  HISTORY_RECORDER_COPY,
+  historyRecorderAttempt,
+  historyRecorderCounts,
+  historyRecorderRangeRow,
+  historyRecorderSaved,
+  historyRecorderSource,
+} from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
+import { useHistoryRecorderRange } from '@/ui/panels/history-recorder-lazy/useHistoryRecorderRange';
+import { useHistoryRecorderSave } from '@/ui/panels/history-recorder-lazy/useHistoryRecorderSave';
 
-export function HistoryRecipeRecorderDialog({
-  commands,
-  onOpenChange,
-  onSaved,
-  open,
-}: {
-  readonly commands: readonly Command[];
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onSaved: (name: string) => void;
-  readonly open: boolean;
-}) {
-  const [startIndex, setStartIndex] = useState(0);
-  const [endIndex, setEndIndex] = useState(Math.max(0, commands.length - 1));
-  const [name, setName] = useState('Recorded History Recipe');
+import type { HistoryRecipeRecorderProps } from './useHistoryRecipeWorkflow';
+
+/** Keep text fields mounted for the exact visit, including stale review and retained save feedback. */
+export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderProps) {
+  const [name, setName] = useState<string>(HISTORY_RECORDER_COPY.defaultName);
   const [description, setDescription] = useState('');
-  const [saveError, setSaveError] = useState<string | null>(null);
-  useEffect(() => {
-    if (open) {
-      setStartIndex(0);
-      setEndIndex(Math.max(0, commands.length - 1));
-    }
-  }, [commands.length, open]);
-  const safeStart = Math.min(Math.max(0, startIndex), Math.max(0, commands.length - 1));
-  const safeEnd = Math.max(safeStart, Math.min(Math.max(0, endIndex), Math.max(0, commands.length - 1)));
-  const mint = useMemo(
-    () => mintHistoryRecipeV1(commands, { startIndex: safeStart, endIndex: safeEnd }, { name, description }),
-    [commands, description, name, safeEnd, safeStart],
-  );
-  const canSave = mint.recipe !== null;
+  const [presentedVisit, setPresentedVisit] = useState<object | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const review = workflow.review;
+  const admitPresentation = workflow.admitPresentation;
+  useLayoutEffect(() => {
+    if (review && admitPresentation(review.visit)) setPresentedVisit(review.visit);
+  }, [admitPresentation, review]);
+  const range = useHistoryRecorderRange(workflow, name, description);
+  const save = useHistoryRecorderSave(range.admittedRecipe);
+  if (!review || presentedVisit !== review.visit) return null;
+  const close = () => workflow.close(review.visit);
+  const stale = review.phase !== 'reviewed';
+  const selected = range.from !== null && range.through !== null && range.through >= range.from
+    ? range.through - range.from + 1 : 0;
+  const status = save.outcome?.status;
+  const notice = status === 'saved' && save.outcome?.name && save.outcome.id
+    ? historyRecorderSaved(save.outcome.name, save.outcome.id, save.outcome.stepCount)
+    : status ? HISTORY_RECORDER_COPY[status] : null;
+  const chooseEndpoint = (kind: 'from' | 'through', value: string) => range.select(kind, value === '' ? null : Number(value));
 
-  const save = () => {
-    if (!mint.recipe) return;
-    const existing = loadCustomAutomationRecipes();
-    const recipe = automationRecipeWithUniqueId(mint.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...existing]);
-    const persistence = persistCustomAutomationRecipesResult([...existing, recipe]);
-    if (persistence.status !== 'saved') {
-      setSaveError(persistence.status === 'rolled-back'
-        ? 'The recipe could not be saved to this device. The previous library was restored.'
-        : 'The recipe save state is uncertain. Check this device’s recipe library before trying again.');
-      return;
-    }
-    onSaved(recipe.name);
-    onOpenChange(false);
-  };
-
-  return (
-    <Dialog description="Records exact supported adjustments, effects, and layer properties. Unsupported commands stay visible and block a partial save." onOpenChange={onOpenChange} open={open} title="Save These Steps as a Recipe…">
-      <div className="space-y-4">
-        <p className="text-[12px] leading-5 text-secondary" id="history-recipe-recorder-description">
-          Records exact adjustments, effects, and layer visibility, opacity, or blend mode retained by local History. Commands without an exact reusable form are listed below and are never guessed or omitted. Layer-scoped steps replay on the active layer of each batch target; document-scoped adjustments add a new adjustment layer.
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          <HistoryRangeSelect commands={commands} label="From" onChange={setStartIndex} value={safeStart} />
-          <HistoryRangeSelect commands={commands} label="Through" min={safeStart} onChange={setEndIndex} value={safeEnd} />
-        </div>
-        <label className="grid gap-1 text-[11px] text-secondary">
-          Recipe Name
-          <input aria-label="Recipe name" className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={96} onChange={(event) => setName(event.currentTarget.value)} value={name} />
-        </label>
-        <label className="grid gap-1 text-[11px] text-secondary">
-          Description
-          <textarea aria-label="Recipe description" className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={320} onChange={(event) => setDescription(event.currentTarget.value)} value={description} />
-        </label>
-        <section aria-labelledby="recipe-preview-heading" className="rounded border border-border bg-input p-2">
-          <h3 className="text-[11px] font-medium text-primary" id="recipe-preview-heading">Recipe Preview</h3>
-          {mint.recipe ? (
-            <ol className="mt-2 space-y-1 text-[11px] text-secondary">
-              {mint.recipe.steps.map((step, index) => <li key={index.toString()}>{(index + 1).toString()}. {historyRecipeStepLabel(step)}</li>)}
-            </ol>
-          ) : (
-            <p className="mt-1 text-[11px] text-muted">Adjustments, effects, and layer visibility, opacity, or blend mode can be recorded only when every selected command retains an exact reusable form.</p>
-          )}
-        </section>
-        {mint.blockers.length > 0 ? (
-          <section aria-labelledby="recipe-blockers-heading" className="rounded border border-warn-border bg-warn-surface p-2">
-            <h3 className="text-[11px] font-medium text-primary" id="recipe-blockers-heading">Commands Not Included</h3>
-            <ul className="mt-1 space-y-1 text-[10px] leading-4 text-secondary">
-              {mint.blockers.map((blocker) => <li key={blocker.historyIndex.toString()}><span className="text-primary">{blocker.label}</span> — {historyRecipeMintBlockerCopy(blocker)}</li>)}
-            </ul>
+  return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) close(); }} open>
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Content
+        className={DIALOG_SURFACE_CLASS + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
+        data-gimpshop-focus-layer="true"
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || event.keyCode === 229 || escapeBelongsToActiveDraft(event.target)) event.preventDefault();
+        }}
+        onOpenAutoFocus={(event) => { event.preventDefault(); closeRef.current?.focus(); }}
+      >
+        <div className={DIALOG_HEADER_CLASS}><DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{HISTORY_RECORDER_COPY.title}</DialogPrimitive.Title></div>
+        <div className={DIALOG_BODY_CLASS + ' space-y-4'}>
+          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{HISTORY_RECORDER_COPY.body}</DialogPrimitive.Description>
+          <p className="break-words text-[12px] text-primary">{historyRecorderSource(review.name)}</p>
+          <p className="text-[11px] leading-4 text-secondary">{HISTORY_RECORDER_COPY.boundary}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.from}
+              <select aria-label={HISTORY_RECORDER_COPY.fromLabel} className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={stale || save.attempted} onChange={(event) => chooseEndpoint('from', event.currentTarget.value)} value={range.from ?? ''}>
+                <option value="">{HISTORY_RECORDER_COPY.choose}</option>
+                {range.rows.map((row) => <option key={row.index} value={row.index}>{historyRecorderRangeRow(row.index, row.label)}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.through}
+              <select aria-label={HISTORY_RECORDER_COPY.throughLabel} className="focus-ring h-8 min-w-0 rounded border border-border bg-input px-2 text-[12px] text-primary" disabled={stale || save.attempted} onChange={(event) => chooseEndpoint('through', event.currentTarget.value)} value={range.through ?? ''}>
+                <option value="">{HISTORY_RECORDER_COPY.choose}</option>
+                {range.rows.map((row) => <option disabled={range.from !== null && row.index < range.from} key={row.index} value={row.index}>{historyRecorderRangeRow(row.index, row.label)}</option>)}
+              </select>
+            </label>
+          </div>
+          <ol aria-label={HISTORY_RECORDER_COPY.historyList} className="focus-ring max-h-32 overflow-auto rounded border border-border bg-input p-2 text-[11px] text-secondary" tabIndex={0}>
+            {range.rows.map((row) => <li className={row.index >= (range.from ?? Infinity) && row.index <= (range.through ?? -1) ? 'border-l-2 border-accent bg-accent-surface px-2 py-1 text-primary' : 'px-2 py-1'} key={row.index}>{historyRecorderRangeRow(row.index, row.label)}</li>)}
+          </ol>
+          <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.name}
+            <input aria-label={HISTORY_RECORDER_COPY.nameLabel} className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" maxLength={96} onChange={(event) => setName(event.currentTarget.value)} value={name} />
+          </label>
+          <label className="grid gap-1 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.description}
+            <textarea aria-label={HISTORY_RECORDER_COPY.descriptionLabel} className="focus-ring min-h-16 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary" maxLength={320} onChange={(event) => setDescription(event.currentTarget.value)} value={description} />
+          </label>
+          <section aria-labelledby="recipe-preview-heading" className="rounded border border-border bg-input p-2">
+            <h3 className="text-[11px] font-medium text-primary" id="recipe-preview-heading">{HISTORY_RECORDER_COPY.preview}</h3>
+            <p aria-live="polite" className="mt-1 text-[11px] text-secondary">{historyRecorderCounts(selected, range.preview?.stepCount ?? 0)}</p>
+            {stale ? <p className="mt-2 text-[11px] text-secondary">{HISTORY_RECORDER_COPY[review.phase === 'retired' ? 'retired' : 'stale']}</p>
+              : range.preview?.recipe ? <><HistoryRecorderDetails steps={range.preview.recipe.steps} /><p className="mt-2 text-[10px] text-muted">{HISTORY_RECORDER_COPY.omitted}</p></>
+                : <p className="mt-2 text-[11px] text-secondary">{range.preview?.blockers.length ? HISTORY_RECORDER_COPY.blocked : range.from !== null && range.through !== null && range.through < range.from ? HISTORY_RECORDER_COPY.invalidRange : HISTORY_RECORDER_COPY.chooseRange}</p>}
+            {range.endpointLost ? <p className="mt-2 text-[11px] text-secondary">{HISTORY_RECORDER_COPY.endpointLost}</p> : null}
           </section>
-        ) : null}
-        {saveError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[11px] text-primary" role="status">{saveError}</p> : null}
-        <div className="flex justify-end gap-2 border-t border-border pt-3">
-          <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary`} onClick={() => onOpenChange(false)} type="button">Cancel</button>
-          <button className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white disabled:cursor-not-allowed disabled:opacity-40`} disabled={!canSave} onClick={save} type="button">Save Recipe</button>
+          {range.preview && range.preview.blockers.length > 0 ? <section aria-labelledby="recipe-blockers-heading" className="rounded border border-warn-border bg-warn-surface p-2">
+            <h3 className="text-[11px] font-medium text-primary" id="recipe-blockers-heading">{HISTORY_RECORDER_COPY.blockers}</h3>
+            <ul className="mt-1 space-y-1 text-[11px] leading-4 text-secondary">{range.preview.blockers.map((blocker) => <li key={blocker.historyIndex}><span className="break-words text-primary">{historyRecorderRangeRow(blocker.historyIndex, blocker.label.slice(0, 240))}</span> — {historyRecipeMintBlockerCopy(blocker)}</li>)}</ul>
+          </section> : null}
+          <div aria-atomic="true" aria-live="polite" role="status">
+            {stale ? <p className="sr-only">{HISTORY_RECORDER_COPY[review.phase === 'retired' ? 'retired' : 'stale']}</p> : null}
+            {notice ? <p className="break-words rounded border border-border bg-panel-raised p-2 text-[12px] text-primary">{notice}</p> : null}
+          </div>
+          {save.attempted && save.outcome?.name && save.outcome.id ? <div className="space-y-1 text-[11px] leading-4 text-secondary">
+            <p className="break-words text-primary">{historyRecorderAttempt(save.outcome.name, save.outcome.id, save.outcome.stepCount)}</p>
+            <p>{HISTORY_RECORDER_COPY.attemptBoundary}</p>
+          </div> : null}
+          <p className="text-[10px] leading-4 text-muted">{HISTORY_RECORDER_COPY.libraryBoundary}</p>
+          <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} ref={closeRef} type="button">{HISTORY_RECORDER_COPY.close}</button>
+            {review.phase === 'stale' && status !== 'saved' ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => workflow.refresh(review.visit)} type="button">{HISTORY_RECORDER_COPY.refresh}</button> : null}
+            {save.attempted && status !== 'saved' ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={save.check} type="button">{HISTORY_RECORDER_COPY.check}</button> : null}
+            {save.attempted && status !== 'saved' && status !== 'readable' && status !== 'conflict' ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={stale || !range.preview?.recipe} onClick={save.retry} type="button">{HISTORY_RECORDER_COPY.retry}</button> : null}
+            {!save.attempted ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={stale || !range.preview?.recipe} onClick={save.save} type="button">{HISTORY_RECORDER_COPY.save}</button> : null}
+          </div>
         </div>
-      </div>
-    </Dialog>
-  );
-}
-
-function HistoryRangeSelect({ commands, label, min = 0, onChange, value }: {
-  readonly commands: readonly Command[];
-  readonly label: string;
-  readonly min?: number;
-  readonly onChange: (index: number) => void;
-  readonly value: number;
-}) {
-  return <label className="grid gap-1 text-[11px] text-secondary">
-    {label}
-    <select aria-label={label + ' history step'} className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary" onChange={(event) => onChange(Number(event.currentTarget.value))} value={value}>
-      {commands.map((command, index) => <option disabled={index < min} key={index.toString()} value={index}>{(index + 1).toString()}. {command.label}</option>)}
-    </select>
-  </label>;
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  </DialogPrimitive.Root>;
 }

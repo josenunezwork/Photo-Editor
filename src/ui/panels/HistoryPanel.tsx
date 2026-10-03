@@ -85,10 +85,6 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-const HistoryRecipeRecorderDialog = lazy(async () => {
-  const module = await import('./HistoryRecipeRecorderDialog');
-  return { default: module.HistoryRecipeRecorderDialog };
-});
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
@@ -129,6 +125,8 @@ import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
+import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
+import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -141,7 +139,7 @@ import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 // ── 1. Panel contracts and annotations ───────────────────────────────────────
 
 /** Shared by the enabled button and the refused span so the accessible name cannot drift. */
-const RECIPE_RECORDER_LABEL = 'Save These Steps as a Recipe…';
+const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
 // A `<span role="button">` is inline: `h-7 w-full` names a box an inline box does not take, so the
 // refused control collapsed to 184x15 while the enabled `<button>` beside it drew 264x28. Naming
 // the display mode gives the refusal the same box as the thing it refuses — the enabled button
@@ -274,7 +272,8 @@ export function HistoryPanel() {
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const clearHistoryWorkflow = useHistoryClearWorkflow();
-  const [recipeRecorderOpen, setRecipeRecorderOpen] = useState(false);
+  const recipeWorkflow = useHistoryRecipeWorkflow();
+  const RecipeRecorder = recipeWorkflow.Recorder;
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
   const [focusedHistoryTarget, setFocusedHistoryTarget] = useState<{
@@ -908,7 +907,7 @@ export function HistoryPanel() {
         ) : (
           <button
             className={RECIPE_RECORDER_CLASS}
-            onClick={() => setRecipeRecorderOpen(true)}
+            onClick={(event) => recipeWorkflow.begin(event.currentTarget)}
             type="button"
           >
             {RECIPE_RECORDER_LABEL}
@@ -1144,12 +1143,12 @@ export function HistoryPanel() {
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      {recipeRecorderOpen ? <Suspense fallback={null}><HistoryRecipeRecorderDialog
-        commands={history.undoStack}
-        onOpenChange={setRecipeRecorderOpen}
-        onSaved={(name) => actions?.showToast('Saved recipe “' + name + '” to this device.', 'success')}
-        open={recipeRecorderOpen}
-      /></Suspense> : null}
+      {recipeWorkflow.review && !RecipeRecorder ? <p className="text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
+      {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-2" role="status">
+        <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
+        <button className="focus-ring rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover hover:text-primary" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
+      </div> : null}
+      {recipeWorkflow.review && RecipeRecorder ? <RecipeRecorder workflow={recipeWorkflow} /> : null}
     </div>
   );
 }
