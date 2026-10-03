@@ -3,6 +3,10 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { ExportSourceChangedError } from '@/lib/export/exportSource';
+import * as exportEncode from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 
 import { useCompositeExport, type CompositeExportPorts, type ReviewedExportRecord } from './useCompositeExport';
@@ -127,5 +131,53 @@ describe('useCompositeExport', () => {
     compositorRef.current = null;
     rerender();
     expect(result.current.deepColorExportAvailable()).toBe(false);
+  });
+});
+
+
+describe('interactive export exact source refusal', () => {
+  it.each([
+    ['identity', 8], ['epoch', 8], ['retired', 8],
+    ['identity', 16], ['epoch', 16], ['retired', 16], ['during-capability', 16],
+  ] as const)('refuses %s drift before %i-bit readback or encoding', async (drift, bitDepth) => {
+    const source = createBlankDocument(8, 8, 'Reviewed');
+    useEditorStore.getState().setDocument(source);
+    const state = useEditorStore.getState();
+    const expectation = {
+      document: new WeakRef(drift === 'identity' ? { ...source } : source),
+      replacementEpoch: state.documentReplacementEpoch + (drift === 'epoch' ? 1 : 0),
+      retired: drift === 'retired',
+    };
+    const compositor = {
+      readCompositePixelsSrgb: vi.fn(), readCompositePixelsSrgb16: vi.fn(),
+      deepColorReadbackSupported: vi.fn(() => {
+        if (drift === 'during-capability') useEditorStore.getState().setDocument({ ...source });
+        return true;
+      }),
+    };
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob');
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob');
+    const beforeDownload = vi.fn();
+    const rememberRecentFile = vi.fn();
+    downloadBlob.mockClear();
+    const { result } = renderHook(() => useCompositeExport(ports({
+      compositorRef: { current: compositor as unknown as Compositor }, rememberRecentFile,
+    })));
+    try {
+      await expect(result.current.exportCompositeWithMetadata({
+        bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1,
+        sourceExpectation: expectation,
+      })).rejects.toBeInstanceOf(ExportSourceChangedError);
+      expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
+      expect(compositor.readCompositePixelsSrgb16).not.toHaveBeenCalled();
+      expect(encode).not.toHaveBeenCalled();
+      expect(encodeDeep).not.toHaveBeenCalled();
+      expect(beforeDownload).not.toHaveBeenCalled();
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(rememberRecentFile).not.toHaveBeenCalled();
+    } finally {
+      encode.mockRestore();
+      encodeDeep.mockRestore();
+    }
   });
 });

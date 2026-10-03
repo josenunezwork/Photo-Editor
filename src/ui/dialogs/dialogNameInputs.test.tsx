@@ -94,7 +94,7 @@ describe('dialog name inputs', () => {
   });
 
   it('labels and focuses the save-project file-name input', async () => {
-    renderDialog(<SaveProjectAsDialog fileName="Untitled" onFileNameChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn(async () => true)} open />);
+    renderDialog(<SaveProjectAsDialog isCurrentVisit={() => true} fileName="Untitled" onFileNameChange={vi.fn()} onOpenChange={vi.fn()} onSubmit={vi.fn(async () => true)} open />);
 
     await expectNamedInputToReceiveFocus('File name');
   });

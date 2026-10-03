@@ -36,6 +36,8 @@ export const EXPORT_WORKSPACE_COPY = {
   presetExclusions: 'Presets store scope, format, matte, quality, preview backdrop, scales, and suffixes. File names, metadata, and bit depth are not stored. Applying a preset uses 8-bit output.',
   retainedQueue: 'Retained 8-bit queue saved with this preset',
   retainedRepair: 'Switch to 8-bit to repair this queue. The native 16-bit export remains available.',
+  exportPending: 'Wait for the current export to finish',
+  queueEmpty: 'Queue at least one export file',
   settingsTitle: 'Next export settings',
   settingsHint: 'Changes here apply to your next export. The current export keeps the settings you chose when it started.',
   manifestTitle: 'Export details',
@@ -78,3 +80,5 @@ export const exportBackdropSummary = (backdrop: string) => 'Preview backdrop: ' 
 export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'Automatic suffix');
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
+
+export const exportActionLabel = (label: string, reason: string | null) => reason ? label + ' — ' + reason : label;

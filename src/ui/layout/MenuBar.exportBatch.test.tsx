@@ -12,10 +12,11 @@
 //      would then be lying about.
 //   2. The loop reports the number of files it actually wrote, before each file
 //      and once at the end, so `Saved N of M files.` can be believed.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 
 type TestDropdownItem = {
@@ -25,13 +26,7 @@ type TestDropdownItem = {
   onSelect?: () => unknown;
 };
 
-type CapturedSubmit = (
-  targets: readonly { fileName: string; scale: number }[],
-  scope: string,
-  metadata: undefined,
-  bitDepth: 8 | 16,
-  controls: ExportBatchControls,
-) => Promise<void>;
+type CapturedSubmit = (submission: ExportSubmission, controls: ExportBatchControls) => Promise<void>;
 
 const exportDialogMock = vi.hoisted(() => ({ submit: null as CapturedSubmit | null }));
 const canvasActionsMock = vi.hoisted(() => ({
@@ -90,7 +85,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 const TARGETS = Array.from({ length: 8 }, (_value, index) => ({
   fileName: 'shot-' + (index + 1).toString() + '.png',
-  scale: 1,
+  scale: 1, suffix: '', width: 32, height: 24,
 }));
 
 afterEach(() => {
@@ -119,6 +114,14 @@ async function mountExportSubmit(
   return submit;
 }
 
+function submission(targets = TARGETS): ExportSubmission {
+  const state = useEditorStore.getState();
+  return {
+    background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82, scope: 'document', targets,
+    sourceExpectation: { document: new WeakRef(state.document!), replacementEpoch: state.documentReplacementEpoch, retired: false },
+  };
+}
+
 function controls(signal: AbortSignal) {
   const progress: Array<[number, number]> = [];
 
@@ -145,11 +148,11 @@ describe('MenuBar multi-file export', () => {
     const submit = await mountExportSubmit(exportCompositeWithMetadata);
     const { handle, progress } = controls(controller.signal);
 
-    await submit(TARGETS, 'document', undefined, 8, handle);
+    await submit(submission(TARGETS), handle);
 
     expect(written).toEqual(['shot-1.png', 'shot-2.png', 'shot-3.png']);
     expect(progress.at(-1)).toEqual([3, 8]);
-    expect(progress).toEqual([[0, 8], [1, 8], [2, 8], [3, 8]]);
+    expect(progress).toEqual([[0, 8], [1, 8], [1, 8], [2, 8], [2, 8], [3, 8], [3, 8]]);
   });
 
   it('never hands the abort signal to the encoder, whose file cannot be half-written', async () => {
@@ -162,7 +165,7 @@ describe('MenuBar multi-file export', () => {
     const submit = await mountExportSubmit(exportCompositeWithMetadata);
     const { handle } = controls(controller.signal);
 
-    await submit(TARGETS.slice(0, 2), 'document', undefined, 8, handle);
+    await submit(submission(TARGETS.slice(0, 2)), handle);
 
     expect(requests).toHaveLength(2);
     for (const request of requests) {
@@ -179,7 +182,7 @@ describe('MenuBar multi-file export', () => {
     const submit = await mountExportSubmit(exportCompositeWithMetadata);
     const { handle, progress } = controls(controller.signal);
 
-    await submit(TARGETS, 'document', undefined, 8, handle);
+    await submit(submission(TARGETS), handle);
 
     expect(exportCompositeWithMetadata).not.toHaveBeenCalled();
     expect(progress).toEqual([[0, 8]]);
@@ -190,9 +193,44 @@ describe('MenuBar multi-file export', () => {
     const submit = await mountExportSubmit(exportCompositeWithMetadata);
     const { handle, progress } = controls(new AbortController().signal);
 
-    await submit(TARGETS, 'document', undefined, 8, handle);
+    await submit(submission(TARGETS), handle);
 
     expect(exportCompositeWithMetadata).toHaveBeenCalledTimes(8);
     expect(progress.at(-1)).toEqual([8, 8]);
+  });
+});
+
+
+describe('MenuBar admitted export settings and held file boundary', () => {
+  it('forwards the submitted settings and exact source rather than ambient menu defaults', async () => {
+    const exportCompositeWithMetadata = vi.fn(async () => undefined);
+    const submit = await mountExportSubmit(exportCompositeWithMetadata);
+    const request: ExportSubmission = {
+      ...submission(TARGETS.slice(0, 1)), background: 'black', bitDepth: 16, format: 'tiff',
+      metadata: { author: 'Reviewed author' }, quality: 0.41, scope: 'active-layer',
+    };
+    await submit(request, controls(new AbortController().signal).handle);
+    expect(exportCompositeWithMetadata).toHaveBeenCalledExactlyOnceWith({
+      background: 'black', bitDepth: 16, fileName: TARGETS[0]!.fileName, format: 'tiff',
+      metadata: { author: 'Reviewed author' }, quality: 0.41, scale: 1, scope: 'active-layer',
+      sourceExpectation: request.sourceExpectation,
+    });
+  });
+
+  it('finishes a held file after Stop and starts no suffix file', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => { finish = resolve; });
+    const exportCompositeWithMetadata = vi.fn(() => held);
+    const submit = await mountExportSubmit(exportCompositeWithMetadata);
+    const controller = new AbortController();
+    const { handle, progress } = controls(controller.signal);
+    const running = submit(submission(TARGETS.slice(0, 2)), handle);
+    expect(exportCompositeWithMetadata).toHaveBeenCalledTimes(1);
+    expect(progress).toEqual([[0, 2]]);
+    controller.abort();
+    expect(exportCompositeWithMetadata).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await running; });
+    expect(exportCompositeWithMetadata).toHaveBeenCalledTimes(1);
+    expect(progress).toEqual([[0, 2], [1, 2], [1, 2]]);
   });
 });

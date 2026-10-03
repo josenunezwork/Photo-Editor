@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const encodeMocks = vi.hoisted(() => ({
@@ -30,6 +30,9 @@ import {
 import { TooltipProvider } from '@/ui/primitives';
 
 import { ExportDialog } from './ExportDialog';
+import { createBlankDocument } from '@/model/Document';
+import { createFullSelection } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -78,6 +81,26 @@ function Harness({
   hasSelection,
   open,
 }: HarnessProps) {
+  const [visit] = useState(() => {
+    const source = createBlankDocument(8, 8, 'Export hook pin', 300);
+    source.id = 'qr1-export-hook-pin';
+    if (!activeLayerExportable) { source.layers = []; source.activeLayerId = null; }
+    if (hasSelection) source.selection = createFullSelection(8, 8);
+    useEditorStore.getState().setDocument(source);
+    return { active: open };
+  });
+  visit.active = open;
+  const previousCapabilities = useRef({ activeLayerExportable, hasSelection });
+  useLayoutEffect(() => {
+    const previous = previousCapabilities.current;
+    if (previous.activeLayerExportable === activeLayerExportable && previous.hasSelection === hasSelection) return;
+    previousCapabilities.current = { activeLayerExportable, hasSelection };
+    const source = createBlankDocument(8, 8, 'Export hook pin', 300);
+    source.id = 'qr1-export-hook-pin';
+    if (!activeLayerExportable) { source.layers = []; source.activeLayerId = null; }
+    if (hasSelection) source.selection = createFullSelection(8, 8);
+    useEditorStore.getState().setDocument(source);
+  }, [activeLayerExportable, hasSelection]);
   const noopBackground = vi.fn<(background: ExportBackground) => void>();
   const noopFormat = vi.fn<ExportDialogProps['onFormatChange']>();
   const noopString = vi.fn<(value: string) => void>();
@@ -90,19 +113,10 @@ function Harness({
       <ActionsRegistrar actions={actions}>
         <TooltipProvider>
           <ExportDialog
-            activeLayerExportable={activeLayerExportable}
-            activeLayerName={activeLayerExportable ? 'Layer 1' : null}
-            documentDpi={300}
-            documentHeight={8}
-            documentId="qr1-export-hook-pin"
-            documentName="Export hook pin"
-            documentRevision={1}
-            documentWidth={8}
             exportBackground="transparent"
             exportFileName="hook-pin"
             exportFormat="tiff"
             exportQuality={0.82}
-            hasSelection={hasSelection}
             onBackgroundChange={noopBackground}
             onFileNameChange={noopString}
             onFormatChange={noopFormat}
@@ -110,6 +124,7 @@ function Harness({
             onQualityChange={noopNumber}
             onSubmit={noopSubmit}
             open={open}
+            visit={visit}
           />
         </TooltipProvider>
       </ActionsRegistrar>

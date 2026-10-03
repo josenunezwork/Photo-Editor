@@ -35,7 +35,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportAvifPendingActionLabel, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
@@ -50,7 +50,7 @@ import {
   editExportQueue, projectExportQueue, seedExportQueue,
   type ExportPresetReplacement, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportPresetSaved } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportPresetSaved } from './exportWorkspaceCopy';
 import { useExportSourceReview, type ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 
@@ -950,6 +950,10 @@ export function ExportDialog({
       : effectiveSizeTargets.length > 1
         ? 'Export ' + countNoun(effectiveSizeTargets.length, 'file')
         : 'Export file';
+  const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
+    : sourceReason ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
+      : displayedQueueError ?? scopedDimensionsReason ?? queueError
+        ?? (downloadTargets.length === 0 ? EXPORT_WORKSPACE_COPY.queueEmpty : null));
   const exportBatchProgress = exporting && exportBatchTotal > 1
     ? {
         completed: exportBatchCompleted,
@@ -1521,9 +1525,9 @@ export function ExportDialog({
                   </button>
                 </Tooltip>
                 {partialBatch ? (
-                  <Tooltip content={avifSupportPending && !exporting ? EXPORT_AVIF_PENDING_COPY.actionReason : 'Restart All'} side="top">
+                  <Tooltip content={exportDisabledReason ?? 'Restart All'} side="top">
                     <button
-                      aria-label={avifSupportPending && !exporting ? exportAvifPendingActionLabel('Restart All') : undefined}
+                      aria-label={exportActionLabel('Restart All', exportDisabledReason)}
                       className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
                       disabled={exporting || !sourceCurrent || Boolean(queueError) || avifExportBlocked}
                       onClick={() => { void submit('restart'); }}
@@ -1533,9 +1537,9 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={avifSupportPending && !exporting ? EXPORT_AVIF_PENDING_COPY.actionReason : exportPrimaryLabel} side="top">
+                <Tooltip content={exportDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
-                    aria-label={avifSupportPending && !exporting ? exportAvifPendingActionLabel(exportPrimaryLabel) : undefined}
+                    aria-label={exportActionLabel(exportPrimaryLabel, exportDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={exporting || !sourceCurrent || Boolean(queueError) || downloadTargets.length === 0 || avifExportBlocked}
                     type="submit"

@@ -8,6 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 
+import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
@@ -171,9 +172,54 @@ describe('saveProject refusals', () => {
     ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     const reported: string[] = [];
-
-    await expect(result.current.saveProject('poster.gimpshop', undefined, (reason) => reported.push(reason))).resolves.toBe(true);
-
+    const receipt = vi.fn((outcome: Readonly<ProjectSaveOutcome>) => {
+      expect(ports.saveInFlightRef.current.size).toBe(0);
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(Object.isFrozen(outcome)).toBe(true);
+    });
+    await expect(result.current.saveProject('poster.gimpshop', undefined, (reason) => reported.push(reason), receipt)).resolves.toBe(true);
     expect(reported).toEqual([]);
+    expect(receipt).toHaveBeenCalledExactlyOnceWith({
+      fileName: 'poster.gimpshop', delivery: 'download-requested', editorCompletion: 'complete',
+    });
   });
+
+  it('publishes no delivery receipt for a refusal before archive preparation', async () => {
+    const document = armedDocument();
+    const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+    const { downloadBlob } = await import('@/lib/export/encode');
+    vi.mocked(createGimpshopArchive).mockClear();
+    vi.mocked(downloadBlob).mockClear();
+    const ports = lifecyclePorts(document);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.tabOperationBusyRef.current = true;
+    const receipt = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await expect(result.current.saveProject('poster.gimpshop', undefined, vi.fn(), receipt)).resolves.toBe(false);
+    expect(createGimpshopArchive).not.toHaveBeenCalled();
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(receipt).not.toHaveBeenCalled();
+  });
+
+  it('keeps download delivery unconfirmed when its browser boundary throws', async () => {
+    const document = armedDocument();
+    const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+    const { downloadBlob } = await import('@/lib/export/encode');
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    vi.mocked(downloadBlob).mockImplementationOnce(() => { throw new Error('Browser delivery failed.'); });
+    const ports = lifecyclePorts(document);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    const receipt = vi.fn((outcome: Readonly<ProjectSaveOutcome>) => {
+      expect(ports.saveInFlightRef.current.size).toBe(0);
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      expect(Object.isFrozen(outcome)).toBe(true);
+    });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    await expect(result.current.saveProject('poster.gimpshop', undefined, vi.fn(), receipt)).resolves.toBe(false);
+    expect(receipt).toHaveBeenCalledExactlyOnceWith({
+      fileName: 'poster.gimpshop', delivery: 'download-unconfirmed', editorCompletion: 'needs-review', reason: 'Browser delivery failed.',
+    });
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
 });

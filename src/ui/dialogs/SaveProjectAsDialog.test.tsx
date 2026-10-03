@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
@@ -14,6 +15,7 @@ afterEach(() => {
 
 function renderDialog({
   fileName = 'Untitled',
+  isCurrentVisit = () => true,
   onFileNameChange = vi.fn(),
   onOpenChange = vi.fn(),
   onSubmit = vi.fn(async () => true),
@@ -22,6 +24,7 @@ function renderDialog({
     <TooltipProvider>
       <SaveProjectAsDialog
         fileName={fileName}
+        isCurrentVisit={isCurrentVisit}
         onFileNameChange={onFileNameChange}
         onOpenChange={onOpenChange}
         onSubmit={onSubmit}
@@ -91,12 +94,12 @@ describe('SaveProjectAsDialog', () => {
     renderDialog({ onOpenChange, onSubmit });
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
-    const savingStatus = await screen.findByRole('status');
-    expect(document.activeElement).toBe(savingStatus);
+    await screen.findByRole('status');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }));
     const saving = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }) as HTMLButtonElement;
-    expect(saving.disabled).toBe(true);
-    expect((screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).disabled).toBe(true);
+    expect(saving.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction }).getAttribute('aria-disabled')).toBe('true');
+    expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).readOnly).toBe(true);
 
     await user.click(saving);
     await user.keyboard('{Escape}');
@@ -116,15 +119,15 @@ describe('SaveProjectAsDialog', () => {
     renderDialog({ onSubmit: vi.fn(() => save) });
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
-    const savingStatus = await screen.findByRole('status');
-    expect(document.activeElement).toBe(savingStatus);
-    savingStatus.blur();
+    await screen.findByRole('status');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }));
+    screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction }).blur();
     expect(document.activeElement).toBe(document.body);
     const overlay = screen.getByRole('dialog').previousElementSibling as HTMLElement;
     fireEvent.pointerDown(overlay);
     fireEvent.click(overlay);
 
-    await waitFor(() => expect(document.activeElement).toBe(savingStatus));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.savingAction })));
   });
 
   it('allows ordinary cancellation before submitting', async () => {
@@ -207,5 +210,54 @@ describe('SaveProjectAsDialog', () => {
       expect(action.className).toContain('min-h-11');
       expect(action.className).toContain('md:min-h-8');
     }
+  });
+});
+
+
+describe('Save Project As receipt ownership', () => {
+  it('keeps the first delivery receipt terminal and requires a new visit for another copy', async () => {
+    const user = userEvent.setup();
+    const receipt: ProjectSaveOutcome = {
+      fileName: 'reviewed.gimpshop', delivery: 'download-requested', editorCompletion: 'needs-review',
+    };
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome(receipt);
+      onOutcome({ ...receipt, fileName: 'unrelated.gimpshop', delivery: 'on-disk' });
+      return false;
+    });
+    const onOpenChange = vi.fn();
+    renderDialog({ onSubmit, onOpenChange });
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    expect(await screen.findByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeTruthy();
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.browserCaveat)).toBeTruthy();
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.needsReview)).toBeTruthy();
+    expect(screen.queryByText(/unrelated.gimpshop/u)).toBeNull();
+    expect((screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }) as HTMLInputElement).readOnly).toBe(true);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('ignores held delivery and completion after its visit departs', async () => {
+    const user = userEvent.setup();
+    let current = true;
+    let settle!: (complete: boolean) => void;
+    let report!: ProjectSaveOutcomeObserver;
+    const held = new Promise<boolean>((resolve) => { settle = resolve; });
+    const onSubmit = vi.fn((_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      report = onOutcome;
+      return held;
+    });
+    const onOpenChange = vi.fn();
+    renderDialog({ isCurrentVisit: () => current, onSubmit, onOpenChange });
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    current = false;
+    const receipt: ProjectSaveOutcome = { fileName: 'old.gimpshop', delivery: 'download-requested', editorCompletion: 'complete' };
+    await act(async () => { report(receipt); settle(true); await held; });
+    expect(screen.queryByText(SAVE_PROJECT_AS_DIALOG_COPY.delivery(receipt))).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.submit(screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }).closest('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

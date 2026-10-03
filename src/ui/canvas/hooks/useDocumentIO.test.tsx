@@ -16,6 +16,7 @@ import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 
+import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
 
@@ -57,7 +58,13 @@ function lifecyclePorts(
 ): DocumentLifecyclePorts {
   return {
     document,
-    activeDocumentTabIdRef: { current: 'source' },
+    activeDocumentTabIdRef: {
+      get current() { return useDocumentTabsStore.getState().activeTabId ?? 'source'; },
+      set current(activeTabId: string) {
+        const state = useDocumentTabsStore.getState();
+        state.publish(state.tabs, activeTabId);
+      },
+    },
     activeSpatialContentAwareFillLeaseRef: { current: null },
     activeSpatialDocumentIsolationRef: { current: null },
     captureRecentAssetRef: { current: vi.fn() },
@@ -1035,7 +1042,7 @@ describe('useDocumentLifecycle save identity', () => {
     expect(useEditorStore.getState().document).toBe(savedObject);
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: true, session: { document: staleTabObject, dirty: true } });
-    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('remains unsaved'), 'info');
+    expect(ports.showToast).toHaveBeenCalledWith(projectSaveTabChangedReason('saved-a.gimpshop', 'downloaded'), 'info');
   });
 
   it('clears both active authorities when the saving object still owns the tab', async () => {
