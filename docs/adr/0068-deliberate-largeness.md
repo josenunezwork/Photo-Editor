@@ -1420,3 +1420,19 @@ automated closure accounting and emitted-size measurement remain owner-deferred.
   Jobs refresh2/confirmation1; scheduler ordinary request9/replacement11. Native ledger-key reads,
   absence read, hashing/serialization and create/deduplication remain real costs. Single physical
   writer,100record and48journal limits stay. Existing Jobs/Agent residency; emitted cost pending.
+- **Collection append:** resident2states/3refs/one project-scoped layout; optional2states/4refs/
+  ID/layout. Attempt owns3store subscriptions and2departure listeners. O(selected IDs) requests
+  and terminal evidence, O(project count) choices, O(destination members) IDs; suspended writes
+  retain shown choices and uncertain recovery temporarily retains native references/versions/
+  thumbnails/handles. Native getAll/clones/incarnation sidecars/tile maintenance and metadata
+  admission remain; up to1isSameEntry per copied handle during recovery. No new pixel/Blob/URL/
+  worker/schema/ledger/History resource. Four-MiB project cap is not an aggregate memory bound.
+  Parent launch9/mount4/dialognotify14; DBadapter7/nested6/projection2; store4/cache4; hookbegin17/
+  choose7/submit9/Open9; optionalfocus4. Existing organization residency and caps remain.
+- **Saved open questions:** host/Context/Activity add2states/4refs/5declared layouts/2callbacks/
+  1ID; chooser registration is conditional. No additional subscription/observer/listener/frame/
+  timer/controller/storage read/pixel/Blob/URL/worker. Up to3text descriptors≤240characters,
+  scalar project identity and one pointer to the existing observed snapshot, cleared on retirement.
+  Existing hidden Context observation/previews/lifetimes remain. Host navigation7/forward1/mount4;
+  Context chooser4/projection12/lookup1; satellite chooser4/lifetime3/projection8/currentness4/
+  inspection7/registration2/focus3/open5. Existing Agent-family residency; bytes unmeasured.

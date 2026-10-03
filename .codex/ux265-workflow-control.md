@@ -378,3 +378,45 @@ native resources/schema. Existing state gains scalar deletion facts/captureowner
 still captures14, replacement locator2, click1, settings forwarding3; Jobs refresh2/confirm1;
 scheduler ordinary request9/replacement11. Native absence read/delete/hash/create costs remain;
 100record/48journal caps and deferred scheduling acceptance stay.
+
+### D — Collection append implementation and scope correction
+
+> **DEVIATION (implementation, 2026-10-03):** lifetime "never Cloud-enabled" provenance is not
+> available. projectSyncSidecars.clearConsents removes sidecars and installRemoteProjectLocalOnlyV1
+> removes sync metadata while creating a fresh incarnation. Root accepts current local eligibility:
+> no sync metadata and no matching project-sync sidecar at the guarded transaction, with copy
+> "no recorded Cloud backup history." This replaces the lifetime claim above. It grants no upload,
+> Cloud opt-in, provider sharing or historical proof, and adds no persistence ledger.
+
+Eight product files returned frozen. The resident dialog owns a separately loaded optional body.
+Exact destination membership is captured along with selected IDs; strict uncertain-write recovery
+temporarily retains inserted references/versions/thumbnails/handles, then releases them for scalar
+terminal evidence. No write retry. Recovery may call isSameEntry once per copied handle.
+Source/destination incarnations, selected membership and destination membership are transaction-bound.
+
+Resident2states/3refs/project lifecycle; optional2states/4refs/ID/layout. Attempt owns3store
+subscriptions and pagehide/visibilitychange listeners, all retired on departure/close/unmount.
+O(selected)request/evidence, O(project count)choices, O(destination members)IDs; shown choices may
+survive through settlement. Existing getAll/clones/native rows/incarnation sidecars/tile locks/
+metadata validation and strictreads remain real costs;4MiB is perproject, not aggregate memory.
+No pixel/Blob/URL/worker/schema/ledger/History allocation. Captures: ProjectDetail launch9/mount4/
+dialognotify14; DBadapter7/nested6/projection2; storeaction4/cache4; hookbegin17/choose7/submit9/
+Open9; optionalfocus4. Existing organization routing applies. Pending DB/Cloud/concurrency/quota/
+uncertain/cache/reservation/focus/tile-retention/offline and public-store/toolbar fixture debt remain.
+
+### H — Saved open question implementation
+
+Six product files returned frozen. The native controller lacks a separate refresh-in-progress
+signal and retains older operation failure text after successful refresh. The bridge recognizes a
+new ready inventory and native selection-array invalidation as current read evidence; this coupling
+is explicit reader debt. Existing AskExperience focuses a general heading; parent layout refines the
+same gesture to exact visible inspection/chooser with focus/composition checks.
+
+Two states,four refs,five declared layouts,two callbacks,oneID; chooser registration is conditional
+and selected bridge reuses the observed snapshot. No new subscription/observer/listener/frame/timer/
+controller/read/pixel/Blob/URL/worker. At most3descriptors≤240characters and scalar project identity;
+one existing snapshot pointer remains until retirement, no inventorycopy. Host invocation7,
+forward1,mount4; Context chooser4/projection12/destinationlookup1; satellite chooser4/lifetime3/
+projection8/currentness4/inspection7/registration2/focus3/open5. Hidden Context lifetime stays.
+Pending repeated read-failure/recovery, exact navigation/focus/drafts and Context/controller readers
+remain; source review is underway.
