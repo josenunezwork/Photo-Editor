@@ -1203,6 +1203,10 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 const publishedCommandsByDocument = new WeakMap<Document, Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
 const publishedDocumentLineage = new WeakMap<Document, object>();
+// File ancestry is separate from command ownership and History checkpoints.
+// Replay carries only the label established by native publication; an
+// unproven current replacement cannot donate ancestry to a command target.
+const publishedFileLineageByCommand = new WeakMap<Command, object>();
 
 // Focus changes preserve one logical History checkpoint. Resource-only replay
 // restores the checkpoint belonging to its exact native target. Content edits
@@ -1223,17 +1227,18 @@ function documentMatchesHistoryCheckpoint(document: Document | null, target: Doc
   return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
 }
 
-function linkPublishedDocuments(command: Command, published: Document): void {
+function linkPublishedDocuments(command: Command, published: Document, exactPredecessor?: Document): void {
   const documentWitness = completedDocumentCommandWitnesses.get(command);
-  const predecessor = documentWitness?.before ?? completedResourceCommandWitnesses.get(command)?.predecessor ?? null;
+  const predecessor = exactPredecessor ?? documentWitness?.before ?? completedResourceCommandWitnesses.get(command)?.predecessor ?? null;
   if (!predecessor) return;
-  linkPublishedDocumentPair(predecessor, published);
+  publishedFileLineageByCommand.set(command, linkPublishedDocumentPair(predecessor, published));
 }
 
-function linkPublishedDocumentPair(predecessor: Document, published: Document): void {
+function linkPublishedDocumentPair(predecessor: Document, published: Document): object {
   const token = publishedDocumentLineage.get(predecessor) ?? Object.freeze({});
   publishedDocumentLineage.set(predecessor, token);
   publishedDocumentLineage.set(published, token);
+  return token;
 }
 
 /**
@@ -1843,6 +1848,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (publicationErrors.length > 0) throw publicationErrors[0];
   };
 
+  const linkCommandFileLineage = (state: EditorState, document: Document): void => {
+    if (!state.document || state.document === document) return;
+    const attempt = activeCommandDocumentPublication;
+    const replay = activeHistoryReplay;
+    if (attempt?.command === activeHistoryTransaction && attempt.phase === 'executing'
+      && state.document === attempt.sourceDocument && state.history === attempt.sourceHistory) {
+      linkPublishedDocuments(attempt.command, document, state.document);
+    } else if (replay?.command === activeHistoryTransaction && replay.phase === 'replaying'
+      && state.history === replay.sourceHistory) {
+      const lineage = publishedFileLineageByCommand.get(replay.command);
+      if (lineage && publishedDocumentLineage.get(state.document) === lineage) {
+        linkPublishedDocumentPair(state.document, document);
+      }
+    }
+  };
+
   const setDocumentFromCommand = (
     document: Document,
     isolationToken?: DocumentIsolationToken,
@@ -1853,8 +1874,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        return setDocumentForLayerMutation(document,
+        const mutation = setDocumentForLayerMutation(document,
           activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds);
+        // Record the exact native edge after preparation, before subscribers
+        // can replace either endpoint. This grants no History ownership.
+        linkCommandFileLineage(state, document);
+        return mutation;
       });
     } finally {
       // Zustand applies state before notifying subscribers. Run this in finally
@@ -2224,7 +2249,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           // cleanup. A cleanup subscriber must not be able to make a copied or
           // substituted document inherit this command's witness.
           publishedCommandsByDocument.set(publishedDocument, contextualCommand);
-          linkPublishedDocuments(contextualCommand, publishedDocument);
         }
         publicationAttempt.phase = 'history-published';
         disposeRetiredHistoryAfterPublish(planRef.value);
@@ -2352,6 +2376,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         if (completedResourceWitness && completedResourceWitness.initialPublishedAfter === null) {
           completedResourceWitness.initialPublishedAfter = document;
         }
+        if (document) linkPublishedDocuments(contextual.command, document);
         return nextState;
         });
         if (predecessorMismatch) return null;
@@ -2386,7 +2411,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           && publishedDocumentRef.value
           && (!savedSelectionMetadata || (published.savedSelections[savedSelectionMetadata.documentId] ?? EMPTY_SAVED_SELECTIONS) === savedSelectionMetadata.after)) {
           publishedCommandsByDocument.set(publishedDocumentRef.value, contextual.command);
-          linkPublishedDocuments(contextual.command, publishedDocumentRef.value);
         }
         if (completedEffectDraft && effectPublicationRef.witness
           && published.effectDraft?.token !== completedEffectDraft.token
@@ -3911,6 +3935,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
         recordIsolationDocument(state, undefined, document);
         linkDocumentHistoryCheckpoint(state.document, document);
+        if (document !== state.document) linkPublishedDocumentPair(state.document, document);
 
         return {
           document,
@@ -3946,6 +3971,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const selectedLayerIds = normalizeSelectedLayerIds(document, requestedIds, document.activeLayerId);
         recordIsolationDocument(state, undefined, document);
         linkDocumentHistoryCheckpoint(state.document, document);
+        if (document !== state.document) linkPublishedDocumentPair(state.document, document);
 
         return {
           document,
@@ -6666,9 +6692,9 @@ export function commandPublishedForWitness(witness: DocumentCommitWitness | null
 }
 
 /**
- * Proves that two exact document objects are connected by only editor-published
- * history edges. This allows a bound opened-file capability to follow a series
- * of normal edits and Undo/Redo, without admitting a same-id clone.
+ * Proves that two exact document objects are connected by native command
+ * publications or active-layer wrappers. A bound opened-file capability can
+ * follow edits and Undo/Redo without admitting a same-id clone.
  */
 export function documentsSharePublishedLineage(first: Document, second: Document): boolean {
   if (useEditorStore.getState().document !== second) return false;
