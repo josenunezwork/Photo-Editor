@@ -171,3 +171,25 @@ are 46 files +1138/−319 against 9de9f76d and broader 42 +1112/−314 against
 returned checkouts; fresh primary main remains clean b2ddd3c1. Combined architecture
 and final independent records are still required. All native/type/formal/emitted/
 executable/new-material/end/landing/publication evidence remains deferred. Loop ACTIVE.
+
+## Combined source review (2026-10-02)
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+f503b19c651ff233ef7f8d42b03f305a6cc82523 against 6f772d47: three products
++158/−62 and exactly one Export manual paragraph +6/−4. Exact isolated Project
+comparison remains empty. No additional correction, deviation or mandatory reader
+migration. Exact Add ownership, shared busy, sticky retirement and mounted release
+compose with unchanged helper/Canvas capture and persistence guards; no global or
+cross-mount lock is inferred. Costs and source aggregates match recorded metadata,
+with formal/emitted/native unknown. The reviewer changes no files and runs only
+ordinary source/Git reads. Final independent records remains required; prior readers
+and all owner-deferred end qualification stay outstanding. Main fixed, loop ACTIVE.
+
+## Final records checkpoint (2026-10-02)
+
+Independent /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +80/−1 delta over 6d95e1dd. No correction or additional migration.
+Source/manual remains immutable f503b19c6; role/import/aggregate/cost/index/Unreleased
+and historical status align. Root records this receipt for local records commit.
+All prior readers and native/type/formal/emitted/executable/new-material/end/landing/
+publication qualification stay deferred. Primary main fixed; broader loop ACTIVE.

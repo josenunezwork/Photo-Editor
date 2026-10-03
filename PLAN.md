@@ -6955,7 +6955,11 @@ feedback. Best-effort notice delivery cannot block the picker.
 One presentation-only request identity ref/cleanup effect allows only the latest
 Recent invocation's notice and retires on unmount; exact finally cannot clear a
 newer claim. It does not revoke an already admitted open or existing late picker.
-Existing callback outer reads 2→4, cleanup 1; one copy function and no new module,
+The initial 2→4 callback count omits imported bindings and is not the manual
+outer-read convention used for current source. Include the existing Library store,
+permission helper and proposed abort/copy bindings: expected manual reads 4→8,
+cleanup 1. Dependency
+entries and formal costs require exact indexed pricing. One copy function and no new module,
 handle call, byte buffer, schema, data or authority. No mandatory reader migration
 found. Native picker visibility/speech and notification timing remain unqualified.
 READY future only, unindexed/ungranted/unimplemented; no product/test material edits.
@@ -6979,3 +6983,73 @@ five existing History manual references require alignment. Cost is one shared st
 and import edges, with native/formal/emitted unknown. READY for bounded indexing and
 independent review only, unindexed/ungranted/unimplemented. Current source remains
 f503b19c6; main fixed and all tests/new material/end qualification deferred. Loop ACTIVE.
+
+### 2026-10-02 — Future Hub and History Design Refinements ⚠️
+
+Reused adversarial/readers and matching UX independently find the Hub-only Recent
+direction READY for indexing. Unmount notice retirement requires a layout cleanup,
+not delayed passive cleanup. Wrap both copy formatting and toast delivery in the
+best-effort boundary before the unchanged picker. Matching UX favors Could not
+reopen “{name}” automatically. Choose the file again. The initial callback count
+omits imported Library/permission/abort/copy bindings; the intermediate 3→7 also
+omits ensureReadPermission. The reviewer corrects this before indexing or reliance:
+use expected manual outer reads 4→8, cleanup 1, and price dependency entries separately
+before a source grant. Exact simplified copy is independently READY. Existing
+notification allocation/timer/bounded history remain real per-notice costs; native
+picker delivery is unknown. One Hub paragraph required, no mandatory reader migration.
+
+Independent document History architecture returns READY with exact new leaf
+src/lib/history/historyBaselineCopy.ts, no imports, and three existing product
+imports. Four functions gain the shared constant read. Nine additional code units
+per baseline hint may trigger the unchanged UX222 runtime-only storage fallback;
+ordinary reconciliation must not be described as guaranteed durable refresh. Prior
+stored envelopes remain intact on refusal. State/schema/anchors/indices/Undo and
+capture paths stay exact; four existing readers and five manual references require
+deferred alignment. Both designs remain unindexed/ungranted/unimplemented, with
+source/native/type/formal/emitted/end evidence deferred. Current products/manual
+remain immutable f503b19c6. Broader loop ACTIVE.
+
+### 2026-10-02 — UX238–239 Combined Source Review ⚠️
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+f503b19c651ff233ef7f8d42b03f305a6cc82523 against 6f772d47: three products
++158/−62 plus exactly one existing manual paragraph +6/−4. Isolated Project
+1fd727a8/import comparison is empty. No required correction, additional deviation
+or mandatory reader migration. Exact Add ownership/reservation, sticky retirement
+and mounted housekeeping compose with unchanged capture/persistence; Export pending
+feedback preserves captured-controller progress and native file-boundary/count/
+recovery/final-file behavior. Copy/manual and local import history align.
+
+Source-only aggregates remain 46 +1138/−319 against 9de9f76d and broader
+42 +1112/−314 against 9250a7e1. Costs match manual inventories, formal/emitted/native
+unknown. Reviewer changes none and runs ordinary reads only. Final independent
+records now covers both specs/index/PLAN/Unreleased and required manual, historical
+grants/deviation, returned ownership and current end obligations. UX226's two
+AppShell adaptations, UX236's three success expectations, UX229's three failure
+expectations and UX213's mocked-blur repair remain unmade. Future independent lanes
+are designs only, without new source grant/material. Bounded process observation
+finds only its own shell/search; no owned test/build/server/install process. Primary
+main stays clean b2ddd3c1, all checkouts root-owned; native/type/formal/emitted/
+executable/new-material/end-gate/landing/publication qualification owner-deferred.
+Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX238–239 Final Records Checkpoint ⚠️
+
+Independent /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +80/−1 over 6d95e1dd. No required correction or additional migration.
+Immutable f503b19c6 remains three products +158/−62 plus exactly one existing manual
+paragraph +6/−4, with no source/manual edit after the freeze. Indexed/actual/combined
+receipts, mounted-retirement deviation, historical no-grant status, returned writer
+ownership, isolated/import comparison, both aggregates, index and Unreleased align.
+Root records the receipt for coherent local records commit. Native/formal/emitted
+costs remain unknown; all prior readers and end qualification remain deferred.
+
+The Fast requirement is retained in the ACTIVE heartbeat; live configuration remains
+priority service tier with fast_mode true. Broader independent lanes establish
+future Hub Recent and document History designs, with their actual source costs and
+limits refined before indexing. Gradient, terminal Run History and Jobs also remain
+future only. Four additional agents and reused specialist lanes introduce no future
+product/test material. Primary main clean b2ddd3c1 and intake clean 1fd727a8 are
+root-owned; no publication or main integration. All native/type/formal/emitted/
+executable/new-material/end-gate/landing/publication work remains owner-deferred.
+Broader app improvement loop ACTIVE.

@@ -134,3 +134,25 @@ are 46 files +1138/−319 against 9de9f76d and broader 42 +1112/−314 against
 returned checkouts and fresh primary main is clean b2ddd3c1. Combined architecture
 then final records remain required; all owner-deferred evidence and prior readers
 stay outstanding. Broader loop ACTIVE.
+
+## Combined source review (2026-10-02)
+
+Independent /root/combined_source_architecture returns SOURCE CLEAR for immutable
+f503b19c651ff233ef7f8d42b03f305a6cc82523 against 6f772d47: three products
++158/−62 and this manual paragraph +6/−4, with an empty isolated Project comparison.
+No new correction, deviation or mandatory reader migration. Captured-controller
+progress, first-Stop record update and pending copy compose with native file-boundary
+execution and exact count/recovery/final-file behavior. Required manual alignment is
+complete; costs and source aggregates match metadata, with native/formal/emitted
+unknown. The reviewer changes no files and uses ordinary reads only. Final independent
+records follows; prior readers and every owner-deferred end obligation stay open.
+Main fixed and broader loop ACTIVE.
+
+## Final records checkpoint (2026-10-02)
+
+Independent /root/checkpoint_records_review returns RECORDS CLEAR for the frozen
+three-record +80/−1 delta over 6d95e1dd. No correction or additional migration.
+Source/manual remains immutable f503b19c6, with required manual complete and no
+new reader adaptation. Root records the receipt for a local records commit. Costs,
+receipts, index, Unreleased, import and historical statuses align. Every prior reader
+and owner-deferred qualification remains outstanding; main fixed and loop ACTIVE.
