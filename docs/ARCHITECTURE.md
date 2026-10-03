@@ -1311,6 +1311,12 @@ chips. `src/lib/command/commandAliases.ts` maps matching natural phrases such as
 `add headline`, and `export for web` onto the same canonical commands. Suggestions and starter chips are views over
 the registry, not new commands, so command count, semantic ids, automation exposure, and Pro behavior do not drift.
 
+Palette navigation reconciles ordinary command IDs against each current scoped corpus before
+activation; a removed result does not inherit another command's position. Missing groups stay exact
+empty scopes. MenuBar holds one bounded scalar search snapshot through a type-only bridge, without
+importing ranking or navigation runtime. Explicit Resume re-evaluates current commands and preserves
+normal authority/availability checks; no executable callback or synthetic agent command is retained.
+
 ## Tooling And Interaction
 
 Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer

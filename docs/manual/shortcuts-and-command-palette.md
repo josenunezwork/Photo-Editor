@@ -117,6 +117,19 @@ While a query is typed the footer counts the full filtered corpus (*N results*, 
 when some cannot run), not merely the visible page. The *N of M commands* form appears only with an
 empty search box and likewise reports the full catalog.
 
+If the available commands or aliases update while you browse, the highlighted command keeps its
+identity. An unavailable command remains inspectable with its reason. If it disappears, Enter stays
+inactive until you deliberately navigate to another result; an update cannot silently substitute
+the command under your selection.
+
+### Resume a search
+
+The palette opens on its normal home. **Resume Previous Search** restores the last retained query,
+group and inspected command using the current command list. It focuses search and runs nothing.
+**Forget** clears that retained search. The snapshot lasts only in this app session; unusually long
+queries still work but are not retained. Agent draft offers are regenerated from current text and
+keep their normal review and consent steps.
+
 ### Narrowing by group
 
 As soon as a query returns results, an insight strip appears above the list:
@@ -126,6 +139,9 @@ As soon as a query returns results, an insight strip appears above the list:
 - A count: *N runnable results - M unavailable results*.
 - **Filter chips**: **All** and every matching group, each with its own count. Click one to restrict
   the list to that group. Typing anything new clears the filter.
+
+If that group later has no matches, it stays selected with an empty result. Use **Show All** to
+broaden the search explicitly, or type a new query.
 
 ### When nothing matches
 
