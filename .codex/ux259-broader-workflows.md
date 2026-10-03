@@ -58,4 +58,53 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 ## Current disposition
 
-Read-only discovery is active. No implementation package has yet been accepted.
+Read-only discovery is active. Accepted packages below can proceed in isolated checkouts.
+
+## Accepted package D — Delete selected recovery checkpoints
+
+Source evidence: RecoveryReviewDialog already offers checkbox selection but only Discard All;
+useRecoveryReview applies selection only to restoration. clearRecoverySession deletes both formats
+by tab, whereas clearRecoverySessionIfCurrent and IndexedDbTileStore.deleteDocumentIf can compare
+an exact modern per-write witness transactionally. UX253 explicitly deferred selective legacy deletion.
+
+Add explicit Delete Selected review of captured names/count and irreversible local-storage effect.
+Only exact offered modern witnesses are admitted; unsupported legacy/old records stay and are
+explained before confirmation. Never recapture a newer witness, delete by tab as fallback, or imply
+that all recovery records for a project disappeared. Preserve original witnesses for retry, untouched
+offers/order, changed versus unconfirmed outcomes and existing Restore/Discard All behavior.
+Recheck same-window open-tab protection at the actual conditional deletion decision after queueing.
+Preserve existing best-effort cross-window ownership limits, without claiming they are a lock.
+
+Ownership: useRecoveryReview.ts, RecoveryReviewDialog.tsx, recoverySessionCopy.ts, a focused
+selected-deletion adapter under ui/canvas, sessionRecovery.ts only for narrow conditional admission
+and result handling, CanvasView.tsx only for callback forwarding. tileStore.ts, useDocumentIO,
+recovery writers/schema and native restore/codec/Undo/resource paths remain read-only.
+Retain selected scalar witnesses/outcomes plus one review identity; avoid additional archives,
+pixels, previews or listeners. Existing inventory has no unconditional 24-row read bound. Preserve
+transaction resource costs and record eager Canvas-reachable growth and actual captures.
+Independent source review must address queue timing, changed checkpoints, live-owner handling,
+ambiguous settlement and dismissal. Later acceptance includes these plus mixed legacy/modern rows,
+unsupported subsets, untouched rows, keyboard/focus/speech/offline/resource and approved-size checks.
+
+## Accepted package F — Retain unsent proposal feedback
+
+Source evidence: AgentConversationThread owns feedbackText locally; AgentRunDecisionRegion unmounts
+it for Compare Options and disposable Preview. Strength substitution preserves actionId while
+replacing the proposal. Existing submitOperatorFeedback classification/resolution remains authoritative.
+
+Own one bounded draft above transient conversation mounting. Bind an opaque review identity and
+exact proposal version; unchanged inspection preserves text. Real substitution retains text as
+unreconciled until explicit reuse/edit/clear; reuse sends nothing. Bind all callbacks synchronously
+to current review/version, preserve policy-refused text, and retire on accepted settlement, Approve,
+Start Over, Stop/Clear, abandonment, run/document replacement and unmount. Keep the 500-character
+policy, recipient disclosure, IME/focus and native text editing. No provider, budget or consent changes.
+
+Ownership: AgentRunWorkspace.tsx only at review lifecycle/substitution/feedback bindings;
+workspace/types.ts UI-only identity fields; run/AgentRunDecisionRegion.tsx;
+AgentConversationThread.tsx; new proposal/useProposalFeedbackDraft.ts and copy satellite.
+No protocol, policy, transport, execution, preview coordinator, jobs or persistence edits. Retain
+only text and scalar/opaque metadata, never review resolvers/documents/History/images. No new
+global listeners, subscriptions, timers or storage. Preserve Agent Run on-demand and conversation
+lazy routing. Record captures and debt for standalone conversation and Workspace/decision readers.
+Later acceptance covers preview/compare success and refusal, unchanged/changed variants, stale and
+duplicate callbacks, policy refusal, retirement, IME/caret/text Undo/focus/speech and fixed budgets.
