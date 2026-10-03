@@ -41,6 +41,10 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
           <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.startFloor}</dt><dd>{saved.notBeforeAt === null
             ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.noStartFloor : automationJobSavedStateTime(saved.notBeforeAt)}</dd>
           <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.updated}</dt><dd>{automationJobSavedStateTime(saved.updatedAt)}</dd>
+          <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgement}</dt><dd>{saved.attentionReviewedAt === null
+            ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.noAcknowledgement : automationJobSavedStateTime(saved.attentionReviewedAt)}</dd>
+          <dt>{AUTOMATION_JOB_CONTROL_OUTCOME_COPY.attention}</dt><dd>{saved.needsAttention
+            ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.attentionUnresolved : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.attentionResolved}</dd>
         </dl>
       </> : null}
       {onCheckSavedState ? <button

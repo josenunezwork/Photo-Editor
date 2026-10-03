@@ -1,5 +1,5 @@
 import type { AutomationJobMutationResult } from '@/lib/automation/project/jobs/database';
-import type { AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
+import { automationJobNeedsAttention, type AutomationJobRecord, type AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 
 import {
   AUTOMATION_JOB_CONTROL_OUTCOME_COPY,
@@ -12,6 +12,7 @@ export type AutomationJobControlCommand =
   | { readonly kind: 'pause'; readonly requested: 'pause' }
   | { readonly kind: 'resume'; readonly requested: 'resume' }
   | { readonly kind: 'start-now'; readonly requested: null }
+  | { readonly kind: 'acknowledge'; readonly requested: null }
   | { readonly kind: 'pin'; readonly requested: boolean };
 
 export type AutomationJobControlKind = AutomationJobControlCommand['kind'] | 'check';
@@ -22,6 +23,8 @@ export interface AutomationJobSavedControlState {
   readonly pinned: boolean;
   readonly notBeforeAt: number | null;
   readonly updatedAt: number;
+  readonly attentionReviewedAt: number | null;
+  readonly needsAttention: boolean;
 }
 
 export interface AutomationJobControlAcknowledgement {
@@ -49,7 +52,8 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT = 32;
 
 export function automationJobSavedControlState(job: AutomationJobRecord): AutomationJobSavedControlState {
   return { status: job.status, control: job.control.kind, pinned: job.pinned,
-    notBeforeAt: job.notBeforeAt ?? null, updatedAt: job.updatedAt };
+    notBeforeAt: job.notBeforeAt ?? null, updatedAt: job.updatedAt,
+    attentionReviewedAt: job.attentionReviewedAt ?? null, needsAttention: automationJobNeedsAttention(job) };
 }
 
 export function automationJobPendingControl(command: AutomationJobControlCommand): AutomationJobControlAcknowledgement {
@@ -66,6 +70,9 @@ export function automationJobReturnedControl(
   };
   if (result.job.id !== jobId) return {
     command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed,
+  };
+  if (command.kind === 'acknowledge' && result.job.attentionReviewedAt === undefined) return {
+    command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgementUnconfirmed,
   };
   return { command, phase: 'acknowledged',
     text: automationJobControlReturnedText(command, automationJobSavedControlState(result.job)) };

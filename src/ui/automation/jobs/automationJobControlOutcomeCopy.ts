@@ -16,6 +16,7 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   corrupt: 'This read found an unreadable job record.',
   readUnavailable: 'This job’s saved state could not be read. The prior control result remains unchanged.',
   unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
+  acknowledgementUnconfirmed: 'The returned record does not contain an alert acknowledgement. The acknowledgement result remains unconfirmed. Check Saved State before deciding what to do next.',
   priorUnconfirmed: 'The earlier control result remains unconfirmed; this read does not confirm that request.',
   savedHeading: 'Captured Saved State',
   status: 'Saved status',
@@ -23,6 +24,11 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   pinned: 'Saved pin',
   startFloor: 'Start time floor',
   updated: 'Record updated',
+  acknowledgement: 'Saved alert acknowledgement',
+  attention: 'Unresolved attention condition',
+  noAcknowledgement: 'No acknowledgement saved',
+  attentionUnresolved: 'Present',
+  attentionResolved: 'None awaiting acknowledgement; acknowledgement does not clear uncertainty',
   noControl: 'None',
   pauseControl: 'Pause requested',
   cancelControl: 'Cancel requested',
@@ -35,6 +41,7 @@ export function automationJobControlPendingText(command: AutomationJobControlCom
   if (command.kind === 'pause') return 'Saving the Pause request.';
   if (command.kind === 'resume') return 'Saving the Resume request.';
   if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
+  if (command.kind === 'acknowledge') return 'Saving the alert acknowledgement.';
   return command.requested ? 'Saving the pinned state.' : 'Saving the unpinned state.';
 }
 
@@ -43,6 +50,9 @@ export function automationJobControlReturnedText(
   state: AutomationJobSavedControlState,
 ): string {
   if (command.kind === 'resume') return AUTOMATION_JOBS_RESUME_SAVED_COPY;
+  if (command.kind === 'acknowledge') return state.attentionReviewedAt !== null
+    ? `The returned record contains an alert acknowledgement saved at ${automationJobSavedStateTime(state.attentionReviewedAt)}. Acknowledgement does not change execution or uncertainty evidence.`
+    : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgementUnconfirmed;
   if (command.kind === 'pin') return state.pinned
     ? 'The returned record is pinned; local retention protects it.'
     : 'The returned record is unpinned; normal local retention applies.';
@@ -72,4 +82,13 @@ export function automationJobControlAnnouncement(jobName: string, text: string):
 
 export function automationJobResumeSavedAnnouncement(count: number): string {
   return count === 1 ? AUTOMATION_JOBS_RESUME_SAVED_COPY : `${countNoun(count, 'Resume request')} saved.`;
+}
+
+export function automationJobAlertAcknowledgementAnnouncement(count: number, singleAnnouncement: string): string {
+  return count === 1 ? singleAnnouncement
+    : `${countNoun(count, 'alert acknowledgement')} confirmed. Acknowledgement does not change execution or uncertainty evidence.`;
+}
+
+export function automationJobMixedControlSuccessAnnouncement(resumeSavedCount: number, alertAcknowledgedCount: number): string {
+  return `${countNoun(alertAcknowledgedCount, 'alert acknowledgement')} confirmed. ${countNoun(resumeSavedCount, 'Resume request')} saved. Acknowledgement does not change execution or uncertainty evidence.`;
 }

@@ -30,9 +30,9 @@ interface ControlRequest {
   readonly outcome: AutomationJobControlOutcomeRecord;
 }
 
-interface ResumePresentation {
-  /** Focus is replaceable; the exact control request owns its acknowledgement. */
-  readonly handoff: (job: Pick<AutomationJobRecord, 'id' | 'status'>) => void;
+interface ControlPresentation {
+  /** Focus is replaceable; true claims successful alert speech in the dialog channel. */
+  readonly handoff: (job: Pick<AutomationJobRecord, 'id' | 'status'>) => boolean | void;
   readonly settle: () => void;
 }
 
@@ -46,9 +46,9 @@ export function useAutomationJobControlOutcomes(
   open: boolean,
   getVisit: () => object | null,
   onGesture: () => void,
-  announce: (text: string, resumeSaved?: boolean) => void,
+  announce: (text: string, resumeSaved?: boolean, alertAcknowledged?: boolean) => void,
 ) {
-  const { requestJobControl, setJobNotBefore, setJobPinned } = useAutomationJobCoordinator();
+  const { requestJobControl, setJobNotBefore, setJobPinned, markJobReviewed } = useAutomationJobCoordinator();
   const mountedRef = useRef(false);
   const sessionRef = useRef<object | null>(null);
   const requestsRef = useRef(new Map<string, ControlRequest>());
@@ -110,9 +110,10 @@ export function useAutomationJobControlOutcomes(
     return request;
   }, [getVisit, onGesture, update]);
 
-  const settle = useCallback((request: ControlRequest, outcome: AutomationJobControlOutcomeRecord) => {
+  const settle = useCallback((request: ControlRequest, outcome: AutomationJobControlOutcomeRecord, presentationAnnounced = false) => {
     let announcement: string | null = null;
     let resumeSaved = false;
+    let alertAcknowledged = false;
     if (isCurrent(request)) {
       completedRef.current.delete(request.jobId);
       completedRef.current.set(request.jobId, outcome);
@@ -126,7 +127,8 @@ export function useAutomationJobControlOutcomes(
         setLatest(outcome);
       }
       resumeSaved = request.kind === 'resume' && outcome.acknowledgement?.phase === 'acknowledged';
-      if (intentRef.current === request.intent || resumeSaved) {
+      alertAcknowledged = request.kind === 'acknowledge' && outcome.acknowledgement?.phase === 'acknowledged';
+      if ((intentRef.current === request.intent || resumeSaved || alertAcknowledged) && !presentationAnnounced) {
         const text = request.kind === 'check' ? outcome.inspection?.text : outcome.acknowledgement?.text;
         if (text) announcement = resumeSaved ? text : automationJobControlAnnouncement(request.jobName, text);
       }
@@ -136,6 +138,7 @@ export function useAutomationJobControlOutcomes(
     if (announcement) {
       try {
         if (resumeSaved) announce(announcement, true);
+        else if (alertAcknowledged) announce(announcement, false, true);
         else announce(announcement);
       } catch {
         // Optional speech cannot retain pending ownership or change the saved result.
@@ -147,40 +150,42 @@ export function useAutomationJobControlOutcomes(
     jobId: string,
     jobName: string,
     input: AutomationJobControlCommand,
-    captureResumePresentation?: () => ResumePresentation,
+    capturePresentation?: () => ControlPresentation,
   ) => {
     const command: AutomationJobControlCommand = Object.freeze({ ...input });
     const request = begin(jobId, jobName, command);
     if (!request) return;
-    let presentation: ResumePresentation | null = null;
-    if (command.kind === 'resume' && captureResumePresentation) {
-      try { presentation = captureResumePresentation(); } catch {
+    let presentation: ControlPresentation | null = null;
+    if ((command.kind === 'resume' || command.kind === 'acknowledge') && capturePresentation) {
+      try { presentation = capturePresentation(); } catch {
         // Focus capture follows gesture retirement and never gates the native request.
       }
     }
     let acknowledgement: AutomationJobControlAcknowledgement;
-    let resumedJob: Pick<AutomationJobRecord, 'id' | 'status'> | null = null;
+    let settledJob: Pick<AutomationJobRecord, 'id' | 'status'> | null = null;
     try {
       const result = command.kind === 'pause' || command.kind === 'resume' ? await requestJobControl(jobId, command.kind)
         : command.kind === 'start-now' ? await setJobNotBefore(jobId, null)
-          : await setJobPinned(jobId, command.requested);
+          : command.kind === 'acknowledge' ? await markJobReviewed(jobId)
+            : await setJobPinned(jobId, command.requested);
       acknowledgement = automationJobReturnedControl(command, jobId, result);
-      if (command.kind === 'resume' && result.status === 'updated' && acknowledgement.phase === 'acknowledged') {
-        resumedJob = { id: result.job.id, status: result.job.status };
+      if ((command.kind === 'resume' || command.kind === 'acknowledge') && result.status === 'updated' && acknowledgement.phase === 'acknowledged') {
+        settledJob = { id: result.job.id, status: result.job.status };
       }
     } catch {
       acknowledgement = { command, phase: 'unconfirmed' as const, text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed };
     }
-    if (resumedJob && presentation && isCurrent(request)) {
-      try { presentation.handoff(resumedJob); } catch {
+    let presentationAnnounced = false;
+    if (settledJob && presentation && isCurrent(request)) {
+      try { presentationAnnounced = presentation.handoff(settledJob) === true && command.kind === 'acknowledge'; } catch {
         // The retained result still records the confirmed native return.
       }
     }
-    settle(request, { ...request.outcome, acknowledgement });
+    settle(request, { ...request.outcome, acknowledgement }, presentationAnnounced);
     try { presentation?.settle(); } catch {
       // Presentation cleanup has no authority over the settled control result.
     }
-  }, [begin, isCurrent, requestJobControl, setJobNotBefore, setJobPinned, settle]);
+  }, [begin, isCurrent, markJobReviewed, requestJobControl, setJobNotBefore, setJobPinned, settle]);
 
   const checkSavedState = useCallback(async (jobId: string, jobName: string) => {
     const request = begin(jobId, jobName, null);
