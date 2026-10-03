@@ -9,16 +9,8 @@ import {
   vectorSectionDisabledReason,
 } from '@/lib/shell/propertiesPanelState';
 import {
-  normalizeVectorHexColor,
-  primaryVectorShape,
   vectorContentSummary,
-  vectorGradientKindOptions,
   vectorLayerKindLabel,
-  vectorStrokeAlignOptions,
-  vectorStrokeCapOptions,
-  vectorStrokeDashFor,
-  vectorStrokeDashLength,
-  vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import {
@@ -28,28 +20,16 @@ import {
   vectorSelectionSummary,
 } from '@/lib/vector/vectorPathEdit';
 import type { Layer } from '@/model/Layer';
-import {
-  cloneVectorContent,
-  createVectorGradient,
-  VECTOR_STROKE_DEFAULT_ALIGN,
-  VECTOR_STROKE_DEFAULT_CAP,
-  VECTOR_STROKE_DEFAULT_JOIN,
-  type VectorContent,
-  type VectorGradient,
-  type VectorStrokeAlign,
-  type VectorStrokeCap,
-  type VectorStrokeJoin,
-} from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
-import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
-import { MULTI_SHAPE_VECTOR_SCOPE, VECTOR_ANCHOR_NAVIGATION_HELP, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
+import { VectorShapeStyleSection } from './VectorShapeStyleSection';
+import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
 
 /**
  * Live fill/stroke editing for a shape or path layer.
  *
- * Style controls edit shape 0, the only shape either creation path produces today.
- * Anchor controls address every shape, including extra shapes from interchange.
+ * Appearance visits are owned by VectorShapeStyleSection. Anchor controls
+ * retain their independent positional canvas selection and native actions.
  */
 export function VectorSection({ layer }: { layer: Layer }) {
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
@@ -64,11 +44,10 @@ export function VectorSection({ layer }: { layer: Layer }) {
   }
 
   const multiShape = content.shapes.length > 1;
-  const shape = primaryVectorShape(content);
   const editDisabledReason = vectorSectionDisabledReason(layer);
   const rasterizeDisabledReason = rasterizeVectorLayerDisabledReason(layer);
   const toSelectionDisabledReason = vectorPathToSelectionDisabledReason(layer);
-  const editDisabled = editDisabledReason !== null || shape === null;
+  const editDisabled = editDisabledReason !== null;
 
   // IMP33 anchor editing: the panel reflects the canvas Direct Selection (A).
   // The ref is positional, so it is only trusted while it still resolves.
@@ -87,29 +66,6 @@ export function VectorSection({ layer }: { layer: Layer }) {
   const deleteDisabledReason = selectionDisabledReason
     ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
   const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
-  const gradient = shape?.fill.gradient ?? null;
-  const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
-  const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
-
-  const applyToPrimaryShape = (
-    patch: (current: NonNullable<ReturnType<typeof primaryVectorShape>>) => void,
-    label: string,
-  ) => {
-    if (editDisabled) {
-      return;
-    }
-
-    const next: VectorContent = cloneVectorContent(content);
-    const target = next.shapes[0];
-
-    if (!target) {
-      return;
-    }
-
-    patch(target);
-    updateVectorContent(layer.id, next, label);
-  };
-
   const nudgeSelectedAnchor = (dx: number, dy: number) => {
     if (!selection || !selectedAnchor || editDisabled) {
       return;
@@ -174,243 +130,23 @@ export function VectorSection({ layer }: { layer: Layer }) {
         <span className="numeric text-[10px] text-muted">{vectorContentSummary(content)}</span>
       </div>
 
-      {multiShape ? (
-        <p className="text-[11px] leading-4 text-muted">
-          {MULTI_SHAPE_VECTOR_SCOPE}
-        </p>
-      ) : null}
+      <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
 
-      <div className="grid grid-cols-2 gap-2">
-        <VectorStyleToggle
-          checked={shape?.fill.enabled ?? false}
-          disabled={editDisabled}
-          disabledReason={editDisabledReason}
-          label="Fill"
-          onChange={(enabled) => applyToPrimaryShape((target) => { target.fill.enabled = enabled; }, enabled ? 'Enable vector fill' : 'Disable vector fill')}
-        />
-        <VectorStyleToggle
-          checked={shape?.stroke.enabled ?? false}
-          disabled={editDisabled}
-          disabledReason={editDisabledReason}
-          label="Stroke"
-          onChange={(enabled) => applyToPrimaryShape((target) => { target.stroke.enabled = enabled; }, enabled ? 'Enable vector stroke' : 'Disable vector stroke')}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <VectorColorField
-          color={shape?.fill.color ?? '#3b82f6'}
-          disabled={editDisabled}
-          label="Fill color"
-          // The store validates all-or-nothing and silently no-ops on a color it
-          // cannot parse, so every value is normalized to #rrggbb on the way in.
-          onChange={(color) => applyToPrimaryShape(
-            (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
-            'Edit vector fill color',
-          )}
-        />
-        <VectorColorField
-          color={shape?.stroke.color ?? '#ececf0'}
-          disabled={editDisabled}
-          label="Stroke color"
-          onChange={(color) => applyToPrimaryShape(
-            (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
-            'Edit vector stroke color',
-          )}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <VectorStyleToggle
-          checked={gradient !== null}
-          disabled={editDisabled}
-          disabledReason={editDisabledReason}
-          label="Gradient"
-          onChange={(enabled) => applyToPrimaryShape(
-            (target) => {
-              // Turning the gradient off leaves `color` exactly as it was: it
-              // is the declared solid fallback the whole time, not a value the
-              // gradient overwrote.
-              if (enabled) {
-                target.fill.gradient = createVectorGradient(target.fill.color);
-              } else {
-                delete target.fill.gradient;
-              }
-            },
-            enabled ? 'Enable vector gradient' : 'Disable vector gradient',
-          )}
-        />
-        <Select
-          disabled={editDisabled || gradient === null}
-          label="Gradient kind"
-          onChange={(value) => applyToPrimaryShape(
-            (target) => {
-              const current = target.fill.gradient;
-
-              if (!current || current.kind === value) {
-                return;
-              }
-
-              // Re-seed the geometry for the new kind and carry the authored
-              // stops across, so switching kinds never silently drops a ramp.
-              const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
-              target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
-            },
-            'Edit vector gradient kind',
-          )}
-          options={vectorGradientKindOptions()}
-          value={gradient?.kind ?? 'linear'}
-        />
-      </div>
-
-      {gradient ? (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            <VectorColorField
-              color={gradientStart}
-              disabled={editDisabled}
-              label="Gradient start"
-              onChange={(color) => applyToPrimaryShape(
-                (target) => {
-                  const stop = target.fill.gradient?.stops[0];
-
-                  if (stop) {
-                    stop.color = normalizeVectorHexColor(color, stop.color);
-                  }
-                },
-                'Edit vector gradient start',
-              )}
-            />
-            <VectorColorField
-              color={gradientEnd}
-              disabled={editDisabled}
-              label="Gradient end"
-              onChange={(color) => applyToPrimaryShape(
-                (target) => {
-                  const stops = target.fill.gradient?.stops;
-                  const stop = stops?.[stops.length - 1];
-
-                  if (stop) {
-                    stop.color = normalizeVectorHexColor(color, stop.color);
-                  }
-                },
-                'Edit vector gradient end',
-              )}
-            />
-          </div>
-
-          {gradient.kind === 'linear' ? (
-            <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-              <span className="text-[11px] text-muted">Angle</span>
-              <DraftNumberInput
-                disabled={editDisabled}
-                label="Gradient angle"
-                onCommit={(angle) => applyToPrimaryShape(
-                  (target) => {
-                    const current = target.fill.gradient;
-
-                    if (current?.kind === 'linear') {
-                      // Leave the field unbounded so its draft reaches this modulo intact.
-                      current.angleDeg = ((angle % 360) + 360) % 360;
-                    }
-                  },
-                  'Edit vector gradient angle',
-                )}
-                step={1}
-                value={gradient.angleDeg}
-              />
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-        <span className="text-[11px] text-muted">Width</span>
-        <DraftNumberInput
-          disabled={editDisabled}
-          label="Stroke width"
-          max={512}
-          min={0}
-          onCommit={(width) => applyToPrimaryShape(
-            (target) => { target.stroke.width = Math.max(0, width); },
-            'Edit vector stroke width',
-          )}
-          step={1}
-          value={shape?.stroke.width ?? 0}
-        />
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <Select
-          disabled={editDisabled}
-          label="Stroke align"
-          onChange={(value) => applyToPrimaryShape(
-            (target) => { target.stroke.align = value as VectorStrokeAlign; },
-            'Edit vector stroke align',
-          )}
-          options={vectorStrokeAlignOptions()}
-          value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
-        />
-        <Select
-          disabled={editDisabled}
-          label="Stroke cap"
-          onChange={(value) => applyToPrimaryShape(
-            (target) => { target.stroke.cap = value as VectorStrokeCap; },
-            'Edit vector stroke cap',
-          )}
-          options={vectorStrokeCapOptions()}
-          value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
-        />
-        <Select
-          disabled={editDisabled}
-          label="Stroke join"
-          onChange={(value) => applyToPrimaryShape(
-            (target) => { target.stroke.join = value as VectorStrokeJoin; },
-            'Edit vector stroke join',
-          )}
-          options={vectorStrokeJoinOptions()}
-          value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
-        />
-      </div>
-
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
-        <span className="text-[11px] text-muted">Dash</span>
-        <DraftNumberInput
-          disabled={editDisabled}
-          label="Stroke dash"
-          max={512}
-          min={0}
-          onCommit={(length) => applyToPrimaryShape(
-            (target) => {
-              const dash = vectorStrokeDashFor(Math.max(0, length));
-
-              if (dash) {
-                target.stroke.dash = dash;
-              } else {
-                delete target.stroke.dash;
-              }
-            },
-            'Edit vector stroke dash',
-          )}
-          step={1}
-          value={vectorStrokeDashLength(shape?.stroke ?? {})}
-        />
-      </div>
-
+      <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p>
       <div className="grid grid-cols-2 gap-1">
         <TextActionButton
           disabled={toSelectionDisabledReason !== null}
           icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
           label="Vector path to selection"
           onClick={() => vectorLayerToSelection(layer.id)}
-          tooltip={toSelectionDisabledReason ?? 'Convert the rendered vector alpha into a live selection'}
+          tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
         />
         <TextActionButton
           disabled={rasterizeDisabledReason !== null}
           icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
           label="Rasterize vector layer"
           onClick={() => rasterizeVectorLayer(layer.id)}
-          tooltip={rasterizeDisabledReason ?? 'Keep the pixels and stop editing this as vector geometry'}
+          tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
         />
       </div>
 
@@ -536,74 +272,5 @@ export function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
     </div>
-  );
-}
-
-function VectorStyleToggle({
-  checked,
-  disabled,
-  disabledReason,
-  label,
-  onChange,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  disabledReason: string | null;
-  label: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <Tooltip content={disabledReason ?? (checked ? 'Turn ' + label.toLowerCase() + ' off' : 'Turn ' + label.toLowerCase() + ' on')} side="bottom">
-      <button
-        aria-label={label + (checked ? ' enabled' : ' disabled') + (disabled && disabledReason ? '. ' + disabledReason : '')}
-        aria-pressed={checked}
-        className={clsx(
-          'focus-ring flex h-7 items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
-          checked ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
-          disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
-        )}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        type="button"
-      >
-        <span>{label}</span>
-        <span className="numeric text-[10px] text-muted">{checked ? 'On' : 'Off'}</span>
-      </button>
-    </Tooltip>
-  );
-}
-
-function VectorColorField({
-  color,
-  disabled,
-  label,
-  onChange,
-}: {
-  color: string;
-  disabled: boolean;
-  label: string;
-  onChange: (color: string) => void;
-}) {
-  return (
-    <Tooltip content={label + ' — ' + color.toUpperCase()} side="bottom">
-      <label
-        aria-label={label + ' ' + color.toUpperCase()}
-        className={clsx(
-          'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
-          disabled && 'cursor-not-allowed opacity-40',
-        )}
-      >
-        <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-sm border border-strong" style={{ backgroundColor: color }} />
-        <span className="numeric truncate">{color.toUpperCase()}</span>
-        <input
-          aria-label={label}
-          className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
-          disabled={disabled}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          type="color"
-          value={color}
-        />
-      </label>
-    </Tooltip>
   );
 }

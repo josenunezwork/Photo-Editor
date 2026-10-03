@@ -1,0 +1,413 @@
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+
+import { clsx } from 'clsx';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
+
+import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelState';
+import {
+  normalizeVectorHexColor, vectorGradientKindOptions, vectorStrokeAlignOptions,
+  vectorStrokeCapOptions, vectorStrokeDashFor, vectorStrokeDashLength, vectorStrokeJoinOptions,
+} from '@/lib/vector/vectorLayer';
+import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { findLayerById, type Layer } from '@/model/Layer';
+import {
+  createVectorGradient, VECTOR_STROKE_DEFAULT_ALIGN, VECTOR_STROKE_DEFAULT_CAP,
+  VECTOR_STROKE_DEFAULT_JOIN, type VectorGradient, type VectorStrokeAlign,
+  type VectorStrokeCap, type VectorStrokeJoin,
+} from '@/model/VectorContent';
+import { useEditorStore } from '@/state/editorStore';
+import { DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
+
+import { useVectorStyleTarget } from './useVectorStyleTarget';
+import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
+
+export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; selection: VectorAnchorRef | null }) {
+  const layerId = layer.id;
+  const target = useVectorStyleTarget(layer);
+  const headingRef = useRef<HTMLParagraphElement>(null);
+  const ordinalRef = useRef<HTMLInputElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const focusedRequestRef = useRef(0);
+  useLayoutEffect(() => {
+    if (focusedRequestRef.current === focusRequest) return;
+    focusedRequestRef.current = focusRequest;
+    ordinalRef.current?.focus();
+  }, [focusRequest, target.chooserVisit]);
+  const content = layer.vector;
+  if (!content) return null;
+  const selectedShape = selection && anchorAt(content, selection) ? selection.shapeIndex : null;
+  const editDisabledReason = vectorSectionDisabledReason(layer);
+  const { shape, apply } = target;
+  const editDisabled = editDisabledReason !== null || shape === null;
+  const gradient = shape?.fill.gradient ?? null;
+  const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
+  const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
+  const count = content.shapes.length;
+  const buttonClass = 'focus-ring flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-control bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+
+  return (
+    <div className="space-y-2">
+      <div aria-label={COPY.targetGroup} className="space-y-2" role="group">
+        <p aria-live="polite" className="focus-ring text-[11px] text-secondary" ref={headingRef} role="status" tabIndex={-1}>
+          {target.ordinal === null ? (count === 0 ? COPY.empty : COPY.choose) : vectorAppearancePosition(target.ordinal, count)}
+        </p>
+        {count > 1 ? (
+          <>
+            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1">
+              <button aria-label={COPY.previous} className={buttonClass}
+                aria-disabled={target.ordinal === 0 || count === 0}
+                onClick={() => { if (target.ordinal !== 0 && count > 0) target.choose(target.ordinal === null ? count - 1 : target.ordinal - 1); }}
+                onPointerDown={() => { if (target.ordinal !== 0 && count > 0) target.abandonDrafts(); }} type="button">
+                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+              <div onPointerDownCapture={() => target.abandonDrafts(false)}
+                onKeyDownCapture={event => {
+                  if (event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === 'Escape')) {
+                    event.stopPropagation();
+                  } else if (event.key === 'Enter') {
+                    setFocusRequest(previous => previous + 1);
+                  }
+                }}>
+                <DraftNumberInput key={'ordinal-' + target.chooserVisit} inputRef={ordinalRef} label={COPY.ordinal}
+                  disabled={target.ordinal === null} disabledTooltip={COPY.chooseTooltip}
+                  max={count} min={1} step={1} value={target.ordinal === null ? 1 : target.ordinal + 1}
+                  onCommit={value => target.choose(Math.round(value) - 1)} />
+              </div>
+              <button aria-label={COPY.next} className={buttonClass}
+                aria-disabled={target.ordinal === count - 1 || count === 0}
+                onClick={() => { if (target.ordinal !== count - 1 && count > 0) target.choose(target.ordinal === null ? 0 : target.ordinal + 1); }}
+                onPointerDown={() => { if (target.ordinal !== count - 1 && count > 0) target.abandonDrafts(); }} type="button">
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="text-[11px] leading-4 text-muted">{COPY.scope}</p>
+          </>
+        ) : null}
+        {count > 0 && target.ordinal === null ? (
+          <button className={buttonClass + ' w-full'} onClick={() => target.choose(0)}
+            onPointerDown={() => target.abandonDrafts()} type="button">{COPY.chooseFirst}</button>
+        ) : null}
+        {count > 1 ? (
+          <button aria-disabled={selectedShape === null} className={buttonClass + ' w-full whitespace-normal'}
+            onClick={() => {
+              const state = useEditorStore.getState();
+              const anchor = state.vectorSelection;
+              const vector = findLayerById(state.document?.layers, layerId)?.vector;
+              if (anchor && vector && anchorAt(vector, anchor)) target.choose(anchor.shapeIndex);
+            }}
+            onPointerDown={() => { if (selectedShape !== null) target.abandonDrafts(); }} type="button">{COPY.useAnchor}</button>
+        ) : null}
+      </div>
+      <p aria-live="polite" className="text-[11px] leading-4 text-secondary" role="status">{target.refusal}</p>
+      {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit}>
+          <div className="grid grid-cols-2 gap-2">
+            <VectorStyleToggle
+              checked={shape?.fill.enabled ?? false}
+              disabled={editDisabled}
+              disabledReason={editDisabledReason}
+              label={COPY.fill}
+              onChange={(enabled) => apply((target) => { target.fill.enabled = enabled; }, enabled ? COPY.enableFill : COPY.disableFill)}
+            />
+            <VectorStyleToggle
+              checked={shape?.stroke.enabled ?? false}
+              disabled={editDisabled}
+              disabledReason={editDisabledReason}
+              label={COPY.stroke}
+              onChange={(enabled) => apply((target) => { target.stroke.enabled = enabled; }, enabled ? COPY.enableStroke : COPY.disableStroke)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <VectorColorField
+              color={shape?.fill.color ?? '#3b82f6'}
+              disabled={editDisabled}
+              label={COPY.fillColor}
+              // The store validates all-or-nothing and silently no-ops on a color it
+              // cannot parse, so every value is normalized to #rrggbb on the way in.
+              onChange={(color) => apply(
+                (target) => { target.fill.color = normalizeVectorHexColor(color, target.fill.color); },
+                COPY.editFillColor,
+              )}
+            />
+            <VectorColorField
+              color={shape?.stroke.color ?? '#ececf0'}
+              disabled={editDisabled}
+              label={COPY.strokeColor}
+              onChange={(color) => apply(
+                (target) => { target.stroke.color = normalizeVectorHexColor(color, target.stroke.color); },
+                COPY.editStrokeColor,
+              )}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <VectorStyleToggle
+              checked={gradient !== null}
+              disabled={editDisabled}
+              disabledReason={editDisabledReason}
+              label={COPY.gradient}
+              onChange={(enabled) => apply(
+                (target) => {
+                  // Turning the gradient off leaves `color` exactly as it was: it
+                  // is the declared solid fallback the whole time, not a value the
+                  // gradient overwrote.
+                  if (enabled) {
+                    target.fill.gradient = createVectorGradient(target.fill.color);
+                  } else {
+                    delete target.fill.gradient;
+                  }
+                },
+                enabled ? COPY.enableGradient : COPY.disableGradient,
+              )}
+            />
+            <Select
+              disabled={editDisabled || gradient === null}
+              label={COPY.gradientKind}
+              onChange={(value) => apply(
+                (target) => {
+                  const current = target.fill.gradient;
+
+                  if (!current || current.kind === value) {
+                    return;
+                  }
+
+                  // Re-seed the geometry for the new kind and carry the authored
+                  // stops across, so switching kinds never silently drops a ramp.
+                  const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
+                  target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
+                },
+                COPY.editGradientKind,
+              )}
+              options={vectorGradientKindOptions()}
+              value={gradient?.kind ?? 'linear'}
+            />
+          </div>
+
+          {gradient ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <VectorColorField
+                  color={gradientStart}
+                  disabled={editDisabled}
+                  label={COPY.gradientStart}
+                  onChange={(color) => apply(
+                    (target) => {
+                      const stop = target.fill.gradient?.stops[0];
+
+                      if (stop) {
+                        stop.color = normalizeVectorHexColor(color, stop.color);
+                      }
+                    },
+                    COPY.editGradientStart,
+                  )}
+                />
+                <VectorColorField
+                  color={gradientEnd}
+                  disabled={editDisabled}
+                  label={COPY.gradientEnd}
+                  onChange={(color) => apply(
+                    (target) => {
+                      const stops = target.fill.gradient?.stops;
+                      const stop = stops?.[stops.length - 1];
+
+                      if (stop) {
+                        stop.color = normalizeVectorHexColor(color, stop.color);
+                      }
+                    },
+                    COPY.editGradientEnd,
+                  )}
+                />
+              </div>
+
+              {gradient.kind === 'linear' ? (
+                <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                  <span className="text-[11px] text-muted">{COPY.angle}</span>
+                  <DraftNumberInput
+                    disabled={editDisabled}
+                    label={COPY.gradientAngle}
+                    onCommit={(angle) => apply(
+                      (target) => {
+                        const current = target.fill.gradient;
+
+                        if (current?.kind === 'linear') {
+                          // Leave the field unbounded so its draft reaches this modulo intact.
+                          current.angleDeg = ((angle % 360) + 360) % 360;
+                        }
+                      },
+                      COPY.editGradientAngle,
+                    )}
+                    step={1}
+                    value={gradient.angleDeg}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+            <span className="text-[11px] text-muted">{COPY.width}</span>
+            <DraftNumberInput
+              disabled={editDisabled}
+              label={COPY.strokeWidth}
+              max={512}
+              min={0}
+              onCommit={(width) => apply(
+                (target) => { target.stroke.width = Math.max(0, width); },
+                COPY.editStrokeWidth,
+              )}
+              step={1}
+              value={shape?.stroke.width ?? 0}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <Select
+              disabled={editDisabled}
+              label={COPY.strokeAlign}
+              onChange={(value) => apply(
+                (target) => { target.stroke.align = value as VectorStrokeAlign; },
+                COPY.editStrokeAlign,
+              )}
+              options={vectorStrokeAlignOptions()}
+              value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
+            />
+            <Select
+              disabled={editDisabled}
+              label={COPY.strokeCap}
+              onChange={(value) => apply(
+                (target) => { target.stroke.cap = value as VectorStrokeCap; },
+                COPY.editStrokeCap,
+              )}
+              options={vectorStrokeCapOptions()}
+              value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
+            />
+            <Select
+              disabled={editDisabled}
+              label={COPY.strokeJoin}
+              onChange={(value) => apply(
+                (target) => { target.stroke.join = value as VectorStrokeJoin; },
+                COPY.editStrokeJoin,
+              )}
+              options={vectorStrokeJoinOptions()}
+              value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
+            />
+          </div>
+
+          <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+            <span className="text-[11px] text-muted">{COPY.dash}</span>
+            <DraftNumberInput
+              disabled={editDisabled}
+              label={COPY.strokeDash}
+              max={512}
+              min={0}
+              onCommit={(length) => apply(
+                (target) => {
+                  const dash = vectorStrokeDashFor(Math.max(0, length));
+
+                  if (dash) {
+                    target.stroke.dash = dash;
+                  } else {
+                    delete target.stroke.dash;
+                  }
+                },
+                COPY.editStrokeDash,
+              )}
+              step={1}
+              value={vectorStrokeDashLength(shape?.stroke ?? {})}
+            />
+          </div>
+
+          <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p>
+      </StyleDraftRegion> : null}
+    </div>
+  );
+}
+
+function StyleDraftRegion({ children, focusTarget }: {
+  children: ReactNode;
+  focusTarget: RefObject<HTMLParagraphElement>;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    return () => {
+      const heading = focusTarget.current;
+      if (root?.contains(root.ownerDocument.activeElement) && heading?.isConnected
+        && heading.getClientRects().length > 0) heading.focus();
+    };
+  }, [focusTarget]);
+  return (
+    <div className="space-y-2" ref={rootRef} onKeyDownCapture={event => {
+      if (event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === 'Escape')) event.stopPropagation();
+    }}>{children}</div>
+  );
+}
+
+function VectorStyleToggle({
+  checked,
+  disabled,
+  disabledReason,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  disabledReason: string | null;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Tooltip content={disabledReason ?? vectorStyleToggleTooltip(label, checked)} side="bottom">
+      <button
+        aria-label={vectorStyleToggleLabel(label, checked, disabled ? disabledReason : null)}
+        aria-pressed={checked}
+        className={clsx(
+          'focus-ring flex h-7 items-center justify-between rounded border px-2 text-[11px] transition-colors duration-150 ease-pro',
+          checked ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+          disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
+        )}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        type="button"
+      >
+        <span>{label}</span>
+        <span className="numeric text-[10px] text-muted">{checked ? COPY.on : COPY.off}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+function VectorColorField({
+  color,
+  disabled,
+  label,
+  onChange,
+}: {
+  color: string;
+  disabled: boolean;
+  label: string;
+  onChange: (color: string) => void;
+}) {
+  return (
+    <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
+      <label
+        aria-label={vectorStyleColorLabel(label, color)}
+        className={clsx(
+          'flex h-7 items-center gap-2 rounded border border-border bg-panel px-2 text-[11px] text-secondary',
+          disabled && 'cursor-not-allowed opacity-40',
+        )}
+      >
+        <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-sm border border-strong" style={{ backgroundColor: color }} />
+        <span className="numeric truncate">{color.toUpperCase()}</span>
+        <input
+          aria-label={label}
+          className="h-full w-0 min-w-0 flex-1 cursor-pointer opacity-0"
+          disabled={disabled}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          type="color"
+          value={color}
+        />
+      </label>
+    </Tooltip>
+  );
+}
