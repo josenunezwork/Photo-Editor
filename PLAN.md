@@ -7238,3 +7238,26 @@ Both checkouts remain root-owned. No main integration, publication, executable c
 browser work, installs or new test material. Curves, Ask Context, Gradient, terminal
 Run History and Jobs remain future designs. Fast configuration and ACTIVE heartbeat
 are retained; this bounded source checkpoint closes while the broader loop continues.
+
+### 2026-10-02 — UX242–243 Curves and Ask Context Indexed 🔵
+
+Clean engine 598c46f7 retains prior immutable products 2e2c51bff; clean intake is
+03cb4c80 and clean primary main stays b2ddd3c1. Ordinary process observation finds
+only its own shell/search. Live config retains priority tier and fast_mode true.
+Root indexes two prepared designs before final indexed GOs or source grant.
+
+UX242 owns two existing ToneWidgets/copy products: explain endpoint Delete through
+the shared TooltipButton while preserving curve math, mutations and layout geometry.
+It adds one disabled tab stop and inherited tooltip machinery; numeric blur can
+finish an existing draft. Six renders/three rerenders need deferred provider alignment
+in the existing reader. UX243 owns one isolated Context controller: clear a refused
+replacement's stale session reference display only under exact current signal/epoch/
+non-aborted/disposal fences. Existing stale-success/shared-busy limitations remain
+explicitly outside the repair; resource ownership/caps/provider boundaries stay exact.
+
+Root owns records/Git, one writer per checkout with explicit return and serial import.
+No initial manual migration in either design. Prior History and UX226/236/229/213
+reader work remains unmade; no new test material. Indexed and actual independent
+roles, combined architecture and final records precede source checkpoint closure.
+All executable/native/type/formal/emitted/end qualification is deferred. Broader
+multi-agent app loop ACTIVE; no main integration or publication.
