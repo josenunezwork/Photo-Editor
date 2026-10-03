@@ -578,6 +578,22 @@ transaction every mutator shares (:1794–1797 et al.), and canary-review-approv
 to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
+
+> **Addendum (2026-10-03, UX252 layered export review).** Three existing external menu entries
+> open a separate lazy review host, outside the idle-prefetched dialog group. Two states and two
+> callbacks retain request/mount identity; opener manually reads three outer bindings and closer
+> one. The native useDocumentIO preparation boundary stays beside document/session/tab/compositor
+> admission and cleanup: eighteen outer runtime bindings, with sixteen in its nested source guard,
+> are explicitly priced rather than described as a small interface. Delivery/review reads seven;
+> three format wrappers read one each. The review helper owns two states/two refs/one lifecycle
+> effect/one stable retirement callback and one AbortController per attempt. Its preparation closure
+> reads approximately eleven outer bindings including nested work. One private immutable Blob is
+> retained while review waits, capped at 512 MiB; source session/readback scope ends before that wait.
+> Full warnings retain O(warnings) metadata. No new timer, polling, global listener, upload, provider
+> or persistence boundary. Three catalog requiresInput flags and opensDialog fields change together;
+> IDs, confirmation and parity stay. Existing menu-tree, typed native-mock, source/lazy and PSD browser
+> readers await the authorized end, as do formal capture and fixed emitted-budget measurements.
+> See `.codex/ux252-workflow-continuity.md` for source review and qualification status.
 Command core (menu-tree memo :2052–3411, derivation chain + registry :3414–3585, keymap wiring
 :1982–1995) is load-bearing per §1.4. Named margins, cheap when next touched: (a) five tail
 dialog components (:4279–4726) that missed the existing `src/ui/dialogs/` lazy-barrel lane

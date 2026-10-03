@@ -1037,6 +1037,14 @@ appearance-first: it writes the exact merged canvas and alpha as one full-canvas
 DPI, required merged image, and thumbnail while explicitly sacrificing editable layers, groups, hidden content,
 text, adjustments, masks, transforms, selections, guides, and source metadata.
 
+Layered export menu routes lazy-load their own review surface. Native preparation binds one exact
+document/session/tab/compositor while the existing edit and transition fences cover readback and
+encoding. Those fences and source scope release before review waits. Only a private immutable Blob
+and frozen metadata survive into explicit download review, with a 512 MiB reviewed-artifact cap.
+The callback carries metadata, never bytes or general download authority; its AbortSignal retires
+delivery on UI departure. A requested download remains requested even if later Recents or notification
+work fails. Native callers without a review callback retain direct delivery and codec limits.
+
 PSD is also interchange, and its module is loaded only when PSD import/export is requested. The supported common
 subset covers PSD (not PSB) raster layers, nested groups, clipping, bitmap masks, common blend/opacity/visibility
 metadata, guides/resolution, and a limited editable text style alongside the raster preview. Adjustment/vector/smart

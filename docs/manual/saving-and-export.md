@@ -411,11 +411,19 @@ These live under **File ▸ Layered Interchange**. They are interchange paths wi
 compatibility warnings — not a promise of full round-trip fidelity, and explicitly not "full Adobe
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 
-Each export finishes with a toast that either confirms **Exported <file name>** or appends the most
-consequential warning in its own words, for example: `Exported photo.ora · Layer “Title” was
-rasterized. · +3 more`. The toast leads with the first *fidelity* loss — something approximated or
-dropped — and falls back to the first *compatibility* note when nothing was lost. Long sentences are
-shortened with an ellipsis; **Recent notifications** keeps every warning in full.
+Each menu action opens **Layered Export**. Enter a file name and choose **Prepare Export**. Once
+preparation finishes, review the captured document and revision, resolved file name, dimensions,
+file size, format fidelity and complete warning list before choosing **Download Export**.
+
+The prepared file stays fixed if you edit the document afterward. **Prepare Again** discards it and
+captures the current document; **Discard Export** closes without requesting a download. Closing
+during preparation cancels delivery and lets preparation release its document controls. The review
+holds at most one prepared file, limited to **512 MiB** in each format.
+
+A completed download action means **Download requested**. Check browser downloads to confirm the
+file arrived. An unconfirmed request also asks you to check downloads before preparing another
+export, so retrying does not silently produce duplicate files. Format warnings remain available in
+full in the review and, after a request, in **Recent notifications**.
 
 ### Export OpenRaster (.ora)
 
@@ -446,8 +454,8 @@ An appearance-first archive. The merged composite becomes the single layer *"<na
 appearance)"* and is reused byte-for-byte as `mergedimage.png`. It carries one deliberate warning —
 *"This appearance-first OpenRaster export intentionally replaces the editable document
 structure with one full-canvas raster layer."* — plus, only when the document's dpi is not a whole
-number, the same rounding warning the layered path emits. The toast says so plainly: *"Exported <file
-name> · appearance preserved in one raster layer; source editability was intentionally flattened"*.
+number, the same rounding warning the layered path emits. The review explains that the appearance
+is preserved in one raster layer and editable source structure is intentionally flattened.
 The default file name is `<document name>-flattened.ora`.
 
 Choose this when a receiving app renders your layered `.ora` differently than you intend and the

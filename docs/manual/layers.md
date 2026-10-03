@@ -149,8 +149,8 @@ context menu is Title Case, **Duplicate 3 Selected Layers**, while a row's own c
 sentence case for the screen reader that reads them, *Hide 3 selected layers*.
 
 The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
-delete, duplicate, group, and drag-reorder are **set-aware**; rename, merge down, ungroup, move
-up/down/top/bottom, clipping, masks, styles, transform, and label act on **one layer**. The full
+delete, duplicate, group, colour labels and drag/dialog reorder are **set-aware**; rename, merge
+down, ungroup, move up/down/top/bottom, clipping, masks, styles and transform act on **one layer**. The full
 table:
 
 | Layer command | Multi-selection behaviour |
@@ -161,11 +161,13 @@ table:
 | Lock/Unlock Selected Layers | Set-aware; assigns the initiating row's requested lock state to the normalized property set |
 | Group Selected Layers (panel, **Cmd/Ctrl+G**, or the plural command) | Set-aware; moves the normalized roots under one new group at the active root's parent and selects that group — noncontiguous or mixed-parent roots therefore move together deliberately |
 | Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
+| Move Selected Layers dialog | Set-aware; choose Above, Below or Inside Group without changing selection while browsing |
+| Colour label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
 | Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
 | Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
 | Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, Ungroup drops the removed group — both preserve unrelated selected layers and include the replacement active layer |
 | Move Up/Down/Top/Bottom | Single-target; moves only the active layer |
-| Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, colour label, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
+| Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
 | Show Only This Layer | Single-target visibility isolation; Show All Layers stays document-wide |
 
 How a batch is normalized before it acts:
@@ -244,7 +246,15 @@ list of siblings:
   **Layer ▸ Move to Boundary ▸ Move Layer to Top / Move Layer to Bottom**. The two boundary moves
   are on that menu only; the footer carries the one-step moves.
 
-To move a layer out of a group, drag it.
+For a keyboard route, choose **Move Layer** or **Move Selected Layers** above the footer. Search
+full destination paths, choose a layer and **Above** or **Below**, or choose a group and **Inside
+Group**, then press **Move**. The numbered paths distinguish repeated names, including destinations
+inside collapsed groups. Selected groups move with their children. Browsing leaves selection and
+History unchanged; an applied move is reversible with Undo.
+
+To move out of a group, choose a destination outside it. If the document, selection or filters change
+while the dialog is open, review the current stack and open a fresh destination choice. An uncertain
+result asks you to inspect the stack and History before another move.
 
 While a layer filter is on, the arrange buttons are unavailable: reordering would move a layer
 somewhere the filtered list cannot show it. Clear the filters to reorder.
