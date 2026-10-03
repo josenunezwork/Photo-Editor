@@ -110,10 +110,37 @@ Report retained records, listeners/subscriptions, closure costs and exact produc
 Reserve no native store/effect or `useDocumentIO.ts` edits. Concrete non-overlapping ownership
 and implementation admission follow the specialist's completed source design.
 
-## C. Project Library open/recovery ownership — discovery only
+## C. Project Library open/recovery ownership
 
-Reserve Project Detail workflow; UX246 restore semantics remain intact. Concrete ownership and
-admission follow the complete design.
+`ProjectDetail.tsx:758/807` ordinary/version Open awaits native work then unconditionally closes
+Hub. Back/Escape or Hub search can depart A for B while awaiting; late A then closes B's destination.
+The shared busy flag does not name A's pending document, and refusal only has transient toast context.
+
+Sole products: `src/ui/projects/ProjectDetail.tsx`, new `useProjectDocumentOpenWorkflow.ts`, new
+`ProjectDocumentOpenStatus.tsx`, and existing `projectDetailCopy.ts` in that directory.
+
+Reserve exact attempt before first await: project/ref/title and head or exact version/tile identity.
+A ref blocks same-tick duplicate Open before React publishes existing working. Keep native calls,
+permission/hydration, successful linkage, touch ordering and shared working lifetime in current handlers.
+Automatic Hub exit is a separate revocable presentation claim. Observe relevant Library/editor nav
+fields while pending; retire permanently on project/Projects/Hub departure or newer document-search,
+Cull or automation destination. Ordinary notes/rating/rename/counter updates do not revoke. Final exit
+requires exact attempt/lifetime, live mount, open Hub/Projects and original selected project. A→B→A
+and close/reopen never revive a revoked claim. Unmount retires subscriptions; admitted native work
+continues and may open a tab while leaving newer Hub navigation intact.
+
+Name pending document/project outside filtered grid. Retain current-view refusal/not-opened feedback,
+with explicit Retry/Dismiss. `OpenFileResult.opened:false` means only not opened, without guessing
+cancel/failure or extra toast. Preserve snapshot failureReported handling. Filter changes retain
+failure context; project/view departure prevents late terminal status under another project. Retry
+rereads canonical project/ref and exact version/tile before starting an ordinary new Open. Removed or
+changed targets produce unavailable guidance without native call. No automatic focus/filter change,
+retry, Stop/cancellation promise, progress percentage or exact Go-to-tab action without a tab ID.
+
+At most two pending store subscriptions; metadata only, no retained files/handles/pixels. No native
+I/O/store/schema/Cloud/Restore changes. Preserve source markers and successful bookkeeping readers;
+direct-detail Open fixtures need matching Hub/selected project setup at authorized end. UX246 restore
+mock debt stays separate. Root updates existing Documents and Version Open manual paragraphs.
 
 ## D. Filtered History navigation and state correspondence
 
@@ -160,10 +187,33 @@ only identifiers and existing store ref, never receipt/document/grant. No timer/
 satellite at most 12 closure ports or report price to root. Existing one-append/history/lazy readers
 stay; deferred acceptance covers append-failure/list-success and every stale/delayed owner boundary.
 
-## F. Crop completion — discovery only
+## F. Crop preview completion and recovery
 
-The discovered Enter-on-Cancel route to global commit requires a complete bounded contract.
-No native pixel/transform policy change is implied. Concrete ownership follows final design.
+`CropActionStrip.tsx:163` Cancel is an ordinary button outside editable shortcut boundaries;
+`useCanvasInteraction.ts:5243` window Enter commits and prevents its native activation. Focused-field
+validation at strip `:93` misses unfinished siblings; Apply `:156` directly submits retained geometry.
+Explicit completion removes its focused field/button without a Canvas handoff.
+
+Sole products: `src/ui/canvas/overlay/CropActionStrip.tsx`, presentation-only CropGeometryInput in
+`src/ui/canvas/geometry/rectTransform.tsx`, `src/ui/canvas/hooks/useCanvasInteraction.ts`, narrow wiring
+in `src/ui/canvas/CanvasView.tsx`, and a small crop copy leaf. B must wait for F's CanvasView ownership
+return and import before modifying that seam. No other owner may edit these products concurrently.
+
+Preserve native Enter/Space activation of Apply/Cancel exactly once. Retain numeric composition,
+modifier and already-handled rules. All crop-preview completion routes use one four-field completeness
+rule; preserve unfinished text and last valid geometry, with calm finish-fields feedback. Preserve
+rounding/clamping/ratio math. Raw commitCrop and `commitCropRef.current = commitCrop` remain intact:
+Crop to Selection uses that independent native transaction and must not be blocked by strip fields.
+Use a preview-only wrapper for strip/preview Enter. No new global listener, timer, dependency/resource
+or optional loader. Name Crop preview and full X/Y/W/H fields. Synchronous Canvas focus return only
+for a successful explicit exit initiated inside the connected strip, not rerenders or deferred work.
+
+Record manual seam cost for ADR0068 protected Canvas/interaction files; add pure/small satellite
+where appropriate without moving native transaction bodies. Deferred existing readers include
+CanvasView.viewChrome.contract's exact onApply wiring and CropActionStrip abbreviated field labels.
+Preserve manualDocumentGeometryHistory retirement order, coarse target floors and scroll marker.
+Root updates transform-and-crop prose, including obsolete action-strip heading. Transform's pointer
+release posture and native pixel algorithms remain unchanged.
 
 ## G. Color palette intake and recovery
 
