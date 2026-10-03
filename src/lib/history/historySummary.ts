@@ -48,6 +48,10 @@ export interface HistorySummaryOptions {
   scope?: HistorySummaryScope;
 }
 
+export function historyStateLabel(entryIndex: number): string {
+  return 'State ' + (entryIndex + 2).toString();
+}
+
 export function historySummaryCopyMeta(hasDocument: boolean, filtered = false): HistorySummaryCopyMeta {
   if (!hasDocument) {
     return {
@@ -73,10 +77,10 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
   const activeIndex = currentHistoryIndex(history);
   const currentLabel = entries.find((entry) => entry.index === activeIndex)?.label ?? HISTORY_BASELINE_LABEL;
   const memoryPercentLabel = historyMemoryUsagePercent(stats.retainedMemoryBytes, stats.maxMemoryBytes).toString() + '%';
-  const timelineLines = timelineEntries.length > 0 ? timelineEntries.map((entry, timelineIndex) => {
+  const timelineLines = timelineEntries.length > 0 ? timelineEntries.map((entry) => {
     const phase = historyEntryPhase(entry.index, activeIndex);
     const icon = historyIconForCommand(entry.command);
-    return (timelineIndex + 1).toString() + '. [' + historySummaryPhaseLabel(phase) + '] ' + entry.label + ' (' + icon + ')';
+    return historyStateLabel(entry.index) + '. [' + historySummaryPhaseLabel(phase) + '] ' + entry.label + ' (' + icon + ')';
   }) : ['No timeline rows match the active filters.'];
 
   return {
@@ -93,7 +97,7 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
       'Retained memory: ' + formatBytes(stats.retainedMemoryBytes) + ' / ' + formatBytes(stats.maxMemoryBytes) + ' limit (' + memoryPercentLabel + ')',
       'Max depth: ' + stats.maxDepth.toString() + ' states',
       ...(scopeLabel ? ['Timeline scope: ' + scopeLabel] : []),
-      'Current state: ' + currentLabel,
+      'Current state: ' + historyStateLabel(activeIndex) + ' · ' + currentLabel,
       'Next undo: ' + (nextUndoLabel(history) ?? 'None'),
       'Next redo: ' + (nextRedoLabel(history) ?? 'None'),
       '',

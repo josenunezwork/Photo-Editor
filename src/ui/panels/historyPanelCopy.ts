@@ -13,6 +13,21 @@
  * `HistoryPanel.test.tsx` already imports them from.
  */
 
+import { historyStateLabel } from '@/lib/history/historySummary';
+
+export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
+
+export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
+  'The current state is hidden by the active filters.';
+
+export function historyCurrentStateReadout(entryIndex: number, label: string): string {
+  return 'Current state: ' + historyStateLabel(entryIndex) + ' · ' + label;
+}
+
+export function historyTimelineRowTooltip(entryIndex: number, label: string, actionLabel: string): string {
+  return historyStateLabel(entryIndex) + ' · ' + label + ' · ' + actionLabel;
+}
+
 /** The explainer under the Snapshots heading. Present tense: it describes what a snapshot is. */
 export const HISTORY_SNAPSHOT_EXPLAINER =
   'A snapshot marks a retained undo state; it does not store a separate copy of the pixels.';

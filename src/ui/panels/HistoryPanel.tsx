@@ -94,14 +94,18 @@ import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import {
+  HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
+  HISTORY_SEARCH_RESULT_HINT,
   HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
   HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
   HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
+  historyCurrentStateReadout,
   historySnapshotLimitLabel,
   historyStaleSnapshotNotice,
+  historyTimelineRowTooltip,
 } from './historyPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -300,6 +304,8 @@ export function HistoryPanel() {
       ?? filteredEntries[0]?.index
       ?? null;
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
+  const currentEntry = entries.find((entry) => entry.index === currentIndex);
+  const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
   const stats = useMemo(() => historyTimelineStats(history), [history]);
   const kindFilterCounts = useMemo(
     () => new Map(HISTORY_KIND_FILTERS.map((filter) => [filter.icon, historyKindFilterCount(entries, filter.icon)])),
@@ -682,7 +688,40 @@ export function HistoryPanel() {
   };
 
   return (
-    <div className="space-y-2 p-3">
+    <div
+      className="space-y-2 p-3"
+      onKeyDown={(event) => {
+        if (
+          event.defaultPrevented || event.key !== 'ArrowDown' ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+        ) return;
+
+        const input = historySearchInputRef.current;
+        const timeline = historyTimelineRef.current;
+        if (
+          !input?.isConnected || input.disabled || event.target !== input ||
+          input.ownerDocument.activeElement !== input || input.value !== historySearch ||
+          !event.currentTarget.contains(input) || !timeline?.isConnected ||
+          timeline.ownerDocument !== input.ownerDocument ||
+          !event.currentTarget.contains(timeline) || event.currentTarget.closest('[hidden], [inert]') ||
+          documentId === null || focusableHistoryIndex === null
+        ) return;
+
+        const liveState = useEditorStore.getState();
+        if (liveState.document?.id !== documentId || liveState.history !== history) return;
+
+        const seats = timeline.querySelectorAll<HTMLButtonElement>('[data-history-index][tabindex="0"]');
+        const row = seats[0];
+        if (
+          seats.length !== 1 || !row?.isConnected || row.disabled ||
+          row.closest('[hidden], [inert]') || row.dataset.historyIndex !== focusableHistoryIndex.toString()
+        ) return;
+
+        row.focus();
+        if (input.ownerDocument.activeElement === row) event.preventDefault();
+      }}
+    >
       <div className="grid grid-cols-4 gap-2">
         <HistoryActionButton
           disabled={!hasDocument || history.undoStack.length === 0}
@@ -749,6 +788,9 @@ export function HistoryPanel() {
         placeholder="Search history or kind"
         value={historySearch}
       />
+      {!historySearchDisabled && filteredEntries.length > 0 ? (
+        <p className="text-[10px] text-muted">{HISTORY_SEARCH_RESULT_HINT}</p>
+      ) : null}
       {hasDocument && (hasHistoryCommands || filtering) ? (
         <div className="flex flex-wrap items-center gap-1">
           {hasHistoryCommands ? <div aria-label="History kind filters" className="flex flex-wrap gap-1" role="group">
@@ -831,6 +873,16 @@ export function HistoryPanel() {
           onJump={jumpToBookmark}
           onRename={openRenameBookmarkDialog}
         />
+      ) : null}
+      {currentEntry ? (
+        <div className="rounded border border-border bg-panel px-2 py-1.5">
+          <p className="break-words text-[11px] text-primary">
+            {historyCurrentStateReadout(currentIndex, currentEntry.label)}
+          </p>
+          {currentStateHidden ? (
+            <p className="mt-1 text-[10px] leading-4 text-secondary">{HISTORY_CURRENT_STATE_HIDDEN_NOTICE}</p>
+          ) : null}
+        </div>
       ) : null}
       <div
         aria-label="History timeline"
@@ -1373,7 +1425,7 @@ function HistoryRowBase({
   };
 
   return (
-    <Tooltip content={actionLabel} side="left">
+    <Tooltip content={historyTimelineRowTooltip(index, label, actionLabel)} side="left">
       <button
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}
