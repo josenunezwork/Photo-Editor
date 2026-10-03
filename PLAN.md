@@ -7648,3 +7648,10 @@ index, Unreleased, manuals, source receipts and deferred reader debt align. Root
 this receipt only and commits the local checkpoint. All executable/native/formal/emitted
 qualification and reader changes remain owner-deferred; main b2ddd3c18 is unchanged.
 The broader Astra/Sol Fast improvement loop remains ACTIVE with consolidated reviews.
+
+
+## UX251 — Parallel editor workflow improvements (2026-10-03)
+
+🔵 **Source-only implementation in progress.** Product baseline `da6c308e2ac541bae011d5080bb9aea56862afb1`; main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`. See [UX251](.codex/ux251-parallel-workflows.md). Seven independent discovery lanes cover owned effect gestures/recovery, document navigation/recovery, Library Open ownership, filtered History correspondence, Run History retention, Crop completion, and Color palette intake. Ready packages receive isolated whole-checkout writers with explicit returns and serial integration; root owns records and documentation. Only Astra/Sol with configured priority/Fast routes.
+
+All tests, quick/type/lint/docs/whitespace checks, scanners, builds, browsers, smoke tests, installs, new test material and landing gates remain owner-deferred. Source review and local commits cannot establish qualification or publication. Existing UX244–250 acceptance and reader debt remain open. No main integration or push.
