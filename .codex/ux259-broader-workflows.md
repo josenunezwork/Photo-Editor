@@ -60,6 +60,42 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 Read-only discovery is active. Accepted packages below can proceed in isolated checkouts.
 
+## Accepted package A — Continuous selection refinement
+
+MenuBar openSelectionAdjustDialog stores only kind/radius and submitSelectionAdjust dispatches
+against live selection then closes. Grow then Feather requires separate modal visits. Native four
+algorithms already publish through History; commandPublishedForDocument provides identity evidence.
+Replace the four existing human launchers with one compact nonmodal canvas refinement surface:
+explicit operation/radius/Apply, actual selection metadata and factual result, continued adjustment,
+Save Selection and Done. Draft edits never compute a mask; every Apply is a separate native Undo step.
+Done retains edits. Preserve existing 0–1024 limits and all four command IDs/parity tiers.
+
+Capture exact weak document/selection/History/bridge/epoch/revision/presentation before optional load;
+consume each decision once. Continue only from an exact confirmed own native publication, accounting
+for legitimate History trimming; labels or void returns are not success proof. Foreign edits/replay/
+departure/isolation retire authority, retaining inert settings until explicit Review Current Selection.
+Save releases this visit and opens existing owned Save Selection against the exact current result.
+Zero-border/empty masks stay masks, disable saving and disclose that no pixels are affected. No mask
+copy or preview algorithm, automatic retry, rollback or new native publication path.
+
+Ownership: MenuBar.tsx selection-adjustment blocks only (H owns panel-navigation blocks in another
+isolated checkout); CanvasActionsContext.tsx one human-only launcher; CanvasView.tsx selection-host
+bindings only (D owns recovery forwarding separately); new canvas/hooks/useSelectionRefinementWorkflow.ts,
+focused mount, selection-refinement-lazy/SelectionRefinementPanel.tsx plus radius/copy helpers;
+SelectionAdjustDialog.tsx and dialogs/menuBarDialogs.ts only compact owned fallback if required.
+Root integrates shared entry-file hunks serially and resolves any conflicts; native selection/store/
+History/resources/saved-selection/crop/segmentation and automation interfaces stay read-only.
+
+Retain four numbers, one draft/outcome, copied display facts and weak native/DOM witnesses. One scoped
+store observer plus bounded opening focus/gesture observation; no polling, masks, commands or images
+in long-lived UI/import state. Existing full-resolution Float32 masks, scratch and Undo allocations
+remain native and potentially expensive. Panel uses explicit first-use selection-refinement family;
+root extends the routing support after its writer returns, without overlapping edits. Retain the
+existing compact adjustment as explicit cold-offline fallback under the same owner checks. Record
+all captures and eager Canvas seam costs. Later acceptance includes chaining, zero/empty, duplicate
+Apply, refusals/notifications, trimming/replay/away-back, Save handoff, offline/late focus, numeric IME/
+Escape/text Undo, keyboard/speech/narrow layout, native resources and existing unchanged budgets.
+
 ## Accepted package D — Delete selected recovery checkpoints
 
 Source evidence: RecoveryReviewDialog already offers checkbox selection but only Discard All;
