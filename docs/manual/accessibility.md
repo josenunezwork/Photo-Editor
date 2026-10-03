@@ -351,8 +351,8 @@ text*. Beside it are four keyboard-reachable buttons: copy the summary, copy it 
 the pair to the palette, and one that sets the foreground to whichever of black or white is more
 readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*).
 
-Color panel palette additions open a named **Review Saved Palette** dialog with Cancel as its
-initial focus. A polite status reports when captured colors are ready and when the proposal needs
+Color panel Paste, Contrast Pair, Recent, Harmony, Tints & Shades and captured sample additions
+open a named **Review Saved Palette** dialog with Cancel as its initial focus. A polite status reports when captured colors are ready and when the proposal needs
 recalculation. The proposed palette and displaced colors have visible HEX values. Last-pick and
 pinned readouts offer separately reachable **Copy HEX** and **Save to Palette…** controls.
 

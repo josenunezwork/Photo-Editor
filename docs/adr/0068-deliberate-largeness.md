@@ -612,8 +612,8 @@ zero props) to follow.
 > removes it on settlement, refusal or unmount. No new pixel/LUT/resource retention. Properties,
 > ToneWidgets, ParamControl, histogram and ScrubValue readers remain deferred along with native
 > typing/focus/speech and emitted cost. The native document-close callback in useDocumentIO is a
-> separate, roughly thirty-binding coordination seam spanning confirmation, Save, transition,
-> target/tab publication and disposal; its small nested helpers are not a substitute for that total
+> separate, roughly thirty-four-binding coordination seam spanning confirmation, Save, transition,
+> target/tab publication, publication-failure correspondence and disposal; its small nested helpers are not a substitute for that total
 > manual cost. Root records subscriber-failure correspondence work in the UX251 receipt.
 
 The "one giant switch" hypothesis is **false**: param rendering is registry-driven (`NodeEditor`
