@@ -84,6 +84,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
+import { LayerMoveDialog } from './LayerMoveDialog';
+import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
+import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -966,6 +969,10 @@ export function LayersPanel() {
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const mergeConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
+  const moveOwnerRef = useRef<LayerMoveOwner | null>(null);
+  const moveNoticeWitnessRef = useRef<LayerMoveNoticeWitness | null>(null);
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [moveNotice, setMoveNotice] = useState<string | null>(null);
   useEffect(() => {
     const unsubscribe = useEditorStore.subscribe((state) => {
       if (deleteConfirmationOwnerRef.current && !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, state)) {
@@ -976,12 +983,24 @@ export function LayersPanel() {
         mergeConfirmationOwnerRef.current = null;
         setMergeDownLayerId(null);
       }
+      if (moveNoticeWitnessRef.current && !layerMoveNoticeIsCurrent(moveNoticeWitnessRef.current, state)) {
+        moveNoticeWitnessRef.current = null;
+        setMoveNotice(null);
+      }
+      if (moveOwnerRef.current && !layerMoveOwnerIsCurrent(moveOwnerRef.current, state)) {
+        moveOwnerRef.current = null;
+        setMoveDialogOpen(false);
+        moveNoticeWitnessRef.current = captureLayerMoveNoticeWitness(state);
+        setMoveNotice(LAYER_MOVE_COPY.retired);
+      }
     });
 
     return () => {
       unsubscribe();
       deleteConfirmationOwnerRef.current = null;
       mergeConfirmationOwnerRef.current = null;
+      moveOwnerRef.current = null;
+      moveNoticeWitnessRef.current = null;
     };
   }, []);
   // The eye's whole state lives in its accessible name, and a name change on the
@@ -1476,15 +1495,22 @@ export function LayersPanel() {
     setActiveLayer(layerId);
   };
 
+  const closeLayerMove = () => {
+    moveOwnerRef.current = null;
+    setMoveDialogOpen(false);
+  };
   const changeLayerSearch = (query: string) => {
+    closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch(query);
   };
   const changeLayerColorFilter = (color: LayerColorFilter) => {
+    closeLayerMove();
     retireLayerRowActionFocus();
     setLayerColorFilter(color);
   };
   const clearLayerFilters = () => {
+    closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch('');
     setLayerColorFilter('all');
@@ -1636,6 +1662,25 @@ export function LayersPanel() {
   const closeMergeConfirmation = () => {
     mergeConfirmationOwnerRef.current = null;
     setMergeDownLayerId(null);
+  };
+  const requestLayerMove = () => {
+    if (layerFilterActive) return;
+    closeDeleteConfirmation();
+    closeMergeConfirmation();
+    setDeleteMaskLayerId(null);
+    setApplyMaskLayerId(null);
+    moveOwnerRef.current = captureLayerMoveOwner();
+    moveNoticeWitnessRef.current = null;
+    setMoveNotice(null);
+    setMoveDialogOpen(moveOwnerRef.current !== null);
+  };
+  const confirmLayerMove = (targetId: string, position: LayerDropPosition) => {
+    const owner = moveOwnerRef.current;
+    closeLayerMove();
+    const notice = !owner || layerFilterActive ? LAYER_MOVE_COPY.retired
+      : performLayerMove(owner, targetId, position, reorderLayer);
+    moveNoticeWitnessRef.current = captureLayerMoveNoticeWitness(useEditorStore.getState());
+    setMoveNotice(notice);
   };
   const requestDeleteLayer = (layer: Layer) => {
     activateLayerForAction(layer.id);
@@ -2385,6 +2430,21 @@ export function LayersPanel() {
         )}
       </div>
 
+      <div className="space-y-1">
+        <Tooltip content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}>
+          <button
+            aria-disabled={!activeLayer || layerFilterActive}
+            aria-label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
+            className="focus-ring min-h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
+            type="button"
+          >
+            {layerMoveTitle(selectionCount)}
+          </button>
+        </Tooltip>
+        <p className="break-words text-[12px] text-secondary" role="status">{moveNotice ?? ''}</p>
+      </div>
+
       {/*
         `sticky`, because in Pro this panel renders inside PanelDock's
         ScrollArea.Viewport: the stack group scrolls and the whole footer sat
@@ -2422,6 +2482,9 @@ export function LayersPanel() {
           <PanelButton disabled={!activeLayer || layerFilterActive} icon={ArrowUp} label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.ariaLabel} onClick={() => moveActiveLayer(1)} tooltip={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : moveLayerUpMeta.tooltip} />
         </div>
       </div>
+      {moveDialogOpen && moveOwnerRef.current ? (
+        <LayerMoveDialog onClose={closeLayerMove} onMove={confirmLayerMove} owner={moveOwnerRef.current} />
+      ) : null}
       {pendingDelete ? (
         <ConfirmDialog
           body={pendingDelete.body}
