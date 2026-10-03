@@ -37,6 +37,7 @@ import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
+import { useAskInitialRequest } from './useAskInitialRequest';
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
@@ -149,6 +150,16 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const initialRequest = useAskInitialRequest();
+  const retireInitialRequest = initialRequest.retire;
+  const editDraft = initialRequest.editDraft;
+  const changeDraft = (next: AskDraft) => {
+    // AskExperience's context-only rebind changes context; unchanged-word typing retains it.
+    if (next.text !== draftRef.current.text || next.context === draftRef.current.context) editDraft();
+    setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
+    draftRef.current = next;
+    setDraft(next);
+  };
   const pendingContext = useProjectContextHandoffStore(state => state.pending);
   const [contextHandoff, setContextHandoff] = useState<ProjectContextHandoffV1 | null>(null);
   const assignmentOccupied = !!view?.brief || draft.text.trim().length > 0;
@@ -163,15 +174,13 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     if (!active || draft.text.trim() || !pendingDraft) return;
     const text = consumeAskWorkspaceDraft(pendingDraft.sequence);
     if (text !== null) {
+      editDraft();
       setAskWorkspaceComposerOccupied(true);
-      setDraft({ text, context: null });
+      const next = { text, context: null };
+      draftRef.current = next;
+      setDraft(next);
     }
-  }, [active, draft.text, pendingDraft]);
-  const changeDraft = (next: AskDraft) => {
-    setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
-    draftRef.current = next;
-    setDraft(next);
-  };
+  }, [active, draft.text, editDraft, pendingDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
@@ -315,10 +324,14 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setMessages(current => [...current, { id: `ask-message-${current.length + 1}`, role: 'user', text,
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
-  const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>) => {
+  const recordSubmission = (input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>, generation: number) => {
     recordMessage(input.text);
-    // Clear only the words actually submitted; newer typing always survives.
-    setDraft(current => current.text === input.text ? { text: '', context: null } : current);
+    if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
+      const next = { text: '', context: null };
+      setAskWorkspaceComposerOccupied(false);
+      draftRef.current = next;
+      setDraft(next);
+    }
   };
   const useWrittenIntentionForEdit = (text: string): boolean => {
     const live = sessionRef.current;
@@ -351,23 +364,30 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
     if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
+    if (input.type === 'submit' && checkingRef.current) return { code: 'refused' as const, reason: 'busy' as const };
     if (input.type === 'submit' && !live.client.getView().source) {
+      const request = initialRequest.begin(live, input.text);
+      if (!request) return { code: 'refused' as const, reason: 'busy' as const };
       void admitSource().then(admitted => {
-        if (!admitted || sessionRef.current !== live) return;
-        const rebound = { ...input, context: live.client.getView().inputContext };
+        if (!initialRequest.settle(request, sessionRef.current, admitted)) return;
+        const rebound = { type: 'submit' as const, text: request.text, context: live.client.getView().inputContext };
         const result = live.client.dispatch(rebound);
         if (result.code === 'refused') setFailure(ASK_REFUSAL_COPY[result.reason]);
-        else { setFailure(null); recordSubmission(input); }
+        else if (result.code === 'accepted' || result.code === 'queued') {
+          setFailure(null); recordSubmission(rebound, request.draftGeneration);
+        }
       });
       return;
     }
+    const generation = initialRequest.captureDraftGeneration();
+    if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
     if (result.code === 'accepted' && input.type === 'continue' && notice?.session === live && sessionRef.current === live) {
       setFailure(current => current === notice ? null : current);
     }
     if ((result.code === 'accepted' || result.code === 'queued') && (input.type === 'submit' || input.type === 'steer')) {
       setFailure(null);
-      recordSubmission(input);
+      recordSubmission(input, generation);
     }
     if (result.code === 'accepted' && (input.type === 'set-scope' || input.type === 'accept-region')) {
       if (!scopeSettled || scopeSettled()) {
@@ -418,6 +438,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const endAndOpenLegacy = useCallback(() => {
     const publication = sessionRef.current?.client.getView().publication;
     if (publication === 'committing' || publication === 'uncertain') return false;
+    retireInitialRequest();
     startSequence.current += 1;
     sessionRef.current?.dispose();
     sessionRef.current = null;
@@ -427,7 +448,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     setDraft(current => current.context === null ? current : { text: current.text, context: null });
     onLegacy();
     return true;
-  }, [onLegacy]);
+  }, [onLegacy, retireInitialRequest]);
   useLayoutEffect(() => {
     if (!active) return;
     useAgentWorkspaceStore.getState().setAskLegacyNavigation(endAndOpenLegacy);
@@ -487,7 +508,22 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       }}>{COPY.retry}</button> : null}
       <button type="button" className={ASK_CONTROL_CLASS} onClick={endAndOpenLegacy}>{COPY.legacy}</button>
     </div> : <>
-      {failure || checking ? <p role="status" className="px-3 py-2 text-[12px] leading-5 text-secondary">{checking ? COPY.sourceChecking : failure}</p> : null}
+      {failure || checking || initialRequest.status === 'cancelled' ? <div className="grid shrink-0 gap-2 px-3 py-2">
+        <p role="status" className="text-[12px] leading-5 text-secondary">{checking
+          ? initialRequest.status === 'cancelled-checking' ? COPY.pendingRequestCancelledChecking : COPY.sourceChecking
+          : failure ?? COPY.pendingRequestCancelled}</p>
+        {checking && initialRequest.status === 'pending' ? <>
+          <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-describedby={`${askIds}-pending-request-meaning`}
+            onClick={event => {
+              const owner = event.currentTarget;
+              const ownsFocus = document.activeElement === owner || document.activeElement === composerRef.current;
+              if (!initialRequest.cancel()) return;
+              if (ownsFocus && (document.activeElement === owner || document.activeElement === composerRef.current)
+                && owner.isConnected && composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });
+            }}>{COPY.cancelPendingRequest}</button>
+          <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
+        </> : null}
+      </div> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         progressive={progressive}
