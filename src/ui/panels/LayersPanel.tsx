@@ -94,6 +94,8 @@ import { useLayerDragWorkflow } from './useLayerDragWorkflow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
 import { useMaskReuseWorkflow } from './useMaskReuseWorkflow';
 import { MASK_REUSE_LAUNCH_COPY } from './maskReuseCopy';
+import { useLayerClippingWorkflow } from './useLayerClippingWorkflow';
+import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -989,6 +991,8 @@ export function LayersPanel() {
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
+  const clippingWorkflow = useLayerClippingWorkflow(panelRef);
+  const ClippingWorkspace = clippingWorkflow.presentation?.workspace;
   useLayoutEffect(() => {
     const panel = panelRef.current;
     return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
@@ -2218,6 +2222,27 @@ export function LayersPanel() {
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
         />
+      ) : null}
+
+      <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          disabled={!activeLayer || Boolean(clippingWorkflow.presentation)} onClick={clippingWorkflow.open}
+          ref={clippingWorkflow.launcherRef} type="button">{LAYER_CLIPPING_WORKFLOW_COPY.launcher}</button>
+      </Tooltip>
+      {clippingWorkflow.presentation && !ClippingWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={clippingWorkflow.bindContent}>
+          <p role="status">{clippingWorkflow.presentation.loadFailed ? LAYER_CLIPPING_WORKFLOW_COPY.loadFailed
+            : clippingWorkflow.presentation.message || LAYER_CLIPPING_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-8 rounded border border-control px-2 text-primary hover:bg-hover"
+            onClick={clippingWorkflow.close} type="button">{LAYER_CLIPPING_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {ClippingWorkspace && clippingWorkflow.presentation?.review ? (
+        <ClippingWorkspace bindContent={clippingWorkflow.bindContent} documentName={clippingWorkflow.presentation.documentName}
+          documentNameShortened={clippingWorkflow.presentation.documentNameShortened}
+          message={clippingWorkflow.presentation.message} onApply={clippingWorkflow.apply} onChoose={clippingWorkflow.choose}
+          onClose={clippingWorkflow.close} onPresent={clippingWorkflow.onPresent} onRefresh={clippingWorkflow.refresh}
+          phase={clippingWorkflow.presentation.phase} review={clippingWorkflow.presentation.review} />
       ) : null}
 
       {activeLayer?.hasMask ? (
