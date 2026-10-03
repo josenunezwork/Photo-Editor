@@ -7979,3 +7979,11 @@ remain owner-deferred; published main stays `94eb32eaf`. Costs, source limitatio
 and the combined source receipt live in the package spec. No runtime or emitted-size qualification
 is claimed. Preserve UX255–UX263 for the next authorized combined closeout; this batch is complete
 locally and the normal/default Sol/Astra loop remains active.
+
+## UX264 — Everyday editing reach (2026-10-03)
+
+🔵 [UX264](.codex/ux264-everyday-reach.md) starts at clean local `ff421b4b`, preserving UX255–UX263.
+Eight independent normal/default Sol/Astra discovery lanes are evaluating distinct workflows across
+the editor, Library, export/recovery and agent surfaces. Product packages require concrete source
+evidence and explicit isolated ownership. All testing and new test material remain owner-deferred;
+qualified main stays `94eb32eaf`. Source review provides no runtime qualification.
