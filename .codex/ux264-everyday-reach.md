@@ -53,6 +53,146 @@ publication. These checks remain unrun in this improvement batch.
 
 ## Selected packages
 
+### A — Frame a region with the Zoom tool
+
+Zoom currently steps the scale on pointer-down; Shift-drag has no area-framing behavior. Add
+Shift+primary drag to frame the intersection of a temporary rectangle with the document while
+preserving the active selection. Reuse normalizedRect and navigatorFitRectViewport unchanged.
+Empty/off-document drags do nothing. Preserve ordinary/Alt-click, wheel/pinch and Space/middle pan.
+
+Own hooks/useZoomRegionGesture.ts, overlay/ZoomRegionOverlay.tsx and focused copy, toolHints.ts
+Zoom copy, useCanvasInteraction.ts only Zoom begin/move/release/cancel/Escape forwarding, and
+CanvasView.tsx only mount/overlay/pointer-loss forwarding. These two protected seams belong to the
+same isolated writer; root prices their returned captures before import. Preserve annotation,
+provenance, ruler, touch/pan and busy-tab precedence; keep this camera gesture outside document-edit
+state. Native geometry/viewport/tabs/selection/IO/automation are read-only.
+
+Consume before setViewport and confirm exact camera publication, without retry or restoring an old
+camera. Escape/lost capture/cancel/pinch/tool/document/foreign camera/unmount retire the gesture.
+Use a pointer-transparent outline and quiet completion feedback, not live coordinate speech.
+Existing keyboard camera controls remain; arbitrary rectangle entry has no keyboard equivalent
+in this bounded pointer addition and must remain an explicit deferred accessibility item.
+Budget one aggregate state, roughly two refs/lifecycle, one gesture-scoped observation plus justified
+departure listeners, scalar corners and weak owners. No pixel/mask/texture/URL/storage/polling.
+Small existing Canvas residency; no new optional family expected. Defer modifier/geometry/capture/
+touch/refusal/focus/selection/History and viewport/interaction/copy/routing reader acceptance.
+
+### B — Rename selected layers together
+
+The complete selection inventory exposes hidden/collapsed members, while naming edits remain
+single-layer commands. Add Rename Selected Layers… beside that inventory. Review all explicitly
+selected group/child members in top-to-bottom order with ancestry, original and proposed names.
+An optional Number from Base Name action fills inert drafts; individual editing remains. Apply
+one exact changed-name set in one native Undo step. Keep filters, collapse, selection and existing
+single-layer Rename intact; selecting a group does not implicitly rename its children.
+
+Own LayersPanel.tsx narrow launch/mount, useLayerNamingWorkflow.ts/copy, new layer-naming-lazy
+workspace/model/copy, and editorStore.ts only an additive typed batch-name action/type. This batch
+has no other native-store writer, so its isolated owner may implement the complete native seam;
+root still prices/integrates it serially. Validate the whole ID/name set, blank/missing/duplicate
+IDs and name-only projection before dispatch. Trim as existing naming does; retain its duplicate-
+name and locked-layer policy. Skip unchanged sets. Use updateLayerSet/runDocumentCommand and native
+publication witness, not a loop of setLayerName or a generic callback. No automation capability.
+
+The review binds exact document/epoch/History/selection/edit target and presentation, retains inert
+drafts on foreign change, and confirms the full name-only successor. No retry/compensating Undo or
+reselection. Preserve input/IME/Escape and current focus. Budget roughly two resident states,
+three/four refs, scoped observation and one optional draft state/ref; O(selected members) scalar
+names/IDs and weak witnesses, uncapped native name/stack policy. Native History/thumbnail work
+remains; no new pixels/GPU/URLs/persistence. Root registers layer-naming-lazy in all four consumers.
+Defer exact-member/order/locks/no-op/reentry/Undo/target/persistence/IME/offline/routing acceptance.
+
+### D — Continue a photo's linked editing session from Library
+
+Tile Open always enters hydration/new-tab admission even if an origin-linked session exists.
+Use the existing exact project/ref linkage to show Continue Editing with current/unsaved state;
+one match continues directly, multiple matches offer an explicit chooser in tab order. Keep Open
+Saved Source separate. Origin association is not equality with the current Library head; no name-
+based guessing, alias inference or new link creation. Active identity comes from live editor,
+inactive identity from each session. Continuing needs no new tab and works at existing capacity.
+
+Own ProjectDetail.tsx linked-session projection/mount/tile action only and new projectOpenSession
+model/workflow/actions/copy satellites. Native IO/tabs/link producers/Library/codecs/selected opening/
+culling/version/export/recovery remain read-only. Revalidate tab/document/link/project membership
+before native switchDocumentTab, and close Hub only after confirmed activation with live presentation
+ownership; Promise<void> alone is not proof. Refusals remain visible; no auto-open/retry/save/Cloud
+or compensating close. Departure/navigation claimant/Cull/automation/unmount retire late UI effects.
+
+Budget O(project refs + at most24 tabs) scalar projection, one pending/result and chooser record,
+roughly two states/three-four refs/lifecycle with attempt-scoped existing-store observations. No
+pixel/thumbnail/URL/worker/timer/storage; native switch capture/restore costs remain. Small existing
+ProjectDetail residency. Report if a missing linkage notification requires a shared seam rather
+than widening ownership silently. Defer active/multiple/dirty/capacity/removed-link/refusal/rollback/
+departure/focus and ProjectDetail/link/Hub/native-tab reader acceptance.
+
+### E — Export a chosen subset of prepared sizes
+
+Active queue row changes only preview; Export submits all targets. Removing other sizes destroys
+prepared rows and changes the final filename's suffix. Add per-row inclusion independent of preview,
+Include All and selected/queued count. Fresh visits, preset/width-set replacements and new rows
+default included. Zero inclusion explains refusal. Preserve full-queue validity and resolve all
+filenames before filtering in queue order, so a one-file subset keeps its reviewed full filename.
+
+Own ExportDialog.tsx derivation/admission/footer, ExportQueuePanel.tsx inclusion controls,
+exportWorkspaceModel.ts ephemeral row/action/run metadata, exportWorkspaceCopy.ts and
+ExportRunManifest.tsx selected/queued summary. Existing delivery adapter/native encoding/byte
+limits/type seams/Save/Library/preset persistence are read-only. Capture the exact subset with the
+existing fingerprint; only admitted files belong to receipts. Inclusion changes invalidate Export
+Remaining correspondence, preserve historical outcomes and require a fresh gesture/disclosure.
+Recovery/restart wording must identify the selected subset. Presets store the entire queue without
+ephemeral flags. Inclusion must not trigger preview encoding or retire encoded comparison.
+
+Budget at most eight booleans in existing row state, O(8) target projection, optional queued-count
+scalar; no new hooks/observers/listeners/timing/pixel/URL/handle resources. Existing lazy Export
+residency. Preserve checkboxes/Space/focus/IME and native Stop between admitted files, honest download
+request outcomes, unchanged success-close behavior. Defer suffix/order/zero/reset/TIFF/recovery/
+uncertain/Stop/source/input/bytes/resource and existing queue/dialog/delivery reader acceptance.
+
+### F — Name any retained History state without replay
+
+Current snapshot creation captures only the current Undo position, although bookmark anchors and
+reconciliation already support the retained timeline. Extend the existing Create History Snapshot
+dialog with a state chooser defaulting to Current, labeled by state number, bounded command title
+and Current/Undo/Redo phase. Choosing and naming a state never previews/replays it. Keep current
+creation API default and existing explicit Return, search, Show State, rename and removal behavior.
+
+Own HistoryPanel.tsx snapshot dialog/bindings only, useHistorySnapshotWorkflow.ts, historyPanelCopy.ts,
+and lib/history/historyBookmarks.ts additive exact-target creation. Native store/menu/Undo/Redo and
+recovery remain read-only. Bind selection to exact rendered document/epoch/History and weak command
+identity; indices alone do not authorize after trim/branch/replacement. Stale review retains name;
+explicit refresh retains the same surviving command, while missing target requires explicit choice,
+never silent Current fallback. Preserve baseline guard, tokens, normalization, persistence results
+and reconciliation. Session-only bookmark metadata is not a durable archive or image snapshot.
+
+Budget one target witness plus O(retained states) scalar options, existing160-character label bound;
+no strong retained command/document arrays, new listeners/timers/pixels/thumbnail capture/URL. The
+default History depth is not an absolute bound. Keep existing lazy panel/helper routing; report
+actual captures/growth. Defer past/current/redo/baseline/trim/coalesce/branch/stale/input/focus and
+existing HistoryPanel/bookmark/target/dependency reader acceptance.
+
+### H — Adapt saved written context into an Ask draft
+
+Saved written veto/choice inspection currently offers immediate Use for This Edit or persistent
+brief promotion. Add Use as Draft for these text-bearing records, preserving direct Use. Copy its
+exact words (at most240 characters) into an empty current composer, return to Conversation, allow
+ordinary editing and require separate Send. Do not include/install context, resolve a choice,
+dismiss a candidate, copy references/evidence or transfer historical authority.
+
+Own context/ProjectContextWorkspaceAdapter.tsx inspected-record launch/result, contextCopy.ts,
+optional SavedContextDraftAction.tsx, and narrow draft/navigation/composition/focus bridges in
+host/CreativePartnerWorkspaceHost.tsx, AskExperience.tsx and askPresentationTypes.ts. Controller,
+database/coordinator/runtime/provider/canvas resources are read-only. Reuse existing request-draft
+admission and source binding; validate exact current project/controller/inspected record at action,
+refuse changed text instead of substituting it. Preserve nonempty text, ingress/source-check work
+and composition. Navigation/focus require confirmed staging and live gesture ownership; inspection
+closure leaves staged words. Clear Unsent Words, candidate/kept state and Undo/Stop remain unchanged.
+
+Budget reuse composer state/controller subscription, roughly one refusal state and existing or
+small composition/focus refs/lifecycle; copy≤240 characters without record graphs/pixels/URLs/tokens.
+Existing Agent residency, no new optional root. Report actual bridge captures and any added owners.
+Defer exact text/occupied/IME/pending/stale/focus/candidate/zero staging side effects and existing
+Context/Host/Experience/Composer/Conversation/UX252/UX262/UX263 reader acceptance.
+
 ### C — Edit color adjustments by range
 
 NodeEditor renders each registry parameter independently; ArraySliderControl renders all indices
