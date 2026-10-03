@@ -118,6 +118,42 @@ describe('Dialog focus restore', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it.each([false, true])('preserves a newer focused control with ordinary closed state (ancestor: %s)', async (ancestor) => {
+    const view = render(<OpenerHost open={false} />);
+    screen.getByRole('button', { name: 'Open Canvas Size' }).focus();
+    view.rerender(<OpenerHost open />);
+    await settle();
+    view.rerender(<OpenerHost open={false} />);
+    const closed = document.createElement('div'), destination = document.createElement('button');
+    (ancestor ? closed : destination).setAttribute('data-state', 'closed');
+    closed.append(destination);
+    document.body.append(closed);
+    try {
+      destination.focus();
+      await settle();
+      expect(document.activeElement).toBe(destination);
+    } finally { closed.remove(); }
+  });
+
+  it('restores focus held inside a marked closing modal', async () => {
+    const view = render(<OpenerHost open={false} />);
+    const opener = screen.getByRole('button', { name: 'Open Canvas Size' });
+    opener.focus();
+    view.rerender(<OpenerHost open />);
+    await settle();
+    view.rerender(<OpenerHost open={false} />);
+    const closing = document.createElement('div'), destination = document.createElement('button');
+    closing.setAttribute('data-gimpshop-focus-layer', 'true');
+    closing.setAttribute('data-state', 'closed');
+    closing.append(destination);
+    document.body.append(closing);
+    try {
+      destination.focus();
+      await settle();
+      expect(document.activeElement).toBe(opener);
+    } finally { closing.remove(); }
+  });
+
   it('restores through ConfirmDialog, so every host of the primitive inherits it', async () => {
     const view = render(<OpenerHost open={false} useConfirm />);
     const opener = screen.getByRole('button', { name: 'Open Canvas Size' });

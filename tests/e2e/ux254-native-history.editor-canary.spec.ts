@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { layerMaskActionMeta } from '@/lib/layer/layerMeta';
 import { LAYER_UNGROUP_COPY as UNGROUP } from '@/ui/dialogs/layerUngroupCopy';
+import { SAVE_PROJECT_AS_DIALOG_COPY as SAVE_AS } from '@/ui/dialogs/SaveProjectAsDialog.copy';
 import { SAVED_SELECTION_DIALOG_COPY } from '@/ui/dialogs/savedSelectionDialogCopy';
 import { collectBrowserErrors, expectStableAcrossFrames, getStatus, openFreshEditor, settleRender } from './helpers';
 
@@ -21,11 +23,6 @@ async function preparePixels(page: Page): Promise<string> {
     store.setHubOpen(false);
     const state = useEditorStore.getState(), layer = state.document?.layers[0];
     if (!layer || !state.resourceBridge) throw new Error('Native raster fixture did not allocate.');
-    state.resourceBridge.applyImage(layer.id, 'layer', width, height, Uint8Array.from(
-      { length: width * height * 4 }, (_, index) => {
-        const pixel = Math.floor(index / 4), x = pixel % width, y = Math.floor(pixel / width);
-        return index % 4 === 3 ? 255 : index % 4 === 0 ? 80 + x * 2 : index % 4 === 1 ? 40 + y * 3 : 180;
-      }), 1);
     return layer.id;
   }, { width: WIDTH, height: HEIGHT });
   await expect.poll(() => page.evaluate(async () => {
@@ -43,6 +40,24 @@ async function preparePixels(page: Page): Promise<string> {
   await expectStableAcrossFrames(page, async () => ({
     box: await page.locator('#canvas-workspace').boundingBox(), viewport: (await getStatus(page)).viewport,
   }), { frames: 8, message: 'Native history fixture geometry changed before input.' });
+  await page.evaluate(async ({ layerId, width, height }) => {
+    const { useEditorStore, initializeBlankDocumentResources } = await import('/src/state/editorStore.ts');
+    const state = useEditorStore.getState(), layer = state.document?.layers.find((candidate) => candidate.id === layerId);
+    if (!state.document || !layer || !state.resourceBridge) throw new Error('Settled native raster fixture is absent.');
+    initializeBlankDocumentResources(state.document, state.resourceBridge);
+    state.resourceBridge.applyImage(layer.id, 'layer', width, height, Uint8Array.from(
+      { length: width * height * 4 }, (_, index) => {
+        const pixel = Math.floor(index / 4), x = pixel % width, y = Math.floor(pixel / width);
+        return index % 4 === 3 ? 255 : index % 4 === 0 ? 80 + x * 2 : index % 4 === 1 ? 40 + y * 3 : 180;
+      }), 1);
+  }, { layerId: id, width: WIDTH, height: HEIGHT });
+  const source = await sourcePixels(page, id), rendered = await composite(page);
+  for (const pixels of [source, rendered]) {
+    expect(pixels).toMatchObject({ width: WIDTH, height: HEIGHT });
+    expect(pixels.data).toHaveLength(WIDTH * HEIGHT * 4);
+    expect(pixels.data.filter((_, index) => index % 4 === 3).every((alpha) => alpha === 255)).toBe(true);
+    expect(new Set(pixels.data.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(32);
+  }
   return id;
 }
 
@@ -74,7 +89,8 @@ async function maskObserver(page: Page): Promise<MaskObserver> {
 }
 
 // The observer forwards every call to the real bridge; it never substitutes a resource or publication.
-test('masked Ungroup review restores exact native mask, compositor pixels and edit target through Undo/Redo', async ({ page }) => {
+for (const route of ['context', 'menu'] as const) {
+test(`masked Ungroup ${route} review restores exact native mask, compositor pixels and admitted edit target through Undo/Redo`, async ({ page }) => {
   const errors = collectBrowserErrors(page);
   const rasterId = await preparePixels(page);
   const groupId = await page.evaluate(async () => {
@@ -89,7 +105,7 @@ test('masked Ungroup review restores exact native mask, compositor pixels and ed
       const x = index % 64, y = Math.floor(index / 64);
       return x < 21 ? 0 : y < 17 ? 0.25 : 1;
     }));
-    live.setActiveEditTarget({ kind: 'mask', layerId: group.id });
+    live.setActiveEditTarget({ kind: 'layer', layerId: group.id });
     live.clearHistory();
     const observer: MaskObserver = { copies: [], disposed: [], restored: [], retired: [] };
     const copy = bridge.copyMask, dispose = bridge.disposeLayer, replace = bridge.replaceMask, retire = bridge.disposeBackup;
@@ -101,24 +117,43 @@ test('masked Ungroup review restores exact native mask, compositor pixels and ed
     return group.id;
   });
   await settleRender(page);
+  const row = page.locator(`[data-layer-id="${groupId}"]`);
+  const groupMeta = await page.evaluate(async (id) => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const group = useEditorStore.getState().document?.layers.find((layer) => layer.id === id);
+    if (!group) throw new Error('Native group fixture is absent.');
+    return { name: group.name, maskEnabled: group.maskEnabled };
+  }, groupId);
+  await row.getByRole('button', { name: layerMaskActionMeta(groupMeta, false).ariaLabel, exact: true }).click();
   const before = await composite(page), beforeMask = await maskState(page, groupId);
   expect(before).toMatchObject({ width: WIDTH, height: HEIGHT });
   expect(new Set(beforeMask.data).size).toBeGreaterThan(1);
   expect(beforeMask).toMatchObject({ target: { kind: 'mask', layerId: groupId }, selected: [groupId], active: groupId });
-  expect(before.data.filter((_, index) => index % 4 === 3)).toContain(0);
-  const row = page.locator(`[data-layer-id="${groupId}"]`);
-  await row.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
-  await page.getByRole('menuitem', { name: 'Ungroup', exact: true }).click();
+  const maskedAlpha = before.data.filter((_, index) => index % 4 === 3);
+  expect(maskedAlpha).toContain(0);
+  expect(maskedAlpha).toContain(255);
+  expect(new Set(maskedAlpha).size).toBeGreaterThanOrEqual(3);
+  if (route === 'context') {
+    await row.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
+    await page.getByRole('menuitem', { name: 'Ungroup', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Layer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Groups', exact: true }).hover();
+    await page.getByRole('menuitem', { name: 'Ungroup Layer', exact: true }).click();
+  }
   const dialog = page.getByRole('dialog', { name: UNGROUP.title });
   await expect(dialog).toBeVisible();
+  const admittedMask = await maskState(page, groupId);
+  expect(admittedMask).toEqual({ ...beforeMask, target: { kind: route === 'context' ? 'layer' : 'mask', layerId: groupId } });
   await expect(dialog.getByRole('button', { name: UNGROUP.cancel, exact: true })).toBeFocused();
   await expect(dialog).toContainText(UNGROUP.mask + ' — ' + UNGROUP.enabled);
   await dialog.getByRole('button', { name: UNGROUP.confirm, exact: true }).click();
   await expect(dialog.getByRole('status')).toHaveText(UNGROUP.applied);
-  await dialog.getByRole('button', { name: UNGROUP.done, exact: true }).press('Enter');
+  await dialog.getByRole('button', { name: route === 'context' ? UNGROUP.done : UNGROUP.menuDone, exact: true }).press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(page.locator(`[data-layer-id="${rasterId}"]`)).toBeFocused();
+  await expect(route === 'context' ? page.locator(`[data-layer-id="${rasterId}"]`)
+    : page.getByRole('button', { name: 'Layer', exact: true })).toBeFocused();
   await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
   const ungrouped = await composite(page);
   expect(ungrouped.data).not.toEqual(before.data);
@@ -135,7 +170,7 @@ test('masked Ungroup review restores exact native mask, compositor pixels and ed
   for (let replay = 0; replay < 2; replay += 1) {
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 0, redoCount: 1 });
-    expect(await maskState(page, groupId)).toEqual(beforeMask);
+    expect(await maskState(page, groupId)).toEqual(admittedMask);
     expect(await composite(page)).toEqual(before);
     await page.keyboard.press('Control+Shift+z');
     await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 1, redoCount: 0 });
@@ -148,12 +183,13 @@ test('masked Ungroup review restores exact native mask, compositor pixels and ed
   expect(replayed.disposed.filter((id) => id === groupId)).toHaveLength(3);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Clear History', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Clear History', exact: true }).getByRole('button', { name: 'Clear History', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Clear History', exact: true }).getByRole('button', { name: 'Clear History', exact: true }).click();
   await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 0, redoCount: 0 });
   expect((await maskObserver(page)).retired.filter((id) => id === backup)).toHaveLength(1);
   expect(await composite(page)).toEqual(ungrouped);
   errors.assertClean();
 });
+}
 
 async function storedSelections(page: Page) {
   return page.evaluate(async () => {
@@ -188,7 +224,7 @@ test('saved-selection metadata replays after native focus and paint Undo, then s
     })), 'replace', 'Fixture selection');
     state.clearHistory();
     state.setForegroundColor('#ffffff');
-    state.updateToolOptions({ brushSize: 6, brushHardness: 100, brushOpacity: 100, brushFlow: 100, brushSpacing: 10, brushSmoothing: 0 });
+    state.updateToolOptions({ brushSize: 64, brushHardness: 100, brushOpacity: 100, brushFlow: 100, brushSpacing: 10, brushSmoothing: 0 });
     return other;
   }, rasterId);
   await page.getByRole('button', { name: 'Select', exact: true }).click();
@@ -225,6 +261,7 @@ test('saved-selection metadata replays after native focus and paint Undo, then s
   await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 2, redoCount: 0 });
   const paintedPixels = await sourcePixels(page, otherId), paintedComposite = await composite(page);
   expect(paintedPixels).not.toEqual(originalPixels);
+  expect([...new Set(paintedPixels.data.filter((_, index) => index % 4 === 3))].sort((a, b) => a - b)).toEqual([0, 255]);
   expect(paintedComposite).not.toEqual(originalComposite);
   await page.locator(`[data-layer-id="${rasterId}"]`).click();
   await page.keyboard.press('Control+z');
@@ -241,11 +278,19 @@ test('saved-selection metadata replays after native focus and paint Undo, then s
   expect(await sourcePixels(page, otherId)).toEqual(paintedPixels);
   expect(await composite(page)).toEqual(paintedComposite);
 
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Save Project As…', exact: true }).click();
+  const archiveDialog = page.getByRole('dialog', { name: SAVE_AS.title });
+  await expect(archiveDialog).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page.keyboard.press('Control+s');
-  const download = await downloadPromise, archivePath = testInfo.outputPath('ux254-native-history.gimpshop');
+  await archiveDialog.getByRole('button', { name: SAVE_AS.saveAction, exact: true }).click();
+  const [download] = await Promise.all([downloadPromise,
+    expect(archiveDialog.getByRole('button', { name: SAVE_AS.doneAction, exact: true })).toBeVisible()]);
+  const archivePath = testInfo.outputPath('ux254-native-history.gimpshop');
   await download.saveAs(archivePath);
   expect(await download.failure()).toBeNull();
+  await archiveDialog.getByRole('button', { name: SAVE_AS.doneAction, exact: true }).click();
+  await expect(archiveDialog).toBeHidden();
   const epochBeforeReopen = await page.evaluate(async () => {
     const { useEditorStore } = await import('/src/state/editorStore.ts');
     return useEditorStore.getState().documentReplacementEpoch;
@@ -257,7 +302,14 @@ test('saved-selection metadata replays after native focus and paint Undo, then s
   })).toBeGreaterThan(epochBeforeReopen);
   await expect.poll(() => storedSelections(page)).toEqual(saved);
   await expect.poll(async () => (await getStatus(page)).history).toEqual({ undoCount: 0, redoCount: 0 });
-  expect(await sourcePixels(page, otherId)).toEqual(paintedPixels);
+  const reopenedOtherId = await page.evaluate(async () => {
+    const { useEditorStore } = await import('/src/state/editorStore.ts');
+    const layers = useEditorStore.getState().document?.layers.filter((layer) => layer.name === 'Other');
+    if (layers?.length !== 1 || layers[0].type !== 'raster') throw new Error('Reopened paint layer is not unique.');
+    return layers[0].id;
+  });
+  expect(reopenedOtherId).not.toBe(otherId);
+  expect(await sourcePixels(page, reopenedOtherId)).toEqual(paintedPixels);
   expect(await composite(page)).toEqual(paintedComposite);
   errors.assertClean();
 });

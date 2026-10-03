@@ -156,14 +156,15 @@ export function useDialogFocusRestore(open: boolean): void {
        * animation — measured at fourteen frames for Preferences — so a frame-count race
        * cannot tell the two apart and would simply never restore. Focus inside a closed
        * subtree, on a disconnected node, or on `<body>` / `<html>` all mean the same
-       * thing: nobody has claimed it.
+       * thing: nobody has claimed it. Ordinary controls also carry closed
+       * Tooltip or menu state, so only a marked focus layer relinquishes a claim.
        */
       const active = globalThis.document.activeElement;
       const claimed = active instanceof HTMLElement
         && active.isConnected
         && active !== globalThis.document.body
         && active !== globalThis.document.documentElement
-        && active.closest('[data-state="closed"]') === null;
+        && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
       if (claimed) return;
 
       if (target?.isConnected) {
