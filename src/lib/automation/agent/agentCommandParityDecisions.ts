@@ -775,6 +775,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.window.focus-channels-panel': { tier: 'reviewed-local', rationale: 'Workspace chrome; the harness has no panel verb.' },
   'editor.window.focus-scopes-panel': { tier: 'reviewed-local', rationale: 'Workspace chrome; the harness has no panel verb.' },
   'editor.window.project-hub': { tier: 'reviewed-local', rationale: 'Opens the project surface; a person chooses the working document.' },
+  'editor.window.open-documents': { tier: 'reviewed-local', rationale: 'Opens navigation input; a person explicitly chooses the working document without cross-document execution authority.' },
   'editor.window.reset-workspace': { tier: 'manual-only', rationale: 'Destructive; discards the saved workspace layout.' },
   'editor.window.toggle-automation-panel': { tier: 'reviewed-local', rationale: 'Workspace chrome; the harness has no panel verb.' },
   'editor.window.toggle-color-panel': { tier: 'reviewed-local', rationale: 'Workspace chrome; the harness has no panel verb.' },

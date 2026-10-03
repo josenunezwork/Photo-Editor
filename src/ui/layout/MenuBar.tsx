@@ -133,6 +133,9 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
+import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
+import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
@@ -163,6 +166,7 @@ const LayeredExportDialog = lazy(async () => ({ default: (await import('@/ui/dia
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
 // contextual action bar shares its MRU persistence contract.
 const CommandPalette = lazy(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }));
+const DocumentNavigatorHost = lazy(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }));
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -620,6 +624,8 @@ export function MenuBar() {
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
+    loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
   const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
     commandPaletteSearchRef.current = snapshot;
@@ -3421,6 +3427,13 @@ export function MenuBar() {
             shortcut: SHORTCUTS.projectHub,
             onSelect: () => openProjectHub(),
           },
+          {
+            commandId: 'editor.window.open-documents',
+            label: DOCUMENT_NAVIGATOR_COPY.menuLabel,
+            opensDialog: true,
+            sideEffect: 'view',
+            onSelect: openDocumentNavigator,
+          },
           creativeStudioItem(),
           { label: '-' },
           {
@@ -3533,6 +3546,7 @@ export function MenuBar() {
     openExportDialog, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
+    openDocumentNavigator,
     quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
@@ -3851,6 +3865,14 @@ export function MenuBar() {
 
   return (
     <>
+      {documentNavigatorVisit ? (
+        <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
+          <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">{DOCUMENT_NAVIGATOR_COPY.loading}</p>}>
+            <DocumentNavigatorHost visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
+          </Suspense>
+        </DocumentNavigatorLoadBoundary>
+      ) : null}
+      {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
       {commandPaletteOpen ? (
         <CommandPaletteLoadBoundary onFailure={handleCommandPaletteLoadFailure}>
           <Suspense fallback={<p aria-live="polite" className="sr-only" role="status">Opening command palette…</p>}>

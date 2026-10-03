@@ -23,7 +23,7 @@ export function stripMenuCommandTitle(label: string): string {
  */
 export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace'];
-export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub'];
+export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents'];
 
 export function isHubFileMenuCommandTitle(title: string): boolean {
   return HUB_FILE_MENU_COMMAND_TITLES.includes(title);
@@ -44,7 +44,7 @@ export interface HubPaletteCommandAvailability {
 /**
  * Keep the palette aligned with the Project Hub's visible surface. While the
  * Hub covers the editor, only its visible File/Help actions, the visible
- * workspace switch, and the idempotent Project Hub route remain live; every
+ * workspace switch, Project Hub route, and open-document finder remain live; every
  * editor mutation, tool, preset, or hidden panel action is retained for
  * discoverability but cannot target an obscured document.
  */

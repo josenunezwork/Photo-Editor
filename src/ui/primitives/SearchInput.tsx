@@ -1,10 +1,12 @@
-import type { ReactNode, Ref } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
 
 import { Search, X } from 'lucide-react';
 
 import { Tooltip } from './Tooltip';
 
-interface SearchInputProps {
+interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
+  'aria-activedescendant' | 'aria-autocomplete' | 'aria-controls' | 'aria-describedby' | 'aria-expanded'
+  | 'onCompositionEnd' | 'onCompositionStart' | 'onKeyDown' | 'role'> {
   className?: string;
   clearLabel?: string;
   countLabel?: string;
@@ -35,6 +37,11 @@ const searchInputFrameClassName =
   'focus-ring-within flex h-7 items-center gap-2 rounded border border-control bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 export function SearchInput({
+  'aria-activedescendant': activeDescendant,
+  'aria-autocomplete': autoComplete,
+  'aria-controls': controls,
+  'aria-describedby': describedBy,
+  'aria-expanded': expanded,
   className,
   clearLabel = 'Clear search',
   countLabel,
@@ -46,7 +53,11 @@ export function SearchInput({
   label,
   onChange,
   onClear,
+  onCompositionEnd,
+  onCompositionStart,
+  onKeyDown,
   placeholder,
+  role,
   tooltipSide = 'bottom',
   value,
 }: SearchInputProps) {
@@ -78,11 +89,20 @@ export function SearchInput({
     <label className={frameClassName}>
       <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
       <input
+        aria-activedescendant={activeDescendant}
+        aria-autocomplete={autoComplete}
+        aria-controls={controls}
+        aria-describedby={describedBy}
+        aria-expanded={expanded}
         aria-label={label}
         className="h-full min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary outline-none placeholder:text-muted"
         onChange={(event) => onChange(event.currentTarget.value)}
+        onCompositionEnd={onCompositionEnd}
+        onCompositionStart={onCompositionStart}
+        onKeyDown={onKeyDown}
         placeholder={placeholder}
         ref={inputRef}
+        role={role}
         type="search"
         value={value}
       />
