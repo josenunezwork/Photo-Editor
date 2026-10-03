@@ -1206,6 +1206,42 @@ export async function duplicateProjectWithTileIntegrity(
   }));
 }
 
+/** First-use collection planning keeps the ordinary Library facade small. */
+export async function createProjectSubsetWithTileIntegrity(
+  request: import('@/lib/library/organization-lazy/projectSubsetActions').ProjectSubsetRequest,
+): Promise<import('@/lib/library/organization-lazy/projectSubsetActions').ProjectSubsetResult> {
+  const captured = { ...request, members: request.members.map(member => ({ ...member })) };
+  const { createProjectSubset } = await import('@/lib/library/organization-lazy/projectSubsetActions');
+  return createProjectSubset(captured, {
+    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store) => work(
+      rows.projects,
+      id => projectIncarnation(rows, id),
+      (project, incarnation) => {
+        assertProjectStorable(project);
+        const ids = collectProjectTileIds(project);
+        assertCanAddTileReferences(ids, rows.maintenance);
+        store.add(project);
+        store.put({ id: projectIncarnationKey(project.id), incarnation });
+        cancelMaintenanceForReferences(store, ids);
+      },
+    ))),
+  });
+}
+
+/** Exact destination read after uncertain insertion; never creates or repairs a row. */
+export async function readProjectSubsetDestination(id: string, incarnation: string): Promise<LibraryProject | null> {
+  requireIdb('read the created project');
+  await libraryMutationQueue;
+  return libraryDb.transact(PROJECTS_STORE, 'readonly', async tx => {
+    const store = tx.objectStore(PROJECTS_STORE);
+    const [project, identity] = await Promise.all([
+      idbRequestResult<unknown>(store.get(id), 'Failed to read the created project.'),
+      idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
+    ]);
+    return isLibraryProject(project) && isRecord(identity) && identity.incarnation === incarnation ? project : null;
+  });
+}
+
 // ── 6. Project Loads, Deletion, and Maintenance ───────────────────────────────
 
 async function loadProjectFromStorage(id: string): Promise<LibraryProject | null> {
@@ -1386,9 +1422,10 @@ function projectIncarnation(rows: ProjectRows, id: string): string | null {
 }
 
 /** Dedicated identity, preserved through edits and replaced after Delete/recreation. */
-export async function readProjectIncarnationV1(id: string): Promise<string | null> {
+export async function readProjectIncarnationV1(id: string, expectedCreatedAt?: number): Promise<string | null> {
   return transactProjectRows((rows, store) => {
-    if (!rows.projects.some(project => project.id === id)) return null;
+    const project = rows.projects.find(candidate => candidate.id === id);
+    if (!project || (expectedCreatedAt !== undefined && project.createdAt !== expectedCreatedAt)) return null;
     const prior = projectIncarnation(rows, id);
     if (prior !== null) return prior;
     const incarnation = crypto.randomUUID();

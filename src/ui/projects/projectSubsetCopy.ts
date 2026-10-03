@@ -1,0 +1,28 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const PROJECT_SUBSET_COPY = {
+  launch: 'Create Project from Selected…',
+  title: 'Create Project from Selected',
+  description: 'Create a local-only collection from the captured selection. Stored snapshots, retained versions and linked files are shared; this is not an independent backup. Project notes, briefs, decisions and Cloud backup settings are not copied.',
+  scope: (total: number, hidden: number) => `${countNoun(total, 'selected document')} · ${countNoun(hidden, 'hidden document')} when opened`,
+  name: 'Project name',
+  create: 'Create Project',
+  open: 'Open Project',
+  close: 'Close',
+  return: 'Return to Selection',
+  loading: 'Loading project organization…',
+  unavailable: 'Project organization could not load. Cold first use needs a connection. Close and reopen after reconnecting.',
+  busy: 'Finish the current project work before creating this collection.',
+  preparing: 'Checking the source project…',
+  pending: 'Creating the project… An admitted write may finish even if you leave this view.',
+  created: (name: string, count: number) => `Created “${name}” with ${countNoun(count, 'document')}.`,
+  recovered: (name: string, count: number) => `Confirmed the saved project “${name}” by its exact identity. Its current stored entry contains ${countNoun(count, 'document')}.`,
+  cacheFailed: 'The project was saved, but its Library display could not be confirmed. Close and reopen the Library to inspect it; do not repeat creation.',
+  absent: 'The created project is no longer available in the current Library display.',
+  unconfirmed: 'Creation is unconfirmed. The exact destination could not be confirmed in storage. Do not repeat creation without inspecting the Library.',
+  sourceUnavailable: 'The source project identity could not be read from local storage. No collection was requested. Close and review the Library before trying again.',
+  openFailed: 'The project was created, but navigation did not open it. You can use Open Project again without creating another collection.',
+  sourceChanged: 'The source project or selected membership is no longer available. Return to the selection and review it again.',
+  placeholder: 'Every selected document must be available locally. Resolve documents on another device before creating this collection.',
+  refused: 'The project could not be created from this request. Return to the selection and review it again.',
+} as const;

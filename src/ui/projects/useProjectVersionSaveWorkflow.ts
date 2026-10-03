@@ -1,0 +1,281 @@
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { Document } from '@/model/Document';
+import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
+import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { editableSnapshotDecision } from './projectSnapshotModel';
+import { getProjectDocumentLink } from './projectDocumentLinkage';
+import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
+import { PROJECT_VERSION_SAVE_COPY as COPY } from './projectVersionSaveCopy';
+
+export interface ProjectVersionSaveView {
+  projectId: string; refId: string; projectName: string; title: string; revision: number;
+  fidelity: 'editable' | 'flattened';
+  phase: 'assessing' | 'confirming' | 'capturing' | 'attaching' | 'saved' | 'not-attached' | 'blocked' | 'unconfirmed';
+  message: string; tileDocumentId?: string;
+}
+interface WorkPorts { claim: () => (() => void) | null; }
+interface VersionFocusClaim {
+  layer: WeakRef<HTMLElement>;
+  settled: boolean;
+  stop: () => void;
+}
+interface VersionOwner {
+  active: boolean; reserved: boolean; running: boolean; dispatched: boolean;
+  document: WeakRef<Document>;
+  history: WeakRef<ReturnType<typeof useEditorStore.getState>['history']>;
+  epoch: number; actions: WeakRef<CanvasActions>; opener: WeakRef<HTMLButtonElement>;
+  view: ProjectVersionSaveView;
+  releaseWork: (() => void) | null;
+  focus: VersionFocusClaim | null;
+  unsubscribe: () => void;
+  current: () => boolean;
+}
+function dockVisible(state: ReturnType<typeof useEditorStore.getState>): boolean {
+  return !state.hubOpen && state.experienceMode === 'pro' && !state.zenMode && !state.collapsedPanels.project;
+}
+function terminal(view: ProjectVersionSaveView): boolean {
+  return view.phase === 'saved' || view.phase === 'not-attached' || view.phase === 'blocked' || view.phase === 'unconfirmed';
+}
+function focusUnclaimed(page: HTMLElement['ownerDocument']): boolean {
+  const active = page.activeElement;
+  return !active || !active.isConnected || active === page.body || active === page.documentElement
+    || active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') !== null;
+}
+function focusTargetVisible(target: HTMLElement): boolean {
+  return target.isConnected && target.getClientRects().length > 0
+    && target.closest('[hidden], [inert], [aria-hidden="true"], [data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
+}
+
+/** Native capture owns bytes; this workflow retains only weak source witnesses and outcome metadata. */
+export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, work: WorkPorts, host: RefObject<HTMLDivElement>) {
+  const mounted = useRef(false);
+  const owner = useRef<VersionOwner | null>(null);
+  const resultRef = useRef<HTMLElement>(null);
+  const ports = useRef({ actions, work });
+  ports.current = { actions, work };
+  const [view, setView] = useState<ProjectVersionSaveView | null>(null);
+
+  const release = useCallback((attempt: VersionOwner) => {
+    if (!attempt.reserved) return;
+    attempt.reserved = false;
+    const finish = attempt.releaseWork;
+    attempt.releaseWork = null;
+    finish?.();
+  }, []);
+  const retireFocus = useCallback((attempt: VersionOwner) => {
+    const claim = attempt.focus;
+    attempt.focus = null;
+    claim?.stop();
+  }, []);
+  const retire = useCallback((attempt: VersionOwner) => {
+    retireFocus(attempt);
+    attempt.active = false; attempt.unsubscribe();
+    const owned = owner.current === attempt;
+    if (!attempt.running) {
+      release(attempt);
+      if (owned) owner.current = null;
+    }
+    if (mounted.current && owned) setView(null);
+  }, [release, retireFocus]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (owner.current) retire(owner.current);
+    };
+  }, [retire]);
+  useLayoutEffect(() => {
+    const attempt = owner.current;
+    if (attempt && attempt.actions.deref() !== actions) {
+      retire(attempt);
+    }
+  }, [actions, retire]);
+
+  // Settlement waits for the rendered result and enabled opener; a newer claim wins permanently.
+  useLayoutEffect(() => {
+    const attempt = owner.current;
+    const claim = attempt?.focus;
+    if (!attempt || !claim?.settled || attempt.reserved || !terminal(attempt.view) || view !== attempt.view) return;
+    const page = attempt.opener.deref()?.ownerDocument;
+    const window = page?.defaultView;
+    if (!page || !window || !attempt.current()) { retireFocus(attempt); return; }
+    const stop = claim.stop;
+    const frame = window.requestAnimationFrame(() => {
+      if (attempt.focus !== claim || !attempt.current()) return;
+      if (!page.hasFocus() || page.visibilityState === 'hidden' || !focusUnclaimed(page)) { retireFocus(attempt); return; }
+      const result = resultRef.current;
+      const opener = attempt.opener.deref();
+      const target = result && focusTargetVisible(result) ? result
+        : opener && !opener.disabled && focusTargetVisible(opener) ? opener : null;
+      retireFocus(attempt);
+      target?.focus({ preventScroll: true });
+    });
+    claim.stop = () => { window.cancelAnimationFrame(frame); stop(); };
+    return () => { window.cancelAnimationFrame(frame); claim.stop = stop; };
+  });
+
+  const publish = (attempt: VersionOwner, next: ProjectVersionSaveView) => {
+    if (!attempt.current()) return;
+    attempt.view = next; setView(next);
+  };
+  const capture = async (attempt: VersionOwner, fidelity: 'editable' | 'flattened') => {
+    if (!attempt.current()) return;
+    const document = attempt.document.deref();
+    const sourceActions = attempt.actions.deref();
+    if (!document || !sourceActions) return;
+    publish(attempt, { ...attempt.view, fidelity, phase: 'capturing', message: COPY.capturing });
+    const saved = await sourceActions.captureLibrarySnapshot(fidelity, {
+      documentId: document.id, expectedDocument: document, expectedRevision: attempt.view.revision,
+    });
+    if (!attempt.current()) return;
+    publish(attempt, { ...attempt.view, phase: 'attaching', message: COPY.attaching, tileDocumentId: saved.tileDocumentId });
+    if (!attempt.current()) return;
+    attempt.dispatched = true;
+    const result = await useLibraryStore.getState().pushDocumentVersion(attempt.view.projectId, attempt.view.refId, {
+      ...saved, title: document.name.trim() || 'Untitled', width: document.width, height: document.height,
+      layerCount: document.layers.length, revision: attempt.view.revision,
+    });
+    const ref = result.status === 'changed' && result.project.id === attempt.view.projectId ? result.project.documents.find(candidate => candidate.id === attempt.view.refId) : null;
+    const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
+    publish(attempt, { ...attempt.view, phase: attached ? 'saved' : result.status === 'changed' ? 'unconfirmed' : 'not-attached',
+      message: attached ? COPY.saved(ref?.versions?.length ?? 0) : result.status === 'changed' ? COPY.unconfirmed : COPY.notAttached });
+  };
+  const run = async (attempt: VersionOwner, flattened: boolean) => {
+    attempt.running = true;
+    try {
+      if (flattened) { await capture(attempt, 'flattened'); return; }
+      if (!attempt.current()) return;
+      const document = attempt.document.deref();
+      if (!document) return;
+      const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(document, 'editable'));
+      if (!attempt.current()) return;
+      if (decision.kind === 'confirm-flattened') {
+        rememberDialogOpener(attempt.opener.deref() ?? null);
+        publish(attempt, { ...attempt.view, phase: 'confirming', message: COPY.confirming });
+      } else if (decision.kind === 'blocked') {
+        publish(attempt, { ...attempt.view, phase: 'blocked', message: `${COPY.blocked} ${decision.message.slice(0, 1024)}` });
+      } else await capture(attempt, 'editable');
+    } catch (error) {
+      publish(attempt, { ...attempt.view, phase: attempt.dispatched ? 'unconfirmed' : 'blocked',
+        message: attempt.dispatched ? COPY.unconfirmed : `${COPY.blocked} ${error instanceof Error ? error.message.slice(0, 1024) : COPY.failed}` });
+    } finally {
+      attempt.running = false;
+      if (attempt.focus) attempt.focus.settled = true;
+      if (!attempt.active || attempt.view.phase !== 'confirming') release(attempt);
+      if (!attempt.active && owner.current === attempt) owner.current = null;
+    }
+  };
+  const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+    const state = useEditorStore.getState();
+    const document = state.document;
+    const sourceActions = ports.current.actions;
+    const link = document ? getProjectDocumentLink(document.id) : null;
+    const library = useLibraryStore.getState();
+    const sheet = host.current?.closest('[data-narrow-panel-sheet]');
+    if (!mounted.current || owner.current?.reserved || !document || !sourceActions || !dockVisible(state)
+      || useCreativeStudioLayoutStore.getState().open || library.cullRequest || library.projectAutomationProjectId
+      || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
+      || link?.projectId !== project.id || link.refId !== ref.id || ref.source.kind !== 'snapshot'
+      || library.projects.find(candidate => candidate.id === project.id)?.documents.find(candidate => candidate.id === ref.id) !== ref) return;
+    const releaseWork = ports.current.work.claim();
+    if (!releaseWork) return;
+    if (owner.current) retire(owner.current);
+    const attempt: VersionOwner = { active: true, reserved: true, running: false, dispatched: false,
+      document: new WeakRef(document), history: new WeakRef(state.history), epoch: state.documentReplacementEpoch,
+      actions: new WeakRef(sourceActions), opener: new WeakRef(opener), unsubscribe: () => {}, current: () => false,
+      releaseWork, focus: null,
+      view: { projectId: project.id, refId: ref.id, projectName: project.name.slice(0, 256), title: document.name.slice(0, 256),
+        revision: document.revision, fidelity: 'editable', phase: 'assessing', message: COPY.assessing } };
+    owner.current = attempt;
+    const observer = sheet ? new MutationObserver(records => {
+      if (records.some(record => record.oldValue !== 'open') || sheet.getAttribute('data-narrow-panel-sheet') !== 'open') retire(attempt);
+    }) : null;
+    if (observer && sheet) observer.observe(sheet, { attributes: true, attributeFilter: ['data-narrow-panel-sheet'], attributeOldValue: true });
+    attempt.current = () => {
+      if (!mounted.current || owner.current !== attempt || !attempt.active) return false;
+      const live = useEditorStore.getState();
+      const linked = live.document ? getProjectDocumentLink(live.document.id) : null;
+      const currentLibrary = useLibraryStore.getState();
+      if (!dockVisible(live) || useCreativeStudioLayoutStore.getState().open
+        || currentLibrary.cullRequest || currentLibrary.projectAutomationProjectId
+        || live.document !== attempt.document.deref() || live.document?.revision !== attempt.view.revision
+        || live.history !== attempt.history.deref() || live.documentReplacementEpoch !== attempt.epoch
+        || ports.current.actions !== attempt.actions.deref()
+        || linked?.projectId !== attempt.view.projectId || linked.refId !== attempt.view.refId
+        || (sheet && sheet.getAttribute('data-narrow-panel-sheet') !== 'open')
+        || observer?.takeRecords().some(record => record.oldValue !== 'open')) { retire(attempt); return false; }
+      return true;
+    };
+    const offEditor = useEditorStore.subscribe((next, previous) => {
+      if (!dockVisible(next) || !dockVisible(previous) || next.showPanels !== previous.showPanels
+        || next.document !== previous.document || next.history !== previous.history
+        || next.documentReplacementEpoch !== previous.documentReplacementEpoch) retire(attempt);
+      else attempt.current();
+    });
+    const offLibrary = useLibraryStore.subscribe((next, previous) => {
+      if (next.cullRequest || previous.cullRequest || next.projectAutomationProjectId || previous.projectAutomationProjectId) retire(attempt);
+      else attempt.current();
+    });
+    const offStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => { if (next.open || previous.open) retire(attempt); });
+    attempt.unsubscribe = () => { offEditor(); offLibrary(); offStudio(); observer?.disconnect(); };
+    setView(attempt.view);
+    void run(attempt, false);
+  };
+  const confirm = (shown: ProjectVersionSaveView) => {
+    const attempt = owner.current;
+    if (!attempt || attempt.view !== shown || shown.phase !== 'confirming' || attempt.running || !attempt.current()) return;
+    retireFocus(attempt);
+    const page = attempt.opener.deref()?.ownerDocument;
+    const layer = page?.activeElement?.closest('[data-gimpshop-focus-layer="true"][role="alertdialog"][data-state="open"]');
+    if (page?.hasFocus() && page.visibilityState !== 'hidden' && layer instanceof HTMLElement) {
+      const claim: VersionFocusClaim = { layer: new WeakRef(layer), settled: false, stop: () => {} };
+      attempt.focus = claim;
+      const cancel = () => retireFocus(attempt);
+      const onFocus = (event: FocusEvent) => {
+        if (!(event.target instanceof Node) || !claim.layer.deref()?.contains(event.target)) {
+          if (!focusUnclaimed(page)) cancel();
+        }
+      };
+      const onVisibility = () => { if (page.visibilityState === 'hidden') cancel(); };
+      page.addEventListener('focusin', onFocus, true);
+      page.addEventListener('pointerdown', cancel, true);
+      page.addEventListener('keydown', cancel, true);
+      page.addEventListener('click', cancel, true);
+      page.addEventListener('visibilitychange', onVisibility);
+      page.defaultView?.addEventListener('blur', cancel);
+      claim.stop = () => {
+        page.removeEventListener('focusin', onFocus, true);
+        page.removeEventListener('pointerdown', cancel, true);
+        page.removeEventListener('keydown', cancel, true);
+        page.removeEventListener('click', cancel, true);
+        page.removeEventListener('visibilitychange', onVisibility);
+        page.defaultView?.removeEventListener('blur', cancel);
+      };
+    }
+    attempt.view = { ...shown, fidelity: 'flattened', phase: 'capturing', message: COPY.capturing };
+    setView(attempt.view);
+    void run(attempt, true);
+  };
+  const dismiss = (shown: ProjectVersionSaveView, focusOwner?: HTMLElement) => {
+    const attempt = owner.current;
+    if (attempt && attempt.view === shown && !attempt.running) {
+      const opener = attempt.opener.deref();
+      if (focusOwner && attempt.current() && opener?.isConnected && !opener.disabled
+        && focusOwner.ownerDocument.activeElement === focusOwner) opener.focus();
+      retire(attempt);
+    }
+  };
+  const viewVersions = (shown: ProjectVersionSaveView) => {
+    const attempt = owner.current;
+    if (!attempt || attempt.view !== shown || !terminal(shown) || !attempt.current()) return;
+    if (!requestProjectVersionInspection(shown.projectId, shown.refId)) {
+      publish(attempt, { ...shown, message: `${shown.message} ${COPY.unavailable}` });
+    }
+  };
+  return { view, resultRef, begin, confirm, dismiss, viewVersions };
+}

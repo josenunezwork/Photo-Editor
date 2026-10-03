@@ -96,6 +96,10 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionInspector';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
+import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
+import { getProjectVersionInspectionRequest, subscribeProjectVersionInspectionRequest, consumeProjectVersionInspectionRequest } from './projectVersionInspectionRequest';
+import { PROJECT_VERSION_SAVE_COPY } from './projectVersionSaveCopy';
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { ProjectVersionRestoreDialog, type ProjectVersionRestoreTarget, type ProjectVersionRestoreOutcome, type ProjectVersionViewOutcome } from './ProjectVersionRestoreDialog';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
@@ -428,19 +432,23 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
   });
+  const subset = useProjectSubsetWorkflow(project.id, selection.reserveWork);
+  const SubsetDialog = subset.DialogComponent;
+  const inspectionRequest = useSyncExternalStore(subscribeProjectVersionInspectionRequest, getProjectVersionInspectionRequest);
+  const [versionInspectionNotice, setVersionInspectionNotice] = useState<string | null>(null);
   const isCurrentSelectionView = selection.isCurrentView;
   const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
   useLayoutEffect(() => {
     const projectId = project.id;
     restoreVisitRef.current = null;
     versionsTriggerRef.current = null;
-    setRestoreTarget(null); setVersionsPopover(null);
+    setRestoreTarget(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     const unsubscribe = useLibraryStore.subscribe((next, previous) => {
       if (next.hubSection === 'projects' && next.hubProjectId === projectId && next.cullRequest === null && next.projectAutomationProjectId === null
         && previous.hubSection === 'projects' && previous.hubProjectId === projectId && previous.cullRequest === null && previous.projectAutomationProjectId === null) return;
       restoreVisitRef.current = null;
       versionsTriggerRef.current = null;
-      setRestoreTarget(null); setVersionsPopover(null);
+      setRestoreTarget(null); setVersionsPopover(null); setVersionInspectionNotice(null);
     });
     return () => { restoreVisitRef.current = null; versionsTriggerRef.current = null; unsubscribe(); };
   }, [project.id]);
@@ -452,6 +460,27 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const document = visit.trigger.ownerDocument;
     if (document.activeElement === visit.focusOwner || document.activeElement === document.body) visit.trigger.focus();
   }, [restoreTarget, working, isCurrentSelectionView]);
+  const versionInspectionBlocked = subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+    || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
+    || rejectRemovalResult !== null || selection.removal !== null;
+  const clearPhotoQuery = photoQuery.clear;
+  useLayoutEffect(() => {
+    if (!inspectionRequest || inspectionRequest.projectId !== project.id) return;
+    if (!consumeProjectVersionInspectionRequest(inspectionRequest)) return;
+    if (!isCurrentSelectionView()) return;
+    if (documentWorkRef.current || restoreVisitRef.current?.active || versionInspectionBlocked) {
+      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.busy); return;
+    }
+    const currentProject = useLibraryStore.getState().projects.find(candidate => candidate.id === project.id);
+    const currentRef = currentProject?.documents.find(candidate => candidate.id === inspectionRequest.refId);
+    if (currentProject !== project || currentRef?.source.kind !== 'snapshot') {
+      setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.unavailable); return;
+    }
+    clearPhotoQuery();
+    setVersionsPopover({ projectId: project.id, refId: inspectionRequest.refId });
+    setVersionInspectionNotice(PROJECT_VERSION_SAVE_COPY.shown);
+  }, [inspectionRequest, project, isCurrentSelectionView, clearPhotoQuery, versionInspectionBlocked]);
+
   // A Hub hit clears obstructing discovery criteria before the existing next-frame reveal.
   useEffect(() => {
     if (searchHitRefId === null) {
@@ -560,8 +589,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1678,6 +1707,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       <ProjectDocumentSelectionToolbar
         inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
         onInspect={selection.toggleInspection}
+        onCreateProject={opener => {
+          if (documentWorkRef.current || !selection.isCurrentView()) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          subset.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
         busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
         onToggle={selection.toggleMode} onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
@@ -1692,6 +1728,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
         onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
       />
+      {subset.view ? SubsetDialog ? <SubsetDialog workflow={subset} /> : <Dialog open title={PROJECT_SUBSET_COPY.title}
+        onOpenChange={open => { if (!open && subset.view) subset.close(subset.view); }}>
+        <p className="py-3 text-[12px] text-primary" role="status">{subset.view.phase === 'loading' ? PROJECT_SUBSET_COPY.loading : subset.view.message}</p>
+        <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+          onClick={() => { if (subset.view) subset.close(subset.view); }} type="button">{PROJECT_SUBSET_COPY.return}</button>
+      </Dialog> : null}
+      {versionInspectionNotice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionInspectionNotice}</p> : null}
       {selection.inspecting ? <ProjectDocumentSelectionInspector id={selection.inspectionId} documents={project.documents}
         selected={selection.ids} shown={visibleDocuments} sort={docSort} busy={working}
         triggerRef={selection.inspectionTriggerRef} isCurrentView={selection.isCurrentView} onExclude={selection.exclude} /> : null}

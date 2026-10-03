@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
@@ -37,70 +37,19 @@ import {
 } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { LibrarySnapshotCaptureRequest } from '@/ui/canvas/CanvasActionsContext';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
-import { editableSnapshotDecision, pendingSnapshotMatches } from '@/ui/projects/projectSnapshotModel';
+import { editableSnapshotDecision } from '@/ui/projects/projectSnapshotModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { useProjectVersionSaveWorkflow } from '@/ui/projects/useProjectVersionSaveWorkflow';
+import { ProjectVersionSaveNotice } from '@/ui/projects/ProjectVersionSaveNotice';
+import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from '@/ui/projects/projectVersionWorkLease';
 
 /** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
 function notesPreview(notes: string): string {
   const collapsed = notes.replace(/\s+/g, ' ').trim();
   return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
-}
-
-/**
- * Shown when the canvas moved on during a version save. Both save paths below
- * await twice (the capacity assessment, then the GPU readback + durable write)
- * and neither await blocks the editor, so a save that started on revision N can
- * land while the document sits at N+1.
- */
-const VERSION_SOURCE_MOVED_COPY =
-  'The document changed while the version was being saved. Save it again to capture the latest revision.';
-
-/**
- * Fences a durable Library capture to one exact document object and revision,
- * exactly as {@link addCurrentDocument} does. Passing a bare document id
- * instead lets Canvas capture whatever the document has *become*, which is how
- * freshly-captured pixels end up filed under stale metadata.
- */
-function librarySnapshotRequestFor(document: EditorDocument): LibrarySnapshotCaptureRequest {
-  return { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
-}
-
-/**
- * The metadata persisted onto a {@link LibraryDocumentRef} must describe the
- * document whose pixels were actually captured — `planProjectDocumentVersionV1`
- * writes these straight onto the durable ref, and `revisionAtAdd` later feeds
- * the capacity-safe push's optimistic-concurrency check.
- */
-function versionMetadataFor(document: EditorDocument): {
-  title: string;
-  width: number;
-  height: number;
-  layerCount: number;
-  revision: number;
-} {
-  return {
-    title: document.name.trim() || 'Untitled',
-    width: document.width,
-    height: document.height,
-    layerCount: document.layers.length,
-    revision: document.revision,
-  };
-}
-
-/**
- * Refuses rather than writes when the live document is no longer the one that
- * was captured. Editor commands replace the `Document` value instead of
- * mutating it in place, so object identity is the whole check — the same
- * primary clause `librarySnapshotIdentityMatches` uses at the Canvas boundary.
- */
-function assertVersionSourceStillLive(captured: EditorDocument): void {
-  if (useEditorStore.getState().document !== captured) {
-    throw new Error(VERSION_SOURCE_MOVED_COPY);
-  }
 }
 
 // Capture retains its reservation after presentation retires; releasing it early
@@ -138,7 +87,6 @@ export function ProjectPanel() {
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
-  const pushDocumentVersion = useLibraryStore((state) => state.pushDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
@@ -150,19 +98,17 @@ export function ProjectPanel() {
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
-  // A single in-flight flag: snapshotting, reopening, and batch export all read
-  // the compositor / IndexedDB and should not overlap. It disables every
-  // document action button while any one of them runs.
-  const [working, setWorkingState] = useState(false);
+  // Local admission stays on workingRef; the Save Version lease additionally
+  // excludes replacement docks until the original native attempt settles.
+  const [localWorking, setWorkingState] = useState(false);
   const workingRef = useRef(false);
+  const versionLeaseRef = useRef<symbol | null>(null);
+  const versionLease = useSyncExternalStore(subscribeProjectVersionWorkLease, getProjectVersionWorkLease, getProjectVersionWorkLease);
+  const working = localWorking || versionLease !== null;
+  const documentWorkBusy = () => workingRef.current || getProjectVersionWorkLease() !== null;
   const addCurrentOwnerRef = useRef<AddCurrentOwner | null>(null);
   const mountedRef = useRef(false);
   const [flattenedTarget, setFlattenedTarget] = useState<{
-    project: LibraryProject;
-    ref: LibraryDocumentRef;
-    documentId: string;
-    revision: number;
-  } | {
     project: LibraryProject;
     ref?: undefined;
     owner: AddCurrentOwner;
@@ -174,6 +120,25 @@ export function ProjectPanel() {
     workingRef.current = next;
     setWorkingState(next);
   }, []);
+
+  const versionSave = useProjectVersionSaveWorkflow(actions, {
+    claim: () => {
+      if (documentWorkBusy()) return null;
+      const lease = claimProjectVersionWorkLease();
+      if (lease === null) return null;
+      versionLeaseRef.current = lease;
+      setWorking(true);
+      return () => {
+        try { releaseProjectVersionWorkLease(lease); }
+        finally {
+          if (versionLeaseRef.current === lease) {
+            versionLeaseRef.current = null;
+            if (mountedRef.current) setWorking(false);
+          }
+        }
+      };
+    },
+  }, batchExport.hostRef);
 
   const isAddCurrentOwnerCurrent = useCallback((owner: AddCurrentOwner): boolean => {
     if (!mountedRef.current || addCurrentOwnerRef.current !== owner || owner.retired) return false;
@@ -231,7 +196,7 @@ export function ProjectPanel() {
     setDeleteTarget(null);
   };
   const confirmRemoveDocument = () => {
-    if (!removeTarget || workingRef.current) {
+    if (!removeTarget || documentWorkBusy()) {
       return;
     }
     void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch((error: unknown) => {
@@ -274,7 +239,7 @@ export function ProjectPanel() {
   };
 
   const handleAddCurrent = async (project: LibraryProject): Promise<void> => {
-    if (!actions || !activeDocument || workingRef.current) return;
+    if (!actions || !activeDocument || documentWorkBusy()) return;
     const owner: AddCurrentOwner = {
       project, document: activeDocument, revision: activeDocument.revision, actions,
       phase: 'assessing', retired: false,
@@ -301,51 +266,8 @@ export function ProjectPanel() {
     }
   };
 
-  // Save the active document as a new version of the snapshot ref it was opened
-  // from. Canvas captures direct GPU resources; the store then archives the
-  // outgoing head into `versions[]`, refreshes metadata, and prunes at the cap.
-  const handleSaveVersion = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
-    if (!actions || !activeDocument || workingRef.current || ref.source.kind !== 'snapshot') {
-      return;
-    }
-
-    setWorking(true);
-    // One immutable document value owns this whole save. Everything below —
-    // the capacity assessment, the capture fence, and the persisted metadata —
-    // must describe THIS revision or refuse.
-    const captured = activeDocument;
-
-    try {
-      const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(captured, 'editable'));
-      if (decision.kind === 'confirm-flattened') {
-        setFlattenedTarget({ project, ref, documentId: captured.id, revision: captured.revision });
-        return;
-      }
-      if (decision.kind === 'blocked') {
-        actions.showToast(decision.message, 'error');
-        return;
-      }
-      const saved = await actions.captureLibrarySnapshot('editable', librarySnapshotRequestFor(captured));
-      assertVersionSourceStillLive(captured);
-      await pushDocumentVersion(project.id, ref.id, { ...saved, ...versionMetadataFor(captured) });
-
-      // Report how many versions survived pruning at the cap of 5.
-      const kept =
-        useLibraryStore
-          .getState()
-          .projects.find((candidate) => candidate.id === project.id)
-          ?.documents.find((candidate) => candidate.id === ref.id)?.versions?.length ?? 0;
-      const suffix = kept === 1 ? '1 kept' : kept.toString() + ' kept';
-      actions.showToast('Version saved · ' + suffix, 'success');
-    } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not save the version.', 'error');
-    } finally {
-      setWorking(false);
-    }
-  };
-
   const handleOpenDocument = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
-    if (!actions || workingRef.current) {
+    if (!actions || documentWorkBusy()) {
       return;
     }
 
@@ -402,7 +324,7 @@ export function ProjectPanel() {
   };
 
   const handleExportAll = async (project: LibraryProject): Promise<void> => {
-    if (!actions || workingRef.current || project.documents.length === 0) {
+    if (!actions || documentWorkBusy() || project.documents.length === 0) {
       return;
     }
 
@@ -448,6 +370,7 @@ export function ProjectPanel() {
 
       <ProjectBatchExportStatus view={batchExport.view} onStop={batchExport.stop} />
       <ProjectCleanupNotice />
+      <ProjectVersionSaveNotice view={versionSave.view} resultRef={versionSave.resultRef} onDismiss={versionSave.dismiss} onViewVersions={versionSave.viewVersions} />
 
       {projects.length === 0 ? (
         <div
@@ -535,7 +458,7 @@ export function ProjectPanel() {
                       className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                       data-project-save-version={project.id}
                       disabled={working}
-                      onClick={() => void handleSaveVersion(project, linkedRef)}
+                      onClick={event => versionSave.begin(project, linkedRef, event.currentTarget)}
                       type="button"
                     >
                       <History aria-hidden="true" className="h-3.5 w-3.5" />
@@ -649,7 +572,7 @@ export function ProjectPanel() {
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-remove={ref.id}
                           disabled={working}
-                          onClick={() => { if (!workingRef.current) setRemoveTarget({ project, ref }); }}
+                          onClick={() => { if (!documentWorkBusy()) setRemoveTarget({ project, ref }); }}
                           type="button"
                         >
                           <X aria-hidden="true" className="h-3 w-3" />
@@ -697,31 +620,6 @@ export function ProjectPanel() {
             void saveCurrentSnapshot(owner, 'flattened');
             return;
           }
-          if (workingRef.current) return;
-          setFlattenedTarget((current) => current === target ? null : current);
-          if (!pendingSnapshotMatches(target, activeDocument)) {
-            actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
-            return;
-          }
-          const versionRef = target.ref;
-          if (!actions || !activeDocument) return;
-          // `pendingSnapshotMatches` only proves the document is unchanged at
-          // the moment of confirmation; the capture and the durable write both
-          // still await afterwards, so this save is fenced the same way.
-          const captured = activeDocument;
-          void (async () => {
-            setWorking(true);
-            try {
-              const saved = await actions.captureLibrarySnapshot('flattened', librarySnapshotRequestFor(captured));
-              assertVersionSourceStillLive(captured);
-              await pushDocumentVersion(target.project.id, versionRef.id, { ...saved, ...versionMetadataFor(captured) });
-              actions.showToast('Flattened version saved.', 'success');
-            } catch (error) {
-              actions.showToast(error instanceof Error ? error.message : 'Could not save the version.', 'error');
-            } finally {
-              setWorking(false);
-            }
-          })();
         }}
         onOpenChange={(open) => {
           if (open) return;
@@ -732,6 +630,12 @@ export function ProjectPanel() {
           }
         }}
         open={flattenedTarget !== null}
+      />
+
+      <ProjectSnapshotFallbackDialog
+        open={versionSave.view?.phase === 'confirming'}
+        onConfirm={() => { if (versionSave.view) versionSave.confirm(versionSave.view); }}
+        onOpenChange={open => { if (!open && versionSave.view?.phase === 'confirming') versionSave.dismiss(versionSave.view); }}
       />
 
       <ConfirmDialog

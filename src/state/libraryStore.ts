@@ -22,6 +22,8 @@ import {
   appendProjectDocument,
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
+  createProjectSubsetWithTileIntegrity,
+  readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
   loadProjectsStrict,
@@ -58,6 +60,11 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
+
+export type ProjectSubsetCreationOutcome =
+  | { status: 'created'; id: string; name: string; count: number; cached: boolean; recovered: boolean }
+  | { status: 'refused'; reason: 'source-changed' | 'members-changed' | 'placeholder' | 'destination-exists' | 'invalid-request' }
+  | { status: 'unconfirmed' };
 
 /**
  * CR9 § 3D — what the cull lightbox was opened *for*.
@@ -313,6 +320,7 @@ interface LibraryState {
    * cap. Returns the new record, or `null` if the source project is missing.
    */
   duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
+  createProjectSubset: (request: import('@/lib/library/organization-lazy/projectSubsetActions').ProjectSubsetRequest) => Promise<ProjectSubsetCreationOutcome>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
@@ -690,6 +698,28 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!duplicate) return null;
     set((state) => ({ projects: upsertProject(state.projects, duplicate) }));
     return duplicate;
+  },
+
+  createProjectSubset: async (request) => {
+    const { destinationId, destinationIncarnation } = request;
+    let project: LibraryProject;
+    let recovered = false;
+    try {
+      const result = await createProjectSubsetWithTileIntegrity(request);
+      if (result.status === 'refused') return result;
+      project = result.project;
+    } catch {
+      // A rejected write may have committed. Read only the preallocated identity.
+      try {
+        const found = await readProjectSubsetDestination(destinationId, destinationIncarnation);
+        if (!found) return { status: 'unconfirmed' };
+        project = found; recovered = true;
+      } catch { return { status: 'unconfirmed' }; }
+    }
+    let cached = true;
+    try { set(state => ({ projects: upsertProject(state.projects, project) })); }
+    catch { cached = false; }
+    return { status: 'created', id: project.id, name: project.name.slice(0, 256), count: project.documents.length, cached, recovered };
   },
 
   deleteProject: async (id, expectedIncarnation) => {
