@@ -81,7 +81,7 @@ export function selectionAdjustSummary({
   const current = boundPart(selectionBounds);
 
   if (amount === 0) {
-    return arrowText(current, 'unchanged') + ' · ' + action;
+    return arrowText(current, kind === 'border' ? 'empty selection' : 'unchanged') + ' · ' + action;
   }
 
   if (kind === 'shrink') {

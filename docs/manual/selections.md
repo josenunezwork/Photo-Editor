@@ -252,7 +252,7 @@ What each one does to the mask:
 Grow, Shrink, and Border round the radius to a whole number of pixels. A radius of 0 leaves Feather,
 Grow, and Shrink unchanged — but **Border at radius 0 empties the selection**, because grow and
 shrink are then both the original mask and their difference is zero everywhere. The result guide
-still predicts "unchanged" at radius 0; for Border, trust this paragraph, and undo from History.
+shows **empty selection** for Border at radius 0. Undo from History to restore the prior selection.
 
 ### Alpha to Selection
 

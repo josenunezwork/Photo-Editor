@@ -278,8 +278,6 @@ Undo/pixels, accessibility and size. Existing plan/step/posture/workspace/repair
 region/consent/source-shape readers stay unchanged until testing is authorized. Root manuals: Agent
 Run, architecture, accessibility; record AX26 integration scope without rewriting historical claims.
 
-## Deferred closeout
-
 ### H — Choose the property for Ask comparison
 
 The start-taste event contains context only and runTaste prefers eligible warmth over exposure,
@@ -312,6 +310,17 @@ single property, invalid/stale/region/protection, Stop/context/source change, cl
 RGBA16F/RGBA8, refusal/capacity/Neither/Done, chooser focus/speech/layout, zero work on opening, exact
 resource/byte limits. Event/coordinator/experiment/refinement/host/decision/CP continuity readers stay
 unchanged until authorized testing. Root manuals: Ask, architecture, accessibility.
+
+## Deferred closeout
+
+### Adjacent root-owned correction — zero-radius Border guide
+
+F discovery identified a documented mismatch: selectionAdjustSummary said unchanged for every
+zero radius, while native Border subtracts equal grow/shrink clones and returns an empty mask.
+Root changes only that summary branch and its manual statement. The existing algorithm, command,
+History and resource path remain untouched. No added state/import/dependency/capture. The existing
+selection-adjust summary reader requires a changed Border expectation at authorized closeout;
+no test material or executable validation runs now. Combined source review will include this edit.
 
 When the owner authorizes testing, reconcile the specifically identified existing readers without
 weakening assertions, freeze the combined UX255 onward tree and run the shared repository gate and

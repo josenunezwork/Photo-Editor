@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Broader editor workflows (2026-10-03, UX257)
+
+- Selection Border correctly describes an empty result at radius 0 before applying it.
+
 ### Workflow depth across the editor (2026-10-03, UX256)
 
 - Remember a temporary Navigator view, explore elsewhere, and return to its zoom and centre after a resize.
