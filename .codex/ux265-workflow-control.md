@@ -281,3 +281,10 @@ hashing/checkpoint serialization remain. Keep100record/48journal bounds. Defer c
 heldwrites/uncertain/Stop/unmount/Park/quarantine/focus/speech/budget and Jobs/database/Workspace/
 settings/copy readers. Price actual captures before import.
 
+## Integration support
+
+Root registers effect-color-review through Vite's exact source pin/output root/emitted directory,
+chunk-policy's exact family, service-worker enumeration/exclusion, and the budget source/asset/
+root inventories. It remains a human-triggered non-Agent optional family; no cap changes.
+First cold offline use may be unavailable until cached. Existing Library organization routing
+already covers the new collection dialog/planner. Routing/source-reader acceptance remains unrun.

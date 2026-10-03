@@ -38,6 +38,7 @@ import {
   savedSelectionReuseOnDemandChunkRoot,
   layerGroupingOnDemandChunkRoot,
   layerNamingOnDemandChunkRoot,
+  effectColorReviewOnDemandChunkRoot,
   levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
@@ -241,6 +242,7 @@ function hostedArtifactPostBuild() {
         savedSelectionReuse: emittedFiles(resolve(dist, 'saved-selection-reuse-lazy')),
         layerGrouping: emittedFiles(resolve(dist, 'layer-grouping-lazy')),
         layerNaming: emittedFiles(resolve(dist, 'layer-naming-lazy')),
+        effectColorReview: emittedFiles(resolve(dist, 'effect-color-review-lazy')),
         levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
@@ -512,6 +514,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'saved-selection-reuse', match: 'prefix', path: 'src/ui/dialogs/saved-selection-reuse-lazy/' },
   { chunk: 'layer-grouping', match: 'prefix', path: 'src/ui/panels/layer-grouping-lazy/' },
   { chunk: 'layer-naming', match: 'prefix', path: 'src/ui/panels/layer-naming-lazy/' },
+  { chunk: 'effect-color-review', match: 'prefix', path: 'src/ui/panels/effect-color-review-lazy/' },
   { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
@@ -986,6 +989,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerGroupingRoot) return `${layerGroupingRoot}/[name]-[hash].js`;
   const layerNamingRoot = layerNamingOnDemandChunkRoot(chunkName);
   if (layerNamingRoot) return `${layerNamingRoot}/[name]-[hash].js`;
+  const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
+  if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
   const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);
   if (levelsReviewRoot) return `${levelsReviewRoot}/[name]-[hash].js`;
   const libraryVersionReviewRoot = libraryVersionReviewOnDemandChunkRoot(chunkName);

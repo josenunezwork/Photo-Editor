@@ -334,6 +334,7 @@ export const JOB_HISTORY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['job-history'] a
 export const SAVED_SELECTION_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-reuse'] as const);
 export const LAYER_GROUPING_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-grouping'] as const);
 export const LAYER_NAMING_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-naming'] as const);
+export const EFFECT_COLOR_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effect-color-review'] as const);
 export const LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['levels-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
@@ -785,6 +786,10 @@ export function layerGroupingOnDemandChunkRoot(name: string): string | null {
 
 export function levelsReviewOnDemandChunkRoot(name: string): string | null {
   return (LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function effectColorReviewOnDemandChunkRoot(name: string): string | null {
+  return (EFFECT_COLOR_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function layerNamingOnDemandChunkRoot(name: string): string | null {
