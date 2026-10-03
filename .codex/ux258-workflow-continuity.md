@@ -51,6 +51,62 @@ boot700 kB and non-Agent356/357 kB; emitted sizes are unmeasured during this rou
 
 ## Accepted packages and receipts
 
+### A — Retained recovery for interrupted tab actions
+
+DocumentTabStrip reserves and awaits void native switch/close operations but retains no outcome
+or destination. Native refusals can occur before switching, after Close confirmation/Save, or
+after authoritative close with cleanup trouble. Own useDocumentIO switch/close observation only,
+CanvasActionsContext optional observer signatures, new lib/document/documentTabTransitionOutcome.ts,
+DocumentTabStrip bindings, and new layout/useDocumentTabRecovery.ts, DocumentTabRecovery.tsx and
+documentTabRecoveryCopy.ts. No native transaction reordering, CanvasView/gateway or other caller edit.
+
+Add contained optional outcome observation while preserving Promise<void> compatibility. Distinguish
+completed/cancelled/refused/completed-with-cleanup/unconfirmed-quarantined. A fulfilled promise or
+missing tab alone proves nothing. One compact anchored notice retains the destination and native
+reason; explicit Try Again invokes a fresh native operation and reacquires every Close/Save decision.
+No old resolver/token/handle/session is retained. Completed close never offers another close.
+Bind source/target/epoch/visit with exact weak witnesses; legitimate native successors may preserve
+the source during draft resolution using published lineage. Explicit native Switch-to-Save evidence
+may describe that transition; never adopt arbitrary post-state. New intent, departure/replacement,
+target loss, dismissal and unmount retire ownership. Busy/quarantine stay authoritative.
+
+Preserve strip height, tablist/overflow/focus, native Save/file capability/Undo/session/disposal,
+final-tab Hub and quarantine ownership. Close's ID remains manual-only, unchanged. Estimate one
+state/three refs/layout and up to two scoped subscriptions; names1024/reasons2048, no pixels/handles/
+archives/URLs/persistence. Runner8–12/reconcile6–10/observer3–6 manual reads; native Close already
+about34 must be fully repriced, not hidden behind a helper. Existing chrome/I/O graph estimated2–4 kB
+unmeasured. Readers: strip exact args/focus/Strict, DocumentIO Close/Save/cleanup, Close dialog,
+native transition/resource/session canary, skeleton strip classes. All behavior/size acceptance
+remains deferred, with independent review of terminal observation across rollback/finally failures.
+
+### B — Owned named duplication of a layer subtree
+
+The named Duplicate Layer dialog keeps a draft name but supplies the live active source to confirm;
+native byte refusal closes it, and group-copy scope is not inspectable. Own MenuBar duplicate
+state/opener/mount/callbacks only, new menuBar/useLayerDuplicateWorkflow.ts and
+LayerDuplicateLoadBoundary.tsx, DuplicateLayerDialog.tsx and new dialogs/layerDuplicateReviewModel.ts
+and layerDuplicateCopy.ts. Native cloning/store/resources, LayersPanel quick duplication and
+Duplicate Selected remain unchanged.
+
+Capture exact source document/epoch/revision/History/layer/edit target/selection/bridge before lazy
+loading. Retire on previous/notified/live ownership departure, permanently through away/back. Show
+source path, active-only subtree scope and raster/mask-backed owners, then the proposed name.
+Consume before duplicateActiveLayer({ name }, false). Confirm a fresh exact native publication,
+source-to-copy topology and actual active/selected copy; count/command label alone are insufficient.
+Proven unchanged refusal retains draft and native warning; uncertainty prohibits another dispatch.
+Retired text is inert until explicit Review Current Layer creates fresh review. Never reset selection
+or promise appearance/GPU equivalence from a model witness. Native missing-backing behavior remains
+an explicit qualification limit. Stable opener survives loading/review/terminal replacements.
+
+Estimate one visit state,2–4 refs/visit subscription, weak witnesses plus O(selection+forest) metadata
+and temporary O(History) references; names/drafts inherit uncapped limits. No new pixel/URL/blob/
+persistent resources. Opener8–12/retire6–10/settle8–12/focus4–7/parent3–5 manual reads; existing lazy
+menuBarDialogs boundary estimated3–6 kB plus0.5–1.5 kB chrome, unmeasured. Preserve exact active-only
+scope, group/clipping placement, names, resource cleanup, byte admission and native Undo/Redo.
+Existing duplicate-layer command stays reviewed-local. Readers: dialog names, MenuBar mocks/catalog/
+pins, layerMeta, source prefixes, store subtree/name/resource/byte tests and session canary. Root
+prices protected MenuBar growth and documents limits; no reader material changes now.
+
 ### C — Owned effect-stack reordering
 
 Properties retains only a dragged node ID and accepts text/plain drop identities; its reorder
@@ -102,6 +158,61 @@ HistoryPanel, QR1 hook/dependency, copy policy and panel action targets. Draft r
 movement, reentry/trim/index reuse, same-ID replacement, hidden drawer, scrub removal, focus/speech,
 runtime resource behavior and emitted fit remain deferred. Root owns manuals/ADR if required.
 
+### D/E — Inspect selected Library targets and stop human batch export
+
+Selection survives filtering, but the toolbar identifies hidden members only by count; users must
+clear discovery criteria to exclude an earlier choice. Human Library export then awaits sequential
+preparation with no Stop/owner check before download, and departure hides its presentation while
+requests continue. Combine the two accepted discoveries in one isolated writer because ProjectDetail
+and useProjectDocumentSelection are shared owners. This is seven simultaneous independent writer
+checkouts, not two writers editing those shared modules.
+
+Own ProjectDetail selection-inspection and human-export regions, useProjectDocumentSelection
+explicit subtraction/disclosure lifecycle and export adapter, ProjectDocumentSelectionToolbar,
+new ProjectDocumentSelectionInspector.tsx, projectDocumentSelectionInspectorModel.ts and
+projectDocumentSelectionInspectorCopy.ts; batchExport.ts controlled human execution, new
+useProjectBatchExportWorkflow.ts/ProjectBatchExportStatus.tsx, projectBatchExportCopy.ts,
+ProjectPanel Export All regions and projectDetailCopy.ts departure disclosure only. No Library DB,
+Cloud, schema, Cull, batch-result presentation, native encoder, Save/version/ingest or automation edits.
+
+Review Selected shows the live full set in existing sort order, Shown/Hidden metadata, at most50 rows
+per page, and explicit guarded exclusion that can never add a stale member back. Keep filters/sort,
+stable trigger/page controls and deliberate row-focus fallback, including final-member empty state.
+Reuse existing synchronous project/section/Cull/automation retirement; inspection is ephemeral and
+does no file read/permission/capture. Existing later batch gestures still capture their own targets;
+historical results/retry sets do not change when the working set changes.
+
+Human export captures its ordered scope and exposes project/scope/total/current/requested progress
+and Stop. Preserve legacy runProjectExport API, planners, BatchExportSummary and complete summaries;
+share sequential internals with a narrow controlled human entry. Check current owner/Stop before
+resolution, after await and immediately before download; recheck after progress callbacks. Explicit
+Stop retires execution but leaves owned settlement visible. Departure retires both, permanently
+through away/back. An outstanding permission/read/PNG preparation may finish, but its File is
+discarded without further download. A begun synchronous handoff cannot be undone.
+
+Keep one shared selection work reservation; selected export must not acquire a second. All releases
+prove attempt ownership. Selected prevented targets map to existing not-attempted; preserve failure-
+only explicit retry. Unselected stopped results use separate stopped/unrequested accounting and
+never the legacy success summarizer. Retain counts/bounded failure detail rather than a second ledger.
+Reject missing/replaced captured sources before handoff, but do not promise a frozen disk/snapshot
+transaction. Native resolvers, permission asks, original linked bytes and PNG algorithms stay fixed.
+
+**Design reconciliation:** D discovery asked to preserve inherited after-departure export. E's
+explicitly accepted controlled human workflow replaces that behavior only at the three human
+Library entry points. Legacy executor and other callers retain their existing semantics.
+
+Estimate inspection Boolean/page/two focus refs reusing Library lifecycle; export one owner/state,
+three refs/two effects and at most Editor+Library subscriptions while active. O(project+selection)
+metadata/sort, O(N) captured export references and existing selected outcomes; one sequential File,
+no added capture/encode/cache/URL/thumbnail/persistence/polling/global focus service. Inspection
+bindings6–12/export runner5–8/start8–12/retire5–8/status4–6/parents+2–4 manual reads. Existing lazy
+project/dock and library-optional-actions boundaries, estimated3–7 kB combined unmeasured. Readers:
+ProjectDetail source/interaction, browser order/Cull, selected statuses/retry, ProjectPanel native
+resolver/toast, legacy batchExport planners/summaries and project-culling browser assertions.
+Page shrinkage, Cull/departure, stopped held preparation, reentry, source replacement, stale release,
+uncertain handoff, actual focus/speech/privacy/persistence/resources/bytes all remain deferred.
+
+
 ### G — Retained checkpoint recovery refusal
 
 Jobs delivery can close Jobs before the foreground host's final recovery read. Host refusal shares
@@ -124,6 +235,30 @@ handles. Hook3–6/Workspace listener+1–2 manual reads; existing Agent prefix 
 unmeasured. Preserve UX113/115/161/253 and UX255–257. Readers include park, checkpoint copy, Jobs
 focus/exact-target, recovery bridge, region-membership and QR1. A/B settlement, background save,
 unavailable job, live/preparing host, Strict delivery, focus/speech and emitted fit remain deferred.
+
+### H — Recoverable Follow This Edit review
+
+Stopped/refused demonstration review retains selected count and explanation but provides no same-
+range recheck; selecting another range dismisses the note. Own demonstrationWorkspaceController.ts,
+DemonstrationHistoryPanel.tsx and followThisEditCopy.ts only. Coordinator/adapters/native classifiers,
+Host, provider, region, store and persistence remain fixed.
+
+An explicit Recheck Selected Steps obtains fresh native proof only for stopped/transient-proof
+outcomes, with no work in flight or recovery lock. A fresh successful review separately offers Use
+Previous Note; only core.explain(freshReviewId, text) restores it. Direction adoption remains a later
+explicit gesture through existing one-use acceptance. Never retry propose with an old review or
+promise universal resumability after anchor advancement. Retain at most one2000-unit note and eight
+command-ID strings, bound to the exact controller/list/range; no native ticket/document/command/
+snapshot object retention. Different range, close, invalidation and controller retirement clear it.
+Stale list requires explicit new selection; unsupported/provenance/capacity/ownership/recovery-required
+refusals keep honest guidance. Preserve unsent Ask words and exact-success callback.
+
+Estimate scalar recovery metadata only, handlers5–9 manual reads, no extra listener/timer/persistence/
+pixels/URLs. Each explicit recheck repeats existing capture/hash; note restoration captures nothing.
+Existing3 MP,512 MiB proof and single-frame capture accounting remain fixed. Agent on-demand family
+estimated1–3 kB unmeasured. Readers: demonstration controller/panel/review, coordinator/native/candidate
+and hosts, cp-demonstration browser. Stop/proof failure/recheck/note/adoption, stale list/anchor,
+double/late activation, focus/speech, capture cleanup and emitted fit remain deferred.
 
 ## Deferred acceptance
 
