@@ -347,3 +347,33 @@ foreign-live records. Absence cannot prove deletion. The repair retains handled 
 unconfirmed absence in a declared bounded metadata cache; replacing an observed identity for the
 same record key remains permissible. The cache's eventual eviction limit must be reported, with no
 new persistence schema or deletion authority. This correction precedes repair and import.
+
+### C, E and G source receipts (2026-10-03)
+
+- C: four products +316/-31, local `151ecc4a` imported as `deca9b88a`. Independent actual
+  source review cleared the request/refusal/retry and navigation lifetime. The native supplement
+  remains in A until A's separate corrections clear; A's architect confirmed all five option
+  forwards against the root shared type. Up to two subscriptions survive retained recovery, not
+  only pending work. Same active search-reference repeats have no observable new navigation event.
+  Existing two-argument Library call readers, production Hub/project fixture identity, refused
+  files, stale metadata/weak handles and native forwarding remain deferred; UX246 debt is separate.
+- E: three products +229/-10, local `3ffb37d8` imported as `541841df4` after ADR0068 pricing.
+  Independent review corrected Stop ownership and the announcement host, then returned source
+  clear. Explicit Autopilot Stop preserves an already admitted receipt owner through cleanup;
+  actual Clear retires it. One status host remains mounted. Pending output uses the existing
+  exact ownership proof; ambiguity retires presentation without repeating an append. No new
+  subscription or resource. Delayed isolation/output/Stop/store/receipt outcomes and native speech
+  remain unqualified; no mandatory reader migration was identified by source inspection.
+- G: seven products +406/-26, local `be0605cc` imported as `edab98021`. Independent core and UX
+  review corrected the clipboard guard against an earlier throwing subscriber, added ready-state
+  speech in an existing status host, kept outcome status mounted and clarified session-only Undo.
+  Both reviewers returned source clear. Controller retains five capped arrays plus one base array
+  reference (at most 144 color entries across six refs); an unresolved Paste additionally owns its
+  captured 24-color comparison and base reference. One native-store subscription and one local
+  external-store subscription, one memo and one layout lifecycle; the dialog has one ref. Each
+  mounted sample action has one state/ref/layout lifecycle, at most 25 instances. Manual controller
+  import pricing is eleven runtime bindings, guard seven; no pixel/resource/schema change.
+  Existing ColorPanel immediate-commit readers at baseline 606, 629, 662, 805, 912, 936 and 943 need
+  explicit review/Apply while preserving palette and Undo assertions. Row-width behavior and
+  UX213 mocked-blur debt are unchanged. Formal bounds, native speech/focus and emitted fit await
+  end-round acceptance. Root aligned Color, accessibility, Library and Run History manuals.

@@ -14,6 +14,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Palette review and captured colors (2026-10-03)
+
+- Review panel palette additions, final ordering and displaced colors before Apply. Delayed clipboard reads and changed palettes keep an explicit recovery path.
+- Copy a captured picker color or review it for the palette without sampling again. Palette outcomes and the single session Undo are stated clearly.
+
+### Library Open and Run History feedback (2026-10-03)
+
+- Library Open keeps the document named while it loads, retains Retry and Dismiss after a refusal, and respects navigation made during the operation.
+- Agent Run reports an unconfirmed receipt save even when Run History is collapsed; it preserves applied edits and does not repeat the append automatically.
+
 ### Crop completion (2026-10-03)
 
 - Enter on Cancel preserves the cancel action. Applying checks all four crop fields and keeps unfinished input editable.

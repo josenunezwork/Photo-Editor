@@ -1420,6 +1420,11 @@ Opening it loads **Agent Run History**:
 > Stored on this device only. Receipts and goal text never leave this browser and can be deleted at
 > any time.
 
+If saving the current run's receipt cannot be confirmed, a notice appears above **Run History**,
+even while it is collapsed. Applied edits remain unchanged. This notice concerns that receipt;
+loading the existing history list can still succeed. The app does not automatically retry the
+append. A later run, Clear, or a different document retires the earlier notice.
+
 Up to **50** terminal runs are kept, newest first, in a browser-local database. Each row shows its
 outcome tone, when it ended, its terminal status, its proven-edit count, an outcome badge
 (**Matched expectation** / **Did not match expectation** / **Not verifiable**) and, where relevant,

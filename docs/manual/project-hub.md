@@ -358,10 +358,11 @@ added"*. Badges appear only where they carry information:
 
 The tile's action row offers:
 
-- **Open** — opens the document in a new tab and leaves the hub. Snapshot documents reopen
-  from their stored snapshot; File documents reopen the original after a read-permission
-  re-grant. Opening bumps the open counters. A document that lives **On another device**
-  cannot be opened here.
+- **Open** — opens the document in a new tab. The hub closes after success if you are still
+  viewing the same project and section. Navigating elsewhere while opening continues keeps
+  your chosen destination. Snapshot documents reopen from their stored snapshot; File documents
+  reopen the original after a read-permission re-grant. A successful head open links the tab before
+  updating its open counters. A document that lives **On another device** cannot be opened here.
 - **Download** — hosted builds only, and only on an *On another device* tile: pulls that
   document's cloud copy onto this device.
 - **Export** — downloads this one document. A File-backed document exports its original
@@ -371,7 +372,10 @@ The tile's action row offers:
   File document: *"The reference is removed; your file stays on your device."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
-flight, the other buttons on every tile are disabled.
+flight, the other buttons on every tile are disabled. An opening document stays named above the
+tiles even when a filter hides its tile. If opening is refused or cannot finish, the same area
+keeps the outcome with **Retry** and **Dismiss**. Retry first confirms that the tile, version or
+file reference is still available; it does not silently substitute a different source.
 
 ## Culling: star ratings and pick/reject flags
 
@@ -498,7 +502,8 @@ saved version newest-first by relative age, stored size, and fidelity (**Editabl
 **Flattened**, or **Legacy snapshot**), with two actions each:
 
 - **Open a copy** — opens that version in a new tab as an independent document. The
-  project's current document is untouched: no head swap, no open counter bump.
+  project's current document is untouched: no head swap, no open counter bump. It uses the same
+  opening status and navigation rule as **Open**.
 - **Restore** — makes that version the document's current head. A confirmation spells it
   out: *"Restore the *time* version of "*title*"? Current version becomes a saved
   version."* Because the outgoing head is archived rather than deleted, a restore is

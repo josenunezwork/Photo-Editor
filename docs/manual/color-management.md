@@ -159,6 +159,9 @@ not live samplers.
   row; **Clear pinned picker readouts** removes all of them behind a confirmation
   ("Remove all N pinned picker readouts? This does not change the canvas or
   current colors.").
+- **Copy HEX** copies the captured color from the last pick or a pinned readout. **Save to
+  Palette…** reviews that exact color before adding it to Saved. These actions do not resample
+  the image or change foreground/background colors.
 - Up to **24** readouts are kept, and they persist in this browser's local
   storage.
 
@@ -172,7 +175,7 @@ contrast ratio between the current foreground and background.
   shown as whole numbers, below that to one decimal.
 - Four buttons: copy the contrast summary (the foreground/background pair, the
   ratio, and its rating, for handoff notes), copy CSS variables plus a sample
-  class for the pair, save both colours into the palette, and set a readable
+  class for the pair, review both colours for the Saved palette, and set a readable
   foreground. The readable-foreground action picks whichever of `#000000` or
   `#FFFFFF` has the higher ratio against the current background.
 - Menu equivalents, all under the new **Color Palette** submenu:
@@ -206,11 +209,24 @@ Header actions:
   into **eight** representative swatches and adds them. Disabled with no document
   open.
 - **Paste HEX/CSS palette from clipboard** — accepts a HEX list or CSS colour
-  tokens; keeps the newest 24.
+  tokens; reviews the first 24 recognized unique colors in their incoming order.
 - **Clear**, **Copy** (HEX list), **Copy CSS tokens** (numbered `:root`
   variables in the form `--gimpshop-palette-01`), **Sort by hue** ("by hue, then
   neutrals light to dark"), and **Save active colour**.
 - Hovering a saved swatch reveals a small ✕ to remove that one colour.
+
+**Review before adding.** In the Color panel, Paste, Save Contrast Pair, Save Recent Colors,
+Harmony, Tints & Shades and captured sample saves open **Review Saved Palette**. The dialog shows
+the captured colors, the resulting palette in its final order, and existing colors that Apply will
+remove. Incoming colors take priority, duplicates share one slot, and the result remains capped at
+24 colors. **Apply Palette** makes one palette change; **Cancel** leaves it as it is.
+
+Paste opens a reading state immediately. Cancel retires that request. If Saved changes while the
+clipboard is being read, use **Paste Again**. If Saved changes after colors are ready, the captured
+colors remain available: **Recalculate** refreshes the proposed result before Apply. An unconfirmed
+outcome asks you to inspect Saved before trying again; it does not automatically retry. **Undo
+Palette Change** can restore only the previous palette during this session. These review controls
+belong to the Color panel; the menu actions listed below retain their existing direct behavior.
 
 On a touch device the saved palette shows four larger swatches per row instead of
 eight, and each one's Remove badge is a full-size target that is always visible
