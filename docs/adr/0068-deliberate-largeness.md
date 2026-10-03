@@ -663,7 +663,8 @@ zero props) to follow.
 > arguments, one state/six refs/two layouts and one capture-scoped store observer; Workspace has
 > seven props and two refs/one ID, including a visit-owned composition latch. Module bindings
 > are11 for the hook and15 for Workspace, explicitly exceeding the small-seam guidance. Manual
-> preliminary outer counts: open9, save10, observation callback7, first-commit reveal consumer5;
+> outer counts: open9/save10/refresh8, observation setup8/callback7, show7/consume4,
+> close4/current3, render guard4/cleanup4, parent first-commit reveal consumer5;
 > slice save6/legacy7/delete3 and portable detach1. Unchanged parent apply10/native2/owner4,
 > list-reveal4/delete4 and row map8 remain manual estimates. Formal inventories remain deferred.
 > EditorStore adds only a typed snapshot-save action and delete result; native apply/History stay.

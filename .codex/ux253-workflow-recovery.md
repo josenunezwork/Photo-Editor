@@ -6,7 +6,8 @@ Read AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX251, UX252 and the rel
 subsystem records before editing. Baseline: clean `4de75e3bd15e49315f683d8e067c15fc635e984f`
 in `/Users/josenunez/.codex/worktrees/agent-engine-ux/Photo Editor`, branch
 `codex/agent-engine-ux`. Main remains `b2ddd3c18cad99ff3353c9f11f2af382e8aff411`.
-2026-10-03: parallel source discovery and package design; no product grant until its contract below.
+2026-10-03: six packages implemented, independently source-reviewed and imported locally;
+combined source and records review pending. Saved-selection work remains architecture-only.
 
 The owner continues broad, substantial, tasteful improvements with many Astra/Sol Fast agents.
 Configured routes are GPT-6.1 Sol and GPT-6 Astra with priority/Fast; configuration is not individual
@@ -346,10 +347,38 @@ their respective data. No document/pixel/LUT/Command/GPU retention is introduced
 legacy7, delete3 and detach1 are manual outer-binding counts excluding intrinsic globals. Hook now
 has one state/six refs/two layouts and one scoped observer; Workspace two refs/one ID; parent adds
 one layout to consume the exact-ID reveal on its first commit. No timer or additional subscription.
-IME, modal refusal, no-audition exact result reveal and footer-wrap closure awaits independent UX
-review. Alias mutation, retry identity, reentry, native focus/IME and all existing reader/emitted
+Focused UX review also returns SOURCE CLEAR for IME, modal refusal, no-audition exact result reveal
+and footer wrapping. Alias mutation, retry identity, reentry, native focus/IME and all existing reader/emitted
 qualification remain unrun. Presets-and-Looks manual now distinguishes these Look outcomes from
 unchanged Layer Styles/Type Styles storage-error suppression; those families remain follow-up work.
+
+Final manual D prices: module11, open9/save10/refresh8, observation setup8/callback7, show7/consume4,
+close4/current3, render guard4/cleanup4, parent first-commit consumer5, Workspace module15/props7,
+row map8/form submit3. Native reviewer counts seven bindings in legacy Save (activeLayerOf, get,
+captureLookPreset, includedLookNodes, customPresetLabel, createId, saveLookPreset), superseding the
+writer's six. Presentation modules total 312 lines; the capture helper adds 43. D imported from
+a9ab29b1 as 5447c72b4, eight products +469/-161, with explicit whole-checkout return before staging.
+
+## Combined source freeze
+
+Product freeze `5447c72b44c1c6931e09e5195e8b490f6bb36a9f` contains 31 products +1564/-304 against
+`4de75e3bd15e49315f683d8e067c15fc635e984f`. Every A–F package has independent actual-source clearance;
+root integrated serially, with A before C's shared Canvas wiring. Combined architecture and records
+review are pending. No product changes are planned during that review.
+
+| Package | Isolated product commit | Imported product commit |
+| --- | --- | --- |
+| A — Save outcome continuity | 1b9e5299 | 0b171fc98 |
+| B — Interactive recovery checkpoint review | 29bd3071 | f7443ea3f |
+| C — Chosen crash-recovery checkpoints | 106a7408 | 10e0fda57 plus Canvas wiring d670c538 |
+| D — Reviewed reusable Looks | a9ab29b1 | 5447c72b4 |
+| E — Fresh Library version recovery | fd9b43ac | e350dc7ee |
+| F — Ask local reference guidance | ac9d9db9 | deae1234f |
+
+No test/check/scanner/build/browser/install/new test material, main integration or publication has
+occurred. UX244–252 and earlier debt remains open in addition to this package's recorded reader,
+native, persistence, resource, formal-capture and emitted-budget obligations. Source clearance is
+not qualification. The broader Astra/Sol Fast improvement loop remains active.
 
 ### G — Saved-selection metadata, architecture follow-up only
 

@@ -7731,9 +7731,30 @@ improvement loop remains ACTIVE until the owner says stop.
 
 ## UX253 — Workflow recovery and reuse (2026-10-03)
 
-🔵 Parallel source discovery begins from clean `4de75e3b`. [UX253](.codex/ux253-workflow-recovery.md)
+⚠️ **Six packages implemented and independently source-reviewed locally; qualification deferred.**
+Work begins from clean `4de75e3b`. [UX253](.codex/ux253-workflow-recovery.md)
 covers independent packages across effects, Save, checkpoint recovery, Library versions, saved
 selections, durable jobs and Ask references. Seven isolated checkouts retain prior branches, with
 one writer each and root serial integration. All routes are Astra/Sol Fast. Concrete contracts
 precede grants; already repaired findings are declined. Every executable check and new test material
 remains owner-deferred, main b2ddd3c18 unchanged, with UX244–252 and earlier qualification debt intact.
+
+### UX253 combined source freeze (2026-10-03) ⚠️
+
+Product freeze `5447c72b44c1c6931e09e5195e8b490f6bb36a9f` contains 31 products +1564/-304 against
+`4de75e3bd15e49315f683d8e067c15fc635e984f`. Six packages provide delivery-aware Save As receipts,
+selective crash recovery, fresh Library version recovery visits, interactive job checkpoint review,
+portable Look subset review and storage outcomes, and clearer Ask local-reference guidance. Each
+writer returned its isolated checkout; root imported serially after independent source reviews.
+Look ingress/receipt aliasing, IME, inline admission refusal, result reveal and footer wrapping were
+corrected in one consolidated pass. Combined architecture and records review remain pending.
+
+Saved-selection metadata needs a substantive native follow-up for document dirtiness, exact Save
+correspondence, per-tab History and global retained-byte/key accounting. It is documented as
+architecture-only, with no product writer or persistence/Undo completion claim. Layer Styles and
+Type Styles retain their older storage-error behavior, now described separately from Looks.
+
+All existing readers, native accessibility/IME/focus, storage and publication failure paths, resource
+accounting, formal captures and fixed emitted budgets remain unqualified. No executable checks or
+new test material, main integration or publication. Main remains b2ddd3c18; the improvement loop
+stays active with Astra/Sol priority/Fast configured.
