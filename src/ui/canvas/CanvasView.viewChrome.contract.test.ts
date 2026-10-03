@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import { canvasHudZoomActionLabel } from '@/lib/shell/canvasHud';
 import { viewportActualSizeButtonLabel } from '@/lib/shell/viewportZoom';
-import { cropActionStripCopy } from './overlay/cropActionStripCopy';
 
 /**
  * Invariants about the canvas's own chrome, pinned on source: the controls live
