@@ -120,6 +120,25 @@ none importing the store back.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
 
+> **Addendum (2026-10-03, UX251 recovery review).** Recovery presentation and its offered payload
+> lifetime move to `useRecoveryReview`; the native restore transaction stays in Canvas. The hook
+> takes one native callback but manually reads eighteen outer runtime symbols, above the twelve
+> port guidance. This is an explicit priced seam, not a one-port extraction claim. It owns one
+> state/ref record, four callbacks, one layout lifetime and one startup effect; review reads ten
+> outer bindings, handled observation three and the operation runner ten. The restore callback
+> adds `documentTabsRef`, `recoverySuccessObserverRef` and a static outcome formatter while
+> removing three presentation setters. Its dependency list grows from four to six. Dialog takes
+> seven props and no hooks; the shared navigator takes five props with five states, four refs and
+> one layout lifecycle per mounted instance. The hook retains at most 24 handled record-key
+> identities through failed or incomplete inventories; eviction can reoffer an older undeleted
+> checkpoint. Offered payloads stay private and release on dismissal, except for an admitted
+> native batch until settlement. No new subscription, listener, timer, readback, schema or resource
+> authority. Hub-reachable navigator/copy and the erased dialog type import preserve the intended
+> entry boundary. Existing recovery source readers need migration at the authorized end. Manual
+> source prices and independent review do not establish type, native focus or emitted-budget
+> acceptance. See `.codex/ux251-parallel-workflows.md`.
+
+
 > **Addendum (2026-10-03, UX251 Crop preview).** The existing CropActionStrip owns all four-field
 > completion checks and a forwarded imperative preview handle. Canvas supplies one new completion
 > ref; its Apply and Cancel wrappers each read two closure identifiers. The interaction hook adds a
