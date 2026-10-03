@@ -173,6 +173,10 @@ re-order, toggle the eye to bypass one, use **Solo** to isolate one, drag the
 **Reset Strength** restores only the fade amount and keeps the parameters. Stacking two looks
 appends both; nothing is de-duplicated.
 
+A custom Look preserves disabled nodes. Select one to edit it, then use **Enable Effect** beside
+its controls to include it in the stack, even when its row is hidden by search. Solo temporarily
+shows an available disabled effect without changing its stored enabled state.
+
 ---
 
 ## Auto enhance

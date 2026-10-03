@@ -62,16 +62,17 @@ projects/useProjectRenameWorkflow.ts, ProjectRenameDialog.tsx, projectRenameCopy
 submission per host synchronously; hold submitted text read-only while pending. Expose existing
 native result without changing transaction/cache order. Rejection retains requested text and an
 explicit Check Stored Name through loadProjectStrict. Matching stored text proves a match, not
-which writer caused it; different text permits separate Rename Again or Use Stored Name. Missing
-and failed reads remain distinct. Never hydrate broadly, recreate projects or retry on blur/render.
+which writer caused it; different text permits separate Rename Again or Use Stored Name. A native null result means no readable row (missing or invalid); thrown reads have separate
+feedback. Never hydrate broadly, recreate projects or retry on blur/render.
 Permanently retire presentation on relevant host/project/section/Cull/automation departure and
 unmount, including away/back. Admitted writes may finish; late results cannot reopen or navigate.
 
 No schema, Cloud consent/sync, native editor History, resource/byte or other project-field changes.
 No atomic cross-tab conflict claim. Retain only scalar IDs/names/phase and opener/generation;
-native operations transiently hold their existing capped project rows. Names have no dedicated
+native operations transiently hold project rows. Mutation enforces the 4 MiB cap, while strict
+reads validate shape without re-running that cap; no universal read-byte bound is claimed. Names have no dedicated
 character cap, so fixed string count is not a byte bound. Scoped Library/editor observation only,
-no polling/timer; existing lazy hosts retained. Estimate callbacks6–10 outer reads; actual costs
+no polling/timer; existing lazy hosts retained. Estimate callbacks 6–10 outer reads; actual costs
 and relevant ADR0068 seams reported before integration. Deferred: real write/publication failure,
 reconcile match/difference/missing/unreadable, late/newer canonical state, duplicate/IME/Undo/focus/
 speech, host departure, native privacy and size. Detail refusal reader and dock void-return/early
@@ -87,7 +88,7 @@ with existing kind-constrained results; name matches include the exact timeline 
 Keep newest-first snapshot matches and separate matching counts from retention/cap counts.
 
 Add explicit Show State in Timeline: re-resolve the live anchor, require exact rendered document/
-epoch/History and a connected visible matching row, then focus/reveal it without mutation, preview
+epoch/History and a connected visible matching row, then focus/reveal it through the timeline and enclosing dock scrollports without mutation, preview
 or capture. No saved numeric index authority or asynchronous focus continuation. Preserve existing
 snapshotWorkflow.jump as the explicit confirmed return, effect-draft refusal and reconciliation.
 Enable search for named baseline snapshots, retain keyboard/IME and one roving seat. Copy Summary
@@ -95,7 +96,7 @@ still describes actual visible timeline rows. UX255 Clear History and native com
 resource accounting/thumbnail keys remain untouched. Session snapshots are not pixel archives.
 
 Projection estimate O(N+B), B≤24; retain name/ID references and matching membership, no earlier
-History owner, image or new listener/subscription/timer. Reveal estimate10–12 outer reads; report
+History owner, image or new listener/subscription/timer. Reveal estimate 10–12 outer reads; report
 actual costs, stay in lazy panels. Deferred: names/kinds/duplicates/baseline, trim/branch/delete/
 replacement/index reuse, focus-only behavior, native return/Undo/resources, accessibility/size and
 existing HistoryPanel/copy/QR1 readers. Root manuals: History/Undo, accessibility, architecture.
@@ -118,9 +119,9 @@ rewrite confirmed native settlement. Cancel stays independently available while 
 Close/unmount retire presentation only, never replay admitted work. No native store/provider/DB/
 lease/attempt/checkpoint/consent/interactive-run/Stop changes. UX255 notifications remain intact.
 
-Reuse the32 completed outcomes plus latest summary, existing pending map and explicit read; pending
+Reuse the 32 completed outcomes plus latest summary, existing pending map and explicit read; pending
 jobs across distinct IDs remain inherited uncapped work. Retain scalars, not job graphs/targets/
-pixels/handles. No new observer/timer/automatic I/O/import boundary. Bridge estimate6 outer values;
+pixels/handles. No new observer/timer/automatic I/O/import boundary. Bridge estimate 6 outer values;
 count actual captures. Deferred: movement before resolve, post-write rejection, repeated input,
 Cancel precedence, latest-result/read/focus/speech, close/reentry, native refusal and size; existing
 control/focus/cancel/provider/DB/browser/QR1 readers remain unmodified. Root manual: automation recipes.
@@ -147,7 +148,7 @@ straight-alpha pixels, cleanup, resource accounting and UX255 raster receipts re
 Do not silently rewrite custom filename text on format changes; native returned filename wins.
 Estimated UI cost: draft mode, submitted settings and a release reference; one existing prepared
 Blob, O(warnings) metadata, no extra artifact, image, cache, subscription, timer or global listener.
-Preparation outer reads may rise from about11 to13–15; report actual manual cost and use a local
+Preparation outer reads may rise from about 11 to 13–15; report actual manual cost and use a local
 seam if that clarifies ownership. No eager codec import. All byte/closure/native results unmeasured.
 
 Deferred: three initial routes and revised formats, release-before-reprepare, late completion,
@@ -175,7 +176,7 @@ Ordinary same-size edits may retain coordinates, with no content-identity promis
 History, dirtiness, selections, persistence, thumbnail sampling or automation changes.
 
 One scalar record, approximately two state cells/three refs/one scoped observer; no image/capture,
-timer, polling, global listener or new eager edge. Estimate8–11 return captures,5–8 lifecycle,
+timer, polling, global listener or new eager edge. Estimate 8–11 return captures,5–8 lifecycle,
 report actual. Existing lazy panel; no protected parent change. Deferred acceptance: resize/zoom/
 centre/physical touch/keyboard/focus/speech, invalid geometry, publication refusal/reentry and
 permanent retirement, native navigation/History/pixel invariants, existing Navigator readers and
@@ -209,7 +210,7 @@ silently expanding to pixel/resource code.
 
 One weak owner and scalar facts/copied selected IDs, O(selection) retention with uncapped names;
 no pixels/commands/Blobs/URLs. Fact ancestry/base traversal may be quadratic. One scoped observer,
-small lifecycle/focus state, at most one cancellable focus-return frame. Target8–12 captures;
+small lifecycle/focus state, at most one cancellable focus-return frame. Target 8–12 captures;
 report actual MenuBar ADR0068 pricing before integration. Lazy dialog boundary preserved. Deferred:
 both entry families, disabled/group/clipping/effects, divergence/revival/reentry, duplicate/late/
 lazy failure, focus/speech/layout, GPU copy/context-loss/native exact Undo and accounting, existing
@@ -260,8 +261,118 @@ One mounted retained-controller subscription; no new child-runtime registry, pol
 Reference existing snapshots/controller only while mounted plus scalar route/refusal metadata;
 no new pixels/Blobs/documents/persisted records. Work proportional to retained/saved card sets;
 inherited retained live-chain aggregate has no explicit ceiling (23-photo per-set is not global).
-Estimate6–10 routing,3–5 projection,10–13 navigation captures; report actual. Agent on-demand graph
+Estimate 6–10 routing,3–5 projection,10–13 navigation captures; report actual. Agent on-demand graph
 only, no protected large parent change. Deferred: exact original/remaining selection continuity,
 busy/refusal/Stop, provenance/dedup/read failure/reload/remount/retirement, zero native/provider/
 preparation effects, focus/speech/layout/subscription/resource/typing and budget evidence. Existing
 host mocks need non-creating lookup; preserve no-runtime and saved-only assertions. Root manual: Ask.
+
+## Source review corrections and boundary findings
+
+- E: independent review found no blocker. The UI's generic catch was traced through actual native
+  export actions: download throws become download-unconfirmed, while Recents/toast failures cannot
+  rewrite issued delivery. Both outcomes remain terminal for the visit. This is source evidence.
+- G: concurrent Resume results could overwrite the single deferred focus receipt and suppress
+  an acknowledgement. Correction separates per-request acknowledgement from current-owner focus,
+  coalesces consecutive successes through the existing polite channel, and keeps retired requests
+  from replacing a newer focus receipt. One numeric counter is added to the existing announcement;
+  no new state cell, timer or registry. Manual announcement/updater/bridge/handoff/settlement
+  captures are 3/4/4/11/10. Both settlement orders remain native acceptance obligations.
+- C: selected-toggle originally captured intent after settling unfinished parameters. Correction
+  captures five scalar owner/epoch/node/enabled values before settlement and revalidates them after
+  settlement and immediately before dispatch. Legitimate parameter settlement remains allowed;
+  changed owner or enabled state refuses. Existing shared and nested seams remain sixteen captures.
+- F: reveal originally scrolled only the timeline, which can be clipped by the outer dock. It now
+  rechecks correspondence after focus and synchronously reveals through the native scroll ancestors
+  and existing sticky-header padding. Successful rename that removes a row from the filter now
+  returns within discovery via the existing focus mechanism. Reveal remains twelve captures;
+  snapshot submission rises from twenty to twenty-four. Rename adds transient reconciliation,
+  whose inherited time can be O(N×B), B≤24, rather than claiming all work is linear. No new observer.
+- D: IME Escape must be protected at Dialog's capture-phase dismissal boundary. Composition now
+  sets/removes the existing draft marker. Previous/delivered/live dock conditions retire reentrant
+  departure. Root also reconciled AppShell's visible manual-panel override: showPanels=false does
+  not refuse a mounted dock; a preference transition still retires the visit. Final lifecycle and
+  editor-observer captures are eleven/five. Other costs: four refs, two state cells, three layout
+  effects and two scoped subscriptions per host; Library notifications scan current project names.
+  Strict loader null conflates missing/invalid rows and does not reapply mutation's 4 MiB cap. The
+  copy states no readable row and no fixed read-byte bound is claimed. Native write order is intact.
+- H: hidden Ask body slots remain mounted. The first implementation added Activity's listener while
+  hidden Series still listened. Correction passes subscription ownership through the existing
+  mount, detaches hidden Series and reads the current snapshot on return. Chooser/runtime retention
+  and standalone subscription defaults remain. One optional Boolean/no-op subscription, no new
+  persistent state or registry. Review routing has eleven captures, one above its estimate.
+- A: source review found the narrow Inspector drawer keeps its dock mounted when closed. Root
+  admits a scoped observer of that exact ancestor's open/closed attribute, with prior-value evidence
+  and synchronous gesture draining, to retire close/reopen before delayed observer delivery.
+  This additional DOM observer is an explicit cost refinement, not a global visibility framework.
+  No AppShell ownership or native viewport behavior is expanded.
+- B: delayed presentation now owns an opening intent before loading; newer gestures, focus layers,
+  focus destinations, hidden-page state and window blur retire it. Menu and row close-focus yield
+  only to their captured handoff. Visit identity also reaches the failed-load boundary, so a
+  replacement cannot remain stranded behind an unchanged Boolean. Initial Cancel focus yields to
+  an interaction inside the review. Product copy describes consequences and factual History
+  publication; native GPU qualification debt remains in this receipt.
+
+## Implementation receipt and pending combined source review
+
+All eight implementation assignments used explicit default-service Sol/Astra leaf processes.
+No product tests, checkers, scanners, builds, browser work, installations or test-material edits
+were performed. Root alone writes this receipt and integrates returned packages serially.
+
+Final manual costs supplement the accepted estimates:
+
+- A: one nine-field camera record, two state cells, four refs, one layout effect, one editor-store
+  listener and at most one observer of the exact narrow-sheet ancestor. Remember/Return/Forget
+  capture 12/11/7; retire/refresh 5/8; store/drawer observers 7/6; gesture/visibility checks 3/3;
+  lifecycle 11. The attribute-record queue is transient O(writes until delivery/drain), not fixed.
+- B: one weak native owner, selected IDs and scalar facts; one store listener, four host refs/two
+  layout effects, one presented-visit state, one Layers cleanup effect, two load-boundary Booleans
+  and one possible focus frame. An opening-intent record owns weak DOM references/close flags,
+  one body-subtree MutationObserver, four document listeners and one window-blur listener until
+  close, replacement, failure, retirement or guarded focus return. Mutation queues/traversal have
+  no fixed bound. Confirmation 15, lazy host 22, shared request 10, opening setup 5 and DOM callback 4
+  are priced in ADR0068; no GPU correctness is inferred.
+- C: stateless selected-state control, five synchronous intent scalars and transient O(stack)
+  membership arrays. Existing mutation/native-dispatch captures 16/16 are priced in ADR0068.
+- D: scalar rename state, four refs/two states/three layout effects/two subscriptions per host;
+  lifecycle 11, editor observer 5, Library observer 5. New Detail commitTitle captures 2 versus prior 10.
+  Names, pending duration, aggregate hosts and strict-read bytes have no new fixed bound.
+- E: Prepare 14, nested native call 12, revise 6; one draft mode state, synchronous phase ref and
+  release-promise ref. One existing native prepared Blob at a time; UI holds O(warnings) metadata.
+- F: discovery O(N+B) with B≤24, a weak rendered-document witness, reveal 12 and renamed submission 24.
+  Existing reconciliation may be O(N×B); existing rename-focus frame/listeners remain unchanged.
+- G: reuse 32 completed outcomes plus latest and existing pending map. One scalar success counter
+  joins existing speech state; no new cell/ref/timer/registry. Distinct pending job count is uncapped.
+- H: one visible controller subscription, one refusal state, one mounted ref; hidden Series detaches
+  its listener while preserving chooser state. Routing 11/Stop 7/projection 3/live admission 11/host 5.
+  Inherited retained live-Series chains have no aggregate cap. No new draft pixels or runtime owner.
+
+These are manual source counts, not executed scanner results. Actual emitted size, lifecycle cost,
+keyboard/focus/speech, asynchronous race behavior and native pixels/resources remain unmeasured.
+Approved limits remain installed 1220 kB, Agent standalone/hosted 675 kB, Agentic 710 kB, entry 340 kB,
+boot 700 kB and non-Agent 356/357 kB. No fence, build policy or dependency changed.
+
+Existing-reader migrations remain part of the next authorized closeout: Navigator mounts need real
+Pro/open-panel/canvas context; mask row/menu lazy-host/memo/catalog readers must follow the shared
+review; selected-effect/admission/Solo readers preserve exact row-eye names; rename Detail refusal
+windows and dock void-return/early-close/toast mocks follow scalar outcomes; History copy/QR1/dialog
+readers follow named discovery and filtered rename; Ask host/workspace mocks expose non-creating
+lookups and preserve inert saved-record assertions. Export's filename/Prepare/Download labels and
+prepared row order remain; preserve the PSD byte oracle. Jobs correction needs both Resume orderings
+and current-owner focus. No existing reader was changed or run. UX255's prior obligations also remain.
+
+### Local integration ledger
+
+| Package | Returned source commit | Integration commit |
+| --- | --- | --- |
+| E — Layered export revision | 9c6f3b6bc | 818360741 |
+| G — Retained Resume outcomes | 95f481b4f | ae7ab7c30 |
+| C — Selected effect controls | 079b5508c | ca7ebb4ce |
+| F — Named History discovery | 9ce34ab4c | 39b84d2ca |
+| D — Rename recovery | ccdb05bc6 | a1c3031ec |
+| H — Exact live Series return | 0662e719b | 1220ae708 |
+| A — Navigator view memory | a99d0e174 | 9bcd74ee8 |
+| B — Exact mask finishing review | 316f8a5b0 | f853f29cc |
+
+All eight writers have returned ownership. Product integration ends at `f853f29cc`; consolidated
+documentation follows. Independent combined source review is pending on the frozen combined tree.

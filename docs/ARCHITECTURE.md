@@ -1305,6 +1305,37 @@ Preset replacement is explicit, and new presets refuse capacity rather than evic
 
 ### Reviewed workflow ownership
 
+Navigator view memory is a visit-owned scalar camera record. Return reconstructs the remembered
+centre against the measured canvas and uses the existing viewport setter; it does not capture an
+image or change document History. Presentation and document departure permanently retire memory.
+
+Layer mask finishing shares one lazy review host between Layers and MenuBar. It captures weak native
+context and detached stack facts, consumes exact confirmation once, and observes native document and
+History correspondence. That witness is separate from GPU mask-copy correctness. Load failure retires
+the decision and presents a dismissible notice outside hidden shell ancestors.
+
+ProjectDetail and ProjectPanel share a rename controller. Native mutation returns its existing typed
+result after cache publication; scalar adapters keep project rows out of presentation. An uncertain
+write retains the requested name and permits an explicit strict stored-name read. Host departure
+retires feedback while admitted I/O can settle. A read match records observed text, not writer identity.
+
+Ask Activity uses non-creating lookups of retained Series controllers. Live cards revalidate exact
+series identity before returning to existing choices or invoking Stop; saved-only cards retain inert
+metadata provenance. The hidden Ask Series body keeps chooser state but detaches its view subscription
+while Activity is visible. Native runtime lifetime, Keep review and publication remain unchanged.
+
+Layered export retains one native preparation attempt across review. Its UI captures the chosen mode
+and filename at Prepare, and Change Export Settings revokes delivery and awaits that attempt's release
+before admitting another. The settlement promise survives presentation retirement and close/reopen.
+Download resolves only the existing prepared decision; requested/unconfirmed delivery is terminal for
+the visit. Codecs, native bytes and resource ownership remain in the existing canvas I/O path.
+
+History discovery joins current resolved bookmark names with the existing command/kind projection.
+Matching targets are deduplicated; bookmark retention remains native-owned. Show State in Timeline
+re-resolves the current anchor and requires exact rendered document/epoch/History correspondence,
+then focuses and reveals its row through the enclosing dock scrollports. It performs no jump, preview, capture or deferred
+focus continuation. The separately confirmed snapshot-return path remains authoritative.
+
 FX and Type preset workspaces capture detached family definitions after local edit admission. Their private
 hooks own source drift, exact candidate retries, typed storage outcomes and first-commit result reveal. The
 native preset slice publishes only after storage succeeds and never rolls back a newer list; legacy wrappers
@@ -1315,7 +1346,7 @@ existing menu action; exact Library/editor navigation observers retire presentat
 copy can settle. Open Copy uses the returned ID. Shared source/tile references and local-only duplication stay
 in the existing native path.
 
-Jobs owns Pause/Start Now/Pin outcomes above keyed rows. Exact visit/request sequence gates settlement;
+Jobs owns Pause/Resume/Start Now/Pin outcomes above keyed rows. Exact visit/request sequence gates settlement;
 the latest result remains available across section/filter changes. Check Saved State performs one local read
 and preserves the earlier acknowledgement or uncertainty. Completed scalar outcomes are bounded separately
 from pending owners. Native controls, Cancel, coordinator and persistence remain authoritative.

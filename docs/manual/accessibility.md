@@ -168,6 +168,21 @@ if it is closed. Ordinary Show/Open commands retain their existing reveal behavi
 Automation Panel** keeps its separate route to the dedicated Agent workspace; in builds with
 Agent Run disabled, it only reveals Automation and keeps the normal menu focus return.
 
+### Returning to the work you were inspecting
+
+- Navigator’s **Remember View**, **Return to View** and **Forget View** are named buttons. A
+  remembered destination describes zoom and document coordinates; continuous pan/zoom changes do
+  not enter a live region. The memory lasts only for the current Navigator visit.
+- The selected effect’s **Enable Effect / Disable Effect** stays beside its parameters when search
+  hides the row. Stored enabled state and temporary Solo visibility are described separately.
+- History search includes named snapshots. **Show State in Timeline** reveals and focuses a retained
+  state without changing the document; returning to it remains a separate activation.
+- Project rename keeps submitted text while pending. An uncertain result offers **Check Stored
+  Name** before another write. Jobs likewise retains Resume feedback when the row changes section,
+  while newer navigation controls whether focus follows it.
+- Layered Export keeps its action buttons mounted through preparation and review. **Change Export
+  Settings** releases the prepared file before restoring editable settings; Download is explicit.
+
 ### The Layers panel is a treegrid
 
 The layer stack is a `role="treegrid"` whose rows are `role="row"` with `aria-selected`. From a

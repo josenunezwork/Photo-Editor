@@ -496,10 +496,15 @@ reference, or use **Import 3D LUT…** to create a new LUT node.
 
 Each row shows its original stack position, operation label and a meta line of category,
 strength, and enabled state. Select the row to open its controls above the stack. The row's eye
-bypasses only that effect and keeps its parameters.
+bypasses only that effect and keeps its parameters. The selected editor also has **Enable Effect**
+or **Disable Effect**, so the effect remains controllable when search hides its row. Its state
+reads **Enabled in stack** or **Disabled in stack**. Changing it keeps your search and parameter
+editor in place. While Solo is active, the selected effect can remain visible even when disabled
+in the stored stack; exit Solo to judge the full stack.
 
 | Selected-effect control | Effect |
 | --- | --- |
+| Enable Effect / Disable Effect | Changes the selected effect’s stored enabled state; parameters remain available. |
 | Up arrow | Moves the effect one position earlier; unavailable for the first effect. |
 | Down arrow | Moves it one position later; unavailable for the last effect. |
 | Copy | Inserts a copy immediately after the effect, with the same parameters and seed. |

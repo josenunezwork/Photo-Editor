@@ -14,6 +14,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow depth across the editor (2026-10-03, UX256)
+
+- Remember a temporary Navigator view, explore elsewhere, and return to its zoom and centre after a resize.
+- Apply/Delete Mask reviews identify one exact target and explain disabled-mask, effect, clipping and group consequences.
+- Enable or disable the selected effect beside its editor, even when search hides its row; Solo visibility stays distinct from stored state.
+- Project rename retains uncertain requests and offers an explicit stored-name check before retrying or accepting the stored name.
+- Layered Export supports format and filename revision in place, releasing the previous prepared file before another capture.
+- History search includes named snapshots and can reveal their timeline state without returning to it.
+- Resume results stay visible as Jobs move between sections, with independent cancellation and current-owner focus.
+- Ask Activity reopens exact retained Series choices, preserves saved-only review, and keeps Stop attached to the matching live work.
+
 ### Workflow continuity and explicit recovery (2026-10-03, UX255)
 
 - Find open documents through Search Commands, inspect results with the keyboard, and retain the search when switching is refused.

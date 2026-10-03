@@ -620,6 +620,27 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX256 mask review).** Apply/Delete Mask move their duplicated local review
+> state into one owned satellite. Manual outer-binding prices excluding globals/types: MenuBar
+> Apply/Delete openers five each; Delete Layer/Delete Selected/Merge cancellation crossings six,
+> five and six; Layers opener six; shared request ten; confirmation fifteen; native observer eight;
+> lazy host twenty-two including presentation imports; opening setup five and DOM callback four.
+> The confirmation’s price buys one-use native
+> dispatch, reentry observation and document/History correspondence; it does not establish GPU
+> copy or mask-coverage success. Two native selectors, two local states, two summary memos and two
+> confirmation handlers leave MenuBar. One visit-identity selector and lazy/failure bindings replace
+> them. One weak owner, selected-ID copy and uncapped scalar facts remain; path traversal can be
+> quadratic. One store observer, four host refs/two layout effects/one presented-visit state, a
+> Layers cleanup effect, two load-boundary Booleans and at most one cancellable focus frame remain.
+> An opening intent holds weak DOM references and close flags, one body-subtree observer, four
+> document listeners and one window-blur listener until its visit or focus return ends. Mutation
+> queues and traversal are transient but unbounded. They prevent delayed presentation from overtaking
+> a newer destination; their runtime cost remains unmeasured.
+> No pixel, Blob, URL, persistence or retained command array. A separate lazy mount latch prevents
+> mask-only requests from mounting unrelated dialog consumers. Native Boolean copy/restore debt,
+> reader migration, formal captures, accessibility, resource correctness and emitted budgets remain
+> deferred; see UX256 B. Existing command IDs and manual-only confirmation authority are unchanged.
+
 > **Addendum (2026-10-03, UX255 navigation, History and export).** The document-finder launcher
 > adds one hook binding, two menu-memo runtime reads and one dependency; its host stays lazy.
 > Manual outer reads: launcher open9/close3/observer5, failure5/dismissal3, host activation4/owner3,
@@ -741,6 +762,20 @@ zero props) to follow.
 > file's SECTION MAP cannot name that reader even to document it.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
+
+> **Addendum (2026-10-03, UX256 selected-effect control).** The selected editor gains a stateless
+> enablement satellite so search cannot hide its only Enable/Disable control. Manual source prices,
+> excluding browser globals and types: six semantic props/three runtime module bindings; protected
+> mount expression five existing locals plus three module bindings; parent toggle callback two;
+> uniqueness predicate one; satellite click two. The existing browser mutation seam grows from
+> seven local/seven module bindings to eight/eight; its nested native dispatch reads twelve enclosing
+> locals plus four modules. This is priced growth of an owned mutation seam, not a zero-cost leaf.
+> Unique membership checks allocate temporary O(stack) match arrays during rendering, admission,
+> dispatch and post-state inspection; the stack has no dedicated count cap. No new workflow state,
+> ref, observer, listener, timer, snapshot or persistence is added. Native command and weak Undo
+> retention remain owned by existing execution. Existing lazy Properties placement remains; no LUT
+> importer, processing or automation edge. Formal capture, reader, native focus/IME/Undo/resource and
+> emitted-budget acceptance remain owner-deferred. The package receipt is UX256 C.
 
 > **Addendum (2026-10-03, UX254 captured FX/Type).** Each family hook has four semantic arguments,
 > three states, eight refs, three layout lifecycles and at most one owned store observer. Parent

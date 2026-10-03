@@ -484,13 +484,22 @@ The mask thumbnail in the row is the edit target switch:
 
 - **Layer ▸ Masks ▸ Disable Layer Mask / Enable Layer Mask** (context menu: **Disable mask** /
   **Enable mask**).
-- **Layer ▸ Masks ▸ Apply Layer Mask** bakes the mask into the layer's pixels and removes the
-  editable mask. **This is available for raster layers only** — for anything else the reason reads
-  "Select a raster layer with a mask first". It asks first: *Apply Layer Mask* — "Apply the layer
-  mask on "<name>" to the layer pixels? This removes the editable mask, but can be undone from
-  History."
-- **Layer ▸ Masks ▸ Delete Layer Mask** discards it, also behind a confirmation: *Delete Layer Mask*
-  — "Delete the layer mask on "<name>"? Mask pixels can be restored with Undo from History."
+- **Layer ▸ Masks ▸ Apply Layer Mask** makes the masked areas part of the layer’s transparency and removes
+  the editable mask. It is available for raster layers only. A disabled mask’s stored coverage is
+  still applied; enabled effects can look different when coverage becomes part of their source.
+- **Layer ▸ Masks ▸ Delete Layer Mask** discards the editable mask and keeps the layer.
+
+Both actions open one review naming the exact document and qualified layer, including when several
+layers are selected. It shows mask state, effects/styles, clipping relationships and group scope.
+These facts explain what may change; they are not a pixel preview or a promise of unchanged
+appearance. For a pass-through group, removing an enabled mask removes one reason for isolation;
+other settings may still require it.
+
+**Cancel** is initially focused. Changing the reviewed document, mask, selection or editing context
+expires the decision permanently. **Review Current Mask** starts a fresh review of the same eligible
+target. After submission, review the canvas and History. An unconfirmed result asks for inspection
+and never repeats the action automatically. **Inspect Layer** uses the existing visible target;
+it does not clear your filter, expand groups or select a different layer to finish an old decision.
 
 ### Boundary
 

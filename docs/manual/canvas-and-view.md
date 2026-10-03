@@ -194,7 +194,8 @@ The panel contains, top to bottom:
 2. The log-scaled **Canvas zoom** slider.
 3. Zoom out / zoom percentage / zoom in / **Fit on screen** / **100%** / **Copy Navigator view
    summary**.
-4. **Selection** and **Layer** fit buttons.
+4. **Selection** and **Layer** fit buttons, followed by **Remember View**, **Return to View**
+   and **Forget View** for temporary navigation memory.
 5. A read-only view readout: **Document** (`1600 × 1000 px`), **Visible** (`View 812 × 540 px`),
    **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
    (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
@@ -202,6 +203,17 @@ The panel contains, top to bottom:
    is available on demand as the minimap's accessible name and beside the zoom readout.
 
 With no document open the panel reads *Open a document to navigate it from a minimap.*
+
+**Remember View** keeps one zoom and document-coordinate destination while you explore. After
+using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
+the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
+centre. **Replace Remembered View** deliberately replaces the destination; **Forget View** clears it.
+
+This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
+the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires
+it. Ordinary edits at the same dimensions may keep the coordinates; they do not preserve the image
+content at those coordinates. Remembering and returning do not add a History state or save a view
+preset. Return waits for a measured canvas and reports when the destination cannot be restored.
 
 **Copy Navigator view summary** (also **View ▸ Copy Navigator View Summary**) writes a plain-text
 block to the clipboard: document name and size, canvas viewport size, zoom, visible size, coverage,

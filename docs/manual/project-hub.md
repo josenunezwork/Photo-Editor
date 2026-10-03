@@ -283,8 +283,15 @@ retains up to 24 local **Kept** or **Undone** records, newest first. They do not
 silently change a proposal.
 
 **Header.** The **All projects** back button, the project **title** as an editable field
-(type and press Enter or click away to rename; Esc reverts), a row of eight colour swatches
+(type and press Enter or click away to rename; Esc cancels an unsubmitted edit), a row of eight colour swatches
 plus a **Set project color none** swatch, and a trash button (**Delete project**).
+
+**Renaming.** The submitted name stays visible and read-only while saving. If the result cannot
+be confirmed, the requested name remains available. **Check Stored Name** reads that project once:
+a matching name confirms only what was stored at that read; a different name offers **Rename Again**
+or **Use Stored Name**. A failed read keeps the uncertainty. “No readable project was returned”
+means the record may be missing or invalid, and checking does not recreate it. Leaving the view
+retires this feedback while an admitted rename can still finish.
 
 **Deleting a project.** The **Delete Project** dialog spells out what goes, and it counts the
 documents that live nowhere else. A project of linked files reads *Delete the project
@@ -635,8 +642,8 @@ empty field never pushes the documents down. Typing autosaves about six-tenths o
 after you stop, and also on blur and when you switch projects. The cap is 10,000
 characters; a counter appears once you are within 500 characters of it.
 
-If the browser refuses to store a rename or your notes, the app says so instead of failing quietly,
-and the name field goes back to the name that is actually stored.
+If the browser refuses to store notes, the app reports it. Rename has its own retained outcome
+and explicit stored-name check, described above; an uncertain request never retries on blur.
 
 ## Searching your library
 
@@ -816,6 +823,10 @@ rows below. **New Project** sits in the panel header.
 New Project uses the same pending and outcome dialog as the Hub. Successful creation keeps you in
 the editor and returns to the project list. An unconfirmed result retains the submitted name for
 inspection; reopening creation is a new explicit request.
+
+**Rename Project** stays open until the request settles. A returned success closes the dialog; an
+unconfirmed result keeps the name and the same Check Stored Name recovery offered in project
+detail. Closing retires the feedback and does not cancel an already-admitted write.
 
 Local projects have no fixed document-count quota, but they are bounded by the library's
 per-project metadata budget (4 MiB), per-snapshot and aggregate storage checks, the

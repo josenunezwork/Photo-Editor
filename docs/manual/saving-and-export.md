@@ -439,14 +439,19 @@ These live under **File ▸ Layered Interchange**. They are interchange paths wi
 compatibility warnings — not a promise of full round-trip fidelity, and explicitly not "full Adobe
 Photoshop PSD compatibility" (`docs/CAPABILITY_MATRIX.md`).
 
-Each menu action opens **Layered Export**. Enter a file name and choose **Prepare Export**. Once
-preparation finishes, review the captured document and revision, resolved file name, dimensions,
-file size, format fidelity and complete warning list before choosing **Download Export**.
+Each menu action opens **Layered Export** with its format selected. Choose OpenRaster, flattened
+OpenRaster, or Photoshop, enter a file name, and choose **Prepare Export**. Changing a setting does
+not prepare a file. Once preparation finishes, review the captured document and revision, resolved
+file name, dimensions, file size, format fidelity and complete warning list before choosing
+**Download Export**.
 
-The prepared file stays fixed if you edit the document afterward. **Prepare Again** discards it and
-captures the current document; **Discard Export** closes without requesting a download. Closing
-during preparation cancels delivery and lets preparation release its document controls. The review
-holds at most one prepared file, limited to **512 MiB** in each format.
+The prepared file stays fixed if you edit the document afterward. **Change Export Settings**
+discards that file and waits for preparation to release it before unlocking the settings. Your
+entered name stays available when you change formats; review the resolved name after the next
+explicit **Prepare Export**, which captures the current document. **Discard Export** closes
+without requesting a download. Closing during preparation cancels delivery and lets preparation
+release its document controls. The review holds at most one prepared file, limited to **512 MiB**
+in each format.
 
 A completed download action means **Download requested**. Check browser downloads to confirm the
 file arrived. An unconfirmed request also asks you to check downloads before preparing another
@@ -496,12 +501,18 @@ group structure, the document's guides, resolution, and a flattened composite pr
 browsers show a thumbnail.
 
 Documented losses include: adjustment layers (omitted — not representable in the common PSD subset),
-non-destructive effects (not written as Photoshop adjustments), layer styles (not written as layer
-effects), editable text and vector shapes (exported as their raster source only; PSD text and path
+non-destructive effects (not written as Photoshop adjustments), editable text and vector shapes
+(exported as their raster source only; PSD text and path
 metadata are intentionally omitted), non-destructive scale/rotation and perspective (source pixels
 and position are written without the transform), the document selection, and the source ICC profile
 (*"cannot be written through ag-psd and was omitted"*). Blend modes with no faithful PSD equivalent
 export as Normal, with a warning naming the mode.
+
+Enabled drop/inner shadows, outer/inner glows, bevel, stroke, colour overlay and gradient overlay
+are written as Photoshop layer effects. Their blend modes are written as Normal to match this
+editor’s compositing, with a warning about Photoshop’s different defaults. Extra outer-glow,
+inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
+Review the actual warning list for the prepared file.
 
 PSD export is memory-bounded before it starts. A document that would need more than a 1 GB estimated
 browser working set is refused up front with a message that names the estimate, the limit, and the

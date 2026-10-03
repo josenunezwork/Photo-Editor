@@ -354,7 +354,7 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
-Pause, Start Now and Pin retain their latest result in the dialog when a job changes section,
+Pause, Resume, Start Now and Pin retain their latest result in the dialog when a job changes section,
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
 and Cancel keeps its independent checkpoint behavior.
@@ -391,8 +391,10 @@ parked for you.
 A status such as **0 ready · 5 need permission** means the browser needs local read access to those
 five on-device File sources when the explicit test or batch starts. It is not provider consent and
 grants no provider access to the originals; missing or revoked sources are skipped with a reason.
-After a successful **Resume**, Jobs announces the durable returned state and moves focus to that
-same job in its new section. **Cancel** does not revoke downloads already requested or completed.
+After a successful **Resume**, Jobs retains **Resume saved** even if the row has already moved.
+It announces the returned result once and moves focus to the same job in its new section when
+your current navigation still permits that handoff. The saved request and the row’s current runner
+status remain separate facts. Cancel remains available while Resume is pending. **Cancel** does not revoke downloads already requested or completed.
 
 ### Review each target
 

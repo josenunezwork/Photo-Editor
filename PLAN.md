@@ -7842,8 +7842,12 @@ loop must preserve this local work rather than repeat it or assume it is ready t
 
 ## UX256 — Workflow depth across the editor (2026-10-03)
 
-🔵 [UX256](.codex/ux256-workflow-depth.md) starts from local `4b8d7b5d9`, preserving all UX255
-packages. Eight normal/default Sol/Astra discovery lanes inspect distinct navigation, layer-mask,
-effects, Library, layered export/save, History/recovery, Jobs and Ask/Agent Run workflows. Accepted
-packages require source evidence and explicit isolated ownership before editing. All acceptance,
-test material and publication remain deferred; qualified main stays at `94eb32eaf`.
+🔵 [UX256](.codex/ux256-workflow-depth.md) builds on local `4b8d7b5d9`, preserving all UX255
+packages. Eight normal/default Sol/Astra lanes implemented Navigator view memory, exact mask
+finishing review, selected-effect enablement, recoverable project renaming, layered-export
+revision, named History discovery, retained Resume outcomes and exact live Series review from
+Ask Activity. Independent package source review produced corrections for asynchronous focus,
+draft intent, IME, concurrent acknowledgement, hidden subscriptions and filtered navigation.
+All writers returned ownership; serial product integration ends at `f853f29cc`. Consolidated
+documentation and combined source review follow. Tests, checks, builds, browsers, test material,
+native acceptance and publication remain deferred; qualified main stays at `94eb32eaf`.

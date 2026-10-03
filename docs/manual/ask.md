@@ -454,8 +454,13 @@ photos.*
 versions in place. Any current transaction must settle before its result is known.* Photos that
 never started can be picked up again with **Review Remaining Photos**, as a separate set.
 
-Series results survive a reload. Reopening one from **Activity** gives you a read-only
-**Saved Series Review**: *This view shows saved outcomes only. Historical previews and native draft
+While this Ask session retains a live Series, its Activity card returns to that exact review,
+including your ordered draft choices. You can inspect the current busy Series. A different retained
+Series stays unavailable until the current work settles; open it explicitly afterward. Opening a
+review prepares and saves nothing.
+
+Saved Series metadata survives a reload. Without retained live resources, reopening a result from
+**Activity** gives you a read-only **Saved Series Review**: *This view shows saved outcomes only. Historical previews and native draft
 resources are unavailable; opening the review does not restart work.*
 
 ---
@@ -561,7 +566,7 @@ survives. Background refresh and review completion do not navigate.
 
 ## Activity
 
-**Activity** lists this assignment and the saved series jobs it can see, grouped into
+**Activity** lists this assignment, retained live Series reviews and saved-only Series results, grouped into
 **Needs Attention**, **Current Work**, **Parked Work** and **Completed Results**. It is not a
 second History, and says so: *Activity records assignment and Library results. Native document Undo
 and History remain in the editor.*
@@ -571,7 +576,15 @@ Each card carries a truthful outcome — *Kept in the editor*, *Checked draft; n
 *Previous version restored* — with **Open Review** and, where it applies, **Stop**. Saved series
 records are metadata only: *Historical snapshots are unavailable. Saved metadata does not restart
 work.* If a saved metadata read is partial, Activity says so and offers **Refresh Saved Reviews**;
-that refresh only rereads local records. Saved examples identify their ordinal, saved time, and
+that refresh only rereads local records.
+
+**Open Review** on a live card returns to that exact retained review. **Stop Remaining Work**
+uses that Series’ existing Stop action. A saved-only card opens its historical record and cannot
+restart or stop work. The same Series appears once when both live and saved information exists.
+If a live destination is no longer available, Activity explains the refusal and stays open. The
+Activity control inside an Ask-mounted Series returns to this same list.
+
+Saved examples identify their ordinal, saved time, and
 recorded treatment metadata. Their **Use** and **Delete** controls name the exact example, and
 deleting one moves focus to the next available example.
 

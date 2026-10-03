@@ -214,7 +214,10 @@ annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation*
 
 ### Search
 
-The **Search history or kind** box filters rows by command label *and* by kind. Searching `mask`
+The **Search history, kind or snapshot name** box filters rows by command label, kind and named
+snapshot. A matching snapshot includes its retained target in the timeline, once even if several
+names point to it. The snapshot list follows the same filters and shows its matching count
+separately from the total retained count. Searching `mask`
 matches rows labeled with "mask" and rows whose inferred kind is mask; searching `tone` or `filter`
 matches adjustment-kind rows through their kind synonyms. When a search or filter is active, the box
 shows a `matched/total` count. Press plain **ArrowDown** while typing in Search to focus the
@@ -222,9 +225,9 @@ current result seat directly, without traversing snapshot controls. This moves f
 **Enter** or **Space** to jump to the focused state.
 
 The box is disabled until there is something to search. With no document its tooltip is *Open or
-create a document to search history*; with a document but no commands yet it is *Make an edit to
-build searchable history*. Otherwise the tooltip is *Search undo and redo history states by label or
-kind*.
+create a document to search history*. A named snapshot makes the initial state searchable even
+before the first edit; otherwise an empty timeline asks you to make an edit. Available search
+includes labels, kinds and named snapshots.
 
 ### Kind filters
 
@@ -290,6 +293,9 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
   *Jumped to history snapshot “Before regrade”.* Finish an active adjustment in the Inspector before
   returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
   the current state before trying again.
+- **Show State in Timeline**: focus and reveal the snapshot’s currently retained target without
+  returning to it or changing the document. Use the focused row’s Enter/Space action for a separate
+  return. If that target is no longer available in the current timeline, the panel explains it.
 - **Rename**: the pencil button opens **Rename History Snapshot**; the submit button reads **Save
   Name**. Toast: *Renamed history snapshot to “Before regrade”.*
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before
