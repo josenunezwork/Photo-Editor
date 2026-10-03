@@ -1343,3 +1343,23 @@ deferred by the owner; approved emitted and offline budgets are unchanged.
   session/controller observation and context previews remain inherited. Satellite stage/owner
   captures4/2; host refusal/staging/reuse/saved-navigation/focus/composition8/5/2/9/6/2; Experience
   navigation/composition-lifecycle/event bridge12/3/3. Existing Agent-family residency stays.
+- **Linked Library session continuation:** one aggregate state, three refs and two layouts plus
+  four resident selector subscriptions (tabs, active ID, saved map, dirty). Owned chooser/attempt/
+  result adds three scoped store observers and four departure listeners. O(project refs+tabs)
+  projection creates at most24 summaries; chooser can retain its earlier snapshot separately.
+  Document/reference/link/DOM witnesses are weak. Runtime ports hold existing actions/reservation/
+  view callbacks; native reasons are bounded2048, titles retain existing uncapped policy. Native
+  session capture/restore, capacity/thumbnail/compositor work and Radix positioning/focus lifetimes
+  remain inherited. No feature-owned readback/pixel/URL/worker/timer/storage. Existing ProjectDetail
+  residency stays; returned parent binding uses project, activeDocument, actions, blocked state and
+  selection's existing reservation/view callbacks. Link producers rely on later publication/local
+  settlement/Hub remount because the current registry has no independent notification API.
+
+### Package source-review corrections
+
+Range selector adds a click-capture composition guard matching pointer/key guards; it captures only
+isComposing and adds no lifetime. Layer naming now uses native top-down tree traversal on an ephemeral
+projection with collapsed groups expanded, reading original layers for metadata and refusing incomplete
+selection traversal. This replaces a reversed array with a shallow document/layer projection, clones
+collapsed groups, and inherits traversal result/visited/child arrays and recursion. Cost is O(N×(G+1))
+work, O(N) temporary storage and O(depth) stack, plus existing ancestry work. Retained review cost stays.

@@ -282,3 +282,18 @@ post-goal-await Park coverage, synchronous stage/generation admission, and exist
 branch exceptions. Its native database/accounting/schema stay unchanged. H adds host composition
 state and bounded owned focus handoff. Actual protected costs are priced in ADR0068 before import.
 Independent review remains in progress for these four and D is still implementing.
+
+D has now returned its five-file package and entered independent review. Its four resident selectors
+and three scoped observers/four departure listeners exceed the initial estimate and are priced in
+ADR0068. Origin-link registry producers rely on their existing later publications; no new registry
+notification seam is introduced. H's source review found no actionable defect and it was imported
+asd02583793.
+
+B review caught reverse flat-storage order differing from visible tree order for selected groups
+and children. Its correction reuses native top-down traversal with collapsed groups expanded in a
+temporary projection, retaining original metadata and refusing incomplete traversal. Root read the
+correction and priced its temporary storage/superlinear traversal cost before import. A review found
+touch capture could be released while native pinch still retained the first finger; focused correction
+is underway. G review identified lost fresh-owner requests behind retired writers and lost pending
+requests during temporary source isolation; its writer is correcting bounded wake-up handling without
+retrying failed/refused work. Runtime reproduction remains deferred for every finding.

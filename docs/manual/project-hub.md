@@ -389,7 +389,13 @@ added"*. Badges appear only where they carry information:
 
 The tile's action row offers:
 
-- **Open** — opens the document in a new tab. The hub closes after success if you are still
+- **Continue Editing** — shown when an open tab has an exact origin link to this Library photo.
+  Current-tab and unsaved-change summaries help identify the session. One match continues directly;
+  multiple matches open **Choose an Editing Session**, ordered by tab position. Continuing uses
+  the existing tab and works even when no new tab can be added. Its edits may differ from the saved
+  Library source. The Hub closes only after activation is confirmed and this navigation still owns
+  the view. A failed or uncertain activation leaves a visible outcome.
+- **Open Saved Source** — opens the document in a new tab. The hub closes after success if you are still
   viewing the same project and section. Navigating elsewhere while opening continues keeps
   your chosen destination. Snapshot documents reopen from their stored snapshot; File documents
   reopen the original after a read-permission re-grant. A successful head open links the tab before
