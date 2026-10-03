@@ -717,6 +717,8 @@ import type { TransientDocumentPreviewActionResult } from '@/lib/shell/transient
 import { AgentRunReceiptRegion } from '@/ui/automation/agentRun/run/AgentRunReceiptRegion';
 import { AgentRunSettingsRegion } from '@/ui/automation/agentRun/run/AgentRunSettingsRegion';
 import { AgentRunHistoryRegion } from '@/ui/automation/agentRun/run/AgentRunHistoryRegion';
+import { useAgentRunHistoryRetention } from '@/ui/automation/agentRun/run/useAgentRunHistoryRetention';
+import { AGENT_RUN_HISTORY_RETENTION_FAILURE_COPY } from '@/ui/automation/agentRun/run/agentRunHistoryRetentionCopy';
 import { AgentRunAuxiliaryRegions } from '@/ui/automation/agentRun/run/AgentRunAuxiliaryRegions';
 import { AGENT_INSTANT_READ_TOOLS_V1 } from '@/ui/automation/agentRun/run/agentInstantReadTools';
 import { restoreAgentRepairPlanCursorV1 } from '@/ui/automation/agentRun/run/agentRepairPlanCursor';
@@ -867,6 +869,17 @@ export function AgentRunWorkspace({
   const actions = useCanvasActions();
   const runtime = useAutomationRuntime();
   const currentDocument = useEditorStore((state) => state.document);
+  const retentionStore = historyStore ?? defaultAgentRunHistoryStore();
+  const {
+    beginRun: beginHistoryRetentionRun,
+    beginOutputPublication: beginHistoryRetentionPublication,
+    captureAttempt: captureHistoryRetentionAttempt,
+    finishOutputPublication: finishHistoryRetentionPublication,
+    observeAppend: observeHistoryRetentionAppend,
+    observeReplacement: observeHistoryRetentionReplacement,
+    retire: retireHistoryRetention,
+    retentionFailed,
+  } = useAgentRunHistoryRetention(retentionStore);
   const libraryProjects = useLibraryStore((state) => state.projects);
   const libraryHydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
@@ -1017,6 +1030,7 @@ export function AgentRunWorkspace({
       const elapsedMs = Math.min(AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, Math.max(0, Math.floor(now() - facts.startedAt)));
       const mutationAttempts = budget ? AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1 - budget.remainingMutations : 0;
       const endedAt = now();
+      const retentionOwner = captureHistoryRetentionAttempt(facts.runId, retentionStore);
       facts.settlement.settle((outputDocumentId, publicationUncertain) => {
       const terminalOutcome = publicationUncertain ? 'uncertain' : outcome;
       const autopilot = projectAgentAutopilotSettlementV1({
@@ -1040,7 +1054,7 @@ export function AgentRunWorkspace({
           },
           telemetry: { ...telemetry, elapsedMs, turns: { used: metrics.turns, cap: 24 }, mutationAuthority: { used: mutationAttempts, cap: 8 }, provenMutations: metrics.successes, visualObservations: { used: metrics.visuals, cap: 12 } },
         };
-        try { void (historyStore ?? defaultAgentRunHistoryStore()).append(entry).catch(() => undefined); } catch { /* Best effort local history never changes the output. */ }
+        void observeHistoryRetentionAppend(retentionOwner, () => retentionStore.append(entry));
       }
       });
     }
@@ -1071,7 +1085,7 @@ export function AgentRunWorkspace({
     setAutopilotRun(outputAvailable && (outcome === 'created' || outcome === 'partial')
       ? { kind: 'terminal', outcome, outputAvailable: true }
       : { kind: 'terminal', outcome: outcome === 'created' || outcome === 'partial' ? 'unsupported' : outcome, outputAvailable });
-  }, [historyStore, now]);
+  }, [captureHistoryRetentionAttempt, now, observeHistoryRetentionAppend, retentionStore]);
   useEffect(() => {
     setAgentWorkspaceComposerOccupied(goal.trim().length > 0);
   }, [goal]);
@@ -2053,6 +2067,15 @@ export function AgentRunWorkspace({
   useEffect(() => {
     circleItLifetimeRef.current = true;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.automationIsolationQuarantine !== null)
+        retireHistoryRetention();
+      else if (previous.automationDocumentIsolationActive && !state.automationDocumentIsolationActive &&
+        state.document !== (runDocumentRef.current ?? documentIdentityRef.current))
+        retireHistoryRetention();
+      else if (state.documentReplacementEpoch !== previous.documentReplacementEpoch &&
+        !automationTransientBranchActive(state) &&
+        !isCreativeSeriesOwnedTransientV1({ runId: runIdRef.current, sourceDocument: runDocumentRef.current, currentDocument: state.document }))
+        observeHistoryRetentionReplacement(previous.documentReplacementEpoch, state.documentReplacementEpoch);
       if (state.documentReplacementEpoch !== previous.documentReplacementEpoch)
         retireCircleItReview();
     });
@@ -2061,7 +2084,7 @@ export function AgentRunWorkspace({
       retireCircleItReview();
       unsubscribe();
     };
-  }, [retireCircleItReview]);
+  }, [observeHistoryRetentionReplacement, retireCircleItReview, retireHistoryRetention]);
   const interactiveCheckpointRef = useRef<{
     readonly jobId: string;
     readonly digest: string;
@@ -5108,6 +5131,8 @@ export function AgentRunWorkspace({
           runIdRef.current = autopilotTask?.runId ?? nowRunId();
           runGoalRef.current = runGoal;
         }
+        if (!autopilotTask && runIdRef.current !== null)
+          beginHistoryRetentionRun(runIdRef.current);
         // These bindings are fixed for a run.  They are local integrity
         // metadata, not a replayable goal or provider payload.
         if (!resumingHydrated) {
@@ -8571,6 +8596,7 @@ export function AgentRunWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- State values intentionally re-enter only through explicit buttons; the loop itself is serial.
   }, [
     addTimeline,
+    beginHistoryRetentionRun,
     commitDeferredResults,
     companionState,
     continuationSeed,
@@ -9674,7 +9700,7 @@ export function AgentRunWorkspace({
     pauseRequestedRef.current = true;
     addTimeline('pause-requested', 'ok', turns);
   };
-  const stopOrClear = () => {
+  const stopOrClear = (cleanupIntent: 'retire-history' | 'autopilot-stop' = 'retire-history') => {
     retireCircleItReview();
     retireProposalOptionFocusIntent();
     retirePendingInstantAudition();
@@ -9710,6 +9736,7 @@ export function AgentRunWorkspace({
       addTimeline('stop-requested', 'ok', turns);
       return;
     }
+    if (cleanupIntent !== 'autopilot-stop') retireHistoryRetention();
     resolvePendingProposalReview('stop');
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
@@ -12870,8 +12897,8 @@ export function AgentRunWorkspace({
   // status code, the user's own goal text, the bounded telemetry summary, and
   // the optional bounded checkpoint rewind ledger plus locally evaluated
   // outcome record.
-  // A history-store failure is swallowed entirely — it can NEVER affect the
-  // run outcome; the history panel itself reads as "History unavailable".
+  // Retention feedback belongs to the exact presentation captured before
+  // scheduling; store failure never changes the run outcome.
   useEffect(() => {
     /*
      * OAS M4 (ADR 0088, decision 9) — this skip keys on the RUNG, not on the
@@ -12918,11 +12945,12 @@ export function AgentRunWorkspace({
       return;
     pending.persisted = true;
     telemetry.observeJournal(journal);
-    const store = historyStore ?? defaultAgentRunHistoryStore();
+    const store = retentionStore;
     // Conditionally spread: an `undefined`-valued own name would break the
     // exact-record round trip the history store depends on. A ledger witnessed
     // for a different run key is not this run's evidence and is dropped.
     const runKey = pending.runKey;
+    const retentionOwner = captureHistoryRetentionAttempt(runKey, store);
     const captured = rewindPersistRef.current;
     const rewind =
       captured && captured.runKey === runKey ? captured.ledger : null;
@@ -12944,7 +12972,7 @@ export function AgentRunWorkspace({
     };
     try {
       void Promise.resolve()
-        .then(() => store.append(entry))
+        .then(() => observeHistoryRetentionAppend(retentionOwner, () => store.append(entry)))
         .catch(() => undefined);
     } catch {
       // History unavailable; the run outcome is unaffected.
@@ -12969,9 +12997,11 @@ export function AgentRunWorkspace({
     }
   }, [
     goal,
-    historyStore,
+    captureHistoryRetentionAttempt,
     mutations,
     now,
+    observeHistoryRetentionAppend,
+    retentionStore,
     resultVerdict,
     runSourceLive,
     runUnservedClauses,
@@ -13085,6 +13115,7 @@ export function AgentRunWorkspace({
           if (!isCurrent()) return;
           invalidatePreviewAuthority();
           if (!isCurrent()) return;
+          retireHistoryRetention();
           // Hydrate only bounded redacted progress. Goal text, proposals,
           // provider material, pixels and authority never enter this state.
           hydratedCheckpointRef.current = loaded.run.checkpoint;
@@ -13175,6 +13206,7 @@ export function AgentRunWorkspace({
     focus,
     invalidatePreviewAuthority,
     retireCircleItReview,
+    retireHistoryRetention,
     resetRepairState,
     resolvePendingProposalReview,
     restoreParkedGoalDraft,
@@ -13639,6 +13671,7 @@ export function AgentRunWorkspace({
     retireCircleItReview();
     const startedAt = now();
     const taskRunId = nowRunId();
+    beginHistoryRetentionRun(taskRunId);
     const route: AgentAutopilotResolvedRouteV1 = Object.freeze({
       source, provider: isAgentBrowserProviderSourceV1(source) ? AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source] : 'gemini',
       model: isAgentBrowserProviderSourceV1(source) ? AGENT_BROWSER_PROVIDER_MODELS_V1[AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source]] : GEMINI_AGENT_RUN_MODEL,
@@ -13674,6 +13707,10 @@ export function AgentRunWorkspace({
     });
     const sourceDocument = currentDocument;
     const sourceTabId = sourceDocument === null ? null : actions.activeDocumentTabId;
+    const retentionPublication = beginHistoryRetentionPublication(
+      taskRunId,
+      useEditorStore.getState().documentReplacementEpoch,
+    );
     // Freeze every authority-relevant route fact before the asynchronous copy.
     // A new task can use a newly selected provider; this one cannot drift to it.
     const operationPolicySnapshot = Object.freeze({ policy: Object.freeze({ ...livePolicy, policy: Object.freeze({ ...livePolicy.policy, classes: Object.freeze({ ...livePolicy.policy.classes }) }) }) });
@@ -13693,6 +13730,12 @@ export function AgentRunWorkspace({
       const published = output.code === 'prepared' && consumeAgentAutopilotOutputReceiptV1(output.receipt, {
         document: output.document, sourceDocument, sourceTabId, tabId: output.tabId,
       });
+      finishHistoryRetentionPublication(
+        retentionPublication,
+        output.code === 'prepared' ? 'prepared' : output.code === 'recovery-required' ? 'uncertain' : 'unpublished',
+        published,
+        useEditorStore.getState().documentReplacementEpoch,
+      );
       const publicationUncertain = output.code === 'recovery-required' || (output.code === 'prepared' && !published);
       settlement.resolveOutput(outputDocumentId, publicationUncertain);
       // A completed publication can outlive Stop or unmount. Correct only this
@@ -13763,6 +13806,7 @@ export function AgentRunWorkspace({
       if (autopilotAdmissionControllerRef.current !== controller) return;
       settleAutopilot('failed');
     } finally {
+      finishHistoryRetentionPublication(retentionPublication, 'unpublished', false, useEditorStore.getState().documentReplacementEpoch);
       settlement.resolveOutput(null);
       releaseOutputPreparation();
       if (
@@ -13834,8 +13878,9 @@ export function AgentRunWorkspace({
   }, [autopilotDispatchPending, executionOwner, preview, run]);
 
   const stopAutopilot = () => {
+    const stoppingAutopilot = autopilotTaskRef.current !== null || autopilotAdmissionControllerRef.current !== null;
     settleAutopilot('stopped');
-    stopOrClear();
+    stopOrClear(stoppingAutopilot ? 'autopilot-stop' : 'retire-history');
   };
 
   /*
@@ -14667,6 +14712,14 @@ export function AgentRunWorkspace({
         agentRunSettings={agentRunSettings}
         presentation={presentation}
       />
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={retentionFailed ? 'mx-2 my-2 rounded border border-warn-border bg-warn-surface px-2 py-1.5 text-xs text-primary' : undefined}
+      >
+        {retentionFailed ? AGENT_RUN_HISTORY_RETENTION_FAILURE_COPY : ''}
+      </p>
       <AgentRunHistoryRegion
         captureLibrarySnapshot={actions?.captureLibrarySnapshot}
         focus={focus}
