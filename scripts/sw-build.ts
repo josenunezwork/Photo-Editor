@@ -100,6 +100,8 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandDesignerTeamAssetPath(normalized)) continue;
     if (isOnDemandAgentLookAssetPath(normalized)) continue;
     if (isOnDemandEditorCoachAssetPath(normalized)) continue;
+    if (isOnDemandTextFormatAssetPath(normalized)) continue;
+    if (isOnDemandColorComparisonAssetPath(normalized)) continue;
     // These three are evictions rather than reservations: each already sat
     // behind an `await import()` and still emitted into `assets/`, because a
     // first-use import with no on-demand route relocates parse time and not
@@ -256,6 +258,16 @@ export function isOnDemandEditorCoachAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('editor-coach-lazy/');
 }
+
+export function isOnDemandTextFormatAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('text-format-lazy/');
+}
+
+export function isOnDemandColorComparisonAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('color-comparison-lazy/');
+}
 /**
  * The whole-layer CPU filter registry: fetched when a person picks one of the 22
  * filters from Image > Filters, with no Agent Run workspace involved. Because
@@ -316,7 +328,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[]; agentLook?: readonly string[]; editorCoach?: readonly string[]; textFormat?: readonly string[]; colorComparison?: readonly string[]; wholeLayerFilters?: readonly string[]; projectAutomation?: readonly string[]; agentProvider?: readonly string[]; worker?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -336,6 +348,8 @@ export function standalonePrecachePaths(
     ...(optionalRoots.agentLearn ?? []).map((path) => `agent-learn-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentLook ?? []).map((path) => `agent-look-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.editorCoach ?? []).map((path) => `editor-coach-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.textFormat ?? []).map((path) => `text-format-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.colorComparison ?? []).map((path) => `color-comparison-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.wholeLayerFilters ?? []).map((path) => `whole-layer-filters-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectAutomation ?? []).map((path) => `project-automation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.agentProvider ?? []).map((path) => `agent-provider-lazy/${path.replace(/^\.?\/+/, '')}`),

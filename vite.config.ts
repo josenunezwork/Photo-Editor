@@ -20,6 +20,8 @@ import {
   agentExperienceOnDemandChunkRoot,
   agentLookOnDemandChunkRoot,
   editorCoachOnDemandChunkRoot,
+  textFormatOnDemandChunkRoot,
+  colorComparisonOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -202,6 +204,8 @@ function hostedArtifactPostBuild() {
         // rather than accidental-by-omission.
         agentLook: emittedFiles(resolve(dist, 'agent-look-lazy')),
         editorCoach: emittedFiles(resolve(dist, 'editor-coach-lazy')),
+        textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
+        colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -269,6 +273,12 @@ export interface ManualChunkSourcePin {
 // binds. The bundle-budget check imports this registry and proves each pin is
 // still live, so a move cannot silently void a chunk assignment.
 export const MANUAL_CHUNK_SOURCE_PINS = [
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatCopy.ts' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
@@ -875,6 +885,10 @@ export function emittedChunkFileName(chunkName: string): string {
   if (agentLookRoot) return `${agentLookRoot}/[name]-[hash].js`;
   const editorCoachRoot = editorCoachOnDemandChunkRoot(chunkName);
   if (editorCoachRoot) return `${editorCoachRoot}/[name]-[hash].js`;
+  const textFormatRoot = textFormatOnDemandChunkRoot(chunkName);
+  if (textFormatRoot) return `${textFormatRoot}/[name]-[hash].js`;
+  const colorComparisonRoot = colorComparisonOnDemandChunkRoot(chunkName);
+  if (colorComparisonRoot) return `${colorComparisonRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a

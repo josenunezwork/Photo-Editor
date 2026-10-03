@@ -309,6 +309,10 @@ export const AGENT_LOOK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-look'] as 
 
 export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach'] as const);
 
+export const TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['text-format'] as const);
+
+export const COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['color-comparison'] as const);
+
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
  * anisotropic Kuwahara, …) and the 21 pixel-op modules only they import.
@@ -480,6 +484,14 @@ export function isEditorCoachOnDemandChunkName(name: string): boolean {
 /** The emitted directory for the CR8 Guard coach chunk, or null. */
 export function editorCoachOnDemandChunkRoot(name: string): string | null {
   return isEditorCoachOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function textFormatOnDemandChunkRoot(name: string): string | null {
+  return (TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function colorComparisonOnDemandChunkRoot(name: string): string | null {
+  return (COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {

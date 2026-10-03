@@ -100,6 +100,8 @@ src/
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
     panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
+      text-format-lazy/ # first-use selected-word formatting review
+      color-comparison-lazy/ # first-use comparison of explicitly captured colors
     canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
       agent/         # bounded Agent Run image-inspection and selection-coverage helpers
         partner/     # lazy private Ask session and native canvas composition

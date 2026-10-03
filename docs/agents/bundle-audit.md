@@ -217,7 +217,9 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      charged here and NOT to the Agent family, because the fetcher is the Automation panel's
      harness, even though an opened Agent Run is a second fetcher of the same protocol),
      `lut-lazy/`, `provenance-lazy/`, `segmentation-lazy/`, `cull-lazy/`, `creative-studio-lazy/`,
-     `performance-lazy/`, `history-recorder-lazy/`, `project-mission-lazy/` and the five
+     `performance-lazy/`, `history-recorder-lazy/`, `project-mission-lazy/`,
+     `text-format-lazy/` (selected-word formatting), `color-comparison-lazy/` (captured
+     color comparison) and the five
      `design-*-lazy/` roots.
      The same contention rule applies: they share ONE fence.
    - `assets/` for a new heavy or optional surface → never (the AGENTS.md guardrail).
