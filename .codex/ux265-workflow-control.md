@@ -424,3 +424,26 @@ remain; source review is underway.
 B integrated from229020e5 as b38121105; E from5c25f629 as dbfb424dc. Their product source reviews
 are complete with the known deferred fixture debt above. Root updated Layers, adjustments and
 export manuals to describe exact criteria, retained color reuse and per-file format settings.
+
+## Material source-review corrections
+
+- D: an equivalent cache clone can let native append succeed while the cache-publication guard
+  skips it. Ordinary Library reopening does not hydrate that cache. Add explicit Refresh Library
+  and exact recheck using existing hydration under the owned reservation; never repeat append.
+  The lifetime-Cloud admission mismatch is resolved by the current-record deviation above.
+  Review also identified a flattened all-reference collision set/source index and four native
+  full-row transactions per ordinary first attempt; price or reduce those projections explicitly.
+- H: clearing an unrelated Context failure after a failed refresh can wrongly make retained
+  inventory actionable. Latch unavailability for that inventory until a new ready inventory
+  appears; unrelated prepare/cancel failure text cannot prove recovery. Keep the correction inside
+  the owned satellite and record hidden projection/host-update costs over at most24records.
+- G: exact-checkpoint deletion exposes an inherited unchanged-digest update that returns success
+  from a preliminary read without a transaction. Root expands G ownership only to
+  lib/automation/project/jobs/database.ts updateInteractiveRunCheckpoint: unchanged candidates
+  must recheck the current pair/digest transactionally, return missing for both absent and retain
+  corrupt for partial/invalid pairs. No schema, limits, parser, authority or unrelated DB changes.
+  Preserve no-op job metadata semantics. Also retain an ordinary pending update marker when newer
+  safe progress arrives during explicit replacement; dispatch it only after confirmed locator
+  installation, discard on failed/uncertain/retired replacement. Never let it recreate storage.
+  Record deletion-triggered full Jobs getAll/decode/sort/cache work;100checkpoint cap does not
+  bound the full Jobs inventory. All correction acceptance remains deferred.
