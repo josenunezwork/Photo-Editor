@@ -171,6 +171,12 @@ requires exact attempt/lifetime, live mount, open Hub/Projects and original sele
 and close/reopen never revive a revoked claim. Unmount retires subscriptions; admitted native work
 continues and may open a tab while leaving newer Hub navigation intact.
 
+> **DEVIATION (implementation, 2026-10-03):** repeating an already-active document search hit
+> republishes identical section/project/ref fields. Field subscriptions cannot distinguish that
+> repeat gesture from a no-op metadata update. The four-product package retires changed observable
+> navigation, not an identical repeated hit; it adds no general navigation-generation authority or
+> broad DOM listener. The repeated hit identifies the same destination and remains a known limit.
+
 Name pending document/project outside filtered grid. Retain current-view refusal/not-opened feedback,
 with explicit Retry/Dismiss. `OpenFileResult.opened:false` means only not opened, without guessing
 cancel/failure or extra toast. Preserve snapshot failureReported handling. Filter changes retain
