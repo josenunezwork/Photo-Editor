@@ -379,8 +379,8 @@ rather than adding a duplicate.
 The dialog says so before it happens. It lists what the document already has, with the count against
 the eight-per-document cap; it names the slot a repeated name would replace and calls the action
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
-selections live beside History rather than inside it, so a replacement cannot be undone — which is
-why the warning is shown before the press rather than reported after it. **Load** and **Delete**
+selections are reversible document edits: Save, Replace and Delete each mark the document unsaved
+and add one History entry. Undo restores the previous stored records. **Load** and **Delete**
 open with the keyboard on the **Source** picker, the control those modes exist to use.
 
 The item is disabled without a selection ("Make a selection before saving it").
@@ -388,9 +388,14 @@ The item is disabled without a selection ("Make a selection before saving it").
 Refusals are shown inside the dialog:
 
 - "Only 8 selections can be stored per document. Delete one before saving another."
-- "This selection is too large to store. Shrink it, or delete a stored selection first."
+- A storage-limit refusal explains that live records and their retained Undo history share the
+  session limit. Clear unneeded History or close documents before trying again.
 - "Open or create a document before saving a selection."
 - "Make a selection before saving it."
+
+The dialog belongs to the document and stored-record list present when you opened it. If either
+changes, reopen the dialog to review the current source. Refusal preserves the input; an unconfirmed
+change asks you to inspect stored selections and History before trying again.
 
 ### Load Selection…
 
@@ -413,9 +418,8 @@ Load refusals:
 
 ### Delete Saved Selection…
 
-Pick an entry and press **Delete**. This is classified as a destructive command: stored selections
-live beside History, not inside it, so deleting one is not undoable. The current selection is
-unaffected.
+Pick an entry and press **Delete**. Undo restores the stored record; the current selection is
+unaffected. The command keeps its existing destructive confirmation classification for automation.
 
 ### How storage works, and its limits
 
@@ -429,7 +433,8 @@ survive exactly; only the 8-bit quantization is lossy.
 | Stored selections per document | 8 |
 | Bytes per stored selection | 32 MiB |
 | Bytes per document, all stored selections | 64 MiB |
-| Documents retained in the store | 8 |
+| Retained document keys, including replay-owned keys | 24 |
+| Session compressed allocations, including Undo/Redo | 256 MiB |
 | Name length | 64 characters |
 
 Loading places the stored rectangle back at its recorded origin and clips it to the current canvas
@@ -439,6 +444,14 @@ lands entirely outside the current canvas reports the "no longer covers any pixe
 Stored selections are written into `.gimpshop` project archives alongside the document's own live
 selection, so they survive save and reopen. An archive written before stored selections existed
 loads with none, and an individual unusable row is dropped rather than failing the whole document.
+Opening admits the complete decoded record set. If it cannot fit alongside current documents and
+retained History, opening refuses instead of silently dropping capacity-exceeding records. Open
+documents and records needed for Undo are protected from cache pruning. Permanently retiring
+History releases its saved-selection reservations; ordinary Undo keeps them for Redo.
+
+Save Project captures the exact stored-record list together with the document. Session recovery
+and Library tile snapshots still do not preserve these named records; use a `.gimpshop` file when
+you need to retain them across reopening.
 
 ## Building selections from layers
 

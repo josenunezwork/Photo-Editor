@@ -165,7 +165,7 @@ table:
 | Colour label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
 | Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
 | Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
-| Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, Ungroup drops the removed group — both preserve unrelated selected layers and include the replacement active layer |
+| Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, Ungroup reviews one group before removing its wrapper — both preserve unrelated selected layers and include the replacement active layer |
 | Move Up/Down/Top/Bottom | Single-target; moves only the active layer |
 | Clipping, adjustment scope, masks, effects/styles, text, rasterize, transform/crop/align/snap/flip/rotate, collapse/expand, layer handoff | Single-target; operates only on the active layer or the explicitly named row |
 | Show Only This Layer | Single-target visibility isolation; Show All Layers stays document-wide |
@@ -266,8 +266,22 @@ somewhere the filtered list cannot show it. Clear the filters to reorder.
 **Group 3 Selected Layers** appear in the layer-row context menu. The new group is created at the
 active root's parent, so a noncontiguous or mixed-parent selection deliberately moves together.
 
-**Ungroup Layer** removes the group and re-parents its children to the group's own parent. It is
-disabled for anything that is not a group ("Select a group layer first").
+**Ungroup Layer** opens **Review Ungroup Impact** from either **Layer → Groups** or the row menu.
+Review the captured group path, destination, direct-child order and descendant count. The review
+names group settings that will be removed, including enabled or disabled masks, effects and styles,
+as well as modified appearance settings. It also lists clipping and adjustment-scope changes inside
+and outside the group.
+
+**Ungroup** removes this one wrapper and reparents its direct children. Other selected groups stay
+grouped. Group treatment does not transfer to the children, so appearance can change; for example,
+ungrouping a hidden group may reveal children that are individually visible. Plain organizational
+groups get a short explanation. **Cancel** leaves the document unchanged.
+
+The result stays visible. From a row, **Return to Layers** follows a confirmed change and
+**Inspect Layers** follows uncertainty, without repeating it. Menu-origin results offer **Done**
+or **Close**. A refused action offers **Review Again**. If the
+document, History or target changes, the old review cannot apply to the new state. The command is
+unavailable for a nongroup target, with the explanation “Select a group layer first”.
 
 **Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
 layer row's context menu) fold or reveal every group

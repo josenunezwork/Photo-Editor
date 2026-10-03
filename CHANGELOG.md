@@ -16,6 +16,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Captured styles, exports and snapshot intent (2026-10-03)
 
+- Saving, replacing and deleting named selections become reversible document edits with unsaved-state tracking. Project Save follows the exact stored records, and opening refuses an over-capacity set instead of silently truncating it.
+- Review Ungroup's destination, surviving children, removed group treatment and clipping/scope changes before applying it. Results remain inspectable, with explicit review or Layers recovery when correspondence changes.
 - Review captured FX stacks and Type typography before saving, retain storage outcomes, retry the same candidate and reveal the exact saved preset without applying it.
 - Export previews and queued files follow an explicit source review. Source changes retire old previews; Use Current Source keeps settings and starts a new review. Already captured files can finish while uncaptured files remain unrequested.
 - Name the History state captured when New was pressed. Refresh changed state explicitly while keeping the name, and receive factual feedback when a snapshot return is blocked or unconfirmed.

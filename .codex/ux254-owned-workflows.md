@@ -112,6 +112,60 @@ All receipts use source inspection only. Root owns documentation and hooks-disab
 Git's staged B receipt supersedes the writer's ordinary diff estimate. Each import was sequential
 and conflict-free; no checks/hooks ran. A/C and combined review remain pending at this checkpoint.
 
+### C return and price, before import
+
+Writer returned all ten products and the whole Layers checkout; source and UX reviewers cleared one
+consolidated repair. Four products are new. Final writer receipt is +428/−21. The pure native projection preserves its original
+arguments and result. Accepted refinements add weak History ownership, within-group structural
+changes and a pre-lazy MenuBar lifetime cleanup. Terminal focus is explicit Return to Layers or
+Inspect Layers, guarded by post-click weak Document/History/context and original filters.
+
+One review owner/scoped store observer retains weak Document/History plus scalar paths/settings;
+successful result holds weak Document/Command witnesses. Temporary synchronous native projections
+and History arrays do not duplicate pixels. Costs scale with full paths, children and settings;
+repeated scans are not asserted linear. Host seven hooks (selector, three refs, effect, two layouts)
+and sixteen declared outer bindings; request8/impact10/observer7/confirm15. Five focus/input/lifetime
+listeners live with the host; focus intent lasts one commit. MenuBar net +2 hooks, Layers −1, native
+builder two captures/one helper import. Two guarded cleanup microtasks, no timer/native API. ADR0068
+prices the protected changes. Existing Ungroup mask-resource backup/disposal/byte-accounting debt
+stays open; metadata proof establishes no masked GPU Undo correctness. Menu/input/catalog, lazyhost,
+panel/filters, native selection/History, Agent Run mask and emitted/native focus readers remain
+deferred. Inherited unscoped Layers status queries at886/893 still require later migration.
+
+The consolidated repair removes unsupported DropdownItem.requiresInput while retaining opensDialog
+and catalog input admission. A consumed-review WeakSet makes duplicate reentrant confirmation inert;
+new visits still retire old presentation. Semantic lists use the outer dialog scroll; terminal
+Cancel becomes Close. Row entry remembers its connected opener and explicit Return/Inspect reveals
+the exact successfully focused row. Menu-origin results offer one Done/Close action instead of
+promising row navigation. Row entry manually reads five bindings. No new native authority, resource
+copy, hook or listener accompanies the repair; native and UX focused closure are SOURCE CLEAR.
+
+### A return and resource review, before import
+
+Writer returned eleven products and the whole navigation checkout. The bounded independent Astra
+resource audit is SOURCE CLEAR; the architect's native correspondence review remains in progress.
+Accepted refinements: exact private rollback-array retention and target-only restoration; optional
+Document/array expectation checked inside markDocumentSaved's updater; existing isolation quarantine
+when metadata publication cannot prove its complete tuple. No persistence format or general authority
+is added. The architect identified a Redo/opened-file-lineage concern for consolidated correction.
+
+Actual cost: seven slice ports; a private WeakMap and separate compressed descriptors; at most two
+eight-entry arrays (local union up to128MiB within the unchanged256MiB session union). One transition
+array pointer can retain64MiB after replacement and participates in admission, without copying bytes.
+Save retains one array pointer and a three-binding exact-source predicate. Dialog requests hold two
+weak witnesses and scalar identity; one form state replaces its reset effect, selectors five→two,
+two focus refs stay. Manual captures: retention sources7, admission5, producer14, replay14 with
+owner assertion13/updater10/verifier12, do/undo2, disposer4. ADR0068 records the broad native seam.
+
+Resource review confirms live/replay/rollback buffer deduplication, conservative descriptor-size
+validation, protection for current/parked/rollback/in-flight/quarantined/replay/proposed commands,
+empty-postimage key reservation, no foreign pruning during replay, and permanent disposer release.
+Admission includes commands a pending History push may later trim, so it can conservatively refuse
+work that would fit after disposal. Existing raw/RLE encoding peaks remain outside compressed caps;
+raw setState or in-place typed-array mutations are outside the native producer contract. No native
+or executable qualification has run. Slice harnesses, public surface, billing/caps, dialog/MenuBar/
+RegionPicker, tab/session/I/O, project records and native focus/persistence/replay remain deferred.
+
 ### E — Explicit Export Source Review
 
 Evidence: Document.setDocumentActiveLayer changes object identity without revision. ExportDialog's

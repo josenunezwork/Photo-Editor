@@ -249,6 +249,11 @@ edits will appear as undoable states.*
 
 ## Named snapshots
 
+Saved selections are separate from named History snapshots: **Select → Save Selection**,
+Replace and Delete now create ordinary document History entries. Undo/Redo restores only that
+document's named-selection records. Compressed buffers retained for those entries count toward
+History memory and the saved-selection session limit; permanent History retirement releases them.
+
 The **Snapshots** section sits between the statistics row and the timeline. It is a way to name a
 point in the timeline and come back to it, and the panel is direct about what that means:
 

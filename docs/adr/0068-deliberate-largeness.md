@@ -55,6 +55,35 @@ Named, test-enforced mechanisms — not taste:
 
 ### `src/state/editorStore.ts` — better big
 
+> **Addendum (2026-10-03, UX254 saved-selection metadata).** A closed metadata extension of
+> pushCompletedCommand publishes target records with Document/revision/dirty/History. The slice
+> takes seven native ports; no generic publisher is exposed. Replay requires exact native command,
+> transaction, direction, cursor, Document and target-array witnesses. Manual outer reads:
+> retention sources7/admission5/producer14/replay14, nested owner assertion13/updater10/verifier12,
+> do/undo2 and disposer4. Broad native coordination stays here and is explicitly priced. A private
+> WeakMap owns nullable before/after arrays; compressed descriptors stay separate from mask billing.
+> At most two eight-entry arrays can retain128MiB locally, subject to the unchanged256MiB session
+> union and32MiB allocation/64MiB live-document/24-key caps. Current/parked/rollback/in-flight/proposed
+> commands derive reservations without a strong registry. One exact rollback array pointer can
+> retain64MiB after replacement and participates in admission; it is released with the transition.
+> Replay and rollback preserve foreign map entries. Scans, allocation unions and per-candidate
+> disposal are not claimed linear. Atomic initialization and an optional exact markDocumentSaved
+> expectation close native ownership gaps without format changes. The lazy dialog request holds
+> two weak witnesses/scalars; its form adds one state, removes reset effect and reduces selectors
+> five→two. Save adds one array pointer and a three-binding correspondence predicate, with no
+> coverage copy. Encoding peaks, raw state/in-place buffer mutation outside the producer contract,
+> and existing quarantine limits remain. Resource/reentry/source review is separate from deferred
+> executable, formal, reader, accessibility and fixed emitted acceptance; see UX254.
+
+> **Addendum (2026-10-03, UX254 Ungroup projection).** The native builder delegates its identical
+> remove/reparent/replaceLayers projection to one UI-neutral helper. Its callback reads the helper
+> and target ID; the store factory gains that import. Native command, post-selection and resource
+> arguments stay. Human review owns weak Document/History evidence and scalar impact outside the
+> factory, with request8/impact10/observer7/confirmation15 manual outer reads. One consumed-review
+> WeakSet makes synchronous duplicate confirmation inert without strongly retaining reviews. This establishes no
+> masked-group GPU retention/disposal proof: native Ungroup still lacks the resource callbacks and
+> byte accounting present in Delete. That separate qualification debt remains in UX254.
+
 > **Addendum (2026-10-03, UX251 effect gesture ownership).** Native draft admission, witness
 > normalization and settlement stay beside the command/history publisher. The existing native/slice
 > setter and public setter normalize divergence before notifying subscribers, preserving partial
@@ -590,6 +619,20 @@ transaction every mutator shares (:1794–1797 et al.), and canary-review-approv
 to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
+
+> **Addendum (2026-10-03, UX254 Ungroup review).** Remove the native Ungroup selector; add the shared
+> review selector, one lifetime ref and one cleanup effect (net two hook calls). Four runtime
+> bindings carry request, close, review store and the existing-group lazy host. The host has seven
+> hooks: store selector, three refs, one effect and two layouts; its component reads sixteen
+> declared outer identifiers. It installs five focus/input/lifetime listeners until host unmount;
+> a focus intent lasts one owned commit. MenuBar and host use guarded cleanup microtasks for
+> permanent unmount, adding no timer. Layers loses one native selector; its context callback gains
+> request/panel/filter/list refs and remembered-opener function (five outer bindings). One scoped native observer retains weak Document/History evidence and
+> impact strings proportional to children/settings/structural changes and path lengths. Projection
+> and proof allocate temporary metadata arrays only. Repeated path/clipping scans are not claimed
+> linear. Command identity and native typed Agent Run behavior stay; the generic menu route now
+> truthfully requires UI input. Formal captures, source-reader repair, native focus/masked-resource
+> acceptance and fixed emitted budgets remain deferred under `.codex/ux254-owned-workflows.md`.
 
 > **Addendum (2026-10-03, UX254 export source review).** MenuBar adds one visit ref/state pair;
 > open and close manually read eight and three outer bindings. Submission carries captured settings

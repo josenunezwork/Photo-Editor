@@ -89,6 +89,11 @@ The archive is a ZIP (deflate level 6) with a readable `manifest.json` plus bina
 - `selections/<id>.bin` — the coverage bytes for each stored selection (up to 8 per document).
 - `profiles/source.icc` — the document's embedded source ICC profile, when the opened file had one.
 
+Saving, replacing or deleting a named selection marks the document unsaved and adds an Undo entry.
+Save binds that exact record list to the document it archives. Opening installs the complete decoded
+set with the clean document; a capacity refusal preserves the existing session instead of dropping
+some stored selections. Session recovery and Library snapshots do not carry these named records.
+
 Every layer's complete record travels with it: type, blend mode, opacity, visibility, lock, colour
 label, offset and size, rotation, perspective quad, clipping, the non-destructive effect stack,
 layer styles, text content, vector content, and adjustment-node parameters. This is the only format

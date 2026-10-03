@@ -593,6 +593,10 @@ parameters has no **Parameters** section. The variants report is the exception: 
 
 ## Agent Command, the bridge, and handoff files
 
+The human **Ungroup Layer** command opens an impact review. Generic editor-command callers must
+allow UI input to use that menu route. Agent Run's typed layer-stack operation retains its own
+observed, unlocked, unmasked-group requirements; the review adds no headless bypass or wider grant.
+
 Everything in this section lives inside the **Developer & Agent Integrations** disclosure at the
 bottom of the panel.
 
