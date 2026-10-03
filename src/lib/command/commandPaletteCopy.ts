@@ -2,6 +2,23 @@ import type { PaletteCommand } from './commandPaletteCore';
 
 export const COMMAND_PALETTE_SHORTCUT_MATCH_COPY = 'Shortcut match';
 
+export const COMMAND_PALETTE_CONTINUITY_COPY = {
+  resume: 'Resume Previous Search',
+  forget: 'Forget Previous Search',
+  previousSearch: 'Previous search',
+  emptyQuery: 'Browse commands',
+  previousScope: (group: string): string => `Group: “${group}”`,
+  selectionMissing: 'The inspected command is no longer in these results. Choose a result with the arrow keys or pointer before running a command.',
+  selectionMissingGroup: 'The inspected command is no longer in this group. Choose Show All to review other groups with the current search, or enter a new query.',
+  selectionMissingSearch: 'The inspected command is no longer in these results. Clear Search or enter a new query to find a command.',
+  missingSelectionHint: 'Choose a result before pressing Enter',
+  missingSelectionGroupHint: 'Show All with the current search, or enter a new query',
+  missingSelectionSearchHint: 'Clear Search or enter a new query',
+  missingGroupTitle: (group: string): string => `No results in “${group}”`,
+  missingGroupBody: 'This group has no commands in the current search. Show All to review other groups while keeping your search words.',
+  showAll: 'Show All',
+} as const;
+
 export interface CommandPaletteShortcutHint {
   /** The cheat sheet's row text — a full phrase, and what its search matches. */
   action: string;

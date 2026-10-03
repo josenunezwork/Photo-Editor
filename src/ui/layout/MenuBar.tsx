@@ -1,5 +1,6 @@
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
+import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AlertCircle, ArrowLeft, ArrowRight, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
@@ -607,6 +608,10 @@ export function MenuBar() {
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
+  const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
+    commandPaletteSearchRef.current = snapshot;
+  }, []);
   const [commandPaletteLoadFailed, setCommandPaletteLoadFailed] = useState(false);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
@@ -3835,6 +3840,8 @@ export function MenuBar() {
               isFreshBlankCanvas={documentStartContext === 'blank-canvas'}
               onOpenChange={setCommandPaletteOpen}
               onReturnFocus={focusCommandPaletteLauncher}
+              previousSearch={commandPaletteSearchRef.current}
+              onSearchSnapshotChange={rememberCommandPaletteSearch}
               open
             />
           </Suspense>

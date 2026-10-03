@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
@@ -7,6 +7,7 @@ import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from '
 import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import {
   COMMAND_PALETTE_PAGE_COPY,
+  COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_SHORTCUT_HINTS,
   commandPaletteFavoriteCommandAriaLabel,
 } from '@/lib/command/commandPaletteCopy';
@@ -49,6 +50,8 @@ import {
 import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { Tooltip } from '@/ui/primitives';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
+import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -59,6 +62,8 @@ interface CommandPaletteProps {
   isFreshBlankCanvas: boolean;
   onOpenChange: (open: boolean) => void;
   onReturnFocus?: () => void;
+  previousSearch?: CommandPaletteSearchSnapshot | null;
+  onSearchSnapshotChange?: (snapshot: CommandPaletteSearchSnapshot | null) => void;
 }
 
 const LIST_ID = 'command-palette-list';
@@ -87,9 +92,6 @@ export function commandPaletteAnnouncement(
     return emptyState ? emptyState.title : '';
   }
 
-  // Only a filter the chips actually applied is named; `groupFilter` can hold a
-  // group the current query no longer ranks, and announcing that would describe
-  // a narrowing the list is not under.
   return activeGroupFilter === null
     ? queryInsight.resultSummary
     : activeGroupFilter + ': ' + queryInsight.resultSummary;
@@ -132,11 +134,14 @@ export function CommandPalette({
   isFreshBlankCanvas,
   onOpenChange,
   onReturnFocus,
+  previousSearch: retainedSearch = null,
+  onSearchSnapshotChange,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [navigation, setNavigation] = useState(initialCommandPaletteNavigation);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
-  const [resultPage, setResultPage] = useState(0);
+  const [previousSearch, setPreviousSearch] = useState(retainedSearch);
+  const [resumedSearch, setResumedSearch] = useState(false);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
@@ -145,7 +150,11 @@ export function CommandPalette({
   const listRef = useRef<HTMLUListElement>(null);
   const composingRef = useRef(false);
   const managedFocusOnCloseRef = useRef(false);
-  const preserveActiveIndexOnPageChangeRef = useRef(false);
+  const searchIntentRef = useRef(false);
+  const snapshotOnCloseRef = useRef<(() => CommandPaletteSearchSnapshot | null) | undefined>(undefined);
+  const capturedOnCloseRef = useRef(false);
+  const snapshotPublisherRef = useRef(onSearchSnapshotChange);
+  snapshotPublisherRef.current = onSearchSnapshotChange;
 
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
@@ -154,29 +163,19 @@ export function CommandPalette({
     [commands, query, recentCommandIds],
   );
   const groupFilterItems = commandPaletteGroupFilterItems(fullRankedMatches, groupFilter);
-  const activeGroupFilter = groupFilterItems.find((item) => item.group !== null && item.active)?.group ?? null;
+  const activeGroupFilter = groupFilter;
+  const missingGroup = groupFilter !== null && groupFilterItems.some((item) => item.group === groupFilter && item.count === 0);
   const scopedMatches = useMemo(
-    () => activeGroupFilter ? fullRankedMatches.filter((match) => match.command.group === activeGroupFilter) : fullRankedMatches,
+    () => activeGroupFilter !== null ? fullRankedMatches.filter((match) => match.command.group === activeGroupFilter) : fullRankedMatches,
     [activeGroupFilter, fullRankedMatches],
   );
-  const paginationMeta = useMemo(
-    () => commandPalettePaginationMeta(scopedMatches.length, MATCH_PAGE_SIZE, resultPage),
-    [resultPage, scopedMatches.length],
-  );
-  const matches = useMemo(() => {
-    if (!paginationMeta) {
-      return scopedMatches;
-    }
-
-    return scopedMatches.slice(paginationMeta.start, paginationMeta.end);
-  }, [paginationMeta, scopedMatches]);
   // The existing command ID gates artifact and surface availability. This row
   // drafts words in Ask; capability is assessed only after explicit submission.
   const agentOpenCommand = useMemo(
     () => commands.find((command) => command.id === COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID),
     [commands],
   );
-  const agentOfferCandidate = agentOpenCommand?.enabled
+  const agentOfferCandidate = agentOpenCommand?.enabled && !missingGroup
     ? commandPaletteAgentOfferCandidateGoal(query, scopedMatches)
     : null;
   const agentOfferGoal = commandPaletteAskDraftGoal(agentOfferCandidate);
@@ -194,13 +193,34 @@ export function CommandPalette({
     () => (agentOfferMatch ? [...scopedMatches, agentOfferMatch] : scopedMatches),
     [agentOfferMatch, scopedMatches],
   );
+  const reconciledNavigation = useMemo(
+    () => reconcileCommandPaletteNavigation(navigation, navigableMatches, scopedMatches.length, MATCH_PAGE_SIZE),
+    [navigation, navigableMatches, scopedMatches.length],
+  );
+  // Publish the scalar reconciliation in this render; an effect would leave
+  // Enter and the active descendant briefly bound to a different command.
+  if (reconciledNavigation.navigation !== navigation) setNavigation(reconciledNavigation.navigation);
+  const resultPage = reconciledNavigation.navigation.page;
+  const activeIndex = reconciledNavigation.activeIndex;
+  const paginationMeta = useMemo(
+    () => commandPalettePaginationMeta(scopedMatches.length, MATCH_PAGE_SIZE, resultPage),
+    [resultPage, scopedMatches.length],
+  );
+  const matches = useMemo(
+    () => paginationMeta ? scopedMatches.slice(paginationMeta.start, paginationMeta.end) : scopedMatches,
+    [paginationMeta, scopedMatches],
+  );
   const agentOfferBelongsOnCurrentPage = agentOfferMatch !== null
     && (!paginationMeta || paginationMeta.page === paginationMeta.pageCount - 1);
   const displayMatches = useMemo(
     () => (agentOfferBelongsOnCurrentPage && agentOfferMatch ? [...matches, agentOfferMatch] : matches),
     [agentOfferBelongsOnCurrentPage, agentOfferMatch, matches],
   );
-  const emptyState = commandPaletteEmptyState(query, experienceMode);
+  const emptyState = missingGroup && groupFilter !== null ? {
+    title: COMMAND_PALETTE_CONTINUITY_COPY.missingGroupTitle(groupFilter),
+    body: COMMAND_PALETTE_CONTINUITY_COPY.missingGroupBody,
+    actionLabel: COMMAND_PALETTE_CONTINUITY_COPY.showAll,
+  } : commandPaletteEmptyState(query, experienceMode);
   const footerMeta = commandPaletteFooterMeta(
     displayMatches,
     commands.length,
@@ -231,7 +251,7 @@ export function CommandPalette({
       .slice(0, 12);
   }, [commands, favoriteCommandIds]);
   const hasQuery = query.trim().length > 0;
-  const showContextualHome = experienceMode === 'essentials' && !hasQuery && contextualSuggestions.length > 0;
+  const showContextualHome = experienceMode === 'essentials' && !hasQuery && groupFilter === null && !resumedSearch && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;
   const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
   const activeMatch = activeIndex >= 0 ? displayMatches[activeIndex] : undefined;
@@ -242,7 +262,40 @@ export function CommandPalette({
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
-  const announcementText = commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
+  const selectionMissing = reconciledNavigation.navigation.missing;
+  const missingSelectionNotice = missingGroup
+    ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
+    : displayMatches.length > 0 ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissing : COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingSearch;
+  const missingSelectionHint = missingGroup
+    ? COMMAND_PALETTE_CONTINUITY_COPY.missingSelectionGroupHint
+    : displayMatches.length > 0 ? COMMAND_PALETTE_CONTINUITY_COPY.missingSelectionHint : COMMAND_PALETTE_CONTINUITY_COPY.missingSelectionSearchHint;
+  const announcementText = selectionMissing
+    ? missingSelectionNotice
+    : missingGroup ? emptyState?.title ?? '' : commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
+
+  const inspectedCommandId = reconciledNavigation.navigation.commandId;
+  const captureSearch = (commandId = inspectedCommandId): CommandPaletteSearchSnapshot | null => (
+    query.length > 2_048 ? null : {
+      query,
+      group: groupFilter,
+      page: resultPage,
+      commandId: commandId === COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? null : commandId,
+    }
+  );
+  if (searchIntentRef.current) snapshotOnCloseRef.current = () => captureSearch();
+
+  const captureBeforeClose = (commandId?: string) => {
+    if (capturedOnCloseRef.current) return;
+    capturedOnCloseRef.current = true;
+    if (commandId !== undefined) snapshotPublisherRef.current?.(captureSearch(commandId));
+    else if (snapshotOnCloseRef.current !== undefined) snapshotPublisherRef.current?.(snapshotOnCloseRef.current());
+  };
+
+  useLayoutEffect(() => () => {
+    if (!capturedOnCloseRef.current && snapshotOnCloseRef.current !== undefined) {
+      snapshotPublisherRef.current?.(snapshotOnCloseRef.current());
+    }
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -250,7 +303,11 @@ export function CommandPalette({
       managedFocusOnCloseRef.current = false;
       setQuery('');
       setGroupFilter(null);
-      setResultPage(0);
+      setNavigation(initialCommandPaletteNavigation());
+      setResumedSearch(false);
+      searchIntentRef.current = false;
+      snapshotOnCloseRef.current = undefined;
+      capturedOnCloseRef.current = false;
       setAnnouncement('');
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
@@ -258,25 +315,10 @@ export function CommandPalette({
   }, [open]);
 
   useEffect(() => {
-    if (paginationMeta && paginationMeta.page !== resultPage) {
-      setResultPage(paginationMeta.page);
-    }
-  }, [paginationMeta, resultPage]);
-
-  useEffect(() => {
     const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
 
     return () => window.clearTimeout(settle);
   }, [announcementText]);
-
-  useEffect(() => {
-    if (preserveActiveIndexOnPageChangeRef.current) {
-      preserveActiveIndexOnPageChangeRef.current = false;
-      return;
-    }
-
-    setActiveIndex(firstActiveResultIndex(displayMatches));
-  }, [displayMatches]);
 
   useEffect(() => {
     if (activeIndex < 0) {
@@ -310,6 +352,7 @@ export function CommandPalette({
     }
 
     managedFocusOnCloseRef.current = Boolean(command.managesFocusOnClose);
+    captureBeforeClose(command.id);
     onOpenChange(false);
     // Defer so the palette unmounts before a command that opens another dialog
     // mounts (avoids Radix focus-scope / scroll-lock conflicts between two modals).
@@ -333,8 +376,9 @@ export function CommandPalette({
   };
 
   const moveActiveResultTo = (nextNavigableIndex: number) => {
+    searchIntentRef.current = true;
     if (nextNavigableIndex < 0) {
-      setActiveIndex(-1);
+      setNavigation(inspectedCommandPaletteNavigation(null, resultPage));
       return;
     }
 
@@ -342,23 +386,28 @@ export function CommandPalette({
     const nextPage = isAgentOffer
       ? paginationMeta?.pageCount ? paginationMeta.pageCount - 1 : 0
       : Math.floor(nextNavigableIndex / MATCH_PAGE_SIZE);
-    const nextIndexOnPage = isAgentOffer
-      ? scopedMatches.length - nextPage * MATCH_PAGE_SIZE
-      : nextNavigableIndex % MATCH_PAGE_SIZE;
-    const renderedPage = paginationMeta?.page ?? 0;
-
-    if (renderedPage !== nextPage) {
-      preserveActiveIndexOnPageChangeRef.current = true;
-      setResultPage(nextPage);
-    }
-    setActiveIndex(nextIndexOnPage);
+    setNavigation(inspectedCommandPaletteNavigation(navigableMatches[nextNavigableIndex]?.command.id ?? null, nextPage));
   };
 
   const moveActiveResult = (direction: 1 | -1) => {
-    const scopedIndex = activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
-      ? scopedMatches.length
-      : (paginationMeta ? paginationMeta.start : 0) + activeIndex;
-    moveActiveResultTo(nextActiveResultIndex(navigableMatches, scopedIndex, direction));
+    moveActiveResultTo(nextActiveResultIndex(navigableMatches, reconciledNavigation.scopedIndex, direction));
+  };
+
+  const inspectResult = (index: number) => {
+    searchIntentRef.current = true;
+    setNavigation(inspectedCommandPaletteNavigation(displayMatches[index]?.command.id ?? null, resultPage));
+  };
+
+  const changeResultPage = (page: number) => {
+    searchIntentRef.current = true;
+    const first = scopedMatches[page * MATCH_PAGE_SIZE];
+    setNavigation(inspectedCommandPaletteNavigation(first?.command.id ?? agentOfferMatch?.command.id ?? null, page));
+  };
+
+  const resetSearchNavigation = () => {
+    searchIntentRef.current = true;
+    setResumedSearch(false);
+    setNavigation(initialCommandPaletteNavigation());
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -412,7 +461,10 @@ export function CommandPalette({
   };
 
   return (
-    <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
+    <DialogPrimitive.Root onOpenChange={(nextOpen) => {
+      if (!nextOpen) captureBeforeClose();
+      onOpenChange(nextOpen);
+    }} open={open}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
@@ -466,7 +518,7 @@ export function CommandPalette({
                 setQuery(event.currentTarget.value);
                 setAskDraftFailure(null);
                 setGroupFilter(null);
-                setResultPage(0);
+                resetSearchNavigation();
               }}
               onCompositionEnd={() => { composingRef.current = false; }}
               onCompositionStart={() => { composingRef.current = true; }}
@@ -497,7 +549,7 @@ export function CommandPalette({
                 onClick={() => {
                   setQuery('');
                   setGroupFilter(null);
-                  setResultPage(0);
+                  resetSearchNavigation();
                   inputRef.current?.focus();
                 }}
                 tabIndex={hasQuery ? 0 : -1}
@@ -521,6 +573,50 @@ export function CommandPalette({
           </div>
 
           {askDraftFailure ? <p role="status" className="border-b border-border px-3 py-2 text-[12px] leading-5 text-primary">{askDraftFailure}</p> : null}
+
+          {selectionMissing ? (
+            <p className="border-b border-border px-3 py-2 text-[12px] leading-5 text-primary" data-command-palette-selection-missing="true">
+              {missingSelectionNotice}
+            </p>
+          ) : null}
+
+          {previousSearch && !hasQuery && groupFilter === null && !resumedSearch ? (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2">
+              <div className="min-w-0 flex-1 text-[11px] text-secondary">
+                <p>{COMMAND_PALETTE_CONTINUITY_COPY.previousSearch}</p>
+                <p className="max-h-20 overflow-y-auto break-words text-primary">{previousSearch.query || COMMAND_PALETTE_CONTINUITY_COPY.emptyQuery}</p>
+                {previousSearch.group !== null ? <p className="break-words">{COMMAND_PALETTE_CONTINUITY_COPY.previousScope(previousSearch.group)}</p> : null}
+              </div>
+              <button
+                className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                onClick={() => {
+                  searchIntentRef.current = true;
+                  setResumedSearch(true);
+                  setQuery(previousSearch.query);
+                  setGroupFilter(previousSearch.group);
+                  setAskDraftFailure(null);
+                  setNavigation(inspectedCommandPaletteNavigation(previousSearch.commandId, previousSearch.page));
+                  inputRef.current?.focus();
+                }}
+                type="button"
+              >
+                {COMMAND_PALETTE_CONTINUITY_COPY.resume}
+              </button>
+              <button
+                className="focus-ring min-h-7 rounded border border-control bg-input px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+                onClick={() => {
+                  inputRef.current?.focus();
+                  setPreviousSearch(null);
+                  searchIntentRef.current = false;
+                  snapshotOnCloseRef.current = undefined;
+                  snapshotPublisherRef.current?.(null);
+                }}
+                type="button"
+              >
+                {COMMAND_PALETTE_CONTINUITY_COPY.forget}
+              </button>
+            </div>
+          ) : null}
 
           {!hasQuery ? (
             <div
@@ -682,7 +778,7 @@ export function CommandPalette({
                   onClick={() => {
                     setQuery(item.query);
                     setGroupFilter(null);
-                    setResultPage(0);
+                    resetSearchNavigation();
                     inputRef.current?.focus();
                   }}
                   onKeyDown={(event) => event.stopPropagation()}
@@ -700,8 +796,9 @@ export function CommandPalette({
             </div>
           ) : null}
 
-          {queryInsight ? (
+          {queryInsight || groupFilter !== null ? (
             <div className="flex flex-wrap items-center gap-2 border-b border-border bg-panel px-3 py-2 text-[11px] text-secondary">
+              {queryInsight ? <>
               <span className="min-w-0 truncate">
                 Best{' '}
                 <span className="font-medium text-primary">{queryInsight.primaryTitle}</span>
@@ -712,6 +809,7 @@ export function CommandPalette({
               <span className="numeric rounded border border-border bg-input px-1.5 py-0.5 leading-none text-muted">
                 {queryInsight.resultSummary}
               </span>
+              </> : null}
               <span className="flex min-w-0 flex-wrap items-center gap-1">
                 {groupFilterItems.map((item) => (
                   <button
@@ -727,7 +825,7 @@ export function CommandPalette({
                     key={item.group ?? 'all'}
                     onClick={() => {
                       setGroupFilter(item.group);
-                      setResultPage(0);
+                      resetSearchNavigation();
                       inputRef.current?.focus();
                     }}
                     onKeyDown={(event) => event.stopPropagation()}
@@ -746,11 +844,11 @@ export function CommandPalette({
               <p className="text-[13px] font-medium text-primary">{emptyState.title}</p>
               <p className="mx-auto mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
               <button
-                className="focus-ring mt-3 rounded border border-border px-2.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                className="focus-ring mt-3 min-h-7 rounded border border-border px-2.5 py-1 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                 onClick={() => {
-                  setQuery('');
+                  if (!missingGroup) setQuery('');
                   setGroupFilter(null);
-                  setResultPage(0);
+                  resetSearchNavigation();
                   inputRef.current?.focus();
                 }}
                 type="button"
@@ -784,12 +882,12 @@ export function CommandPalette({
                       id={`command-option-${index}`}
                       key={command.id}
                       onClick={() => {
-                        setActiveIndex(index);
+                        inspectResult(index);
                         runCommand(command);
                       }}
                       onMouseMove={() => {
                         if (canActivateByPointer && !active) {
-                          setActiveIndex(index);
+                          inspectResult(index);
                         }
                       }}
                       role="option"
@@ -841,12 +939,12 @@ export function CommandPalette({
                     id={`command-option-${index}`}
                     key={command.id}
                     onClick={() => {
-                      setActiveIndex(index);
+                      inspectResult(index);
                       runCommand(command);
                     }}
                     onMouseMove={() => {
                       if (canActivateByPointer && !active) {
-                        setActiveIndex(index);
+                        inspectResult(index);
                       }
                     }}
                     role="option"
@@ -911,7 +1009,7 @@ export function CommandPalette({
                           return;
                         }
 
-                        setActiveIndex(index);
+                        inspectResult(index);
                         toggleFavorite(match.command.id);
                       }}
                       onPointerDown={(event) => {
@@ -920,7 +1018,7 @@ export function CommandPalette({
                         }
 
                         event.preventDefault();
-                        setActiveIndex(index);
+                        inspectResult(index);
                         toggleFavorite(match.command.id);
                       }}
                       tabIndex={-1}
@@ -948,7 +1046,7 @@ export function CommandPalette({
                   aria-label={COMMAND_PALETTE_PAGE_COPY.previousAriaLabel}
                   className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
                   disabled={paginationMeta.page === 0}
-                  onClick={() => setResultPage((current) => Math.max(0, current - 1))}
+                  onClick={() => changeResultPage(Math.max(0, resultPage - 1))}
                   type="button"
                 >
                   {COMMAND_PALETTE_PAGE_COPY.previousLabel}
@@ -958,7 +1056,7 @@ export function CommandPalette({
                   aria-label={COMMAND_PALETTE_PAGE_COPY.nextAriaLabel}
                   className="focus-ring rounded border border-border bg-input px-2 py-1 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-55"
                   disabled={paginationMeta.page >= paginationMeta.pageCount - 1}
-                  onClick={() => setResultPage((current) => Math.min(paginationMeta.pageCount - 1, current + 1))}
+                  onClick={() => changeResultPage(Math.min(paginationMeta.pageCount - 1, resultPage + 1))}
                   type="button"
                 >
                   {COMMAND_PALETTE_PAGE_COPY.nextLabel}
@@ -970,7 +1068,7 @@ export function CommandPalette({
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-secondary">
             <span className="flex items-center gap-1">
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
-              {showContextualHome
+              {selectionMissing ? missingSelectionHint : showContextualHome
                 ? 'Tab through controls and actions'
                 : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                   ? ASK_ENTRY_COPY.draftKeyboardHint : footerMeta.runHint}

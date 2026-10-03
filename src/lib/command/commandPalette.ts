@@ -647,23 +647,25 @@ export function commandPaletteGroupFilterItems(
   matches: readonly PaletteCommandMatch[],
   activeGroup: string | null,
 ): PaletteGroupFilterItem[] {
-  if (matches.length === 0) {
+  if (matches.length === 0 && activeGroup === null) {
     return [];
   }
 
   const groups = commandGroupBreakdown(matches);
-  const activeGroupValue = groups.some((item) => item.group === activeGroup) ? activeGroup : null;
+  if (activeGroup !== null && !groups.some((item) => item.group === activeGroup)) {
+    groups.push({ count: 0, group: activeGroup });
+  }
 
   return [
     {
-      active: activeGroupValue === null,
+      active: activeGroup === null,
       ariaLabel: 'Filter command palette to all ' + pluralize(matches.length, 'result'),
       count: matches.length,
       group: null,
       label: 'All',
     },
     ...groups.map((item) => ({
-      active: item.group === activeGroupValue,
+      active: item.group === activeGroup,
       ariaLabel: 'Filter command palette to ' + pluralize(item.count, 'result') + ' in ' + item.group,
       count: item.count,
       group: item.group,
