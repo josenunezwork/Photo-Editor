@@ -112,12 +112,18 @@ beforeEach(() => {
 
   let captures = 0;
   captureHistogram = vi.fn(() => histogramWithSampleCount(++captures));
+  const draft = useEditorStore.getState().effectDraft;
+  if (draft?.phase === 'active') useEditorStore.getState().cancelEffectParamChange(draft.token);
+  else if (draft) useEditorStore.getState().keepEffectDraftCurrentState(draft.token);
   useEditorStore.getState().setDocument(null);
   useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ captureHistogram }));
 });
 
 afterEach(() => {
   cleanup();
+  const draft = useEditorStore.getState().effectDraft;
+  if (draft?.phase === 'active') useEditorStore.getState().cancelEffectParamChange(draft.token);
+  else if (draft) useEditorStore.getState().keepEffectDraftCurrentState(draft.token);
   useEditorStore.getState().setDocument(null);
   useEditorStore.setState({ resourceBridge: null });
   vi.restoreAllMocks();
@@ -225,8 +231,10 @@ describe('PropertiesPanel histogram readback', () => {
     const { layerId, nodeId } = seedEffectDocument();
 
     act(() => {
-      useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
-      useEditorStore.getState().previewEffectParam(layerId, nodeId, 'exposure', 0.5);
+      const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
+      expect(draft.status).toBe('started');
+      if (draft.status !== 'started') throw new Error('Expected a native effect draft');
+      expect(useEditorStore.getState().previewEffectParam(draft.token, 'exposure', 0.5).status).toBe('previewed');
     });
     expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(true);
 

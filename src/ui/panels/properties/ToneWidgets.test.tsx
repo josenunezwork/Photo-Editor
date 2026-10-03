@@ -10,10 +10,14 @@ import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
+import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 afterEach(() => {
   cleanup();
+  const draft = useEditorStore.getState().effectDraft;
+  if (draft?.phase === 'active') useEditorStore.getState().cancelEffectParamChange(draft.token);
+  else if (draft) useEditorStore.getState().keepEffectDraftCurrentState(draft.token);
   useEditorStore.getState().setDocument(null);
 });
 
@@ -26,18 +30,21 @@ function levelsFixture() {
   const layerId = document.activeLayerId!;
   const nodeId = document.layers.find((layer) => layer.id === layerId)!.effects[0]!.id;
   useEditorStore.getState().clearHistory();
-  const begin = vi.fn(() => useEditorStore.getState().beginEffectParamChange(layerId, nodeId));
-  const commit = vi.fn(() => useEditorStore.getState().commitEffectParamChange(layerId, nodeId));
+  const begin = vi.fn();
+  const commit = vi.fn();
   const levels = () => useEditorStore.getState().document!.layers
     .find((layer) => layer.id === layerId)!.effects.find((effect) => effect.id === nodeId)!.params.levels as ReturnType<typeof defaultLevelsMap>;
   function Control() {
     const current = useEditorStore((state) => state.document);
+    const gestures = useEffectDraftGesture(layerId, nodeId);
     return <LevelsWidget
-      begin={begin}
-      commit={commit}
+      createGesture={() => {
+        begin();
+        const handle = gestures.parameter('levels')();
+        return handle ? { ...handle, commit: () => { commit(); return handle.commit(); } } : null;
+      }}
       histogram={null}
       levels={current!.layers.find((layer) => layer.id === layerId)!.effects.find((effect) => effect.id === nodeId)!.params.levels as ReturnType<typeof defaultLevelsMap>}
-      onPreview={(next) => useEditorStore.getState().previewEffectParam(layerId, nodeId, 'levels', next)}
       onSet={(next) => useEditorStore.getState().setEffectParam(layerId, nodeId, 'levels', next)}
     />;
   }
@@ -82,8 +89,12 @@ describe('LevelsWidget effect draft gestures', () => {
 
   it('keeps a constrained endpoint no-op from opening or clearing a foreign draft', () => {
     const editor = levelsFixture();
-    const foreignBefore = useEditorStore.getState().document!;
-    useEditorStore.setState({ effectDraft: { before: foreignBefore, kind: 'param', layerId: 'foreign-layer', nodeId: 'foreign-node' } });
+    act(() => { useEditorStore.getState().addEffectToActiveLayer('exposure'); });
+    const foreignNode = useEditorStore.getState().document!.layers.find(layer => layer.id === editor.layerId)!.effects[1]!;
+    useEditorStore.getState().clearHistory();
+    const started = useEditorStore.getState().beginEffectParamChange(editor.layerId, foreignNode.id);
+    expect(started.status).toBe('started');
+    const foreignDraft = useEditorStore.getState().effectDraft;
 
     const slider = editor.slider('Input black');
     slider.focus();
@@ -93,7 +104,8 @@ describe('LevelsWidget effect draft gestures', () => {
     expect(editor.begin).not.toHaveBeenCalled();
     expect(editor.commit).not.toHaveBeenCalled();
     expect(historySize()).toBe(0);
-    expect(useEditorStore.getState().effectDraft).toMatchObject({ layerId: 'foreign-layer', nodeId: 'foreign-node' });
+    expect(useEditorStore.getState().effectDraft).toBe(foreignDraft);
+    expect(useEditorStore.getState().effectDraft).toMatchObject({ phase: 'active', layerId: editor.layerId, nodeId: foreignNode.id });
   });
 
   it('settles a Levels pointer cancel once and ignores the late release', () => {
@@ -125,8 +137,7 @@ describe('LevelsWidget effect draft gestures', () => {
     const input = screen.getByRole('spinbutton', { name: 'Gamma value' });
     input.focus();
     fireEvent.change(input, { target: { value: '2' } });
-    // ScalarSliderControl now holds a draft until blur or Enter, so the direct
-    // numeric command lands on the blur, not on the change.
+    // The numeric field submits its discrete command on blur.
     fireEvent.blur(input);
 
     expect(historySize()).toBe(2);
@@ -229,12 +240,23 @@ describe('HistogramStrip names its source', () => {
   });
 });
 
+function curveGesture(
+  onPreview: (value: ReturnType<typeof defaultCurveMap>) => void = vi.fn(),
+  onCancel: () => void = vi.fn(),
+): EffectGestureFactory<ReturnType<typeof defaultCurveMap>> {
+  return () => ({
+    preview: value => { onPreview(value); return true; },
+    commit: () => true,
+    cancel: () => { onCancel(); return true; },
+  });
+}
+
 describe('CurvesWidget point interaction', () => {
   it('creates and announces a selected control point from the keyboard', async () => {
     const curves = defaultCurveMap();
     const onSet = vi.fn();
     const user = userEvent.setup();
-    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={vi.fn()} onSet={onSet} />);
+    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} onSet={onSet} /></TooltipProvider>);
 
     const addPoint = screen.getByRole('button', { name: 'Add point' });
     addPoint.focus();
@@ -245,7 +267,7 @@ describe('CurvesWidget point interaction', () => {
     expect(nextCurves.value).toHaveLength(3);
     expect(nextCurves.value[1]).toMatchObject({ x: 0.5, y: 0.5 });
 
-    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={nextCurves} histogram={null} onPreview={vi.fn()} onSet={onSet} />);
+    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={nextCurves} histogram={null} onSet={onSet} /></TooltipProvider>);
     expect(screen.getByRole('status').textContent).toBe('3 points');
     expect((screen.getByLabelText('Curve point input') as HTMLInputElement).value).toBe('0.500');
   });
@@ -259,7 +281,7 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     fireEvent.focus(selected);
     // Cross the neighbouring point: selection is keyed by id, so the next
@@ -281,7 +303,7 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     selected.focus();
     fireEvent.focus(selected);
@@ -289,7 +311,7 @@ describe('CurvesWidget point interaction', () => {
     const atEquality = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
     expect(atEquality.map((point) => point.id)).toEqual(['low', 'selected', 'neighbour', 'high']);
     expect(atEquality[1]!.x).toBeLessThan(atEquality[2]!.x);
-    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={{ ...curves, value: atEquality }} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: atEquality }} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     expect(document.activeElement?.getAttribute('role')).toBe('button');
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
@@ -306,14 +328,14 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     selected.focus();
     fireEvent.focus(selected);
     fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
     const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
     expect(crossed.map((point) => point.id)).toEqual(['low', 'neighbour', 'selected', 'high']);
-    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={{ ...curves, value: crossed }} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: crossed }} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     expect(document.activeElement?.getAttribute('role')).toBe('button');
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Curve point 3');
   });
@@ -327,7 +349,7 @@ describe('CurvesWidget point interaction', () => {
     // Contrast the field ended up with no focus indication at all.
     const curves = defaultCurveMap();
     curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
-    render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={vi.fn()} onSet={vi.fn()} />);
+    render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
     fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
     for (const label of ['Curve point input', 'Curve point output']) {
       const field = screen.getByLabelText(label);
@@ -337,20 +359,36 @@ describe('CurvesWidget point interaction', () => {
     }
   });
 
-  it('restores the numeric draft on Escape without committing it', () => {
-    const curves = defaultCurveMap();
-    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
-    const onPreview = vi.fn();
-    const onCancel = vi.fn();
-    const { container } = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} onCancel={onCancel} />);
-    const mid = screen.getByLabelText(/Curve point 2,/);
-    fireEvent.focus(mid);
+  it('restores the native numeric draft on Escape without committing it', () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('curves');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+    const original = defaultCurveMap();
+    original.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    useEditorStore.getState().setEffectParam(layerId, nodeId, 'curves', original);
+    useEditorStore.getState().clearHistory();
+    const currentCurves = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!
+      .effects.find(node => node.id === nodeId)!.params.curves as ReturnType<typeof defaultCurveMap>;
+    function Control() {
+      useEditorStore(state => state.document);
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null}
+        onSet={next => useEditorStore.getState().setEffectParam(layerId, nodeId, 'curves', next)} />;
+    }
+    const { container } = render(<TooltipProvider><Control /></TooltipProvider>);
+    fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
     const input = screen.getByLabelText('Curve point input');
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '0.7' } });
+    expect(currentCurves().value.find(point => point.id === 'mid')?.x).toBe(0.7);
+    expect(useEditorStore.getState().effectDraft?.phase).toBe('active');
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0]).toBe(curves);
+    expect(currentCurves()).toEqual(original);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    expect(historySize()).toBe(0);
+    fireEvent.blur(input);
+    expect(currentCurves()).toEqual(original);
     expect(container.querySelectorAll('[role="slider"]')).toHaveLength(0);
   });
 });

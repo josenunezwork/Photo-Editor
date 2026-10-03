@@ -122,7 +122,7 @@ describe('Inspector text quick actions', () => {
     expect(globalThis.document.activeElement).toBe(add);
     fireEvent.click(add);
     // Once the document HAS a frame it is the first thing the Inspector shows.
-    expect(layoutSection()).toBe(layoutSection().parentElement?.firstElementChild);
+    expect(layoutSection()).toBe([...layoutSection().parentElement!.children].find(child => !child.classList.contains('sr-only')));
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Digital layout 2' }));
@@ -143,7 +143,7 @@ describe('Inspector text quick actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add frame' }));
 
-    expect(layoutSection()).toBe(layoutSection().parentElement?.firstElementChild);
+    expect(layoutSection()).toBe([...layoutSection().parentElement!.children].find(child => !child.classList.contains('sr-only')));
   });
 
   it('shows each action name on screen, not only to assistive tech', () => {

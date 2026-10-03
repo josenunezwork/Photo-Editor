@@ -139,7 +139,7 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
@@ -3677,7 +3677,7 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
         'relative grid min-h-[38px] grid-cols-[22px_minmax(0,1fr)_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[22px_minmax(0,1fr)_44px]',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
-        browsing && 'ring-1 ring-inset ring-border-control',
+        browsing && 'ring-1 ring-inset ring-control',
         soloing && 'bg-accent-muted ring-1 ring-inset ring-accent',
         dragging && 'opacity-50',
       )}

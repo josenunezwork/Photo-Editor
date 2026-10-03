@@ -31,7 +31,8 @@ function renderStoredNode(value: unknown) {
 it('keeps a selected unknown stored operation visible and removable without opening an editor', () => {
   const type = 'future-operation';
   renderStoredNode({ id: 'unknown', type, params: {}, enabled: true });
-  expect(screen.getByText(type)).toBeTruthy();
+  expect(globalThis.document.querySelector('[data-selected-effect-toolbar="unknown"]')?.textContent).toContain(type);
+  expect(screen.getByRole('button', { name: 'Select ' + type + ' effect' })).toBeTruthy();
   expect(screen.queryByRole('slider', { name: 'Adjustment or filter opacity' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Delete ' + type + ' effect' }));
   expect(useEditorStore.getState().document!.layers[0]!.effects).toEqual([]);

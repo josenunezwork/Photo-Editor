@@ -18,6 +18,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
+import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
 
 
 interface EffectStackFixture {
@@ -56,14 +57,19 @@ function effectById(nodeId: string) {
   return effect;
 }
 
-function button(name: string): HTMLButtonElement {
+function button(name: string): HTMLElement {
   const control = screen.getByRole('button', { name });
 
-  if (!(control instanceof HTMLButtonElement)) {
+  if (!(control instanceof HTMLElement)) {
     throw new Error('Expected a button named ' + name);
   }
 
   return control;
+}
+
+function disabled(name: string): boolean {
+  const control = button(name);
+  return control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true';
 }
 
 function numericInputBesideSlider(name: string): HTMLInputElement {
@@ -126,11 +132,11 @@ describe('PropertiesPanel effect stack', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Looks \d+ looks$/ }));
 
     const save = button('Save 2 effect nodes as a look preset');
-    expect(save.disabled).toBe(false);
+    expect(save.hasAttribute('disabled')).toBe(false);
     fireEvent.click(save);
     const dialog = screen.getByRole('dialog', { name: 'Save Look' });
-    expect(dialog.textContent).toContain('2 non-destructive adjustment nodes');
-    expect(dialog.textContent).toContain('1 effect node is excluded');
+    expect(dialog.textContent).toContain(lookChosenCount(2));
+    expect(dialog.textContent).toContain(LOOK_EXCLUSION_COPY.lut);
 
     const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(submit).not.toBeNull();
@@ -140,6 +146,8 @@ describe('PropertiesPanel effect stack', () => {
     expect(saved).toHaveLength(originalCount + 1);
     expect(saved[saved.length - 1]?.nodes).toHaveLength(2);
     expect(saved[saved.length - 1]?.nodes.some((node) => node.type === '3d-lut')).toBe(false);
+    expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
+    fireEvent.click(button(SAVE_LOOK_COPY.done));
 
     fireEvent.click(button('Save 2 effect nodes as a look preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Look' });
@@ -174,14 +182,18 @@ describe('PropertiesPanel effect stack', () => {
     const fixture = renderEffectStack();
 
     expect(effectIds()).toEqual([fixture.brightnessId, fixture.vibranceId]);
-    expect(button('Move Brightness-Contrast up').disabled).toBe(true);
-    expect(button('Move Vibrance down').disabled).toBe(true);
+    fireEvent.click(button('Select Brightness-Contrast effect'));
+    expect(disabled('Move Brightness-Contrast up')).toBe(true);
+    fireEvent.click(button('Select Vibrance effect'));
+    expect(disabled('Move Vibrance down')).toBe(true);
 
     fireEvent.click(button('Move Vibrance up'));
 
     expect(effectIds()).toEqual([fixture.vibranceId, fixture.brightnessId]);
-    expect(button('Move Vibrance up').disabled).toBe(true);
-    expect(button('Move Brightness-Contrast down').disabled).toBe(true);
+    expect(disabled('Move Vibrance up')).toBe(true);
+    fireEvent.click(button('Select Brightness-Contrast effect'));
+    expect(disabled('Move Brightness-Contrast down')).toBe(true);
+    fireEvent.click(button('Select Vibrance effect'));
 
     fireEvent.click(button('Move Vibrance down'));
 
@@ -252,8 +264,8 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectIds()).toEqual([fixture.brightnessId]);
     expect(useEditorStore.getState().selectedEffectId).toBe(fixture.brightnessId);
-    expect(button('Move Brightness-Contrast up').disabled).toBe(true);
-    expect(button('Move Brightness-Contrast down').disabled).toBe(true);
+    expect(disabled('Move Brightness-Contrast up')).toBe(true);
+    expect(disabled('Move Brightness-Contrast down')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Disable Vibrance effect' })).toBeNull();
     expect(lastHistoryLabel()).toBe('Delete effect');
   });
@@ -269,15 +281,10 @@ describe('PropertiesPanel effect row actions', () => {
   it('names the effect on every row control, so no two rows share a name', () => {
     renderEffectStack();
 
-    for (const label of [
-      'Select Brightness-Contrast effect',
-      'Duplicate Brightness-Contrast effect',
-      'Delete Brightness-Contrast effect',
-      'Select Vibrance effect',
-      'Duplicate Vibrance effect',
-      'Delete Vibrance effect',
-    ]) {
-      expect(button(label)).toBeTruthy();
+    for (const effect of ['Brightness-Contrast', 'Vibrance']) {
+      fireEvent.click(button('Select ' + effect + ' effect'));
+      expect(button('Duplicate ' + effect + ' effect')).toBeTruthy();
+      expect(button('Delete ' + effect + ' effect')).toBeTruthy();
     }
 
     expect(screen.queryByRole('button', { name: 'Delete node' })).toBeNull();
@@ -287,6 +294,7 @@ describe('PropertiesPanel effect row actions', () => {
   it('duplicates the effect its own button names', () => {
     const fixture = renderEffectStack();
 
+    fireEvent.click(button('Select Brightness-Contrast effect'));
     fireEvent.click(button('Duplicate Brightness-Contrast effect'));
 
     const types = activeLayer().effects.map((effect) => effect.type);

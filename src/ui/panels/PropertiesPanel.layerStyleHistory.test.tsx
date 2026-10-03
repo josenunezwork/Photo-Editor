@@ -24,6 +24,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { PropertiesPanel } from './PropertiesPanel';
+import { STYLE_PRESET_COPY } from './properties/stylePresetCopy';
 
 
 /**
@@ -135,7 +136,8 @@ describe('Inspector layer-style slider history', () => {
       .find((layer) => layer.id === useEditorStore.getState().activeLayerId)?.styles[0]?.id;
     if (!styleId) throw new Error('Expected a layer style');
     act(() => useEditorStore.getState().deleteLayerStyle(styleId));
-    expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(dialog.textContent).toContain(STYLE_PRESET_COPY.stale);
     expect(screen.getByRole('dialog', { name: 'Save Layer Styles Preset' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -147,6 +149,8 @@ describe('Inspector layer-style slider history', () => {
     const saved = useEditorStore.getState().customLayerStylePresets;
     expect(saved).toHaveLength(originalCount + 1);
     expect(saved[saved.length - 1]?.styles).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: STYLE_PRESET_COPY.fxTitle })).toBe(dialog);
+    fireEvent.click(screen.getByRole('button', { name: STYLE_PRESET_COPY.done }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
     dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });

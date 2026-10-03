@@ -2,7 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Copy, Trash2, Undo2 } from 'lucide-react
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceUndoLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectToolbarProps {
@@ -36,16 +36,12 @@ export function SelectedEffectToolbar({ node, index, total, filtering, hidden, k
         </TooltipIconButton>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <Tooltip content={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : effectWorkspaceActionLabel('up', label)} side="bottom">
-          <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
-            <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip content={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : effectWorkspaceActionLabel('down', label)} side="bottom">
-          <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index >= total - 1} label={effectWorkspaceActionLabel('down', label)} onClick={() => onAction('down')} size="sm">
-            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-          </IconButton>
-        </Tooltip>
+        <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
+          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index >= total - 1 ? EFFECT_WORKSPACE_COPY.atBottom : effectWorkspaceActionLabel('down', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index >= total - 1} label={effectWorkspaceActionLabel('down', label)} onClick={() => onAction('down')} size="sm">
+          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
         <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('duplicate', label)} onClick={() => onAction('duplicate')} side="bottom" size="sm" tooltip={known ? effectWorkspaceActionLabel('duplicate', label) : EFFECT_WORKSPACE_COPY.unavailableHelp}>
           <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
@@ -54,11 +50,11 @@ export function SelectedEffectToolbar({ node, index, total, filtering, hidden, k
         </TooltipIconButton>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <Tooltip content={EFFECT_WORKSPACE_COPY.strengthHelp} side="bottom">
-          <button aria-label={effectWorkspaceActionLabel('strength', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={(node.opacity ?? 1) === 1} onClick={() => onAction('strength')} type="button">{EFFECT_WORKSPACE_COPY.resetStrength}</button>
+        <Tooltip content={(node.opacity ?? 1) === 1 ? EFFECT_WORKSPACE_COPY.fullStrength : EFFECT_WORKSPACE_COPY.strengthHelp} side="bottom">
+          <button aria-label={effectWorkspaceActionLabel('strength', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={(node.opacity ?? 1) === 1} onClick={() => { if ((node.opacity ?? 1) !== 1) onAction('strength'); }} type="button">{EFFECT_WORKSPACE_COPY.resetStrength}</button>
         </Tooltip>
         <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">
-          <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={!known} onClick={() => onAction('reset')} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
+          <button aria-label={effectWorkspaceActionLabel('reset', label)} className="focus-ring min-h-7 rounded border border-border px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" aria-disabled={!known} onClick={() => { if (known) onAction('reset'); }} type="button">{EFFECT_WORKSPACE_COPY.fullReset}</button>
         </Tooltip>
       </div>
       {node.type === '3d-lut' ? <p className="text-[10px] leading-4 text-muted">{EFFECT_WORKSPACE_COPY.fullResetHelp}</p> : null}

@@ -7,6 +7,7 @@ import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { ParamControl } from './ParamControl';
+import { useEffectDraftGesture } from './useEffectDraftGesture';
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
@@ -29,13 +30,17 @@ function fixture(type: 'exposure' | 'color-balance' = 'exposure') {
     : getOpDefinition(type).params[0]!;
   if (type === 'exposure') useEditorStore.getState().setEffectParam(layerId, nodeId, spec.name, 0.25);
   useEditorStore.getState().clearHistory();
-  const begin = vi.fn(() => useEditorStore.getState().beginEffectParamChange(layerId, nodeId));
-  const commit = vi.fn(() => useEditorStore.getState().commitEffectParamChange(layerId, nodeId));
+  const begin = vi.fn();
+  const commit = vi.fn();
   function Control({ parameter }: { parameter: ParamSpec }) {
     const current = useEditorStore(state => state.document);
     const node = current!.layers.find(layer => layer.id === layerId)!.effects.find(effect => effect.id === nodeId)!;
-    return <ParamControl begin={begin} commit={commit} histogram={null} node={node} spec={parameter}
-      preview={(name, value) => useEditorStore.getState().previewEffectParam(layerId, nodeId, name, value)}
+    const gestures = useEffectDraftGesture(layerId, nodeId);
+    return <ParamControl createGesture={name => () => {
+      begin();
+      const handle = gestures.parameter(name)();
+      return handle ? { ...handle, commit: () => { commit(); return handle.commit(); } } : null;
+    }} histogram={null} node={node} spec={parameter}
       setParam={(name, value) => useEditorStore.getState().setEffectParam(layerId, nodeId, name, value)} />;
   }
   render(<TooltipProvider><Control parameter={spec} /><button type="button" aria-label="Outside" /></TooltipProvider>);

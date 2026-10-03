@@ -16,7 +16,7 @@ export function captureLookPreset(effects: readonly AdjustmentNode[]): readonly 
   return effects.map((effect, index) => {
     const metadata = { id: effect.id, index, type: effect.type, enabled: effect.enabled, strength: effect.opacity ?? 1 };
     if (!isSupportedOpPresetNode(effect)) return { ...metadata, node: null,
-      exclusion: effect.type === '3d-lut' ? 'lut' as const : 'unsupported' as const };
+      exclusion: metadata.type === '3d-lut' ? 'lut' as const : 'unsupported' as const };
     try {
       const node: OpPresetNode = { type: effect.type, enabled: effect.enabled, opacity: effect.opacity,
         params: JSON.parse(JSON.stringify(effect.params)) as AdjustmentNode['params'] };
