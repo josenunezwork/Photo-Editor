@@ -200,3 +200,85 @@ unavailable sentence. Native held-import/between-layer/replacement/contextloss/a
 reviewteardown, sourceafterprepare, cap, requestuncertainty and notificationfailures await end gate.
 Root updates saving-and-export/interchange docs, architecture, Unreleased. Rollback removes native/dialog
 supplement and returns three routes/flags together; no schema/backfill.
+
+## E. Library document working set
+
+Evidence: Project Detail exposes per-tile actions, filtered Cull/Export and whole-project Remove
+Rejects, but no explicit chosen set retained across sorting and filtering. Native rating/flag/removal
+already return changed/no-op/missing results; libraryStore discards them and reject removal treats
+every resolved call as removed. Deliver Select Documents, accessible tile checkboxes, Select Shown,
+Clear, total/hidden counts and explicit Reveal Hidden. Selection is project-scoped ref IDs, survives
+sorting/filtering and never adds later imports implicitly. Selected actions always include hidden
+selected entries and capture current IDs/names/source kinds before work.
+
+Cull Selected uses current sorted order and the existing cull path. Export Selected captures refs
+through existing project export/download sequence. Set/Clear Rating and Pick/Reject/Clear Flag use
+native mutations. Remove Selected confirms exact targets and honestly distinguishes deletion of
+stored snapshot bytes from detaching device-file references. Successful metadata work retains the
+chosen set; absent/removed IDs drop and failed targets remain useful for explicit retry.
+
+Sole products: ProjectDetail.tsx, projectDetailCopy.ts, ProjectRejectRemovalResultDialog.tsx and new
+useProjectDocumentSelection.ts, ProjectDocumentSelectionToolbar.tsx,
+ProjectDocumentSelectionResults.tsx, projectDocumentBatch.ts in src/ui/projects; libraryStore.ts.
+Root owns documentation/Git. Return existing results from three store actions after existing publish.
+Adapt Remove Rejects locally to resolve only proven changed; no mutation of the shared removal helper.
+No DB/CullMode/Canvas/native IO/batch-export/codec/hosted/catalog ownership.
+
+One synchronous request latch joins existing document work. Sequential metadata/removal batch,
+captured project and target IDs, membership reread before each mutation. Departure retires presentation
+and prevents the next entry after the admitted mutation settles; no rollback of completed work.
+Changed means confirmed commit, no-op may mean already absent, missing stops the remainder, rejection
+means unconfirmed rather than untouched. Retry only original failed IDs still available, never expand
+to the new selection. Existing export executor has no Stop: closing is not cancellation or proof of
+disk arrival. Preserve per-document permission requests, denial, filenames and download sequencing.
+IDs-only native mutations remain best effort against same-ID replacement between UI check and native
+transaction; this package does not claim incarnation fencing or widen persistence authority.
+
+One local ID set plus bounded request/result metadata; no pixel copy, durable selection, Cloud consent,
+new subscription/timer/observer/schema. Full-project archive and automation scope remain unchanged.
+Report actual props/captures in this spec. Deferred readers: Detail visible Cull/filter/ingest pins,
+rename/notes/project departure interactions; libraryStore missing/no-op results; reject-removal result
+model and ProjectPanel/CullMode mock adapters; filtered export/archive. Preserve UX229 debt separately.
+Root updates project-hub and saving-and-export. Rollback has no schema/backfill; completed native
+mutations remain completed. No tests or new test material during this round.
+
+## F. Keyboard layer destinations
+
+Evidence: existing keyboard reorder actions stay among siblings; row drag is the only reparenting
+route and Ungroup destroys the group. Deliver a panel-local Move Layer/Move Selected Layers dialog
+with full destination paths/ordinals and Above/Below/Inside Group options. Browsing is inert. Selected
+groups carry their children through native structural normalization. Put the opener outside the seven
+existing footer controls. Keep the filtered reorder refusal; never clear filters automatically.
+
+Sole products: src/ui/panels/LayersPanel.tsx and new sibling LayerMoveDialog.tsx,
+layerMoveCopy.ts and layerMoveWorkflow.ts. Use existing reorderLayer exactly once; native/helper
+files remain unchanged. Root owns manuals/spec/Git. Preserve UX248 row-action focus ownership,
+UX197 rename, UX227 mixed locks, range anchor, clipping repair, collapsed-group expansion and Undo.
+
+Opening captures exact document object/revision/replacement epoch, active layer/edit target and
+ordered selection. Extend the existing confirmation store subscription to permanently retire on
+context changes, including away/back. Filter-change handlers retire before changing local filters;
+dismiss/unmount releases owner. No selection, active-layer or History mutation while browsing.
+Final confirmation rechecks live context and consumes owner synchronously before dispatch.
+
+Project once on confirmation using operationLayerIdsForRequestedLayer and reorderLayerSet; no full
+projection per destination option. Invalid self/descendant/nongroup-Inside destinations refuse.
+Projection equal to source is no-op. Publication proof compares ordered structural metadata (IDs,
+types, parents, collapse, clipping and adjustment scope), expected active/normalized post-selection,
+same ID/epoch and revision +1. commandPublishedForDocument must resolve the exact newest fresh native
+Reorder layer command: fresh against both prior stacks, sole new command, empty redo, retained undo
+prefix identity-equal to a suffix of prior undo (ordinary trimming permitted).
+
+Proven publication means applied; an outward throw with proof means applied despite an additional
+update failure, not necessarily notification-only. Exact unchanged source/history/context means not
+applied. Other changed state is uncertain and offers inspection without automatic retry. Native
+executeCommand already recovers some subscriber throws; do not claim to diagnose those. Existing
+pure projection allocates arrays/model wrappers without copying pixels or acquiring resources.
+One admission owner and existing observer; price dialog state/captures after implementation. No new
+native API, schema, provider/external authority, listener or timer.
+
+Deferred readers: seven footer controls/row width, third filtered refusal control count, set-aware
+reorder and group drop, selection normalization/clipping/Undo, context departure and ambiguous native
+publication. Root updates Layers Reordering and Nesting (replace drag-only guidance) and corrects
+the existing color-label single-target description to match includeSelection behavior. No test
+material now and no claim of native accessibility or visual qualification.
