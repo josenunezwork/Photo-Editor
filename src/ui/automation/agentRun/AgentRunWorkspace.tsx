@@ -658,6 +658,10 @@ import {
 } from '@/ui/automation/agentRun/hooks/useAgentRunReceipt';
 import { useAgentRunReceiptActions } from '@/ui/automation/agentRun/hooks/useAgentRunReceiptActions';
 import { useInteractiveRecoveryOutcome } from '@/ui/automation/agentRun/hooks/useInteractiveRecoveryOutcome';
+import {
+  useInteractiveCheckpointScheduler,
+  type InteractiveCheckpointRequest,
+} from '@/ui/automation/agentRun/hooks/useInteractiveCheckpointScheduler';
 import { InteractiveRecoveryOutcomeNotice } from '@/ui/automation/agentRun/run/InteractiveRecoveryOutcomeNotice';
 import { AgentRunPreRunChrome } from '@/ui/automation/agentRun/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
@@ -12802,36 +12806,78 @@ export function AgentRunWorkspace({
 
   /**
    * AX9. The one predicate for "no safe checkpoint can be written right
-   * now": never checkpoint a live transport/executor or a pending proposal
-   * (those objects can contain authority-bearing, provider-derived detail),
-   * and a displayed proposal is safe only as the existing redacted journal
-   * projection. Shared verbatim by the checkpoint writer's refusal gate and
-   * by Park's offered/withheld state — two copies of this condition is how
-   * the Park door starts lying, offering a save the writer then declines.
+   * now": never checkpoint an active transport/executor. A proposal held
+   * for review is safe only as the existing redacted journal
+   * projection. The scheduler may coalesce while a write is occupied, but
+   * native dispatch still refuses reentry. Park uses readCheckpointRequest
+   * to await that same writer only at a currently safe boundary.
    */
   const interactiveCheckpointUnavailable = useCallback(
-    () =>
-      (!preview &&
+    (includeWriting = true) =>
+      ((!preview || preview.generation !== previewGenerationRef.current) &&
         !journalRef.current.some(
           (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
         )) ||
       !runBindingsRef.current ||
-      checkpointWritingRef.current ||
+      (includeWriting && checkpointWritingRef.current) ||
       Boolean(controllerRef.current && !pendingProposalReviewRef.current) ||
       executionOwnerRef.current !== null ||
-      stage === 'executing' ||
-      stage === 'requesting',
-    [preview, stage],
+      stageRef.current === 'executing' ||
+      stageRef.current === 'requesting',
+    [preview],
   );
 
-  const saveInteractiveCheckpoint = useCallback(async (): Promise<boolean> => {
+  const checkpointRequestIsCurrent = useCallback((request: InteractiveCheckpointRequest) => {
+    const live = useEditorStore.getState();
+    // Match the document-change effect's native transient exceptions. A temporary
+    // review branch cannot retire a source checkpoint that is already writing.
+    return mountedRef.current && checkpointEpochRef.current === request.epoch &&
+      runBindingsRef.current === request.bindings &&
+      stopRequestedRef.current === request.stopped &&
+      (runDocumentRef.current === null || live.document === runDocumentRef.current ||
+        automationTransientBranchActive(live) ||
+        isCreativeSeriesOwnedTransientV1({
+          runId: runIdRef.current,
+          sourceDocument: runDocumentRef.current,
+          currentDocument: live.document,
+        }));
+  }, []);
+
+  const readCheckpointRequest = useCallback((): InteractiveCheckpointRequest | null => {
     const bindings = runBindingsRef.current;
-    const checkpointEpoch = checkpointEpochRef.current;
-    if (!mountedRef.current || interactiveCheckpointUnavailable() || !bindings)
+    const currentStage = stageRef.current;
+    if (!bindings || !mountedRef.current || interactiveCheckpointUnavailable(false) ||
+      (runDocumentRef.current !== null &&
+        useEditorStore.getState().document !== runDocumentRef.current) ||
+      mutations !== mutationsRef.current ||
+      (currentStage !== 'paused' && currentStage !== 'finished' &&
+        currentStage !== 'stopped' && currentStage !== 'awaiting-consent')) return null;
+    const request: InteractiveCheckpointRequest = {
+      bindings,
+      epoch: checkpointEpochRef.current,
+      stopped: stopRequestedRef.current,
+      previewGeneration: previewGenerationRef.current,
+      providerGeneration: providerExecutionGenerationRef.current,
+      turns,
+      mutations,
+      visuals,
+      journalLength: persistedCheckpointJournalRef.current.length + journalRef.current.length,
+    };
+    return checkpointRequestIsCurrent(request) ? request : null;
+  }, [checkpointRequestIsCurrent, interactiveCheckpointUnavailable, mutations, turns, visuals]);
+
+  const writeInteractiveCheckpoint = useCallback(async (
+    request: InteractiveCheckpointRequest,
+    isCurrent: () => boolean,
+    coversCurrent: () => boolean,
+  ): Promise<boolean> => {
+    const { bindings, mutations, turns, visuals } = request;
+    if (!isCurrent() || !coversCurrent() || interactiveCheckpointUnavailable() ||
+      mutationsRef.current !== mutations)
       return false;
     checkpointWritingRef.current = true;
-    setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
     try {
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
       const persistedJournal = persistedCheckpointJournalRef.current;
       const capturedJournal = journalRef.current;
       const receipts = await Promise.all(
@@ -12918,12 +12964,7 @@ export function AgentRunWorkspace({
         journal,
       });
       if (!checkpoint) throw new Error('unsafe-checkpoint');
-      if (
-        checkpointEpoch !== checkpointEpochRef.current ||
-        runBindingsRef.current !== bindings ||
-        !mountedRef.current
-      )
-        return false;
+      if (!isCurrent()) return false;
       const prior = interactiveCheckpointRef.current;
       const saved = prior
         ? await automationJobsDatabase.updateInteractiveRunCheckpoint(
@@ -12932,12 +12973,7 @@ export function AgentRunWorkspace({
             checkpoint,
           )
         : await automationJobsDatabase.createInteractiveRunJob(checkpoint);
-      if (
-        checkpointEpoch !== checkpointEpochRef.current ||
-        runBindingsRef.current !== bindings ||
-        !mountedRef.current
-      )
-        return false;
+      if (!isCurrent()) return false;
       if (
         (saved.status === 'created' ||
           saved.status === 'deduped' ||
@@ -12952,56 +12988,52 @@ export function AgentRunWorkspace({
         persistedCheckpointJournalRef.current = saved.run.checkpoint.journal;
         // A new segment may have appended while IndexedDB was writing. Remove
         // only the exact captured prefix, never a later local receipt.
-        if (
+        const prefixConfirmed =
           journalRef.current.length >= capturedJournal.length &&
           capturedJournal.every(
             (entry, index) => journalRef.current[index] === entry,
-          )
-        ) {
+          );
+        if (prefixConfirmed) {
           cumulativeRawJournalRef.current = combinedRawJournal(
             cumulativeRawJournalRef.current,
             capturedJournal,
           );
           journalRef.current = journalRef.current.slice(capturedJournal.length);
         }
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saved']);
-        return true;
+        setCheckpointStatus(coversCurrent() && prefixConfirmed
+          ? CHECKPOINT_STATUS_COPY['checkpoint-saved']
+          : CHECKPOINT_STATUS_COPY['checkpoint-saved-earlier-progress']);
+        return prefixConfirmed;
       } else {
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
         return false;
       }
     } catch {
-      if (
-        checkpointEpoch === checkpointEpochRef.current &&
-        runBindingsRef.current === bindings &&
-        mountedRef.current
-      )
+      if (isCurrent())
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-failed']);
       return false;
     } finally {
       checkpointWritingRef.current = false;
     }
-  }, [interactiveCheckpointUnavailable, mutations, turns, visuals]);
+  }, [interactiveCheckpointUnavailable]);
+
+  const {
+    request: saveInteractiveCheckpoint,
+    coversCurrent: checkpointCoversCurrent,
+  } = useInteractiveCheckpointScheduler({
+    readRequest: readCheckpointRequest,
+    isCurrent: checkpointRequestIsCurrent,
+    write: writeInteractiveCheckpoint,
+  });
 
   // Safe boundaries only: an accepted proposal before execution is excluded,
   // as are active mutation/external-effect windows. This is intentionally
   // metadata-only; it never hydrates a proposal or authority back into state.
   useEffect(() => {
-    const safeBoundary =
-      Boolean(runBindingsRef.current) &&
-      (Boolean(preview) ||
-        journalRef.current.some(
-          (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
-        )) &&
-      (!controllerRef.current || Boolean(pendingProposalReviewRef.current)) &&
-      executionOwnerRef.current === null &&
-      (stage === 'paused' ||
-        stage === 'finished' ||
-        stage === 'stopped' ||
-        stage === 'awaiting-consent');
-    if (safeBoundary) void saveInteractiveCheckpoint();
+    if (readCheckpointRequest()) void saveInteractiveCheckpoint();
   }, [
     preview,
+    readCheckpointRequest,
     resultConversation,
     saveInteractiveCheckpoint,
     stage,
@@ -13023,13 +13055,15 @@ export function AgentRunWorkspace({
   > => {
     const bindings = runBindingsRef.current;
     const checkpointEpoch = checkpointEpochRef.current;
-    if (!bindings || !mountedRef.current || interactiveCheckpointUnavailable())
+    if (!bindings || !mountedRef.current || !readCheckpointRequest())
       return 'unavailable';
+    const stopped = stopRequestedRef.current;
     const isCurrent = () =>
       mountedRef.current &&
       checkpointEpochRef.current === checkpointEpoch &&
-      runBindingsRef.current === bindings;
-    if ((await saveInteractiveCheckpoint()) !== true || !isCurrent())
+      runBindingsRef.current === bindings && stopRequestedRef.current === stopped;
+    const parkedCheckpoint = await saveInteractiveCheckpoint();
+    if (!parkedCheckpoint || !isCurrent() || !checkpointCoversCurrent(parkedCheckpoint))
       return 'unavailable';
     const parkedGoal = runGoalRef.current;
     if (parkedGoal) {
@@ -13065,15 +13099,15 @@ export function AgentRunWorkspace({
         // goal-text write only means the redacted resume stands.
       }
     }
-    return isCurrent() ? 'parked' : 'unavailable';
-  }, [interactiveCheckpointUnavailable, now, saveInteractiveCheckpoint]);
+    return isCurrent() && checkpointCoversCurrent(parkedCheckpoint) ? 'parked' : 'unavailable';
+  }, [checkpointCoversCurrent, now, readCheckpointRequest, saveInteractiveCheckpoint]);
 
   // AX9. Publish Park's callback and availability for the shell's close
   // confirm, on the model of the liveRunGuard channel: presentation state
   // only, never authority — the callback can cause nothing the safe-boundary
   // auto-save would not do on its own, and the availability comes from the
   // exact predicate the checkpoint writer refuses on.
-  const parkAvailable = !interactiveCheckpointUnavailable();
+  const parkAvailable = readCheckpointRequest() !== null;
   useEffect(() => {
     const workspaceStore = useAgentWorkspaceStore.getState();
     workspaceStore.setParkRun(parkInteractiveRunForClose);

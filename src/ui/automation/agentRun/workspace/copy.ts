@@ -439,6 +439,7 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-bindings-mismatch'
   | 'checkpoint-saving'
   | 'checkpoint-saved'
+  | 'checkpoint-saved-earlier-progress'
   | 'checkpoint-save-refused'
   | 'checkpoint-save-failed'
   | 'checkpoint-resumed-redacted'
@@ -486,7 +487,9 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The checkpoint was not continued and nothing was changed. It was saved against a different goal, exact source, catalog, or engine than the one you just reviewed. It is still in Jobs, unchanged — re-enter the matching goal and prepare a preview of the same source.',
   'checkpoint-saving': 'Saving a local recovery checkpoint…',
   'checkpoint-saved':
-    "The recovery checkpoint in Jobs now covers this run's progress. Saving it made no additional change to your document. Continuing it later always starts with a fresh reviewed preview and consent.",
+    'The recovery checkpoint in Jobs covers the progress confirmed at this safe boundary. Saving it made no additional change to your document. Continuing it later always starts with a fresh reviewed preview and consent.',
+  'checkpoint-saved-earlier-progress':
+    'An earlier safe boundary was saved in Jobs. Newer progress is still here and has not been confirmed saved. Keep this tab open until a current recovery checkpoint is confirmed. Saving the checkpoint made no additional change to your document; continuing it later requires a fresh reviewed preview and consent.',
   // Two ways for one write to not happen: the local store declined it, or it
   // threw. The person's next move is the same, so only the reason clause
   // differs — but a shared sentence would hide which one occurred in a log.
