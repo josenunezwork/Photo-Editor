@@ -383,3 +383,29 @@ no document or pixels. Throw correction adds only call-local references/Boolean.
 through CanvasViewBar; optional subsystem imports absent. Existing Tool Options immediate-update
 reader must use explicit settlement; Canvas HTML/coarse/overflow/source and viewport/vector readers
 are unrun. Root updated canvas-and-view; no native math, resource or admission change.
+
+### F — keyboard layer destination candidate and correction
+
+Four-product returned candidate is +367/-0. Independent native and UX reviews agree the projection,
+single dispatch and exact publication proof are source-consistent. One shared feedback finding was
+corrected: result text now retains its exact post-action document/revision/epoch/History/active/edit
+target/selection witness and permanently clears via the existing observer on departure. A stable
+empty status host receives explicit results/retirement; destination browsing adds no completion
+announcement. Native files remain unchanged. The UX correction is SOURCE CLEAR; native focused
+correction closure and import follow.
+
+Panel: 2 states and now 2 refs, existing observer extended, no new subscription. Dialog: 3 states,
+1 ref, 1 memo, 1 ID and three props. Manual request/confirm closure counts are 10 each; observer
+effect approximately 14 and callback 13, including imported runtime identifiers. Dialog reads 11
+runtime imports (12 including HTMLButtonElement); execution helper 10 (11 including Set). These
+exceed small-seam guidance and are priced explicitly here. LayersPanel is outside ADR0068's seven
+protected files, so no protected-file exception is claimed. Formal and emitted measurement deferred.
+
+Admission retains one existing document and ordered selection; notice retains document and History
+references plus context metadata until departure/reopen/unmount. Projection and proof temporarily
+allocate model wrappers, History identity arrays/set and normalized selections; no pixel copy or
+resource acquisition. Paths/maps/sets remain until dialog unmount. Added opener consumes at least
+32px fine/44px coarse chrome plus gaps/notice; short-window fit remains unqualified. Deferred reader
+debt includes filtered refusal count 2→3 and unscoped status/absence assertions near LayersPanel
+reader886/893: scope to the existing filtered-view notice while preserving its content/disappearance.
+Native group/clipping/Undo and all ownership/publication/notification acceptance remain unrun.
