@@ -58,11 +58,10 @@ native smoke acceptance. Add exact package scenarios below. No gate or runtime c
 
 ## Current disposition
 
-All eight workflows have implementations. D/H/G/F/B/A are integrated locally after independent source
-review. Combined C/E is frozen after its corrections and awaits independent bounded readback;
-routing support is committed separately for serial integration with those consumers. Documentation
-describes the intended combined behavior and remains subject to frozen-source reconciliation.
-No executable qualification or publication has occurred.
+All eight workflows are integrated locally after independent package source reviews and bounded
+correction readbacks. The two optional families are integrated with their real consumers. All writers
+have returned ownership. The combined tree is frozen for one shared source review; no executable
+qualification or publication has occurred. UX255–UX258 remain part of eventual acceptance.
 
 ## Accepted package A — Continuous selection refinement
 
@@ -321,7 +320,7 @@ other handlers3. Existing native source hydration/render/hash/PNG and image deco
 > Return-to-selection heading uses the existing immediate-sibling composition and is a maintenance
 > dependency. Agent on-demand residency, native resource ceilings and all prior acceptance debt remain.
 
-Routing support is committed in isolated `8b0c372015` and awaits consumer integration. Independent
+Routing support is integrated as `8e796798e` from isolated `8b0c372015` with real A and C consumers. Independent
 Astra source review found no four-file policy blocker but identified a concrete existing prefix-order
 reader obligation. Root moved all three new prefixes after the eviction exact pins; Sol bounded
 readback confirmed that ordering without executing the reader. Exact registries, entry/boot source
@@ -401,7 +400,9 @@ and reservation release. Subset result text wraps arbitrary permitted names. Ind
 readback found focus, ordinary remount exclusion and wrapping resolved but found a P2 in throwing
 lease subscribers: claim could strand its symbol before returning it and release could skip local
 cleanup. Root isolates each snapshot listener, verifies claimed identity after reentry, and uses
-finally for exact-owner local cleanup. A final two-file source readback is pending. Native
+finally for exact-owner local cleanup. Independent Sol two-file readback found no remaining source
+blockers in notification, reentry or exact-owner cleanup. C/E is integrated as `edeb11032` from
+isolated `03f8a495d`. Native
 persistence has no new schema, migration or backfill.
 
 > **DEVIATION (implementation, 2026-10-03):** Initial source-incarnation acquisition adds an optional
@@ -434,3 +435,30 @@ strong DOM slot and expiry timer; the focus receipt does not claim an entirely w
 Notification iteration copies the mounted subscriber list; exceptions no longer transfer lease
 authority, and reentry must not return a superseded symbol. Eventual acceptance includes these
 notification and exact-owner cleanup cases.
+
+## Combined local source freeze
+
+Serial product integration ends at `8e796798e`. The record/manual commit that follows is the shared
+source-review target. Reviewers assess integration, real optional-family consumers and user-facing
+documentation; they do not rerun completed package investigations or execute acceptance tools.
+
+| Workflow | Isolated product commit | Integration product commit |
+|---|---|---|
+| A — Continuous selection refinement | `29fa475ff` | `dd136bd49` |
+| B — Chosen vector appearance | `35fd8cc16` | `30053d61d` |
+| C/E — Shortlist projects and Save Version | `03f8a495d` | `edeb11032` |
+| D — Selected recovery deletion | `7909ed357` | `35cfbd849` |
+| F — Retained proposal feedback | `d91453d22` | `7ea9f6ce4` |
+| G — Series comparison and selection | `491485f92` | `c806b1017` |
+| H — Panel navigation | `c11e8e9b2` | `dea53b889` |
+| First-use routing support | `8b0c37201` | `8e796798e` |
+
+Root's B copy simplification is in `9b494685f`. Root owns eight new H parity rows in `713b88754`;
+the generated command-catalog pin remains deferred test/reader material. No budget constant,
+pixel algorithm, native version-push authority or provider grant changed. Unmeasured eager and
+optional growth is accepted only as local implementation pending an authorized gate.
+
+All runtime/native accessibility, persistence-failure, Undo/resource, type/lint/docs/contracts,
+unit/browser/UI census, artifact/privacy/bundle and smoke acceptance remains unrun, with no new or
+edited test material. Existing source-text and fixture debts above remain open. Qualified primary
+main and its local tracking ref remain `94eb32eaf`; this round has no fresh remote proof or push.

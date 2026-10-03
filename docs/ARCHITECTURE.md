@@ -343,7 +343,10 @@ Uncertain creation reads the preallocated destination identity once; it never re
 
 `useProjectVersionSaveWorkflow` owns assessment, separately consented flattened capture and attachment
 presentation. A changed native row pointing at the captured tile is the success witness; missing,
-refused and uncertain outcomes remain distinct. `projectVersionInspectionRequest` is a one-use,
+refused and uncertain outcomes remain distinct. A scalar work lease survives dock remount until
+the exact admitted owner settles; presentation and confirmation focus claims retire on departure.
+Subscriber failures cannot interrupt lease transfer or suppress other notifications.
+`projectVersionInspectionRequest` is a one-use,
 current-cache navigation handoff to ProjectDetail, preserving selection while disclosing cleared
 filters. It grants no capture, restore, provider or Cloud authority. Native version attachment retains
 its existing concurrency limits; the UI does not add an expected-head transaction.

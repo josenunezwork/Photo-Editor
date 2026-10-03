@@ -7888,3 +7888,19 @@ of all six duplication corrections. The spec records exact local commits, costs 
 All tests, checks, builds, browsers, test material, formal measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified. Preserve
 UX255–UX258 for one authorized combined closeout. The normal/default Sol/Astra loop remains active.
+
+## UX259 — Broader editing and recovery workflows (2026-10-03)
+
+🔵 [UX259](.codex/ux259-broader-workflows.md) starts from local `e056edc28`, preserving UX255–258.
+Eight normal/default Sol/Astra discovery lanes produced seven isolated workflow packages and one
+routing package. The eight workflows are continuous selection refinement, chosen vector appearance,
+shortlist project creation, retained Save Version outcomes, selective recovery deletion, retained
+proposal feedback, continuous Series comparison/selection and panel navigation that preserves layout.
+All writers returned ownership; serial product integration ends at `8e796798e`. Independent source
+reviews and bounded readbacks addressed preview admission, numeric focus/announcements, IME feedback,
+loading copy, long names, dock remount exclusion, confirmation focus and notification-safe lease cleanup.
+The combined tree is frozen for shared source review; package commits, costs, deviations and existing
+reader debts are recorded in the spec. First-use routing keeps approved byte budgets unchanged.
+All tests, checks, builds, browsers, scanners, test material, formal measurements and publication remain
+owner-deferred. Qualified main stays `94eb32eaf`; this batch is not runtime-qualified. Preserve
+UX255–UX259 for the next authorized combined closeout. The normal/default Sol/Astra loop remains active.
