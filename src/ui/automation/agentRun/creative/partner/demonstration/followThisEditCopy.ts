@@ -1,6 +1,7 @@
 import type { DemonstrationRefusalV1, DemonstrationValueV1 } from '@/lib/automation/agent/creativePartner/demonstration/demonstrationSpanClassifier';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationFailureV1 } from '@/automationRuntime/creativePartner/demonstrationOutcome';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   title: 'Follow This Edit',
@@ -9,6 +10,12 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   historyInstruction: 'Choose the first manual step since your last kept result or accepted direction. Every newer step is included, up to eight.',
   noHistory: 'Make a supported adjustment in the editor, then choose its recent History steps here.',
   checkingHistory: 'Checking the selected History steps…',
+  recheck: 'Recheck Selected Steps',
+  usePreviousNote: 'Use Previous Note',
+  selectedSteps: (count: number) => `Selected range · ${countNoun(count, 'step')}`,
+  recheckDescription: 'Check this same range again with fresh evidence. If it is still supported, review its values before choosing a direction.',
+  waitingForCheck: 'Waiting for the current check to settle before checking this range again…',
+  previousNoteDescription: 'These values were checked again. You can reuse your previous note, then choose Use This Direction separately.',
   historyChanged: 'History changed. Choose the steps again; your manual edit remains applied.',
   historyStart: (count: number, label: string) => `Start with “${label}” · ${count} ${count === 1 ? 'step' : 'steps'}`,
   description: 'Review the values you changed. Your manual edit stays in the photo.',
