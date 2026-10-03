@@ -392,8 +392,9 @@ The tile's action row offers:
   your chosen destination. Snapshot documents reopen from their stored snapshot; File documents
   reopen the original after a read-permission re-grant. A successful head open links the tab before
   updating its open counters. A document that lives **On another device** cannot be opened here.
-- **Download** — hosted builds only, and only on an *On another device* tile: pulls that
-  document's cloud copy onto this device.
+- **Recover Sources** — hosted builds only, on missing-source tiles and at project level.
+  Review which documents have a downloadable Cloud copy. Originals held on another device
+  remain unavailable here until their source is provided; they do not have an archive to download.
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
 - **Versions (N)** — snapshot documents only; see *Version history*.
@@ -405,6 +406,18 @@ flight, the other buttons on every tile are disabled. An opening document stays 
 tiles even when a filter hides its tile. If opening is refused or cannot finish, the same area
 keeps the outcome with **Retry** and **Dismiss**. Retry first confirms that the tile, version or
 file reference is still available; it does not silently substitute a different source.
+
+### Recovering missing sources
+
+In **Recover Sources**, review the captured rows and choose the Cloud copies to recover.
+**Recover Reviewed Sources** downloads them one at a time into local Library storage. It does not
+enable Cloud backup, and the content is fetched when each file runs. **Stop After This File** or
+**Return to Project** prevents the next transfer; the admitted file may finish and stay in Library.
+
+Read each result before another attempt. **Review Remaining Sources** starts a fresh review and
+keeps confirmed or uncertain attachments out of automatic retry. An uncertain result asks you to
+inspect Library storage. **Open Local Source** is a separate action for a confirmed current copy.
+Recovery preserves the project's filters and selected-document set.
 
 ## Culling: star ratings and pick/reject flags
 

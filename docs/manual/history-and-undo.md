@@ -330,6 +330,23 @@ snapshots may allow a later write to fit. Save Project preserves document work, 
 
 ---
 
+## Saving a reusable treatment
+
+Choose **Save These Steps as a Recipe…** in History. Select **From** and **Through** to review
+the intended contiguous interval of applied commands. No interval is chosen automatically.
+The review lists every unsupported command that blocks saving, along with the emitted steps'
+frozen values and replay scope. Several tuning commands may become one step with their final values.
+
+If History changes, **Review Current History** renews the source while preserving your name,
+description and surviving endpoint identities. A removed endpoint requires a new explicit choice.
+Saving creates a device-local recipe; it does not run or queue it, and the saved name, ID and
+step count remain visible until you close the review.
+
+An uncertain save offers **Check Saved Recipe** for that exact attempted ID and content.
+**Retry This Save** keeps the same identity and frozen content. A conflicting ID or unreadable
+library refuses the write. Reading the recipe now does not prove how the original write settled,
+and localStorage does not provide a transaction across browser windows.
+
 ## Copying a history summary
 
 The panel's **Copy** button puts a plain-text summary of the timeline on the clipboard, for bug

@@ -7910,11 +7910,13 @@ UX255–UX259 for the next authorized combined closeout. The normal/default Sol/
 ## UX260 — Workflow reach across the editor (2026-10-03)
 
 🔵 [UX260](.codex/ux260-workflow-reach.md) begins at local `ec6d955df`, preserving UX255–259.
-Eight independent normal/default Sol/Astra discovery lanes are accepted for isolated implementation:
-centered viewport zoom, reviewed mask reuse, a detached Gradient Map ramp editor, Cloud source
-recovery, encoded export comparison, exact History treatment review, captured batch-result filtering
-and recoverable Ask boundary replacement. Root owns optional routing, records and serial integration.
-Writers must return ownership before independent source review and local integration. The two narrow
-storage-boundary repairs retain existing transaction/schema and authority contracts. Testing,
-test material, all executable checks/builds/browser work and publication remain deferred.
-Qualified main stays `94eb32eaf`; these packages are not runtime-qualified.
+Eight normal/default Sol/Astra lanes implemented centered viewport zoom, reviewed mask reuse,
+a detached Gradient Map ramp editor, Cloud source recovery, encoded export comparison, exact
+History treatment review, captured batch-result filtering and recoverable Ask boundary replacement.
+All writers returned ownership; serial product integration ends at `c0a733e79`. Independent source
+reviews and bounded readbacks addressed initial modal focus, native publication/Undo, actual export
+format, comparison geometry, delayed-control focus and numeric-boundary restoration. Root is
+freezing the combined source, optional routing and consolidated records for independent review.
+Approved byte budgets remain unchanged. Tests, checks, builds, browser work, test material, formal
+measurements and publication remain deferred. Qualified main stays `94eb32eaf`; these packages
+are not runtime-qualified. Preserve UX255–UX260 for one authorized combined closeout.

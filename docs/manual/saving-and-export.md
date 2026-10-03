@@ -210,6 +210,21 @@ the uncaptured remainder is **Not requested**. Stop still acts between files. Th
 details keep earlier requested filenames visible. **Remaining** requires the same valid source
 review and settings; after **Use Current Source**, review and start a new export.
 
+### Comparing encodings
+
+Choose **Compare Encodings…**, wait for the current encoded preview to settle, then choose
+**Hold Reference**. Switch between **Reference** and **Current** in the same viewport and backdrop
+while changing format or quality. The comparison lists the actual preview dimensions, encoding
+and byte size. **Use Reference Settings** restores only its format and quality.
+
+Comparison accepts browser-displayable encoded previews up to 4 megapixels and 8 MiB. TIFF/PDF
+source-pixel fallbacks and pending or failed previews cannot become references. Ordinary export
+limits remain unchanged.
+
+**Clear Reference** releases the held image. Changing the source, selected queue row, scale, scope,
+output matte or authored metadata also releases it, as does closing Export. The final export
+captures and encodes again; a matching preview does not prove identical output bytes or disk delivery.
+
 ### Export scope
 
 Export scope is the first choice the panel asks for, because the Width and Height of every queued

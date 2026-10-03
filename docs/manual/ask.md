@@ -284,6 +284,13 @@ Once an area is accepted the header scope reads **Reviewed Area**: *The marked a
 your next correction. The rest of this view stays unchanged for that correction.* **Use Whole
 Photo** in the header goes back to whole-photo scope, and the area you reviewed is not thrown away.
 
+While replacing an unaccepted boundary, Ask keeps one previous boundary available. Canceling the
+redraw restores it, including the chosen local-match proposal. Rectangle fields remain drafts until
+**Preview Rectangle**; **Use This Area** is unavailable while the edited rectangle is unpreviewed.
+If the new rectangle is invalid, **Use Previous Boundary** restores the earlier boundary explicitly.
+Escape restores a pending replacement before dismissing the whole review. Stop or a changed source
+retires the review, including its recoverable boundary.
+
 An assignment can hold up to three reviewed areas. At the limit Ask offers choices rather than
 overwriting one: *This draft already has every reviewed area it can hold. Nothing was removed.* —
 revise an area you already reviewed, remove a treatment you have not kept, or finish the assignment

@@ -57,13 +57,13 @@ or history thumbnail.
 | --- | --- |
 | Mouse wheel over the canvas | Zooms continuously around the pointer. The document point under the cursor stays under the cursor. |
 | Two-finger pinch (touch) | Zooms around the midpoint between the two fingers, panning with them. |
-| **Cmd/Ctrl + +** | One zoom-in step (×1.2). Unlike the wheel it does not anchor on the pointer — the pan is left alone, so the document's top-left corner stays where it is. |
+| **Cmd/Ctrl + +** | One zoom-in step (×1.2), keeping the document point at the center of the canvas in place |
 | **Cmd/Ctrl + -** | One zoom-out step (÷1.2), same anchoring |
 | **View ▸ Zoom In** / **View ▸ Zoom Out** | The same steps from the menu |
-| The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field |
+| The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field; the current canvas center stays in place |
 | Zoom tool (**Z**), click | Zoom in ×1.25 around the click point |
 | Zoom tool (**Z**), Alt-click | Zoom out (÷1.25) around the click point |
-| Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range |
+| Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range, keeping the canvas center in place |
 | Navigator **–** / **+** / **100%** buttons (Pro) | Step out, step in, and jump to actual size |
 
 The status-bar hint for the Zoom tool reads *Click to zoom in, Alt-click to zoom out, or use the
@@ -82,6 +82,9 @@ The two zoom fields retain your typing until Enter or blur. Escape cancels it. T
 fractional percentages; the canvas bar rounds to a whole percentage. If you change zoom elsewhere
 or switch documents while typing, the unfinished entry retires and the field shows the current
 zoom. Leaving that field cannot overwrite the newer view. Panning alone keeps the entry available.
+If you pan while typing, the entered percentage uses the new canvas center when you commit it.
+The fields and step controls need a measured, open canvas; they leave the view unchanged when that
+geometry is unavailable. Fit, Actual Size and framing actions keep their own positioning behavior.
 
 ### The zoom bar
 

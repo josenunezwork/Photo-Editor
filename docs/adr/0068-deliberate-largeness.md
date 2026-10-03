@@ -1010,6 +1010,36 @@ QR1b on 2026-09-01**.
 > `TextEditorSection` **five** with two disclosure pairs. Pre-audited move path, correct order, and
 > the mandatory scanner step: `.codex/qr2-properties-panel-sections.md`.
 
+> **Addendum (2026-10-03, UX260 centered zoom).** MenuBar's two existing step callbacks each read
+> two module bindings, substituting the stateless center adapter for the prior helper; its
+> enclosing memo's capture delta is zero. The new shared helper remains eager, performs constant
+> work and retains no resource, listener or timer. Each existing typed field keeps five refs, two
+> states, two layouts, one ID and one subscription; its draft record grows11→12 fields. Typed
+> settlement reads11 outer bindings and observes the single camera publication, while direct
+> steps confirm final camera/owner only. Three unused zoomTo subscriptions disappear. These are
+> manual source inventories; formal capture, fixtures and emitted/runtime acceptance are deferred.
+
+> **Addendum (2026-10-03, UX260 Gradient Map review).** Properties composes a selected-effect
+> launcher through nine runtime bindings and a two-binding live preview-conflict getter. The
+> reviewed native dispatch reads11 bindings, its successor10 and native callback8. The resident
+> owner has one state/four refs/two layouts; optional body five states/two refs, with four fields
+> adding eight states/eight refs/four layouts. One scoped editor subscription, drawer/canvas
+> observer and four temporary listeners guard the visit; Apply briefly observes native publication
+> and reuses existing Undo observation. Two <=32-stop drafts and weak witnesses retain no pixel
+> buffers; native LUT/render/History costs remain. Metadata traversal, import lifetime and browser
+> text Undo are real costs. Formal captures, source-reader reconciliation and emitted/runtime
+> acceptance remain owner-deferred; manual port counts are not qualification.
+
+> **Correction price (2026-10-03, UX260 Gradient Map).** Native Apply confirmation admits one
+> revision and the exact intermediate document/History publications, then checks the final command
+> witness after dispatch; successor/allowed-state/observer read8/7/9 runtime bindings. The optional
+> body now owns initial/close autofocus through local Radix composition:20 outer identifiers
+> (was11), with autofocus3/close2/Escape1. This exceeds the satellite shorthand and is explicitly
+> priced here. It retains existing dialog styles and IME/draft Escape, adds one local ref/visit
+> Boolean, and removes the shared restoration hook's two refs/lifecycles/frame. Native Radix
+> focus machinery remains. Synchronous settlement temporarily holds two strong source witnesses
+> and linearly inspects History suffixes; no native command array or pixel resource survives it.
+
 ## 3. What bigness actually costs here (kept honest)
 
 Merge parallelism and reviewability — not render performance (measured), not lint (the backlog

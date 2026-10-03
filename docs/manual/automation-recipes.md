@@ -408,6 +408,17 @@ when you choose. Downloading CSV from the review uses exactly that captured snap
 counts describe browser requests, not files confirmed on disk. Reviewing results grants no retry,
 resume or edit authority.
 
+**Find and Filter** adds search over captured names and reasons, literal outcome filters, and a
+separate **original target number** locator. Captured names/reasons may be shortened; this does not
+search full source filenames or the current Library. Original target order and fifty-row pages
+remain. The matching count includes every page. Download the matching CSV to use those captured
+criteria, or keep using the whole-snapshot CSV.
+
+An explicit same-job refresh preserves search/filter choices and anchors to the first visible
+original target where possible. If it no longer matches, the review announces the neighboring page
+or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
+job clears the investigation. If the optional tools cannot load, basic review remains available.
+
 ### Health badges
 
 If local Jobs health needs attention, one shared precedence decides what you see: fatal history,

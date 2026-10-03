@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow reach across the editor (2026-10-03, UX260)
+
+- Keep the current canvas center in place when using zoom fields, steps, menu commands and shortcuts.
+- Review mask coverage reuse from one layer to another, with explicit selection replacement and destination choice.
+- Compose a Gradient Map ramp in a detached review and apply it as one native effect edit.
+- Recover reviewed Cloud sources sequentially, distinguish other-device originals, and preserve attached data across cache-notification failure.
+- Hold and compare confirmed encoded export previews in a stable frame.
+- Review exact History treatment ranges and frozen replay values, with guarded recipe append and retained save outcomes.
+- Search and filter captured batch targets, navigate original target numbers and download matching reports.
+- Recover a previous Ask boundary when replacing or canceling a drawn area, keeping numeric drafts explicit.
+
+This round is local and source-reviewed in packages. Testing, emitted measurements and publication
+remain deferred until the owner authorizes the combined closeout.
+
 ### Broader editing and recovery workflows (2026-10-03, UX259)
 
 - Refine a selection through several explicit adjustments in one panel, then save the result through the existing naming review.

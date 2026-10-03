@@ -293,6 +293,18 @@ random seed so two instances do not look identical.
 | Color Fill | Overlay a solid color at adjustable opacity as a live fill effect. | Color (#3b82f6); Opacity (0..1, default 0.5) |
 | Split Toning | Tint shadows and highlights separately with balance and amount controls. | Shadows (#1f3a5f); Highlights (#f0c060); Balance (−1..1, default 0); Amount (0..1, default 0.4) |
 
+### Reviewing a Gradient Map ramp
+
+With a Gradient Map selected, choose **Edit Ramp…** to compare the original and candidate ramp.
+Choose a stop, edit its position, opacity or color, and add or remove stops within the 2–32 limit.
+Add Stop copies the chosen stop's color and opacity at the position you specify. Stops at the same
+position retain their order.
+
+These are detached ramp edits until Apply. Applying an unchanged ramp does nothing; a changed
+ramp uses one native effect edit and its Undo step. The existing quick controls remain available.
+A changed document, effect or preview context retires the review. Canceling leaves the effect
+unchanged; refused or unconfirmed results ask you to inspect the current state before trying again.
+
 ### Blur (5)
 
 | Operation | Description | Parameters |

@@ -475,6 +475,21 @@ selection** under **Masks** in a row's context menu.
 
 Adding a mask switches the edit target to the mask automatically.
 
+### Reusing mask coverage
+
+With a masked layer active, choose **Reuse Mask Coverage**. Review the source and choose
+**Make Selection** to replace the document selection with its stored mask coverage. A disabled
+mask still supplies its stored coverage. Closing the review leaves that selection in place.
+
+Then search the complete destination paths, including hidden layers and collapsed groups.
+Choosing a row only prepares the destination. **Add Mask** activates it, makes it the sole selected
+layer and creates a mask from the selection. Locked destinations and layers with an existing mask
+are unavailable. Successful completion normally has two separate Undo steps: selection, then mask.
+
+Coverage passes through the source, document and destination grids, so transformed layers can
+resample it. This is not a promise of identical mask bytes or appearance. If the editing context
+changes or a result cannot be confirmed, inspect the canvas and History before starting again.
+
 ### Editing a mask
 
 The mask thumbnail in the row is the edit target switch:
