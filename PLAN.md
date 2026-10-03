@@ -7784,3 +7784,16 @@ Hub/Library, export, History, durable jobs and Ask. Coherent evidence-backed pac
 whole-checkout writers, independent source review and serial integration. Astra/Sol priority/Fast
 remains configured. Testing and all executable checks/new test material remain owner-deferred;
 main b2ddd3c18 stays unchanged, with UX244–253 and earlier qualification debt retained.
+
+### Final closeout authorized (2026-10-03)
+
+The owner ended the improvement loop and authorized final testing, fixes and a push to main.
+The recurring `improve-photo-editor-ux` automation has been deleted. No new workflow packages
+are admitted. UX254 A/C finish their existing corrections and serial import; the combined
+branch since qualified main b2ddd3c18 then receives reader repairs and one shared landing gate.
+Earlier records of deferred checks remain historical evidence, not current testing restrictions.
+Sol and Luna are permitted for closeout; Fast processing is no longer requested.
+
+Qualification and publication are pending. Main remains unchanged until the combined frozen
+tree passes its required checks. Native accessibility, persistence/resource behavior, browser
+evidence and published SHA remain separate claims.

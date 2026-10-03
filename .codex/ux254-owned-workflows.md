@@ -504,3 +504,15 @@ correctness. Price store/MenuBar/host captures in ADR0068. Existing panel/menu/c
 native selection-history/agent-mask readers need deferred migration; no reader changes now. Root
 updates Layers groups/scope/troubleshooting, automation guide and Unreleased. Native publication,
 clipping/adjustment/empty/nested groups, resource lifecycle, focus/speech/fit/budgets remain unrun.
+
+## Final closeout authorization (2026-10-03)
+
+The owner says the improvement round is done and requests final testing/fixes and a push to main.
+The recurring automation is deleted. Existing packages only proceed to completion: A receives
+the saved-selection successor identity correction and C is ready for import. Testing and new
+regression material are now authorized across the entire accumulated branch since b2ddd3c18.
+Source-only reviews above remain accurately scoped; none substitutes for executable proof.
+
+Root owns serial integration and the shared frozen-tree landing gate. Sol/Luna routes are allowed;
+Fast is no longer requested. No new feature lanes, budget changes or authority expansions.
+Initial install completed; final acceptance, reader repairs and publication remain pending.
