@@ -48,6 +48,83 @@ qualifies publication. UX255 and UX256 both remain included in that combined acc
 
 ## Accepted packages and receipts
 
+### D — Recoverable project renaming
+
+ProjectDetail.commitTitle discards the requested name after rejection; ProjectPanel.submitRename
+closes before settlement. Native renameProject drops mutateProject's changed/no-op/missing result,
+and its cache publication can throw after the durable write. Preserve explicit draft, pending and
+uncertain states across both existing hosts. Untouched Detail text still follows canonical updates;
+Enter/blur submits only real edits and Escape/IME/text Undo retain their established behavior.
+
+Own ProjectDetail title/lifecycle/inline outcome regions, ProjectPanel rename regions (exclude
+UX255 creation), libraryStore renameProject declaration/returned native result only, and new
+projects/useProjectRenameWorkflow.ts, ProjectRenameDialog.tsx, projectRenameCopy.ts. Reserve one
+submission per host synchronously; hold submitted text read-only while pending. Expose existing
+native result without changing transaction/cache order. Rejection retains requested text and an
+explicit Check Stored Name through loadProjectStrict. Matching stored text proves a match, not
+which writer caused it; different text permits separate Rename Again or Use Stored Name. Missing
+and failed reads remain distinct. Never hydrate broadly, recreate projects or retry on blur/render.
+Permanently retire presentation on relevant host/project/section/Cull/automation departure and
+unmount, including away/back. Admitted writes may finish; late results cannot reopen or navigate.
+
+No schema, Cloud consent/sync, native editor History, resource/byte or other project-field changes.
+No atomic cross-tab conflict claim. Retain only scalar IDs/names/phase and opener/generation;
+native operations transiently hold their existing capped project rows. Names have no dedicated
+character cap, so fixed string count is not a byte bound. Scoped Library/editor observation only,
+no polling/timer; existing lazy hosts retained. Estimate callbacks6–10 outer reads; actual costs
+and relevant ADR0068 seams reported before integration. Deferred: real write/publication failure,
+reconcile match/difference/missing/unreadable, late/newer canonical state, duplicate/IME/Undo/focus/
+speech, host departure, native privacy and size. Detail refusal reader and dock void-return/early
+close fixtures require later migration. Root manuals: Project Hub, accessibility, architecture.
+
+### F — Find and reveal named History snapshots
+
+History search only receives command/kind labels; snapshot names never match and the full snapshot
+list ignores filters. A snapshot's main action jumps immediately, and search is disabled for a
+baseline-only timeline even if it has a named snapshot. Own HistoryPanel.tsx discovery/reveal
+regions, historyPanelCopy.ts and new historySnapshotDiscovery.ts. Join resolved snapshot names
+with existing kind-constrained results; name matches include the exact timeline state once.
+Keep newest-first snapshot matches and separate matching counts from retention/cap counts.
+
+Add explicit Show State in Timeline: re-resolve the live anchor, require exact rendered document/
+epoch/History and a connected visible matching row, then focus/reveal it without mutation, preview
+or capture. No saved numeric index authority or asynchronous focus continuation. Preserve existing
+snapshotWorkflow.jump as the explicit confirmed return, effect-draft refusal and reconciliation.
+Enable search for named baseline snapshots, retain keyboard/IME and one roving seat. Copy Summary
+still describes actual visible timeline rows. UX255 Clear History and native commands/storage/
+resource accounting/thumbnail keys remain untouched. Session snapshots are not pixel archives.
+
+Projection estimate O(N+B), B≤24; retain name/ID references and matching membership, no earlier
+History owner, image or new listener/subscription/timer. Reveal estimate10–12 outer reads; report
+actual costs, stay in lazy panels. Deferred: names/kinds/duplicates/baseline, trim/branch/delete/
+replacement/index reuse, focus-only behavior, native return/Undo/resources, accessibility/size and
+existing HistoryPanel/copy/QR1 readers. Root manuals: History/Undo, accessibility, architecture.
+
+### G — Retained Resume outcomes in Jobs
+
+JobRow.resume stores pending/result locally, but database.requestControl can publish Queued and
+move/unmount the row before the promise settles. UX254 retained control outcomes exclude Resume.
+Own only Jobs/AutomationJobsDialog.tsx Resume/control binding regions,
+useAutomationJobControlOutcomes.ts, automationJobControlOutcomes.ts and
+automationJobControlOutcomeCopy.ts. Extend the existing dialog-owned outcome mechanism to Resume:
+pending survives section movement, successful return is historical Resume saved, typed refusals
+stay precise and rejection remains unconfirmed. Explicit Check Saved State uses the existing
+single-job read and preserves uncertainty, including when the row is hidden or absent.
+
+Preserve successful Resume handoff and exactly one acknowledgement. Retire earlier presentation
+before admitting the new focus token; newer gestures may retire focus without erasing saved
+evidence. Missing focus capture cannot veto native Resume. Presentation callback errors cannot
+rewrite confirmed native settlement. Cancel stays independently available while Resume is pending.
+Close/unmount retire presentation only, never replay admitted work. No native store/provider/DB/
+lease/attempt/checkpoint/consent/interactive-run/Stop changes. UX255 notifications remain intact.
+
+Reuse the32 completed outcomes plus latest summary, existing pending map and explicit read; pending
+jobs across distinct IDs remain inherited uncapped work. Retain scalars, not job graphs/targets/
+pixels/handles. No new observer/timer/automatic I/O/import boundary. Bridge estimate6 outer values;
+count actual captures. Deferred: movement before resolve, post-write rejection, repeated input,
+Cancel precedence, latest-result/read/focus/speech, close/reentry, native refusal and size; existing
+control/focus/cancel/provider/DB/browser/QR1 readers remain unmodified. Root manual: automation recipes.
+
 ### E — Revise layered export in place
 
 Source discovery: LayeredExportDialog fixes format to request.mode and makes filename read-only
