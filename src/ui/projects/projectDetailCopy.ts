@@ -1,6 +1,6 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
 
-/** Copy owned by Project Detail for capture identity, save feedback, and archive requests. */
+/** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   addCurrentLabel: (title: string): string => `Add “${title}”`,
   addCurrentTooltip: (title: string): string => `Add “${title}” to this project`,
@@ -19,6 +19,21 @@ export const PROJECT_DETAIL_COPY = {
   archiveDownloadAction: 'Download Partial Archive',
   archiveDownloadAgain: 'Download Again',
   archiveDownloadRetry: 'Retry Download',
+  openPending: (title: string, projectName: string, versionDescription?: string): string =>
+    versionDescription
+      ? `Opening a copy of ${versionDescription} for “${title}” from “${projectName}”…`
+      : `Opening “${title}” from “${projectName}”…`,
+  openNotOpened: (title: string, projectName: string, versionDescription?: string): string =>
+    versionDescription
+      ? `A copy of ${versionDescription} for “${title}” from “${projectName}” was not opened.`
+      : `“${title}” from “${projectName}” was not opened.`,
+  openRetry: 'Retry Open',
+  openDismiss: 'Dismiss',
+  openTargetUnavailable: 'The requested document or version changed or is no longer available. Review the project and choose Open again.',
+  openTabLimit: 'Document tab limit reached — close a tab before opening another.',
+  openPixelsUnavailable: 'This document’s pixels are no longer available.',
+  openDocumentFailed: 'Could not open the document.',
+  openVersionFailed: 'Could not open the version.',
   openVersionCopy: (description: string): string => `Open a copy of ${description}`,
   restoreVersion: (description: string): string => `Restore ${description}`,
   restoreVersionBody: (description: string, currentTitle: string): string =>

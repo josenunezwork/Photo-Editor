@@ -84,6 +84,8 @@ import {
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
+import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
+import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { PROJECT_DETAIL_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
@@ -307,7 +309,6 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
-  const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
@@ -347,6 +348,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   // Single in-flight flag: snapshotting, reopening, and export read the compositor
   // / IndexedDB and must not overlap. Disables every document action while any runs.
   const [working, setWorking] = useState(false);
+  const documentOpenWorkflow = useProjectDocumentOpenWorkflow(project.id);
   // Reserve Add Current before its asynchronous capacity check; the phase keeps
   // an already-started capture busy while a stale preflight can be discarded.
   const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
@@ -755,20 +757,25 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     return projectDocumentToFile(ref);
   };
 
-  const handleOpenDocument = async (ref: LibraryDocumentRef) => {
+  const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project) => {
     if (!actions || working || ref.source.kind === 'placeholder') {
       return;
     }
-    if (!actions.canAddDocumentTab) {
-      actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
-      return;
-    }
+    const attempt = documentOpenWorkflow.begin(requestedProject, ref);
+    if (!attempt) return;
     setWorking(true);
     try {
+      if (!actions.canAddDocumentTab) {
+        if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
+          actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
+        }
+        return;
+      }
       if (ref.source.kind === 'snapshot') {
-        const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
+        const opened = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true });
         if (!opened.opened) {
-          if (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true) {
+          const currentView = documentOpenWorkflow.report(attempt, 'refused', opened.reason);
+          if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
             actions.showToast(opened.reason, 'error');
           }
           return;
@@ -776,26 +783,28 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         // `openLibrarySnapshotInTab` has now completed, so the active editor
         // document is the exact hydrated snapshot. Record the same linkage the
         // Pro ProjectPanel uses to make Save Version available for this head.
-        rememberHubSnapshotOpenLink(project.id, ref, useEditorStore.getState().document?.id);
+        rememberHubSnapshotOpenLink(requestedProject.id, ref, useEditorStore.getState().document?.id);
       } else {
         const file = await resolveDocumentFile(ref);
         if (!file) {
-          actions.showToast('This document’s pixels are no longer available.', 'error');
+          if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openPixelsUnavailable)) {
+            actions.showToast(PROJECT_DETAIL_COPY.openPixelsUnavailable, 'error');
+          }
           return;
         }
-        const opened = await actions.openFileByMode(file, 'open');
+        const opened = await actions.openFileByMode(file, 'open', { preserveHubOnOpen: true });
         if (!opened.opened) {
+          documentOpenWorkflow.report(attempt, 'not-opened');
           return;
         }
       }
-      void touchProjectOpened(project.id, ref.id);
-      // Opening a document is an "enter the editor" path: leave the hub now that a
-      // live document exists (setHubOpen(false) is guarded on document !== null).
-      setHubOpen(false);
+      void touchProjectOpened(requestedProject.id, ref.id);
+      documentOpenWorkflow.opened(attempt);
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not open the document.', 'error');
+      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openDocumentFailed;
+      if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
-      setWorking(false);
+      if (documentOpenWorkflow.finish(attempt)) setWorking(false);
     }
   };
 
@@ -804,30 +813,51 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   // ref that points at the version's own tile copy — the real ref is never
   // touched (no `touchProjectOpened`, no head swap). Respects the 8-tab cap with
   // the same cap-aware messaging.
-  const handleOpenVersionCopy = async (ref: LibraryDocumentRef, version: LibraryDocumentVersion) => {
+  const handleOpenVersionCopy = async (
+    ref: LibraryDocumentRef,
+    version: LibraryDocumentVersion,
+    description: string,
+    requestedProject = project,
+  ) => {
     if (!actions || working) {
       return;
     }
-    if (!actions.canAddDocumentTab) {
-      actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
-      return;
-    }
+    const attempt = documentOpenWorkflow.begin(requestedProject, ref, version, description);
+    if (!attempt) return;
     setWorking(true);
     try {
-      const opened = await actions.openLibrarySnapshotInTab(version.tileDocumentId, version.title ?? ref.title);
+      if (!actions.canAddDocumentTab) {
+        if (documentOpenWorkflow.report(attempt, 'refused', PROJECT_DETAIL_COPY.openTabLimit)) {
+          actions.showToast(PROJECT_DETAIL_COPY.openTabLimit, 'error');
+        }
+        return;
+      }
+      const opened = await actions.openLibrarySnapshotInTab(version.tileDocumentId, version.title ?? ref.title, { preserveHubOnOpen: true });
       if (!opened.opened) {
-        if (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true) {
+        const currentView = documentOpenWorkflow.report(attempt, 'refused', opened.reason);
+        if (currentView && (!Object.hasOwn(opened, 'failureReported') || opened.failureReported !== true)) {
           actions.showToast(opened.reason, 'error');
         }
         return;
       }
-      // Entering the editor with a live document: leave the hub (guarded on
-      // document !== null), matching the normal open path.
-      setHubOpen(false);
+      documentOpenWorkflow.opened(attempt);
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not open the version.', 'error');
+      const message = error instanceof Error ? error.message : PROJECT_DETAIL_COPY.openVersionFailed;
+      if (documentOpenWorkflow.report(attempt, 'refused', message)) actions.showToast(message, 'error');
     } finally {
-      setWorking(false);
+      if (documentOpenWorkflow.finish(attempt)) setWorking(false);
+    }
+  };
+
+  const retryOpenDocument = () => {
+    if (working || !actions) return;
+    const target = documentOpenWorkflow.resolveRetry();
+    if (!target) return;
+    if (target.version) {
+      if (!target.versionDescription) return;
+      void handleOpenVersionCopy(target.ref, target.version, target.versionDescription, target.project);
+    } else {
+      void handleOpenDocument(target.ref, target.project);
     }
   };
 
@@ -1606,6 +1636,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </div>
       ) : null}
 
+      <ProjectDocumentOpenStatus
+        busy={working}
+        onDismiss={documentOpenWorkflow.dismiss}
+        onRetry={retryOpenDocument}
+        status={documentOpenWorkflow.status}
+      />
+
       {project.documents.length === 0 ? (
         <div
           className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
@@ -1895,7 +1932,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                                           data-doc-version-open={version.id}
                                           disabled={working}
-                                          onClick={() => void handleOpenVersionCopy(ref, version)}
+                                          onClick={() => void handleOpenVersionCopy(ref, version, description)}
                                           type="button"
                                         >
                                           <Copy aria-hidden="true" className="h-3 w-3" />
