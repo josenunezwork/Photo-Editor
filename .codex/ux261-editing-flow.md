@@ -395,7 +395,7 @@ accept-region dispatch, compiler/mask algorithms/adoption/resources/protection/s
 Stop/consent/editorStore/CanvasView remain read-only. No new native execution authority.
 
 Root owns source routing before the broad Agent prefix: an explicit agent-reviewed-areas first-use
-chunk within the existing agent-run-lazy family and unchanged Agent aggregate. Small forwarding
+chunk within the existing agent-lazy family and unchanged Agent aggregate. Small forwarding
 remains Agent-resident. Price actual captures/state/ref/lifecycle: proposed launcher2states/4refs,
 optional1selection/canvasref, three metadata rows and one native inspection. Reuse existing
 subscriptions; no polling/timer/worker/global listener/storage. Pending imports retain bounded
