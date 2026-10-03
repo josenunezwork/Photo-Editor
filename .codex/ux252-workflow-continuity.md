@@ -445,3 +445,35 @@ D native correction is SOURCE CLEAR, with separate presentation SOURCE CLEAR. Ni
 +438/-120 imported from b300d155 as d3a1804ab. G's isolated writer starts from d3a1804ab, inheriting
 D's MenuBar and catalog unchanged before adding the separate search snapshot bridge. No overlapping
 MenuBar writers or reader material were introduced.
+
+### E — Library working set, corrected returned candidate
+
+Eight products +532/-33. Independent native review closed a deterministic stop gap in the existing
+Remove Rejects adapter: first missing-project return latches termination before later callbacks can
+invoke native mutation; React unmount timing is no longer the stop mechanism. Shared helper/DB stay.
+Private execute Boolean reports result-presentation publication only, not success of every mutation.
+Native focused review is SOURCE CLEAR. UX correction keeps idle-off/empty controls to Select Documents,
+adds event-owned Clear/Dismiss focus return to its persistent trigger, and matches exact captured
+targets/current view/unchanged focus before confirmation's result-heading handoff. UX closure follows.
+
+Selection hook: 3 refs, 4 states, 2 layout effects and one scoped synchronous Library subscription.
+Detail adds document-work and persistent-trigger refs plus one reservation callback. Toolbar has
+15 props and one rating state. Results has 11 props, 3 refs, one memo and one event-gated layout
+effect; each target list has one page state, at most fifty visible rows. Captured metadata scales
+within existing 4 MiB project metadata ceiling; failure text capped1,024. Pending focus holds two
+DOM refs and an existing target-array reference, no second copy; completion compares target identity
+linearly. Export temporarily holds source refs through the existing executor, no added pixel copy.
+
+Manual outer reads before the focused repair: hook10, execute11 (supersedes initial15 after shared
+reservation consolidation), Toolbar3, Results8, batch runner2; Detail runtime delta+4, store delta0.
+Correction adds one adapter-local Boolean, local focus callbacks and one layout effect; formal
+closure/emitted measurements remain deferred. These products are outside ADR0068's seven protected
+files. No schema/backfill/Cloud/provider authority, timers or global focus state added.
+
+Deferred native-return adapters include libraryStore readers244–265/288–368, Detail interaction
+mutation mocks and navigation fixtures, CullMode persistence mocks61–69 and ProjectPanel229–243.
+Keep visible Cull/filter/ingest, notes/departure, reject-removal and export/archive readers and
+UX229/246/251 debt. IDs-only persistence remains best effort against same-ID replacement between UI
+check and native transaction. Rejected updates can already have committed; admitted exports continue
+after departure and cannot prove disk arrival. All runtime, native focus/permission, persistence,
+formal and emitted acceptance remains unrun. Root manuals cover these selected-set boundaries.
