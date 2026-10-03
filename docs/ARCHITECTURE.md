@@ -1458,6 +1458,35 @@ Stop or refusal state. Metadata retry reuses load generations; rechoice removes 
 controller. Foreground correspondence gates gestures and launcher settlement. Existing controller disposal
 releases subscriptions, while native runtime, private resources and retained prepared reviews keep their owners.
 
+Guides, clipping relationships and complete Blend If ranges each use a resident launcher and an
+explicitly routed optional review. Detached metadata/drafts confer no mutation authority. Guide and
+layer edits dispatch existing native setters and confirm both document and History publication;
+guide Locate is separately a camera action. Clipping review includes changed downstream bases and
+refuses incomplete neighborhoods; Blend If preserves endpoint identity instead of sorting drafts.
+
+Selected snapshot opening captures complete Library selection and runs native local hydration
+sequentially while keeping the Hub visible. Pending-tab, document/epoch and captured-tab evidence
+identify each output before project linkage, including empty-tab reuse. Stop and departure prevent
+later opens, while an admitted native operation retains its reservation through settlement.
+
+Export width-set review projects integer widths through existing scale, dimension and filename
+helpers. An explicit complete queue replacement keeps monotonic row identities and verifies the
+committed queue; no direct encoding, download or preset persistence is added. Recovery inventory
+uses a typed read result, keeping failed enumeration distinct from an empty list. Refresh releases
+old payload offers and retains metadata only; exact modern identities govern selection carryover.
+
+Batch-history inspection reads job and event evidence separately and explicitly. Bounded scalar
+projections distinguish stored attempts, current phases and sparse events; no synthetic per-attempt
+timeline or execution authority is created. The shared read slot survives retired presentation until
+native settlement. Native storage reads can allocate more than the retained display bounds.
+
+Ask's Reviewed Areas inventory comes from the authoritative current assignment graph. Exact native
+map/source/anchor admission supports a fresh inspection after Keep without another region adoption.
+The optional coverage diagram has bounded detached pixels, existing conservative allocation
+admission and synchronous release before session work. Use invokes the existing scope input once
+and confirms one view revision plus unchanged native/context ownership. Protection-only areas remain
+inspectable without becoming correction targets; composer text stays owned by its existing editor.
+
 ### Contextual command center
 
 `src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts

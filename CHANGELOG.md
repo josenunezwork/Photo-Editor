@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Editing flow across the app (2026-10-03, UX261)
+
+- Inspect, locate and precisely edit existing guides through a dedicated review.
+- Review complete clipping relationships before changing a base or adjustment scope.
+- Draft both Blend If bands and apply them together as one edit.
+- Open a reviewed selection of local Library snapshots as a sequence of editor tabs.
+- Prepare and review an export size queue from explicit pixel widths.
+- Distinguish failed recovery inventory reads from empty storage and refresh inside the review.
+- Inspect retained project-batch attempts, current phases and explicitly requested recorded events.
+- Return to an already reviewed Ask area without marking and accepting another boundary.
+
+These changes are local. Testing, emitted measurements and publication remain deferred until the
+owner authorizes the combined closeout.
+
 ### Workflow reach across the editor (2026-10-03, UX260)
 
 - Keep the current canvas center in place when using zoom fields, steps, menu commands and shortcuts.

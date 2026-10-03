@@ -29,6 +29,8 @@ but not Undo history or full float precision. Select the documents you need and 
 or choose **Restore All**. **Discard All** deletes all offered checkpoints regardless of selection.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or Discard already started.
+A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Checkpoints**
+rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes
@@ -489,6 +491,16 @@ Hidden selections otherwise remain included. Ordinary Cull cannot start from an 
 Selected actions include hidden selected documents. **Cull Selected** reviews them in the current
 sort order. **Export Selected** makes the same individual browser download requests as Export Shown.
 You can apply or clear a rating, set Pick or Reject, or clear flags across the set.
+
+**Open Selected…** reviews up to 24 selected local snapshot heads in the captured order, including
+hidden selections. **Open Tabs** opens them one at a time while keeping the Hub visible. Linked-file
+originals and missing-source placeholders require their individual Open or recovery route; they are
+never silently omitted from a selected set.
+
+**Stop After This Document** or leaving the project prevents later opens. A document already being
+opened may finish, and successful tabs remain available. The results distinguish confirmed openings,
+refusals, unconfirmed outcomes and documents not started. **Continue Editing** is a separate action.
+Current tab capacity is advisory; the native opener still enforces its memory and tab limits.
 
 **Create Project from Selected…** turns the captured selection, including hidden members, into a
 named local collection. Review the count and name before **Create Project**. The new project shares

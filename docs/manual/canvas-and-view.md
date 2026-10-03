@@ -287,6 +287,20 @@ screen-reader instruction attached to the canvas repeats the whole gesture set.
 Nudging a guide announces only its new position — *Vertical guide at 800 pixels.* The keys a guide
 answers to are read once, when you first reach it.
 
+### Inspecting existing guides
+
+Choose **Guides…** beside the rulers control to inspect existing guides, including hidden,
+offscreen and overlapping ones. Filter by orientation and choose a row to review its coordinate.
+Choosing a row leaves the canvas and document unchanged.
+
+Enter an exact position and choose **Move Guide**, or confirm **Delete This Guide**. Each changed
+guide is its own Undo step. **Locate on Canvas** changes the view at the current zoom; hidden guides
+have a separate **Show Guides** action. It does not move the guide itself.
+
+If the document or editing context changes, the review retains its draft without allowing a stale
+edit. **Review Current Guides** starts a new review. The existing canvas and menu controls remain
+available if the optional guide workspace cannot load.
+
 ### Snapping
 
 **View ▸ Enable Snap to Guides** / **Disable Snap to Guides** controls snapping; it is on by default.

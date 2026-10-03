@@ -63,10 +63,10 @@ No executable qualification is authorized by this record.
 
 ## Current disposition
 
-All eight discovery packages are accepted. Seven writers have returned frozen ownership and
-independent reviews are active; Ask implementation follows the additional accepted architecture
-review. Recovery inventory is source-reviewed and integrated locally. Executable acceptance remains
-deferred for the entire UX255–UX261 round.
+All eight packages are implemented, independently source-reviewed and integrated locally. Bounded
+guide/Jobs/Ask corrections received independent readback. Root optional routing and manuals are
+integrated for frozen combined source review. Executable acceptance remains deferred for the entire
+UX255–UX261 round; published main is unchanged.
 
 ## Accepted C — Precise Blend If ranges
 
@@ -400,7 +400,8 @@ Root owns source routing before the broad Agent prefix: an explicit agent-review
 chunk within the existing agent-lazy family and unchanged Agent aggregate. Small forwarding
 remains Agent-resident. Price actual captures/state/ref/lifecycle: proposed launcher2states/4refs,
 optional1selection/canvasref, three metadata rows and one native inspection. Reuse existing
-subscriptions; no polling/timer/worker/global listener/storage. Pending imports retain bounded
+subscriptions; no polling/timer/worker/storage. The reviewed correction below permits two scoped
+page-departure listeners. Pending imports retain bounded
 metadata/weak witnesses only. Deferred readers and acceptance include client/coordinator/canvas
 mocks, immediate acceptance/A→Whole→A/A↔B/threebindings, branch/Keep/Undo/source/Stop/reentry,
 protection/composer/focus/IME, synchronous release/allocation peaks, offline loading and bytes.
@@ -443,7 +444,8 @@ focusin/blur/visibility/pagehide listeners; at most one cancellable focus frame.
 DOM witnesses plus one weak selected guide,50 scalar rows and <=64-character draft; O(N) identity
 validation and synchronous native push planning. Moves below1e-6px remain native no-ops. No pixel/
 URL/resource additions; History thumbnails and rendering remain real. Current source readers for
-view-bar mount spelling and required props need later reconciliation. Independent review pending.
+view-bar mount spelling and required props need later reconciliation. Sol review and bounded
+pending-Cancel correction readback are clear in source.
 
 ### B — Clipping relationships implementation
 
@@ -459,8 +461,8 @@ parent walks or repeated base resolution. Projected Documents/pixels are not ret
 Native updateLayer also normalizes nonclipping metadata; unrelated or outside-set normalization
 refuses. Locked ancestors and IDs>256 characters refuse. Names96/path320/document-name160 bounds
 disclose shortening. Unavailable proposals preserve an admissible original chooser and state that
-no complete proposal exists. Existing native setters/History remain unchanged. Independent review
-pending; all native clipping/resource/Undo, source-reader, accessibility and emitted checks deferred.
+no complete proposal exists. Existing native setters/History remain unchanged. Astra source review
+found no blockers; all native clipping/resource/Undo, source-reader, accessibility and emitted checks deferred.
 
 ### C — Blend If implementation
 
@@ -473,7 +475,7 @@ native and up to three weak DOM witnesses, one copied original, eight <=4-charac
 Overlong IME input is left in native text while the bounded model uses an invalid sentinel. Require
 valid edit target and settled state rather than native repair/settlement. O(layers)/O(History)/
 ancestor inspection, import lifetime and native Undo/rendering remain real. No new pixels, timers,
-workers, URLs or persistence. Independent review pending; readers and acceptance remain deferred.
+workers, URLs or persistence. Sol source review found no blockers; readers and acceptance remain deferred.
 
 ### D — Selected snapshot opening implementation
 
@@ -489,7 +491,7 @@ state. Reservation/subscriptions persist after departure only until admitted nat
 Native pending-tab → document/epoch → captured-tab correspondence includes empty-tab reuse, and
 linkage uses the witnessed ID. Native IO/tabs/rollback/ordinary Open are unchanged. Sequential
 hydration still has native allocation peaks; retained tab resources release through normal close.
-Optional dialog/coordinator need explicit first-use routing. Independent review pending; linkage,
+Optional dialog/coordinator need explicit first-use routing. Astra source review found no blockers; linkage,
 capacity/Stop/departure/focus/resource and reader/emitted acceptance remain deferred.
 
 ### E — Export width-set implementation
@@ -506,7 +508,7 @@ Native name helpers sanitize rather than expose an invalid-name predicate, so th
 refuses blank authored names or names altered by cleanup; ordinary export is unchanged. Filename
 cleanup scans existing full text before presentation bound. One guarded seed replacement keeps
 monotonic IDs and requires committed correspondence. Applying may trigger existing preview encoding;
-the package adds no direct encode/download. Independent review pending; existing readers, source/
+the package adds no direct encode/download. Sol source review found no blockers; existing readers, source/
 scope/queue races, text behavior and emitted/offline acceptance remain deferred.
 
 ### G — Batch history implementation
@@ -520,7 +522,8 @@ Phase omission is explicit because native decoding has no count bound. Native re
 precedes projection and is nonabortable; normal events permit about15.6MiB serialized and imported
 storage can exceed that. Compact old/new projections can overlap. Plans/attachments/History graphs
 are not retained. Missing/unreadable/changed-kind/failure remain separate; refresh preserves failed
-portions and capture time. Independent review pending; all reader/native/runtime acceptance deferred.
+portions and capture time. Sol review and bounded geometry/loading correction readback are clear;
+all reader/native/runtime acceptance remains deferred.
 
 ### H — Reviewed Areas implementation
 
@@ -535,8 +538,9 @@ Workspace host1ref, launcher2states/4refs/2layouts/1ID, optional body1aggregate-
 1canvas-ref/1cleanup-layout. Canvas host adds preview-release slot and in-flight work counter; native
 helper one inspection slot/work counter and per-inspection capture/binding/copy-once state. Getter/
 native-capture/eligibility/workspace-refresh/foreground/observer/open/Use/settlement/inspection
-manually read1/7/12/4/4/6/8/10/8/6 bindings. No new subscription/global listener/observer/timer/worker/
-URL/storage. Pending imports retain two weak witnesses rather than a session or native inspection.
+manually read1/7/12/4/4/6/8/10/8/6 bindings. The correction adds two active-visit page listeners,
+disposed on retirement/close/replacement/unmount; no new subscription/observer/timer/worker/URL/
+storage. Pending imports retain two weak witnesses rather than a session or native inspection.
 
 Ten async and six synchronous existing entry points get cleanup forwarding; async exclusion lasts
 through settlement, including source admission and retained-direction capture while an older adapter
@@ -544,7 +548,7 @@ exists. Existing algorithms and authority remain unchanged. Three metadata bindi
 one bounded canvas remain; transient alpha/ImageData release after paint. The accepted source-derived
 allocation calculation is not runtime peak evidence. Root pins the focused native inspection helper
 to agent-run and the optional renderer to agent-reviewed-areas within the existing agent-lazy root.
-Native/resource and UX source reviewers are independent and pending. Interface fixtures/mocks,
+Native/resource and UX source reviews found the two findings recorded below. Interface fixtures/mocks,
 coordinator/adapter/Keep/Stop/reentry, composer/focus/IME and all emitted/resource acceptance remain
 deferred. No protection capability, binding allowance or byte limit is widened.
 
@@ -561,6 +565,9 @@ Current receipts:
 | E export widths | Sol, no source blockers | 3b89b59d3 | c86d4d850 |
 | B clipping | Astra, no source blockers | 2720ec5cf | ce1ce431b |
 | C Blend If | Sol, no source blockers | 0289ee64b | 21028c329 |
+| A guides | Sol review and correction readback clear | d1b57f124 | 92d856996 |
+| G batch history | Sol review and correction readback clear | 573c91b3b | edf400b76 |
+| H reviewed Ask areas | Astra native/resource, Sol UX and Astra correction readback clear | 418fdbd1a | c248f8dd4 |
 
 A review identified pending-load Cancel omitted from focus ownership. The correction binds a fifth
 launcher ref and scalar visit token to the exact Cancel; observe/focus/close read6/3/6 bindings and
@@ -569,13 +576,36 @@ modal presentation after another focus claimant. The correction resets desktop i
 viewport-bounded height and independent evidence scrolling; lost-focus import settlement retains
 only the component cache and retires presentation until a fresh gesture. G adds no hooks/resources;
 import-success capture grows4→5. Sole writers returned these corrections; independent readback is
-required before integration. H has
-separate native/resource and UX reviews. No runtime qualification follows from these source receipts.
+required before integration. Both correction readbacks found the original findings resolved and no
+new source blockers. H's separate native/resource and UX reviews both found missing page-departure
+retirement and dropped hidden import settlement. UX also found temporary inspection exclusion
+misreported as permanent area loss. Root authorizes a bounded active-visit visibility/pagehide
+listener exception, disposed on retirement/close/unmount, to synchronously release preview/native
+inspection and publish terminal stale guidance. Retain temporary versus confirmed-stale inspection
+outcomes through the facade; temporary work must not direct the person to adopt another area.
+The five-file correction retains hook counts, adds one nullable visit disposer (fields6→7) and
+distinguishes inspected/busy/stale-binding/unavailable. Native stale-region can mean an unverifiable
+anchor, so only confirmed absence from the same live assignment inventory earns stale-binding.
+Open/delivery/departure/visibility/disposal/observe/inspect/Use/settlement/optional-inspect/facade-inspect
+manually read8/6/5/1/2/6/5/10/8/6/16 value bindings including helpers and nested reads. No native
+authority or algorithm changed. Independent Astra readback found both findings resolved without
+new material regressions. All eight isolated writers and their reviewers returned ownership.
+No runtime qualification follows from these source receipts.
 
 ### Routing
 
 Independent Sol review found no blockers in the four-file registration diff: six non-Agent roots
 are consistently pinned, emitted, enumerated, excluded from install precache and charged to the
 unchanged aggregate; agent-reviewed-areas is pinned before the broad UI prefix and uses existing
-agent-lazy enumeration/exclusion/Agent accounting. Actual consumer review remains pending product
-integration, and emitted graphs, bytes, offline behavior and formal measurements remain deferred.
+agent-lazy enumeration/exclusion/Agent accounting. Root added the exact native inspection-helper pin
+next to its candidate-adapter pin. The four-file routing commit is51ced57f. Actual consumer review
+is included in the pending frozen combined source review. Emitted graphs, bytes, offline behavior
+and formal measurements remain deferred.
+
+## Combined source review
+
+The complete implementation, routing, ADR accounting, manuals and release records are frozen for
+one shared source review. Independent normal/default Astra and Sol readers inspect cross-package
+native/resource/loading integration and UX/documentation respectively. This is not an executable
+landing gate. All UX255–UX261 acceptance and existing-reader reconciliation remain unrun until the
+owner explicitly authorizes closeout testing. No tests or new test material were added this round.

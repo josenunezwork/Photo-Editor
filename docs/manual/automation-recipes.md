@@ -419,6 +419,20 @@ original target where possible. If it no longer matches, the review announces th
 or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
 job clears the investigation. If the optional tools cannot load, basic review remains available.
 
+### Inspecting batch history
+
+For a project batch, choose **Inspect Batch History** to read its retained attempts and current
+execution phases. An interrupted attempt can mean a requested pause. Current phases describe the
+captured job state; they do not reconstruct the phases of earlier attempts.
+
+**Load Recorded Events** explicitly reads the sampled event record. Events can be sparse, unreadable
+or omitted, and their capture is separate from the job read. They are not assigned to attempts when
+no such identity was stored. **Refresh** rereads the job and only reloads events if you already
+requested them; a failed part keeps its prior capture with failure feedback.
+
+Inspection performs no Resume, retry, cancellation or export. **Return to Jobs** returns to the
+existing controls. The record does not certify that Resume is safe or that downloads reached disk.
+
 ### Health badges
 
 If local Jobs health needs attention, one shared precedence decides what you see: fatal history,

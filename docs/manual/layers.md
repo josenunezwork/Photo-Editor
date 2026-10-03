@@ -353,6 +353,20 @@ Rules worth knowing:
 - If other layers are clipped to the layer you are deleting, the confirmation says so before you
   commit: the lowest one is released onto the backdrop and the rest re-anchor to it.
 
+### Reviewing a clipping relationship change
+
+Choose **Clipping Relationships…** to inspect the current base and members before changing a
+relationship. The review shows affected layers in their native order, including hidden members.
+Choosing a member here does not activate or select it in the document.
+
+Review the proposed bases and adjustment scopes, then apply one Create/Release Clipping or scope
+change. A middle member can become the base for later members even when their clip flags do not
+change; the before-and-after review includes those dependencies. A confirmed change is one Undo
+step. Use **Review Current Relationships** before another change.
+
+The review requires a complete, unambiguous set of at most 64 members and refuses locked targets.
+It does not promise unchanged appearance. Existing clipping controls keep their usual behavior.
+
 ## Adjustment layers and scope
 
 An adjustment layer applies its non-destructive effect stack to what is beneath it. It always uses
@@ -625,6 +639,18 @@ Blend If changes coverage, never colour, so it composes with layer opacity, mask
 exactly as opacity does, and every blend mode honours it. Dragging a stop is one undo step for the
 whole drag. **Reset Blend If** returns both bands to fully open, which is identical to the layer
 never having carried the property.
+
+### Editing both Blend If bands together
+
+For one unlocked, solely selected raster-family layer, choose **Edit Ranges…**. Edit the channel
+and all eight endpoints as drafts. Blank or crossed values can remain while you type; **Apply Ranges** requires
+whole values from 0–255 in the named endpoint order. Equal endpoints remain valid hard cuts.
+The range strips describe tonal coverage, without previewing the photo.
+
+Resetting a band or restoring the original values changes only the draft. **Apply Ranges** commits both bands
+and the channel as one native edit with one Undo step; an unchanged setting adds no command.
+Closing without applying leaves the layer unchanged. A changed document, target or preview context retires the review.
+The quick tracks and their existing controls remain available.
 
 Boundaries worth knowing:
 

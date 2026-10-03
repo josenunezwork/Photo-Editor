@@ -327,6 +327,18 @@ Scaling happens through a high-quality smoothed canvas resample of the exported 
 **not** change the document's authoring density: a 2550×3300 px document at 300 dpi exported at 50%
 becomes 1275×1650 px on a 4.25×5.5 in page.
 
+### Preparing several pixel widths
+
+Choose **Prepare Width Set…** to enter 1–8 integer widths separated by commas or newlines. Review
+the requested width, resulting dimensions, scale and filename for every output. Proposed suffixes
+such as `-320w` identify each width. The review keeps your order and reports duplicate or unattainable
+sizes instead of silently substituting them.
+
+**Replace Size Queue** replaces the current sizes and custom suffixes together after showing what
+will be displaced. Cancel keeps the queue unchanged. This prepares settings only; export remains a
+separate action. Existing export presets continue to store relative scales, so their pixel sizes
+can change with the source. Native-size 16-bit TIFF keeps its existing size restriction.
+
 ### Metadata
 
 The collapsible **Metadata** section (marked *Optional*) offers exactly three fields: **Author**

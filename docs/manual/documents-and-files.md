@@ -682,6 +682,16 @@ Fresh review starts with none selected; Select All and Clear Selection help adju
 **Discard All** deletes every offered checkpoint regardless of selection. Closing leaves undecided
 checkpoints stored; it does not stop a Restore, Discard or confirmed deletion already started.
 
+A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
+empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Checkpoints** while idle.
+During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
+A failed refresh keeps that read-only context available.
+
+A successful refresh preserves checked modern checkpoints only when their exact saved identities
+are unchanged. Replaced, missing or legacy entries require another selection. A successful read
+lists eligible recognized records; it does not validate every stored record or all checkpoint pixels.
+Closing retires a pending read so its result cannot reopen the review.
+
 To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Review the names
 and supported subset before confirming. Older checkpoints without an exact saved identity remain
 stored and are explained in the review. The result distinguishes deleted checkpoints, changed or

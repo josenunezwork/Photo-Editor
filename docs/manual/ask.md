@@ -284,6 +284,19 @@ Once an area is accepted the header scope reads **Reviewed Area**: *The marked a
 your next correction. The rest of this view stays unchanged for that correction.* **Use Whole
 Photo** in the header goes back to whole-photo scope, and the area you reviewed is not thrown away.
 
+Choose **Reviewed Areas…** to inspect areas retained by the current assignment graph and return
+to one after using Whole Photo. Selecting an area only inspects it; **Use for Next Correction**
+changes the target explicitly for an editable area. Protection-only areas can be inspected but cannot
+be used as correction targets. Switching performs no correction, new adoption or provider request
+and keeps your composer draft intact.
+
+The small coverage view is approximate mask coverage, not a photographic preview or preservation
+proof. If Ask is busy, inspect the area again when it is ready; that temporary refusal does not mean
+the area was lost. A changed source, assignment or page departure retires an open inspection.
+A fresh review after a legitimate Keep can reuse a still-valid area;
+stale or unavailable areas are not silently replaced. Returning to an area does not consume another
+of the three reviewed-area bindings.
+
 While replacing an unaccepted boundary, Ask keeps one previous boundary available. Canceling the
 redraw restores it, including the chosen local-match proposal. Rectangle fields remain drafts until
 **Preview Rectangle**; **Use This Area** is unavailable while the edited rectangle is unpreviewed.
