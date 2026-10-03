@@ -7054,7 +7054,10 @@ root-owned; no publication or main integration. All native/type/formal/emitted/
 executable/new-material/end-gate/landing/publication work remains owner-deferred.
 Broader app improvement loop ACTIVE.
 
-### 2026-10-02 — UX240–241 Hub Recent and History Baseline Indexed 🔵
+### 2026-10-02 — UX240–241 Hub Recent and History Baseline Indexed ⚠️
+
+*Status note (2026-10-02): Historical pre-grant entry. Final indexed approvals and
+returned frozen actual-source clearances are recorded below; end acceptance is deferred.*
 
 From clean 9bd4b2b2 with immutable prior products f503b19c6, root indexes two prepared
 designs before final architecture/adversarial-readers/matching UX GOs or source grant.
@@ -7075,7 +7078,10 @@ configuration remains priority/fast_mode true. Main clean and fixed; process sna
 contains only its own shell/search. All native/type/formal/emitted/executable/new-
 material/end-gate/landing/publication qualification stays deferred. Loop ACTIVE.
 
-### 2026-10-02 — UX241 Manual Scope Clarification 🔵
+### 2026-10-02 — UX241 Manual Scope Clarification ⚠️
+
+*Status note (2026-10-02): Corrected before grant; all three indexed roles renewed
+approval, and actual review clears the five amended manual references below.*
 
 Indexed architecture and adversarial review find the initial five-reference manual
 inventory names snapshot/preview passages absent from the actual label occurrences.
@@ -7087,7 +7093,10 @@ UX240 architecture returns indexed GO, with callback dependency entries 2→3 se
 from manual outer reads 4→8 and cleanup 1. All execution/new material remains deferred;
 source f503b19c6/main unchanged, broader loop ACTIVE.
 
-### 2026-10-02 — UX240–241 Final Indexed Approval 🔵
+### 2026-10-02 — UX240–241 Final Indexed Approval ⚠️
+
+*Status note (2026-10-02): Historical grant prerequisite. Both sole writers returned
+whole checkouts; actual source receives all three role clearances below.*
 
 UX240 architecture returns GO at cfe7e680 for its unchanged contract; shared
 adversarial/readers and matching UX return final GO at 35cf3fd5. UX241 architecture
@@ -7102,3 +7111,69 @@ nine code units per stored hint. Actual frozen three-role clearance precedes sou
 commit and serial integration, then combined architecture/final records. All native/
 type/formal/emitted/executable/new-material/end qualification stays deferred. Fast
 configuration remains enabled, main fixed and broader app loop ACTIVE.
+
+### 2026-10-02 — Properties and Ask Context Follow-up Designs ⚠️
+
+Parallel discovery /root/editor_controls_discovery and architecture
+/root/history_admission_design return DESIGN READY for Curves endpoint feedback.
+The disabled native Delete control in ToneWidgets has no explanation and is skipped
+by Tab. A future two-product slice can reuse the sibling TooltipButton and existing
+toneWidgetsCopy: enabled “Delete selected curve point”; endpoint reason “Curve
+endpoints cannot be deleted · select an interior point to delete it”. Preserve the
+exact endpoint guard, mutation, keyboard/pointer paths, grid seat and 28px geometry.
+The disabled wrapper adds a tab stop and inherited Tooltip machinery; numeric-input
+blur may finish an existing draft. No claim of byte-identical styling or focus
+restoration. One new sibling module edge, existing copy edge, no custom hooks or
+listeners; deletion callback outer reads stay 5. Six initial renders and three
+rerenders in the existing ToneWidgets reader need TooltipProvider at the authorized
+end, not now. No initial manual migration. Formal/emitted/native costs remain unknown.
+
+Discovery /root/automation_panel_reveal_design and architecture
+/root/combined_source_architecture return DESIGN READY for Ask Context replacement
+refusal. referenceResources.select releases A before admitting B; a refused B leaves
+no resource while projectContextController retains A's preview and availability.
+A future one-product controller change captures the existing operation signal before
+busy notification, fences exact epoch/current signal/non-aborted/disposal both before
+resource selection and on refusal, and adds signal identity to the existing admission
+callback. A current refusal revokes the old URL and clears the two reference fields
+in its existing failure update. removeLocalReference can abort without advancing
+epoch, so non-aborted is required. Keep success, finally, resource admission, 8 MiB
+encoded/decoded limits and saved/included/consumed Context exact. The current success
+path lacks a post-promise controller fence, and finally releases shared busy without
+identity; whole-operation stale-success/busy serialization is separate future work.
+Cost: one local signal, no new closure/state/effect/import; method outer reads stay 7,
+existing admission callback reads 3→5. No initial mandatory reader or manual migration.
+
+These are source-backed future designs only: unindexed, ungranted and unimplemented.
+No test material created; native/type/formal/emitted/end acceptance remains deferred.
+Current UX240/241 source and manuals remain frozen for actual independent review.
+Primary main stays fixed, Fast configuration retained, broader app loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Actual Source Review ⚠️
+
+From recorded indexed approval 7934328266f0e7789dd3c0eabc9a6a5e6ccbc542, sole engine
+writer /root/export_stop_implementation returns both UX240 products and whole
+checkout. Sole intake writer /root/sample_save_implementation returns all four
+UX241 products and whole codex/ux241-history-baseline checkout. Root then updates
+the existing Hub paragraph (+4/−2) and five History references (+7/−6). All products
+and manuals remain frozen for actual review; no writer touches records or Git.
+
+UX240 architecture /root/recent_fallback_design, UX241 architecture
+/root/engine_recovery_discovery, shared adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux return SOURCE CLEAR without correction or
+additional deviation. Recent products +50/−16 retain exact open/picker behavior and
+add owned factual notices; outer reads 4→8, dependencies 2→3, layout cleanup 1.
+History products +9/−4 add one import-free label, three imports and four constant
+reads; timeline 1→2, creation 8→9, reconciliation 3→4 and summary 11→12. Nine added
+code units per baseline hint retain UX222's admission/runtime fallback and stored
+byte preservation. No new authority, resource buffer, schema or budget.
+
+Root owns coherent local commits and serial History import after Recent. The combined
+six products +59/−20 and two manuals +11/−8 will be frozen for combined architecture,
+then independent final records. Four History reader migrations remain unmade alongside
+UX226's two AppShell adaptations, UX236's three success expectations, UX229's three
+failure expectations and UX213's mocked-blur repair. Curves and Ask Context remain
+future designs only, with their separate limitations above. Source review qualifies
+neither native behavior nor types/formal/emitted/runtime/end acceptance. Every test,
+check, build, browser, install, new-material and landing/publication step stays
+owner-deferred. Main fixed and Fast mode retained; broader app loop ACTIVE.

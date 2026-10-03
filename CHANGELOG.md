@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Recent-file reopening feedback (2026-10-02)
+
+- Hub Recents explains when a remembered file cannot be reopened automatically and asks you to choose it again. The notice names the file and remains available in notification history.
+
+### History baseline clarity (2026-10-02)
+
+- History names its first row Earliest available state, with the same wording in snapshot targets and copied summaries. The label stays accurate when older edits are trimmed or history is cleared.
+
 ### Project snapshot admission (2026-10-02)
 
 - Add Current reserves the Projects panel's document actions before assessing snapshot capacity and through flattened-snapshot confirmation. Repeated activation cannot start overlapping document work, and outdated snapshot feedback stays quiet.

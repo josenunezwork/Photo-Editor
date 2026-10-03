@@ -15,6 +15,10 @@ export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type is not supported. O
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed.';
 
+export function recentAccessFallbackMessage(name: string): string {
+  return `Could not reopen “${name}” automatically. Choose the file again.`;
+}
+
 export function unsupportedDropMessage(count: number): string {
   return `${countNoun(count, 'unsupported file')} ${count === 1 ? 'was' : 'were'} not opened.`;
 }

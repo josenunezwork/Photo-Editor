@@ -111,8 +111,10 @@ behaviour to expect:
 
 - **Chromium browsers (Chrome, Edge, and other Chromium-based browsers)** capture a
   re-openable file handle the first time you open a file, so the card reads **Reopen
-  *name*** and opens the exact file. The browser may ask you to confirm read access the
-  first time in a new session.
+  *name*** and can reopen that file. The browser may ask you to confirm read access the
+  first time in a new session. If remembered read access cannot be used, an informational
+  notice names the file and asks you to choose it again in the file picker. The notice
+  is also retained in notification history.
 - **Safari and Firefox** cannot persist file handles, so the card reads **Pick *name*
   again** and reopens the file picker. Nothing is disabled; the browser's security model
   requires you to re-select the file.

@@ -1,4 +1,4 @@
-import { useCallback, useRef, type MutableRefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 
@@ -13,6 +13,7 @@ import {
   ensureReadPermission,
   ensureReadWritePermission,
   FileHandleWriteError,
+  isFsAccessAbort,
   listOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFile,
@@ -59,7 +60,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, unsupportedDropMessage } from './openImportCopy';
+import { OPEN_FILE_ACCEPT_TYPES, UNSUPPORTED_OPEN_FILE_MESSAGE, recentAccessFallbackMessage, unsupportedDropMessage } from './openImportCopy';
 import { LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
@@ -2641,6 +2642,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     snapshotRgbaToMask,
     withTransientDocumentLease,
   } = ports;
+  const recentAccessNoticeRef = useRef<object | null>(null);
+  useLayoutEffect(() => () => {
+    recentAccessNoticeRef.current = null;
+  }, []);
+
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle): Promise<OpenFileResult> => {
       // Every successful same-name open participates in ordering, including a
@@ -2839,25 +2845,49 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
-  // generic picker so Safari/Firefox keep the existing "pick again" behavior.
+  // generic picker. Only the latest attempt may explain a remembered-access
+  // failure; its notice ownership never revokes an admitted open or picker.
   const openRecentEntry = useCallback(async (entry: RecentFileEntry): Promise<void> => {
-    const asset = useLibraryStore.getState().getRecentAsset(entry.id);
-    const handle = asset?.handle;
+    const name = entry.name;
+    const noticeIdentity = {};
+    recentAccessNoticeRef.current = noticeIdentity;
 
-    if (handle) {
-      try {
-        if (await ensureReadPermission(handle)) {
-          const file = await handle.getFile();
-          await openFileByMode(file, 'open', {}, handle);
-          return;
+    try {
+      const asset = useLibraryStore.getState().getRecentAsset(entry.id);
+      const handle = asset?.handle;
+      let readCompleted = false;
+      let rememberedAccessFailed = false;
+
+      if (handle) {
+        try {
+          if (await ensureReadPermission(handle)) {
+            const file = await handle.getFile();
+            readCompleted = true;
+            await openFileByMode(file, 'open', {}, handle);
+            return;
+          }
+
+          rememberedAccessFailed = true;
+        } catch (error) {
+          rememberedAccessFailed = !readCompleted && !isFsAccessAbort(error);
         }
-      } catch {
-        // Handle went stale (moved/deleted/denied) — fall through to the picker.
+      }
+
+      if (rememberedAccessFailed && recentAccessNoticeRef.current === noticeIdentity) {
+        try {
+          showToast(recentAccessFallbackMessage(name), 'info');
+        } catch {
+          // Notification failure must not block the existing fallback picker.
+        }
+      }
+
+      await openFilePicker();
+    } finally {
+      if (recentAccessNoticeRef.current === noticeIdentity) {
+        recentAccessNoticeRef.current = null;
       }
     }
-
-    await openFilePicker();
-  }, [openFilePicker, openFileByMode]);
+  }, [openFilePicker, openFileByMode, showToast]);
 
   // Handle a canvas drop. `handlePromises` are started synchronously in the drop
   // event (DataTransferItems are neutered once it returns) and carried through

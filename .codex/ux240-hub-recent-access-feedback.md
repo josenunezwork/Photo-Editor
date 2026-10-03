@@ -88,3 +88,26 @@ entries 2→3, adding showToast. Root records before one sole engine source gran
 Initial no-grant wording is historical after that grant; returned ownership and
 all three actual-source clearances precede source commit. All qualification and
 new test material remain deferred; main fixed and broader loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Sole writer /root/export_stop_implementation returns the whole engine checkout and
+both products at base 7934328266f0e7789dd3c0eabc9a6a5e6ccbc542. Root then aligns the
+owned Hub paragraph. Frozen actual architecture /root/recent_fallback_design,
+adversarial/readers /root/native_controls_review and matching UX
+/root/handoff_actual_ux all return SOURCE CLEAR without correction or new deviation.
+
+Actual products are +50/−16 (useDocumentIO +46/−16; openImportCopy +4/−0); the manual
+is +4/−2. Exact notice identity, captured name, read-completed classification,
+best-effort single emission, layout retirement and identity-bound finally match the
+index. Picker/open behavior remains unchanged, including possible older late pickers.
+Manual outer reads are 4→8, callback dependencies 2→3, layout cleanup 1. One ref,
+cleanup, per-attempt token/name/scalars and formatter add no module edge or buffer;
+existing notification allocation/timer/history remain real costs. No mandatory
+reader migration identified. The polite status presentation and wrapping source
+remain intact; native delivery and long-name fit are unverified.
+
+Root owns both returned checkouts and local commits. Serial UX241 import and combined
+architecture/final records follow. Source review does not qualify native behavior,
+typing, formal captures, emitted cost or the end gate. All tests/checks/builds/browser
+work/installations/new test material remain owner-deferred. Main fixed; loop ACTIVE.

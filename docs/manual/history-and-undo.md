@@ -30,8 +30,9 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
   entries are dropped first when either is reached. See [Memory accounting](#memory-accounting).
 
-The timeline always begins with a synthetic first row, **Opened document**, representing the state
-before your first edit. It is row 1; the first real command is row 2.
+The timeline always begins with a synthetic first row, **Earliest available state**. It represents
+the state before the first retained command, or the current canvas when no commands remain.
+It is row 1; the first retained command is row 2.
 
 ---
 
@@ -102,7 +103,7 @@ is `destructive` and requires confirmation.
 
 The scrolling list at the bottom of the panel is the timeline. Each row shows, left to right:
 
-1. **A state number.** *Opened document* is 1; commands count up from 2.
+1. **A state number.** *Earliest available state* is 1; commands count up from 2.
 2. **A composite thumbnail** of that state, or a placeholder (see the scrubber section below).
 3. **A kind icon** — brush, fill, layer, mask, adjustment, selection, transform, file, or a generic
    fallback. A command can declare its own icon; otherwise the kind is inferred from the command
@@ -326,7 +327,7 @@ Next undo: <label or None>
 Next redo: <label or None>
 
 Timeline
-1. [undo target] Opened document (file)
+1. [undo target] Earliest available state (file)
 2. [current] Brush stroke (brush)
 3. [redo target] Gaussian Blur (adjustment)
 ```
@@ -335,7 +336,7 @@ If a search or kind filter is active when you use the **panel's** Copy button, o
 are exported and an extra line records the scope, for example `Timeline scope: Filtered timeline
 (4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
-*Opened document* row; the unfiltered state count is commands only, so it does not.
+*Earliest available state* row; the unfiltered state count is commands only, so it does not.
 
 **Edit ▸ Handoff & Status ▸ Copy History Summary** always exports the full timeline, regardless of
 the panel's filters.
@@ -364,7 +365,7 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Opened document* row, so 121 timeline rows |
+| Maximum history depth | **120 commands** | Plus the *Earliest available state* row, so 121 timeline rows |
 | Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
 | Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
 

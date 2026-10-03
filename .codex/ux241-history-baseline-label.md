@@ -92,3 +92,29 @@ five manual references. Root records before one isolated source grant. Initial
 no-grant wording is historical after that grant; returned checkout ownership and
 frozen actual three-role SOURCE CLEAR precede commit/import. Native/type/formal/
 emitted/end qualification remains unrun; primary main fixed, broader loop ACTIVE.
+
+## Actual source receipts (2026-10-02)
+
+Sole writer /root/sample_save_implementation returns the entire intake checkout on
+codex/ux241-history-baseline at base 7934328266f0e7789dd3c0eabc9a6a5e6ccbc542. The
+three existing products plus new import-free copy leaf are frozen at +9/−4. Root
+aligns exactly the five amended History manual references in engine (+7/−6).
+Actual architecture /root/engine_recovery_discovery, adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux all return
+SOURCE CLEAR. No correction, additional deviation or migration is required.
+
+Only three imports and four display literals change. Manual outer reads: timeline
+1→2; bookmark creation 8→9; reconciliation 3→4 including its default-session read;
+summary 11→12. One static string and three leaf edges add no callback/ref/effect or
+persistence operation. Nine additional code units per baseline hint retain UX222's
+existing prewrite admission and runtime fallback; prior stored bytes survive refusal.
+HistoryPanel's label consumers, file icon, full accessible names and keyboard actions
+remain unchanged. Root's manual now defines the earliest retained state accurately.
+
+The four existing reader migrations remain mandatory and unmade: history.test.ts,
+historyBookmarks.test.ts, historySummary.test.ts and HistoryPanel.test.tsx. Preserve
+the panel's baseline search, Clear filters, accessible names and keyboard behavior
+when aligning literals at the authorized end. Prior UX226/UX236/UX229/UX213 work
+remains separate. Source-only review does not qualify native speech/search/fit,
+typing, formal/emitted cost, runtime, main or publication. Root owns local commit
+and serial import after UX240, then combined architecture and final records.
