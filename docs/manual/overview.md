@@ -367,6 +367,8 @@ selection survive, while Undo history and full float precision do not. Choose ch
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
 or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop
 a Restore or Discard already started.
+While restoring, **Stop After Current** lets the active checkpoint finish and leaves the remaining
+choices unattempted. Per-checkpoint results distinguish those choices from unconfirmed restores.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
 is available." with a **Reload** button. Nothing is applied until you click it.

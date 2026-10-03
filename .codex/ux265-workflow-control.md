@@ -340,3 +340,11 @@ listener/timer/worker/resource. At most24temporary descriptors;8admitted frozen 
 receipts. Existing quality Slider may mount for a lossy companion; Radix costs remain inherited.
 Menu submitExport still captures only actions locally. Each file retains native sequential
 capture/encode costs; bytecap is not a memorylimit. Typed submission fixtures/readers remain deferred.
+
+## Package source review and integration
+
+F's independent Sol review found no actionable source issue across its complete diff and native
+dependencies. Manual capture and retention accounting agreed. Writer/reviewer returned ownership;
+root committed the isolated package as a35d46c9 and serially integrated it as ba550c8fa. Recovery
+manuals now describe Stop, retained unattempted choices and unconfirmed outcomes. No runtime
+qualification is claimed; all deferred acceptance and readers remain open.

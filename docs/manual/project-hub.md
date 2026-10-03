@@ -29,6 +29,10 @@ but not Undo history or full float precision. Select the documents you need and 
 or choose **Restore All**. **Discard All** deletes all offered checkpoints regardless of selection.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or Discard already started.
+During restore, the review identifies the current checkpoint and each result. **Stop After Current**
+lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
+choices remain selected for an explicit later attempt; successful results stay visible until close
+or refresh. Closing the review still allows an authorized batch to continue.
 A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Checkpoints**
 rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
