@@ -56,6 +56,17 @@ export interface CreateHistoryBookmarkOptions {
   sessionId?: string;
 }
 
+/** Weak exact identities authorize creation without retaining command-owned resources. */
+export interface HistoryBookmarkCreationTarget {
+  readonly history: WeakRef<HistoryState>;
+  readonly command: WeakRef<Command> | null;
+  readonly baselineFirstCommand: WeakRef<Command> | null;
+}
+
+export interface CreateHistoryBookmarkAtTargetResult extends Omit<CreateHistoryBookmarkResult, 'reason'> {
+  reason: CreateHistoryBookmarkResult['reason'] | 'target-unavailable';
+}
+
 /** Whether snapshots reached browser storage or are retained only by this runtime. */
 export type HistoryBookmarkStorageState = 'persistent' | 'runtime-only';
 
@@ -424,6 +435,67 @@ export function createHistoryBookmark(
   name: string,
   options: CreateHistoryBookmarkOptions = {},
 ): CreateHistoryBookmarkResult {
+  return createHistoryBookmarkAtIndex(bookmarks, history, name, currentHistoryIndex(history), options);
+}
+
+function commandAtHistoryIndex(history: HistoryState, index: number): Command | null {
+  return index < history.undoStack.length
+    ? history.undoStack[index] ?? null
+    : history.redoStack[history.redoStack.length - 1 - (index - history.undoStack.length)] ?? null;
+}
+
+export function captureHistoryBookmarkTarget(
+  history: HistoryState,
+  index: number,
+): HistoryBookmarkCreationTarget | null {
+  if (!Number.isInteger(index) || index < -1
+    || index >= history.undoStack.length + history.redoStack.length) return null;
+  const command = index >= 0 ? commandAtHistoryIndex(history, index) : null;
+  const first = commandAtHistoryIndex(history, 0);
+  return {
+    history: new WeakRef(history),
+    command: command ? new WeakRef(command) : null,
+    baselineFirstCommand: !command && first ? new WeakRef(first) : null,
+  };
+}
+
+/** Refresh follows identity across moves and trims; a replaced command never aliases its old index. */
+export function resolveHistoryBookmarkTarget(
+  target: HistoryBookmarkCreationTarget,
+  history: HistoryState,
+): number | null {
+  if (!target.command) {
+    const first = target.baselineFirstCommand;
+    if (first && (!first.deref() || first.deref() !== commandAtHistoryIndex(history, 0))) return null;
+    return -1;
+  }
+  const command = target.command.deref();
+  if (!command) return null;
+  const undoIndex = history.undoStack.indexOf(command);
+  if (undoIndex >= 0) return undoIndex;
+  const redoIndex = history.redoStack.indexOf(command);
+  return redoIndex >= 0 ? history.undoStack.length + history.redoStack.length - 1 - redoIndex : null;
+}
+
+export function createHistoryBookmarkAtTarget(
+  bookmarks: readonly HistoryBookmark[],
+  history: HistoryState,
+  name: string,
+  target: HistoryBookmarkCreationTarget,
+  options: CreateHistoryBookmarkOptions = {},
+): CreateHistoryBookmarkAtTargetResult {
+  const index = target.history.deref() === history ? resolveHistoryBookmarkTarget(target, history) : null;
+  if (index === null) return { bookmark: null, bookmarks: [...bookmarks], reason: 'target-unavailable' };
+  return createHistoryBookmarkAtIndex(bookmarks, history, name, index, options);
+}
+
+function createHistoryBookmarkAtIndex(
+  bookmarks: readonly HistoryBookmark[],
+  history: HistoryState,
+  name: string,
+  entryIndex: number,
+  options: CreateHistoryBookmarkOptions,
+): CreateHistoryBookmarkResult {
   const normalizedName = normalizeHistoryBookmarkName(name);
 
   if (!normalizedName) {
@@ -435,7 +507,6 @@ export function createHistoryBookmark(
   }
 
   const commands = allHistoryEntries(history);
-  const entryIndex = currentHistoryIndex(history);
   const command = entryIndex >= 0 ? commands[entryIndex] ?? null : null;
   const bookmark: HistoryBookmark = {
     id: options.id ?? createRuntimeId('history-bookmark'),

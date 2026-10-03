@@ -75,7 +75,7 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
 
 /** The explainer under the Snapshots heading. Present tense: it describes what a snapshot is. */
 export const HISTORY_SNAPSHOT_EXPLAINER =
-  'A snapshot marks a retained undo state; it does not store a separate copy of the pixels.';
+  'A snapshot marks a retained Undo or Redo state for this editor session; it does not store a separate copy of the pixels.';
 
 /** The empty state under the Snapshots heading when none has been created yet. */
 export const HISTORY_SNAPSHOT_EMPTY_BODY =
@@ -89,7 +89,15 @@ export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
   'This snapshot is no longer available. Select another snapshot or create a new one.';
 
 export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
-  'The document or History changed. Use Current State to review a fresh state while keeping this name.';
+  'The document or History changed. Refresh Retained States to review the same state if it is still available, while keeping this name.';
+
+export const HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE =
+  'The chosen state is no longer retained. Choose another state explicitly; this name is kept.';
+export const HISTORY_SNAPSHOT_STATE_LABEL = 'History state to name';
+export const HISTORY_SNAPSHOT_STATE_HEADING = 'State';
+export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a retained state';
+export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY =
+  'Choosing and naming a state keeps the canvas at its current state. It does not preview or replay History.';
 
 export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new snapshot.';
@@ -100,18 +108,23 @@ export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
 export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
   'The snapshot return could not be confirmed. History may have moved. Review the current timeline before continuing.';
 
-export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Use Current State';
+export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh Retained States';
+
+export function historySnapshotStateChoice(entryIndex: number, label: string, currentIndex = entryIndex): string {
+  return historyStateLabel(entryIndex) + ' · ' + label + ' · '
+    + (entryIndex === currentIndex ? 'Current' : entryIndex < currentIndex ? 'Undo' : 'Redo');
+}
 
 export function historySnapshotReviewedState(entryIndex: number, label: string): string {
   return 'Reviewed state: ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 /** The create button's name, and the tooltip above it, while another snapshot may still be made. */
-export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Create named snapshot at the current history state';
+export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Name a retained history state';
 
 /** The boundary card inside the create/rename dialog: what a snapshot is, and when it disappears. */
 export const HISTORY_SNAPSHOT_BOUNDARY =
-  'This marks a state on the retained undo timeline, not a separate raster copy.'
+  'This marks a state on the retained Undo and Redo timeline for this editor session, not a separate raster copy or recovery archive.'
   + ' If that state is trimmed or its branch is discarded, the snapshot is removed.';
 
 /** The live notice after reconciliation drops snapshots whose marked state is gone. */

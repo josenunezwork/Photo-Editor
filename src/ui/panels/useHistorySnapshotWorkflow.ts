@@ -2,12 +2,27 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
-import { resolveHistoryBookmark, type HistoryBookmark } from '@/lib/history/historyBookmarks';
+import {
+  captureHistoryBookmarkTarget,
+  resolveHistoryBookmark,
+  resolveHistoryBookmarkTarget,
+  type HistoryBookmark,
+  type HistoryBookmarkCreationTarget,
+} from '@/lib/history/historyBookmarks';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex, type HistoryState } from '@/state/history';
 
-import { HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE, HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE } from './historyPanelCopy';
+import {
+  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
+  HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
+  historySnapshotStateChoice,
+} from './historyPanelCopy';
+
+interface HistorySnapshotStateOption {
+  readonly value: string;
+  readonly label: string;
+}
 
 export interface HistorySnapshotReview {
   readonly visit: object;
@@ -15,13 +30,16 @@ export interface HistorySnapshotReview {
   readonly replacementEpoch: number;
   readonly index: number;
   readonly label: string;
-  readonly phase: 'reviewed' | 'stale' | 'retired';
+  readonly value: string;
+  readonly options: HistorySnapshotStateOption[];
+  readonly phase: 'reviewed' | 'stale' | 'missing' | 'retired';
 }
 
 interface CreationWitness {
   review: HistorySnapshotReview;
   document: WeakRef<Document>;
   history: WeakRef<HistoryState>;
+  target: HistoryBookmarkCreationTarget | null;
 }
 
 type LiveState = ReturnType<typeof useEditorStore.getState>;
@@ -31,9 +49,25 @@ function reviewPhase(witness: CreationWitness, state: LiveState): HistorySnapsho
   if (review.phase === 'retired' || state.document?.id !== review.documentId
     || state.documentReplacementEpoch !== review.replacementEpoch) return 'retired';
   if (review.phase === 'stale' || state.document !== witness.document.deref()
-    || state.history !== witness.history.deref()
-    || currentHistoryIndex(state.history) !== review.index) return 'stale';
-  return 'reviewed';
+    || state.history !== witness.history.deref()) return 'stale';
+  return witness.target ? 'reviewed' : 'missing';
+}
+
+function stateLabel(history: HistoryState, index: number): string {
+  const command = index < history.undoStack.length ? history.undoStack[index]
+    : history.redoStack[history.redoStack.length - 1 - (index - history.undoStack.length)];
+  return (command?.label ?? HISTORY_BASELINE_LABEL)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+function stateOptions(history: HistoryState): HistorySnapshotStateOption[] {
+  const options: HistorySnapshotStateOption[] = [];
+  const currentIndex = currentHistoryIndex(history);
+  const count = history.undoStack.length + history.redoStack.length;
+  for (let index = -1; index < count; index += 1) {
+    options.push({ value: index.toString(), label: historySnapshotStateChoice(index, stateLabel(history, index), currentIndex) });
+  }
+  return options;
 }
 
 /** Weak witnesses keep an open name review from retaining retired History resources. */
@@ -48,6 +82,15 @@ export function useHistorySnapshotWorkflow() {
       const witness = witnessRef.current;
       if (!witness) return;
       const phase = reviewPhase(witness, state);
+      // An initially empty baseline adopts its first command, as bookmark reconciliation does.
+      // Keeping that weak guard while stale prevents a later clear/trim from aliasing the baseline.
+      if (phase !== 'retired' && witness.target && !witness.target.command
+        && !witness.target.baselineFirstCommand) {
+        const first = state.history.undoStack[0] ?? state.history.redoStack[state.history.redoStack.length - 1];
+        if (first) {
+          witness.target = { ...witness.target, baselineFirstCommand: new WeakRef(first) };
+        }
+      }
       if (phase === witness.review.phase) return;
       witness.review = { ...witness.review, phase };
       setReview(witness.review);
@@ -60,29 +103,54 @@ export function useHistorySnapshotWorkflow() {
     };
   }, []);
 
-  const capture = (visit: object): HistorySnapshotReview | null => {
+  const capture = (visit: object, index: number | null): HistorySnapshotReview | null => {
     const state = useEditorStore.getState();
     if (!mountedRef.current || !state.document) return null;
-    const index = currentHistoryIndex(state.history);
-    const label = (state.history.undoStack[index]?.label ?? HISTORY_BASELINE_LABEL)
-      .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const target = index === null ? null : captureHistoryBookmarkTarget(state.history, index);
+    if (index !== null && !target) return null;
     const next: HistorySnapshotReview = {
       visit, documentId: state.document.id, replacementEpoch: state.documentReplacementEpoch,
-      index, label, phase: 'reviewed',
+      index: index ?? -1, label: index === null ? '' : stateLabel(state.history, index),
+      value: index === null ? '' : index.toString(), options: stateOptions(state.history),
+      phase: target ? 'reviewed' : 'missing',
     };
-    witnessRef.current = { review: next, document: new WeakRef(state.document), history: new WeakRef(state.history) };
+    witnessRef.current = {
+      review: next, document: new WeakRef(state.document), history: new WeakRef(state.history), target,
+    };
     setReview(next);
     return next;
   };
 
-  const begin = () => capture({});
+  const begin = (history: HistoryState, document: WeakRef<Document> | null, replacementEpoch: number) => {
+    const state = useEditorStore.getState();
+    if (state.history !== history || !document || state.document !== document.deref()
+      || state.documentReplacementEpoch !== replacementEpoch) return null;
+    return capture({}, currentHistoryIndex(history));
+  };
   const refresh = (visit: object) => {
     const witness = witnessRef.current;
     if (!witness || witness.review.visit !== visit
       || reviewPhase(witness, useEditorStore.getState()) === 'retired') return null;
-    return capture({});
+    const state = useEditorStore.getState();
+    const index = witness.target ? resolveHistoryBookmarkTarget(witness.target, state.history) : null;
+    return capture({}, index);
   };
-  const read = (visit: object): HistoryState | null => {
+  const choose = (visit: object, value: string): HistorySnapshotReview | null => {
+    const witness = witnessRef.current;
+    if (!mountedRef.current || !witness || witness.review.visit !== visit) return null;
+    const state = useEditorStore.getState();
+    const phase = reviewPhase(witness, state);
+    if ((phase !== 'reviewed' && phase !== 'missing')
+      || !witness.review.options.some((option) => option.value === value)) return null;
+    const index = Number(value);
+    const target = captureHistoryBookmarkTarget(state.history, index);
+    if (!target) return null;
+    witness.target = target;
+    witness.review = { ...witness.review, index, label: stateLabel(state.history, index), value, phase: 'reviewed' };
+    setReview(witness.review);
+    return witness.review;
+  };
+  const read = (visit: object): { history: HistoryState; target: HistoryBookmarkCreationTarget } | null => {
     const witness = witnessRef.current;
     if (!mountedRef.current || !witness || witness.review.visit !== visit) return null;
     const state = useEditorStore.getState();
@@ -94,7 +162,12 @@ export function useHistorySnapshotWorkflow() {
       }
       return null;
     }
-    return state.history;
+    if (!witness.target || resolveHistoryBookmarkTarget(witness.target, state.history) !== witness.review.index) {
+      witness.review = { ...witness.review, phase: 'stale' };
+      setReview(witness.review);
+      return null;
+    }
+    return { history: state.history, target: witness.target };
   };
   const close = (visit?: object) => {
     if (visit && witnessRef.current?.review.visit !== visit) return;
@@ -133,5 +206,5 @@ export function useHistorySnapshotWorkflow() {
     return { status: 'confirmed', name: final.name };
   };
 
-  return { review, begin, refresh, read, consume, close, jump };
+  return { review, begin, refresh, choose, read, consume, close, jump };
 }

@@ -40,7 +40,7 @@ import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clip
 import {
   MAX_HISTORY_BOOKMARKS,
   MAX_HISTORY_BOOKMARK_NAME_LENGTH,
-  createHistoryBookmark,
+  createHistoryBookmarkAtTarget,
   deleteHistoryBookmark,
   historyBookmarkDefaultName,
   historyBookmarkStorageState,
@@ -85,7 +85,7 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { Dialog, SearchInput, Select, Tooltip } from '@/ui/primitives';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
 const ClearHistoryDialog = lazy(async () => ({
@@ -111,6 +111,11 @@ import {
   HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
   HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE,
   HISTORY_SNAPSHOT_REFRESH_LABEL,
+  HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE,
+  HISTORY_SNAPSHOT_STATE_LABEL,
+  HISTORY_SNAPSHOT_STATE_HEADING,
+  HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL,
+  HISTORY_SNAPSHOT_CHOICE_BOUNDARY,
   historyCurrentStateReadout,
   historySnapshotReviewedState,
   historySnapshotLimitLabel,
@@ -611,7 +616,7 @@ export function HistoryPanel() {
   }, [activeBookmarks, bookmarkDialog, documentId]);
 
   const openCreateBookmarkDialog = () => {
-    const review = snapshotWorkflow.begin();
+    const review = snapshotWorkflow.begin(history, renderedDocument, renderedReplacementEpoch);
     if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
     setBookmarkDialog({ kind: 'create', visit: review.visit });
@@ -629,11 +634,14 @@ export function HistoryPanel() {
     }
 
     if (bookmarkDialog.kind === 'create') {
-      const reviewedHistory = snapshotWorkflow.read(bookmarkDialog.visit);
-      if (!reviewedHistory) return;
-      const result = createHistoryBookmark(activeBookmarks, reviewedHistory, bookmarkDraftName);
+      const reviewedTarget = snapshotWorkflow.read(bookmarkDialog.visit);
+      if (!reviewedTarget) return;
+      const result = createHistoryBookmarkAtTarget(
+        activeBookmarks, reviewedTarget.history, bookmarkDraftName, reviewedTarget.target,
+      );
 
       if (!result.bookmark) {
+        if (result.reason === 'target-unavailable') return;
         actions?.showToast(
           result.reason === 'limit-reached'
             ? 'History snapshot limit reached.'
@@ -1139,6 +1147,10 @@ export function HistoryPanel() {
           const refreshed = snapshotWorkflow.refresh(bookmarkDialog.visit);
           if (refreshed) setBookmarkDialog({ kind: 'create', visit: refreshed.visit });
         }}
+        onChooseState={(value) => {
+          if (bookmarkDialog?.kind !== 'create') return;
+          snapshotWorkflow.choose(bookmarkDialog.visit, value);
+        }}
         review={bookmarkDialog?.kind === 'create' ? snapshotWorkflow.review : null}
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
@@ -1373,6 +1385,7 @@ function HistoryBookmarkNameDialog({
   name,
   onNameChange,
   onOpenChange,
+  onChooseState,
   onRefresh,
   onSubmit,
   open,
@@ -1382,6 +1395,7 @@ function HistoryBookmarkNameDialog({
   name: string;
   onNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
+  onChooseState: (value: string) => void;
   onRefresh: () => void;
   onSubmit: () => void;
   open: boolean;
@@ -1416,15 +1430,6 @@ function HistoryBookmarkNameDialog({
           }
         }}
       >
-        {creating && review ? (
-          <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-            <p>{historySnapshotReviewedState(review.index, review.label)}</p>
-            <p aria-live="polite" role="status">
-              {review.phase === 'stale' ? HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE
-                : review.phase === 'retired' ? HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE : null}
-            </p>
-          </div>
-        ) : null}
         <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
           <span className="text-[11px] text-muted">Name</span>
           <input
@@ -1438,6 +1443,30 @@ function HistoryBookmarkNameDialog({
             value={name}
           />
         </label>
+        {creating && review ? (
+          <div className="space-y-2 rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+            <div className="grid grid-cols-[60px_minmax(0,1fr)] items-center gap-2">
+              <span>{HISTORY_SNAPSHOT_STATE_HEADING}</span>
+              <Select
+                className="w-full [@media(pointer:coarse)]:h-11"
+                disabled={review.phase === 'stale' || review.phase === 'retired'}
+                label={HISTORY_SNAPSHOT_STATE_LABEL}
+                onChange={(value) => { if (!composingRef.current) onChooseState(value); }}
+                options={review.value ? review.options : [
+                  { value: 'choose-state', label: HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL }, ...review.options,
+                ]}
+                value={review.value || 'choose-state'}
+              />
+            </div>
+            {review.value ? <p>{historySnapshotReviewedState(review.index, review.label)}</p> : null}
+            <p>{HISTORY_SNAPSHOT_CHOICE_BOUNDARY}</p>
+            <p aria-live="polite" role="status">
+              {review.phase === 'stale' ? HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE
+                : review.phase === 'retired' ? HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE
+                  : review.phase === 'missing' ? HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE : null}
+            </p>
+          </div>
+        ) : null}
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           {HISTORY_SNAPSHOT_BOUNDARY}
         </div>
@@ -1446,7 +1475,7 @@ function HistoryBookmarkNameDialog({
             <button
               className={DIALOG_CANCEL_BUTTON_CLASS}
               disabled={!review || review.phase === 'retired'}
-              onClick={onRefresh}
+              onClick={() => { if (!composingRef.current) onRefresh(); }}
               type="button"
             >
               {HISTORY_SNAPSHOT_REFRESH_LABEL}
