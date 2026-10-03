@@ -641,6 +641,8 @@ Single investigations and repairs that did not belong to a numbered series.
 | [`ux237-lut-empty-option-label.md`](ux237-lut-empty-option-label.md) | UX237 — LUT Empty Option Label (2026-10-02) |
 | [`ux238-project-add-current-reservation.md`](ux238-project-add-current-reservation.md) | UX238 — Project Add Current Reservation (2026-10-02) |
 | [`ux239-export-stop-pending-feedback.md`](ux239-export-stop-pending-feedback.md) | UX239 — Export Stop Pending Feedback (2026-10-02) |
+| [`ux240-hub-recent-access-feedback.md`](ux240-hub-recent-access-feedback.md) | UX240 — Hub Recent Access Feedback (2026-10-02) |
+| [`ux241-history-baseline-label.md`](ux241-history-baseline-label.md) | UX241 — History Baseline Label (2026-10-02) |
 | [`agent-ux-plan-archive.md`](agent-ux-plan-archive.md) | Keep the current plan compact while preserving closed UX16–UX42 history (2026-09-29–30) |
 | [`fix1-20260916-ci-fences-tooling.md`](fix1-20260916-ci-fences-tooling.md) | FIX1 — CI back to green (typecheck heap, pgTAP storage teardown), fence headroom bought with bytes, negative source regexes match code not comments, the reader inventory and a closure-ports script, the exhaustive-deps backlog, one colour-tag list, the TSP2 mask repair, the series-intent flake, vendored-bundle provenance (2026-09-16) |
 | [`fix2-history-census-integrity.md`](fix2-history-census-integrity.md) | FIX2 — safe stored journal summaries and mandatory UI census coverage (2026-09-27) |

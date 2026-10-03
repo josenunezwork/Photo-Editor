@@ -7053,3 +7053,24 @@ product/test material. Primary main clean b2ddd3c1 and intake clean 1fd727a8 are
 root-owned; no publication or main integration. All native/type/formal/emitted/
 executable/new-material/end-gate/landing/publication work remains owner-deferred.
 Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Hub Recent and History Baseline Indexed 🔵
+
+From clean 9bd4b2b2 with immutable prior products f503b19c6, root indexes two prepared
+designs before final architecture/adversarial-readers/matching UX GOs or source grant.
+UX240 owns two existing hook/copy products: factual named Hub Recent fallback feedback,
+latest-attempt notice ownership and layout cleanup, with picker/open behavior intact.
+File → Open Recent stays a separate route. Expected manual outer reads 4→8 include
+module bindings; cleanup 1, dependency entries priced separately. One existing Hub
+manual paragraph requires alignment; no mandatory reader migration initially found.
+
+UX241 owns three existing history products and one import-free shared copy leaf:
+Earliest available state replaces the misleading baseline name after clear/trim.
+No index/anchor/Undo/schema change; ordinary valid-hint reconciliation retains UX222
+admission and its nine-additional-code-unit fallback possibility. Four existing
+reader migrations are explicitly deferred, plus five existing manual references.
+Root owns records/manual/Git; engine Recent and isolated History writers follow
+final receipts with explicit whole-checkout return and serial integration. Fast
+configuration remains priority/fast_mode true. Main clean and fixed; process snapshot
+contains only its own shell/search. All native/type/formal/emitted/executable/new-
+material/end-gate/landing/publication qualification stays deferred. Loop ACTIVE.

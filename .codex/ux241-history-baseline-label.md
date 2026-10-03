@@ -1,0 +1,73 @@
+# UX241 — History Baseline Label
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX222, history.ts,
+historyBookmarks/historySummary, HistoryPanel and history-and-undo manual.
+Date 2026-10-02. Clean records baseline 9bd4b2b2; products f503b19c6. Root owns
+records/manual/Git. A sole isolated writer may own the four products below only
+after indexed GOs. No initial source grant. Qualified primary main b2ddd3c1 stays
+fixed; all executable acceptance and new test material remain owner-deferred.
+
+## Evidence and goal
+
+Clear History empties command stacks while keeping the edited canvas. Front trimming
+discards oldest applied commands without reversing them. historyTimelineEntries still
+names the synthetic index -1 row Opened document; baseline bookmark target labels and
+summary fallback repeat it. The row can therefore promise an original state no longer
+retained. Source establishes the counterexample; no browser witness has run. Goal:
+name the earliest state still available consistently, without changing recovery data.
+
+## Ownership and suggested contract
+
+1. Sole isolated writer owns src/state/history.ts, src/lib/history/historyBookmarks.ts,
+   src/lib/history/historySummary.ts and new src/lib/history/historyBaselineCopy.ts in
+   reused attached intake on an explicit approved engine receipt branch. Root owns
+   engine records, five existing manual references, Unreleased and serial import.
+2. The new UI-neutral copy leaf exports HISTORY_BASELINE_LABEL = 'Earliest available state'.
+   It has no imports. State uses @/lib/history/historyBaselineCopy; the two sibling
+   helpers use ./historyBaselineCopy. No React/store/bookmark/summary back edge.
+3. Replace only the four baseline display literals: timeline construction, baseline
+   bookmark creation, baseline bookmark reconciliation and summary's current-label
+   fallback. HistoryPanel already consumes these labels and needs no product edit.
+4. Keep indices, anchors, command labels/identities, history icons, thumbnail keys,
+   Undo/Redo, disposal, captures and all clear/trim execution paths exact. No new
+   provenance state is needed; the label is truthful initially and after clear/trim.
+5. Existing string targetLabel values remain readable. Ordinary reconciliation can
+   refresh valid baseline hints; session mismatch/first-command-token pruning stays
+   exact. Do not revive unavailable bookmarks, change user names, bulk-backfill,
+   version the schema or introduce new persistence effects.
+6. The label adds nine code units per baseline hint. A near-cap envelope can use
+   existing UX222 runtime-only fallback; do not claim guaranteed durable refresh.
+   Its prewrite admission preserves prior stored bytes on refusal. All caps, runtime
+   LRU, persistence status and lazy/data/resource semantics remain unchanged.
+7. Four existing reader files require deferred literal-label migrations:
+   src/state/history.test.ts, src/lib/history/historyBookmarks.test.ts,
+   src/lib/history/historySummary.test.ts and src/ui/panels/HistoryPanel.test.tsx.
+   Do not edit these or add tests/assertions/fixtures now. At owner-authorized end,
+   align existing expectations to the copy constant without weakening their behavior.
+8. Root aligns five existing baseline references in docs/manual/history-and-undo.md:
+   timeline opening explanation, filter example, snapshot target, preview text and
+   summary example. Define baseline as the state before the first retained command,
+   or current canvas when no commands remain. No unrelated reflow/new acceptance text.
+9. Cost: one static string, three import edges into the import-free leaf, and one new
+   constant read in each of four existing functions. No new callback/ref/effect,
+   byte buffer, authority or budget. Report actual outer-read changes and emitted/
+   formal unknowns. Rollback restores display text and ordinary valid-hint refresh;
+   no schema/data rollback or backfill. No command/parity/algorithm/provider change.
+10. Indexed architecture, adversarial/readers and matching UX GOs precede source grant.
+    Writer returns exact files and whole checkout before frozen actual three-role
+    SOURCE CLEAR. Root commits coherent source, imports serially after UX240, then
+    requests combined architecture and final records. False premises require dated
+    DEVIATION here and renewed GOs before reliance. All Git mutations disable hooks.
+
+## Deferred acceptance and report
+
+Unwritten/unrun: initial baseline, Clear/trim retention, timeline/filter/preview,
+baseline create/reconcile, summary, existing stored hints and over-cap fallback,
+native speech/search/fit, type/formal/emitted and exact existing readers. At the
+owner-authorized end, run one shared frozen npm run gate per AGENTS, including
+typecheck/build/vitest/both Playwright suites/automation:check/
+automation:artifacts:check/docs:check and native acceptance. No tests/checks/scanners/
+type/lint/docs/whitespace/build/browser/server/install/gate/new material now.
+Report scope/cost/readers/manual/deviations/receipts/ownership/local commit/import
+and unrun limits. Source review does not qualify runtime, main or publication.
+Prior UX226/UX236/UX229/UX213 reader work remains unmade. Broader loop ACTIVE.
