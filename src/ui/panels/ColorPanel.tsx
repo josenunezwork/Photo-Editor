@@ -6,7 +6,7 @@ import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, P
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
-import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
+import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard } from '@/lib/clipboard/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
 import {
   colorContrastCopyMeta,
@@ -30,7 +30,7 @@ import {
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
-import type { PinnedColorSampler } from '@/lib/color/colorSamplers';
+import type { ColorSamplerDocumentContext, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
@@ -42,7 +42,6 @@ import {
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
   savedPaletteEmptyState,
-  savedPaletteReceiptMessage,
   SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
   SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
@@ -67,6 +66,11 @@ import {
 import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
 import { gridText } from '@/lib/shell/copyFormat';
+import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
+import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
+import { PALETTE_REVIEW_COPY, paletteOutcomeMessage, pickerCaptureDescription } from '@/ui/panels/color/paletteReviewCopy';
+import type { PaletteMutationOutcome } from '@/ui/panels/color/paletteReviewModel';
+import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
@@ -119,6 +123,7 @@ const COLOR_SWATCHES = [
 
 function ColorPanelBody() {
   const actions = useCanvasActions();
+  const paletteReview = usePaletteReview();
   const [activeColorTarget, setActiveColorTarget] = useState<ColorTarget>('foreground');
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
   const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
@@ -134,17 +139,13 @@ function ColorPanelBody() {
   const savedColors = useEditorStore((state) => state.savedColors);
   const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
+  const lastPickedColorContext = useEditorStore((state) => state.lastPickedColorContext);
   const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
-  const addSavedColors = useEditorStore((state) => state.addSavedColors);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
-  const clearSavedColors = useEditorStore((state) => state.clearSavedColors);
-  const deleteSavedColor = useEditorStore((state) => state.deleteSavedColor);
-  const sortSavedColorsByHue = useEditorStore((state) => state.sortSavedColorsByHue);
-  const undoSavedPaletteChange = useEditorStore((state) => state.undoSavedPaletteChange);
   const pinLastPickedColor = useEditorStore((state) => state.pinLastPickedColor);
   const renamePinnedColorSampler = useEditorStore((state) => state.renamePinnedColorSampler);
   const deletePinnedColorSampler = useEditorStore((state) => state.deletePinnedColorSampler);
@@ -312,8 +313,7 @@ function ColorPanelBody() {
   };
 
   const saveContrastPair = () => {
-    const receipt = addSavedColors([foregroundColor, backgroundColor]);
-    actions?.showToast(savedPaletteReceiptMessage(receipt), 'success');
+    paletteReview.controller.begin('contrast', [foregroundColor, backgroundColor]);
   };
 
   const pasteActiveHex = async () => {
@@ -352,14 +352,7 @@ function ColorPanelBody() {
     }
   };
 
-  const pasteSavedPalette = async () => {
-    try {
-      const colors = await readPaletteFromClipboard();
-      actions?.showToast(savedPaletteReceiptMessage(addSavedColors(colors)), 'success');
-    } catch (error) {
-      actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
-    }
-  };
+  const pasteSavedPalette = () => paletteReview.controller.paste();
 
   const updateRgbChannel = (channel: RgbChannel, value: string) => {
     const next = { ...activeRgba, [channel]: clampedInteger(value, 0, 255) / 255 };
@@ -387,13 +380,13 @@ function ColorPanelBody() {
   };
 
   const clearSavedPalette = () => {
-    const count = savedColors.length;
-    clearSavedColors();
-    actions?.showToast('Cleared ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success');
+    const outcome = paletteReview.controller.mutate('clear');
+    notifyPaletteOutcome(outcome);
+    if (outcome.status === 'unconfirmed') throw new Error(PALETTE_REVIEW_COPY.unconfirmed);
   };
 
   const saveGeneratedPalette = (label: string, colors: readonly string[]) => {
-    actions?.showToast(savedPaletteReceiptMessage(addSavedColors(colors)), 'success');
+    paletteReview.controller.begin(label === 'harmony' ? 'harmony' : 'tones', colors);
   };
 
   const copyGeneratedPalette = async (label: string, colors: readonly string[]) => {
@@ -433,8 +426,25 @@ function ColorPanelBody() {
   };
 
   const saveRecentPalette = () => {
-    actions?.showToast(savedPaletteReceiptMessage(addSavedColors(recentColors)), 'success');
+    paletteReview.controller.begin('recent', recentColors);
   };
+
+  const notifyPaletteOutcome = (outcome: PaletteMutationOutcome) => {
+    try { actions?.showToast(paletteOutcomeMessage(outcome), outcome.status === 'unconfirmed' ? 'error' : 'success'); }
+    catch { paletteReview.controller.notificationFailed(); }
+  };
+  const removeSavedColor = (color: string) => {
+    const outcome = paletteReview.controller.mutate('remove', color);
+    notifyPaletteOutcome(outcome);
+    return { evicted: useEditorStore.getState().savedColors.includes(color) ? [] : [color] };
+  };
+  const sortSavedPalette = () => notifyPaletteOutcome(paletteReview.controller.mutate('sort'));
+  const undoSavedPalette = () => {
+    const outcome = paletteReview.controller.mutate('undo');
+    notifyPaletteOutcome(outcome);
+    return outcome.status === 'changed';
+  };
+  const reviewSampleColor = (hex: string, context: string) => paletteReview.controller.begin('sample', [hex], context);
 
   const clearRecentPalette = () => {
     const count = recentColors.length;
@@ -729,11 +739,13 @@ function ColorPanelBody() {
 
       <PinnedColorReadouts
         lastPickedColor={lastPickedColor}
+        lastPickedColorContext={lastPickedColorContext}
         onClear={() => setClearPinnedReadoutsOpen(true)}
         onDelete={deletePinnedReadout}
         onPin={pinLastPickerReadout}
         onRefresh={refreshPinnedReadout}
         onRename={renamePinnedColorSampler}
+        onReviewSample={reviewSampleColor}
         records={pinnedColorSamplers}
       />
 
@@ -745,6 +757,11 @@ function ColorPanelBody() {
         target={activeColorTarget}
       />
 
+      <p aria-live="polite" aria-atomic="true"
+        className="text-[11px] leading-5 text-secondary">
+        {paletteReview.snapshot.outcome ? paletteOutcomeMessage(paletteReview.snapshot.outcome) : null}
+        {paletteReview.snapshot.notificationFailed ? ' ' + PALETTE_REVIEW_COPY.notificationFailed : null}
+      </p>
       <SavedColorGrid
         activeColor={activeColor}
         canExtract={hasDocument}
@@ -753,12 +770,12 @@ function ColorPanelBody() {
         onClear={() => setClearSavedColorsOpen(true)}
         onCopy={() => void copySavedPalette()}
         onCopyCssTokens={() => void copySavedPaletteCssTokens()}
-        onDelete={deleteSavedColor}
+        onDelete={removeSavedColor}
         onExtract={() => actions?.extractImagePalette()}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
-        onSort={sortSavedColorsByHue}
-        onUndo={undoSavedPaletteChange}
+        onSort={sortSavedPalette}
+        onUndo={undoSavedPalette}
         target={activeColorTarget}
         undoAvailable={savedPaletteUndo !== null}
       />
@@ -819,6 +836,8 @@ function ColorPanelBody() {
         open={clearPinnedReadoutsOpen}
         title="Clear Pinned Picker Readouts"
       />
+      <PaletteReviewDialog controller={paletteReview.controller} snapshot={paletteReview.snapshot}
+        hasCanvasActions={actions !== null} onOutcome={notifyPaletteOutcome} />
     </div>
   );
 }
@@ -843,19 +862,23 @@ function pickerSourceLabel(source: PickedColorReadout['source']): string {
 
 function PinnedColorReadouts({
   lastPickedColor,
+  lastPickedColorContext,
   onClear,
   onDelete,
   onPin,
   onRefresh,
   onRename,
+  onReviewSample,
   records,
 }: {
   lastPickedColor: PickedColorReadout | null;
+  lastPickedColorContext: ColorSamplerDocumentContext | null;
   onClear: () => void;
   onDelete: (id: string) => void;
   onPin: () => void;
   onRefresh: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  onReviewSample: (hex: string, context: string) => void;
   records: PinnedColorSampler[];
 }) {
   const headingId = 'color-panel-pinned-readouts-heading';
@@ -933,6 +956,12 @@ function PinnedColorReadouts({
         </div>
       )}
 
+      {lastPickedColor ? <div className="mt-2 rounded border border-border bg-panel px-2 py-2">
+        <p className="break-words text-[10px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
+        <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
+          name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
+      </div> : null}
+
       {records.length > 0 ? (
         <ul aria-label="Pinned picker readout snapshots" className="mt-2 space-y-1.5">
           {records.map((record) => (
@@ -942,6 +971,7 @@ function PinnedColorReadouts({
               onDelete={onDelete}
               onRefresh={onRefresh}
               onRename={onRename}
+              onReviewSample={onReviewSample}
               record={record}
             />
           ))}
@@ -956,12 +986,14 @@ function PinnedColorReadoutRow({
   onDelete,
   onRefresh,
   onRename,
+  onReviewSample,
   record,
 }: {
   canRefresh: boolean;
   onDelete: (id: string) => void;
   onRefresh: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  onReviewSample: (hex: string, context: string) => void;
   record: PinnedColorSampler;
 }) {
   const [nameDraft, setNameDraft] = useState(record.name);
@@ -1056,6 +1088,7 @@ function PinnedColorReadoutRow({
         <span title={record.documentId ?? undefined}>{document}</span>
         <span>Snapshot</span>
       </div>
+      <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
     </li>
   );
 }
