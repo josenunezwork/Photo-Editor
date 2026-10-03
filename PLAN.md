@@ -8000,3 +8000,11 @@ no owned process remains. Product source stayed frozen through the shared review
 emitted/offline and all other qualification remain deferred; main stays clean at `94eb32eaf`.
 This batch is complete locally after source review, with the normal/default Sol/Astra loop active.
 Preserve UX255–UX264 and the recorded reader/acceptance debt for the next authorized closeout.
+
+## UX265 — Workflow reach and control (2026-10-03)
+
+🔵 [UX265](.codex/ux265-workflow-control.md) starts at clean local `f65a809b`.
+Eight independent normal/default Sol/Astra source discoveries cover navigation, Layers,
+Properties/effects, Hub/Library, export/save, History/recovery, Agent Run/jobs and Ask.
+Preserve all UX255–UX264 work and pending acceptance. All tests and new test material remain
+owner-deferred; qualified main stays `94eb32eaf`. Root owns package admission and serial integration.
