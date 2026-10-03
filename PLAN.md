@@ -6799,3 +6799,15 @@ receipts with no overlapping checkout ownership. Source/captures/type/native/for
 emitted and all executable/new-material/end-gate evidence remain deferred; current
 UX226/UX236/UX229/UX213 reader obligations remain unmade. Jobs deletion and new
 independent editor/recovery discovery remain future only. Main fixed, loop ACTIVE.
+
+### 2026-10-02 — UX238 Retired Capture Housekeeping Clarified 🔵
+
+Indexed architecture finds the blanket retired-state prohibition contradicts the
+required mounted capture's exact busy release. Root records a dated UX238 deviation
+before any source grant: suppress retired result modal/toast, permit only mounted
+exact-owner housekeeping at settlement, and forbid unmounted component writes.
+Owned capture accepts its matching existing reservation. Renewed final indexed
+GOs precede implementation; no source relied on the contradicted clause. UX239
+architecture returns indexed GO with one required existing manual paragraph and
+no mandatory reader migration. Source remains a839a3fd3, main fixed; all executable/
+new-material/native/type/formal/emitted/end evidence deferred, broader loop ACTIVE.

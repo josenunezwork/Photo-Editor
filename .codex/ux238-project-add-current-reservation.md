@@ -44,6 +44,8 @@ stale presentation without cancelling admitted persistence.
    finally. Confirm validates exact bindings, marks capturing synchronously, clears
    its modal and launches the existing flattened helper. Preserve the callback's
    synchronous launch rather than await persistence in the confirmation surface.
+   Owned capture accepts its matching existing busy reservation; only fresh work
+   uses the occupied-work refusal.
 5. Cancel releases only its exact confirming Add owner. ConfirmDialog closes after
    onConfirm resolves; that close must not release capturing ownership or clear a
    replacement target. Exact release clears owner before shared busy and clears a
@@ -59,9 +61,11 @@ stale presentation without cancelling admitted persistence.
    owner and modal. Capturing ignores project collection/object replacement: its
    append legitimately replaces metadata. Capturing document invalidation retires
    presentation permanently while retaining reservation/busy until settlement.
-   Unmounted/retired continuations produce no modal/toast/state writes. Admitted
-   persistence continues under existing helper/Canvas guards; never delete its
-   snapshot as UI cleanup. Hub navigation already unmounts this dock.
+   Retired continuations produce no result modal or toast. A mounted retired capture
+   may perform only its exact-owner housekeeping release at settlement. Unmounted
+   continuations perform no component-state writes. Admitted persistence continues
+   under existing helper/Canvas guards; never delete its snapshot as UI cleanup.
+   Hub navigation already unmounts this dock.
 8. Cost: three private refs, one bounded owner allocation/modal reference, stable
    busy/current/release callbacks and two layout effects using the existing React
    import edge. No new React state, module edge, timer/subscription, capture buffer,
@@ -97,3 +101,12 @@ scanner/type/lint/docs/whitespace/build/browser/server/install/gate/new material
 Report exact source/captures/cost/readers/ownership/receipts/deviations/local commit/
 import and unrun limits. Source review does not qualify runtime, main or publication.
 Broader loop ACTIVE.
+
+> **DEVIATION (implementation, 2026-10-02): The initial clause 7 prohibits all
+> retired-continuation state writes, contradicting its own mounted-capture busy
+> release at settlement. Architecture review traces ProjectPanel's existing
+> finally release and requires a distinction: retired result presentation stays
+> quiet, while a mounted exact owner may release its housekeeping state. Unmounted
+> continuations still perform no component-state writes. Owned capture also accepts
+> its matching busy reservation. No source grant or implementation relied on the
+> contradicted clause; renewed indexed GOs precede source.**
