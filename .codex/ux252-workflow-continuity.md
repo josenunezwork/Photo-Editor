@@ -124,3 +124,79 @@ and any new ref/hook cost. Root owns ask.md, changelog and records. Deferred exi
 AskConversation/Composer/Experience/Host suites and cp-host-context-actions browser case, preserving
 exact words, clause withdrawal, textarea/caret/IME, source admission, ingress and scroll continuity.
 No test material now; possible prop adapters and native focus/speech/layout remain unqualified.
+
+## C. Owned zoom entry in both editor surfaces
+
+Evidence: ToolOptionsBar1686 applies each onChange immediately, so typing the first digit of 125
+clamps it to 2% and replaces controlled input before remaining digits; its tooltip promises Enter.
+CanvasViewBar172 creates a draft on focus, then blur reapplies old zoom after wheel or Zoom-tool
+navigation changed the view without blurring. Neither should overwrite the user's later navigation.
+
+Sole products: `src/ui/layout/ToolOptionsBar.tsx`, `src/ui/canvas/overlay/CanvasViewBar.tsx`, new
+`src/ui/hooks/useViewportZoomDraft.ts` and sibling `viewportZoomDraftCopy.ts`. Shared lifecycle only:
+focus selects text without creating a draft; first edit captures exact element, doc ID/replacement
+epoch/live numeric zoom and parser. Buffer until Enter/blur; exact active edited record only. A narrow
+synchronous store observer permanently retires on document/epoch or numeric zoom change, including
+away-and-back; pan-only changes remain valid. Disabled/unmount/retired blur never invoke native zoom.
+Enter applies once through existing fence then blurs; Escape cancels/consumes/blurs; native text Undo
+and focus stay. No automatic retry or focus transfer on external navigation. Local feedback explains
+retired/refused input without claiming success from a void mutation; inspect actual native post-state.
+
+Preserve parser differences: Tool Options finite valueAsNumber/100 allows fractional percentages;
+Canvas uses parseZoomPercentInput whole-percent rounding/clamping. No viewportSlice/math/pan/keymap/
+steppers/Fit/ActualSize/History/native admission changes. At most two mounted input records and
+subscriptions; no timer/global keyboard listener/persistence/resource. Report actual captures/hooks.
+ToolOptionsBar is not one of ADR0068's seven protected files; price this seam in the spec without
+claiming an unnecessary protected-file exception. Root updates canvas-and-view guidance.
+
+Deferred readers: ToolOptionsBar immediate change→settlement expectations preserving clamp/external
+updates; CanvasViewBar HTML baselines; CanvasView.viewChrome control/overflow/coarse-seat contracts;
+viewportZoom math; existing vector-io and screenshots fill+Enter paths. No material now; native number
+input/IME/blur/zoom navigation, source refusal, speech, layout and emitted cost remain unqualified.
+
+## D. Prepared layered export review
+
+Evidence: existing ORA/flattened ORA/PSD actions in useDocumentIO2539/2579/2614 capture source before
+codec-loading awaits without Save's native edit/tab/transition fence. ORA reads/encodes layers over
+awaits then composites from current resources. Codec loss warnings appear only after download, while
+Recents/notification errors can relabel an already requested file as failed.
+
+Deliver one consistent prepared artifact followed by explicit review/download. Keep the three action
+keys/IDs/manual-only parity and external confirmation. Add optional second options.reviewPrepared
+callback returning download/discard and typed terminal metadata. Omitted callback retains direct
+caller delivery. No public Blob/artifact registry/download token. Reserve one native attempt before
+await, refuse active effect/raster/deferred edits and tab work, acquire existing tab-busy+transition,
+and bind doc object/tab/compositor through import/readback/encode. Preserve codec math/filename/limits.
+Release every owned fence even after observer failures; failed cleanup cannot publish a ready review.
+Preparation returns only immutable Blob + compact details into the review wait, no source session or
+readback buffers. Callback receives captured doc name/id/revision, mode, filename/dimensions/bytes,
+fidelity and complete warnings; rejection/retired UI/discard requests no download.
+
+Named Layered Export dialog: editable name, Prepare Export, preparation status, frozen ready settings,
+captured source/size/fidelity/full scrollable warnings, Download Export/Prepare Again/Cancel/Done and
+retained failures. Prepare Again retires old review before fresh capture. Source edits after preparing
+do not change held bytes. Exact UI attempt/open/mode/mount lifetime; close/unmount resolves discard,
+never late download/reopen/overwrite. Ordinary Dialog focus and coarse targets. Latch browser request
+before downloadBlob: prior failure=not requested; request throw=unconfirmed; returned request stays
+requested despite Recents/toast failure. Retry never automatically downloads or reuses unconfirmed bytes.
+
+Sole products: useDocumentIO.ts and layeredExportCopy.ts in canvas/hooks; CanvasActionsContext.tsx;
+new `src/lib/project/layeredExportWorkflow.ts` lightweight contracts/cap; MenuBar.tsx; three requiresInput
+flags only in `src/lib/automation/recipe/editorCommandCatalogPin.ts`; new dialog products
+LayeredExportDialog.tsx, useLayeredExportWorkflow.ts, layeredExportCopy.ts in ui/dialogs. MenuBar is
+D-owned before Command Palette implementation can begin. The palette lane must inherit D's MenuBar
+integration; no concurrent MenuBar writers. Other packages have disjoint products.
+
+Own dynamic import/mount latch, outside idle-prefetched menuBarDialogs. Preserve menu labels/IDs,
+sideEffect external, confirmations and manual-only parity; set three opensDialog/requiresInput flags.
+No new command or parity promotion. One native attempt, one held Blob, one UI attempt. Reviewed artifact
+cap 512 MiB matches existing PSD ceiling and intentionally adds a reviewed-ORA cap; direct callers keep
+codec limits. PSD512MiB output/1GiB working cap unchanged. No added pixels/preview/worker/upload/storage/
+handles/permissions. Report held bytes and actual MenuBar/native closures for ADR0068 before import.
+
+Deferred: vector-io PSD direct-download expectation gains prepare/review/download while retaining byte
+oracle; menuTreePin and three catalog input flags, typed action mocks, source/lazy exports and UX232
+unavailable sentence. Native held-import/between-layer/replacement/contextloss/activeedit/cleanupthrow,
+reviewteardown, sourceafterprepare, cap, requestuncertainty and notificationfailures await end gate.
+Root updates saving-and-export/interchange docs, architecture, Unreleased. Rollback removes native/dialog
+supplement and returns three routes/flags together; no schema/backfill.
