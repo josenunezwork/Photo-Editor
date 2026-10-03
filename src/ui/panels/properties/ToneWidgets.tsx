@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
 import { normalizedPoints } from '@/engine/ops/curveMath';
@@ -23,22 +23,22 @@ import {
   HISTOGRAM_SOURCE_TOOLTIP,
 } from './toneWidgetsCopy';
 
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
 interface LevelsWidgetProps {
-  begin: () => void;
-  commit: () => void;
+  createGesture: EffectGestureFactory<LevelsMap>;
   histogram: HistogramData | null;
   levels: LevelsMap;
-  onPreview: (levels: LevelsMap) => void;
   onSet: (levels: LevelsMap) => void;
 }
 
-export function LevelsWidget({ begin, commit, histogram, levels, onPreview, onSet }: LevelsWidgetProps) {
+export function LevelsWidget({ createGesture, histogram, levels, onSet }: LevelsWidgetProps) {
   const [channel, setChannel] = useState<LevelsChannel>('value');
   const current = levels[channel];
 
-  const update = (field: keyof typeof current, next: number | boolean, live: boolean) => {
+  const update = (field: keyof typeof current, next: number | boolean) => {
     const nextLevels: LevelsMap = {
       ...levels,
       [channel]: {
@@ -47,11 +47,7 @@ export function LevelsWidget({ begin, commit, histogram, levels, onPreview, onSe
       },
     };
 
-    if (live) {
-      onPreview(nextLevels);
-    } else {
-      onSet(nextLevels);
-    }
+    onSet(nextLevels);
   };
 
   return (
@@ -66,18 +62,18 @@ export function LevelsWidget({ begin, commit, histogram, levels, onPreview, onSe
         />
       </div>
       <HistogramGraph channel={channel} histogram={histogram} />
-      <div className="space-y-2">
-        <DualSlider begin={begin} label="Input" max={1} min={0} step={0.001} values={[current.lowInput, current.highInput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowInput: low, highInput: high } })} onCommit={commit} />
-        <ScalarSliderControl begin={begin} commit={commit} spec={{ name: 'gamma', label: 'Gamma', kind: 'slider', min: 0.1, max: 10, step: 0.01, defaultValue: 1 }} value={current.gamma} onPreview={(next) => update('gamma', next, true)} onSet={(next) => update('gamma', next, false)} />
-        <DualSlider begin={begin} label="Output" max={1} min={0} step={0.001} values={[current.lowOutput, current.highOutput]} onChange={(low, high) => onPreview({ ...levels, [channel]: { ...current, lowOutput: low, highOutput: high } })} onCommit={commit} />
+      <div className="space-y-2" key={channel}>
+        <DualSlider createGesture={mapEffectGesture(createGesture, ([low, high]: readonly [number, number]) => ({ ...levels, [channel]: { ...current, lowInput: low, highInput: high } }))} label="Input" max={1} min={0} step={0.001} values={[current.lowInput, current.highInput]} />
+        <ScalarSliderControl createGesture={mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, gamma: next } }))} spec={{ name: 'gamma', label: 'Gamma', kind: 'slider', min: 0.1, max: 10, step: 0.01, defaultValue: 1 }} value={current.gamma} onSet={(next) => update('gamma', next)} />
+        <DualSlider createGesture={mapEffectGesture(createGesture, ([low, high]: readonly [number, number]) => ({ ...levels, [channel]: { ...current, lowOutput: low, highOutput: high } }))} label="Output" max={1} min={0} step={0.001} values={[current.lowOutput, current.highOutput]} />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="flex items-center gap-2 text-[11px] text-secondary">
-          <input checked={current.clampInput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampInput', event.currentTarget.checked, false)} type="checkbox" />
+          <input checked={current.clampInput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampInput', event.currentTarget.checked)} type="checkbox" />
           Clamp input
         </label>
         <label className="flex items-center gap-2 text-[11px] text-secondary">
-          <input checked={current.clampOutput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampOutput', event.currentTarget.checked, false)} type="checkbox" />
+          <input checked={current.clampOutput} className="h-4 w-4 accent-[var(--accent)]" onChange={(event) => update('clampOutput', event.currentTarget.checked)} type="checkbox" />
           Clamp output
         </label>
       </div>
@@ -86,27 +82,19 @@ export function LevelsWidget({ begin, commit, histogram, levels, onPreview, onSe
 }
 
 interface CurvesWidgetProps {
-  begin: () => void;
-  commit: () => void;
+  createGesture: EffectGestureFactory<CurveMap>;
   curves: CurveMap;
   histogram: HistogramData | null;
-  onPreview: (curves: CurveMap) => void;
   onSet: (curves: CurveMap) => void;
-  onCancel?: () => void;
 }
 
-export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet, onCancel }: CurvesWidgetProps) {
+export function CurvesWidget({ createGesture, curves, histogram, onSet }: CurvesWidgetProps) {
   const [channel, setChannel] = useState<CurveChannel>('value');
-  // The value half is deliberately unbound: the drag id is read from the ref
-  // below (a drag needs the current value inside pointer handlers), while the
-  // setter exists to re-render the graph when a drag starts or ends.
   const [, setDragPointId] = useState<string | null>(null);
-  const dragPointIdRef = useRef<string | null>(null);
-  // A curve is sorted after every edit. Keep the selected logical point by its
-  // durable id rather than its transient position in that sorted array.
+  const dragRef = useRef<{ pointerId: number; handle: EffectGesture<Partial<CurveControlPoint>> } | null>(null);
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
-  const numericDraftRef = useRef<CurveMap | null>(null);
-  const numericDraftCancelledRef = useRef(false);
+  const numericDraftRef = useRef<{ element: HTMLInputElement; handle: EffectGesture<Partial<CurveControlPoint>> } | null>(null);
+  useEffect(() => () => { dragRef.current = null; numericDraftRef.current = null; }, []);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const points = normalizedPoints(curves[channel]);
   const selectedIndex = selectedPointId === null ? -1 : points.findIndex((point) => point.id === selectedPointId);
@@ -114,39 +102,34 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
   const path = curvePath(points);
   const graphStroke = graphColorForChannel(channel);
 
-  const updatePoints = (nextPoints: CurveControlPoint[], live: boolean) => {
-    const nextCurves: CurveMap = {
-      ...curves,
-      [channel]: normalizedPoints(nextPoints),
+  const updatePoints = (nextPoints: CurveControlPoint[]) => {
+    onSet({ ...curves, [channel]: normalizedPoints(nextPoints) });
+  };
+  const createPointGesture = (id: string): EffectGesture<Partial<CurveControlPoint>> | null => {
+    const gesture = createGesture();
+    if (!gesture) return null;
+    let ownedPoints = points;
+    return {
+      preview: patch => {
+        ownedPoints = normalizedPoints(ownedPoints.map(entry => entry.id === id ? {
+          ...entry, x: clampFinite(patch.x ?? entry.x, 0, 1), y: clampFinite(patch.y ?? entry.y, 0, 1),
+        } : entry));
+        return gesture.preview({ ...curves, [channel]: ownedPoints });
+      },
+      commit: gesture.commit,
+      cancel: gesture.cancel,
     };
-
-    if (live) {
-      onPreview(nextCurves);
-    } else {
-      onSet(nextCurves);
-    }
   };
-
-  const replacePoint = (id: string, patch: Partial<CurveControlPoint>, live: boolean) => {
-    const point = points.find((entry) => entry.id === id);
-    if (!point) return;
-    updatePoints(points.map((entry) => entry.id === id ? {
-      ...entry,
-      x: clampFinite(patch.x ?? entry.x, 0, 1),
-      y: clampFinite(patch.y ?? entry.y, 0, 1),
-    } : entry), live);
-  };
-
   const deleteSelectedPoint = () => {
     if (!selectedPoint || selectedIndex === 0 || selectedIndex === points.length - 1) return;
-    updatePoints(points.filter((point) => point.id !== selectedPoint.id), false);
+    updatePoints(points.filter((point) => point.id !== selectedPoint.id));
     setSelectedPointId(null);
   };
 
   const addPoint = (point: CurveControlPoint) => {
     if (points.length >= 64) return;
     const id = `curve-point-${crypto.randomUUID()}`;
-    updatePoints([...points, { ...point, id }], false);
+    updatePoints([...points, { ...point, id }]);
     setSelectedPointId(id);
   };
 
@@ -178,7 +161,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
       if (index !== 0 && index !== points.length - 1) {
-        updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
+        updatePoints(points.filter((_, pointIndex) => pointIndex !== index));
         setSelectedPointId(null);
       }
       return;
@@ -193,35 +176,39 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           : event.key === 'ArrowUp' ? { y: point.y + step } : null;
     if (!patch) return;
     event.preventDefault();
-    begin();
-    replacePoint(id, patch, true);
-    commit();
+    const handle = createPointGesture(id);
+    if (handle?.preview(patch)) handle.commit();
   };
 
-  const beginNumericDraft = () => {
-    numericDraftRef.current = curves;
-    numericDraftCancelledRef.current = false;
-    begin();
+  const beginNumericDraft = (event: FocusEvent<HTMLInputElement>) => {
+    if (!selectedPointId) return;
+    const handle = createPointGesture(selectedPointId);
+    numericDraftRef.current = handle ? { element: event.currentTarget, handle } : null;
   };
-
-  const finishNumericDraft = () => {
-    if (numericDraftCancelledRef.current) {
-      numericDraftCancelledRef.current = false;
-      numericDraftRef.current = null;
-      return;
-    }
+  const finishNumericDraft = (element?: HTMLInputElement, cancel = false): boolean => {
+    const draft = numericDraftRef.current;
+    if (!draft || (element && draft.element !== element)) return true;
     numericDraftRef.current = null;
-    commit();
+    return cancel ? draft.handle.cancel() : draft.handle.commit();
   };
-
-  const cancelNumericDraft = () => {
-    const initial = numericDraftRef.current;
-    numericDraftRef.current = null;
-    if (initial) {
-      numericDraftCancelledRef.current = true;
-      onPreview(initial);
-      onCancel?.();
+  const previewNumericDraft = (element: HTMLInputElement, patch: Partial<CurveControlPoint>) => {
+    const draft = numericDraftRef.current;
+    if (draft?.element === element && !draft.handle.preview(patch)) numericDraftRef.current = null;
+  };
+  const numericKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation();
+      finishNumericDraft(event.currentTarget, true);
+      event.currentTarget.blur();
+    } else if (event.key === 'Enter') {
+      event.preventDefault(); event.currentTarget.blur();
     }
+  };
+  const finishDrag = (pointerId?: number, cancel = false) => {
+    const drag = dragRef.current;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    dragRef.current = null; setDragPointId(null);
+    if (cancel) drag.handle.cancel(); else drag.handle.commit();
   };
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
@@ -244,6 +231,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         <Select
           label="Curve channel"
           onChange={(next) => {
+            finishNumericDraft(); finishDrag();
             setChannel(next as CurveChannel);
             setSelectedPointId(null);
           }}
@@ -257,27 +245,17 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           addPoint(eventPoint(event));
         }}
         onPointerMove={(event) => {
-          const activeDragId = dragPointIdRef.current;
-          if (activeDragId === null) {
-            return;
-          }
-
-          const point = eventPoint(event);
-          const next = points.map((entry) => (entry.id === activeDragId ? { ...entry, ...point } : entry));
-          updatePoints(next, true);
-        }}
-        onPointerUp={() => {
-          if (dragPointIdRef.current !== null) {
-            dragPointIdRef.current = null;
-            setDragPointId(null);
-            commit();
+          const drag = dragRef.current;
+          if (drag?.pointerId === event.pointerId && !drag.handle.preview(eventPoint(event))) {
+            dragRef.current = null; setDragPointId(null);
           }
         }}
-        onPointerCancel={() => {
-          if (dragPointIdRef.current !== null) {
-            dragPointIdRef.current = null;
-            setDragPointId(null);
-            commit();
+        onPointerUp={(event) => finishDrag(event.pointerId)}
+        onPointerCancel={(event) => finishDrag(event.pointerId)}
+        onLostPointerCapture={(event) => finishDrag(event.pointerId)}
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape' && dragRef.current) {
+            event.preventDefault(); event.stopPropagation(); finishDrag(undefined, true);
           }
         }}
         ref={svgRef}
@@ -298,8 +276,11 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
             cy={(1 - point.y) * 178}
             key={pointId}
             onPointerDown={(event) => {
-              begin();
-              dragPointIdRef.current = pointId;
+              if (event.button !== 0 || dragRef.current) return;
+              event.currentTarget.focus();
+              const handle = createPointGesture(pointId);
+              if (!handle) return;
+              dragRef.current = { pointerId: event.pointerId, handle };
               setDragPointId(pointId);
               setSelectedPointId(pointId);
               // SVG pointer capture is unavailable in some embedded/browser
@@ -313,7 +294,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
             onDoubleClick={(event) => {
               event.stopPropagation();
               if (index !== 0 && index !== points.length - 1) {
-                updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
+                updatePoints(points.filter((_, pointIndex) => pointIndex !== index));
                 setSelectedPointId(null);
               }
             }}
@@ -338,7 +319,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         </button>
         <button
           className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={() => updatePoints(identityPoints(), false)}
+          onClick={() => updatePoints(identityPoints())}
           type="button"
         >
           Reset channel
@@ -356,17 +337,10 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
               max="1"
               min="0"
-              onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { x: Number(event.currentTarget.value) }, true)}
+              onChange={(event) => previewNumericDraft(event.currentTarget, { x: Number(event.currentTarget.value) })}
               onFocus={beginNumericDraft}
-              onBlur={finishNumericDraft}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  cancelNumericDraft();
-                  event.currentTarget.blur();
-                }
-              }}
+              onBlur={(event) => finishNumericDraft(event.currentTarget)}
+              onKeyDown={numericKeyDown}
               step="0.001"
               type="number"
               value={selectedPoint.x.toFixed(3)}
@@ -379,17 +353,10 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               className="focus-ring numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary"
               max="1"
               min="0"
-              onChange={(event) => replacePoint(selectedPoint.id ?? selectedPointId ?? '', { y: Number(event.currentTarget.value) }, true)}
+              onChange={(event) => previewNumericDraft(event.currentTarget, { y: Number(event.currentTarget.value) })}
               onFocus={beginNumericDraft}
-              onBlur={finishNumericDraft}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  cancelNumericDraft();
-                  event.currentTarget.blur();
-                }
-              }}
+              onBlur={(event) => finishNumericDraft(event.currentTarget)}
+              onKeyDown={numericKeyDown}
               step="0.001"
               type="number"
               value={selectedPoint.y.toFixed(3)}
@@ -411,17 +378,15 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
 }
 
 interface DualSliderProps {
-  begin: () => void;
+  createGesture: EffectGestureFactory<readonly [number, number]>;
   label: string;
   max: number;
   min: number;
   step: number;
   values: readonly [number, number];
-  onChange: (low: number, high: number) => void;
-  onCommit: () => void;
 }
 
-function DualSlider({ begin, label, max, min, onChange, onCommit, step, values }: DualSliderProps) {
+function DualSlider({ createGesture, label, max, min, step, values }: DualSliderProps) {
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[11px] text-muted">
@@ -429,8 +394,8 @@ function DualSlider({ begin, label, max, min, onChange, onCommit, step, values }
         <span className="numeric text-secondary">{formatNumber(values[0])} / {formatNumber(values[1])}</span>
       </div>
       <div className="space-y-1">
-        <EffectDraftSlider begin={begin} commit={onCommit} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} onPreview={(next) => onChange(Math.min(next, values[1]), values[1])} step={step} value={values[0]} />
-        <EffectDraftSlider begin={begin} commit={onCommit} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} onPreview={(next) => onChange(values[0], Math.max(next, values[0]))} step={step} value={values[1]} />
+        <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [Math.min(next, values[1]), values[1]] as const)} constrain={(next) => Math.min(next, values[1])} label={label + ' black'} max={max} min={min} step={step} value={values[0]} />
+        <EffectDraftSlider createGesture={mapEffectGesture(createGesture, (next: number) => [values[0], Math.max(next, values[0])] as const)} constrain={(next) => Math.max(next, values[0])} label={label + ' white'} max={max} min={min} step={step} value={values[1]} />
       </div>
     </div>
   );

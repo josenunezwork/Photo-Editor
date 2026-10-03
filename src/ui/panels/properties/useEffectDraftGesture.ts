@@ -1,0 +1,45 @@
+import { useCallback } from 'react';
+import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { useEditorStore } from '@/state/editorStore';
+import type { EffectDraftKind, EffectDraftResult } from '@/state/effectDraft';
+
+export interface EffectGesture<Value> {
+  preview: (value: Value) => boolean;
+  commit: () => boolean;
+  cancel: () => boolean;
+}
+export type EffectGestureFactory<Value> = () => EffectGesture<Value> | null;
+
+export function mapEffectGesture<Source, Value>(factory: EffectGestureFactory<Source>, map: (value: Value) => Source): EffectGestureFactory<Value> {
+  return () => {
+    const gesture = factory();
+    return gesture ? { preview: value => gesture.preview(map(value)), commit: gesture.commit, cancel: gesture.cancel } : null;
+  };
+}
+
+const settled = (result: EffectDraftResult) => (result.status === 'committed' && result.undoReady !== false) || result.status === 'cancelled' || (result.status === 'unchanged' && result.undoReady !== false);
+
+/** Each returned handle closes over one native token; rerenders cannot retarget it. */
+export function useEffectDraftGesture(layerId: string, nodeId: string) {
+  const begin = useCallback((kind: EffectDraftKind, paramName?: string): EffectGesture<AdjustmentParamValue> | null => {
+    const result = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, kind);
+    if (result.status !== 'started') return null;
+    const token = result.token;
+    return {
+      preview: value => {
+        const state = useEditorStore.getState();
+        const result = kind === 'opacity' && typeof value === 'number'
+          ? state.previewEffectOpacity(token, value)
+          : kind === 'param' && paramName !== undefined
+            ? state.previewEffectParam(token, paramName, value) : null;
+        return result?.status === 'previewed';
+      },
+      commit: () => settled(useEditorStore.getState().commitEffectParamChange(token)),
+      cancel: () => settled(useEditorStore.getState().cancelEffectParamChange(token)),
+    };
+  }, [layerId, nodeId]);
+  return {
+    parameter: (name: string): EffectGestureFactory<AdjustmentParamValue> => () => begin('param', name),
+    opacity: (): EffectGesture<number> | null => begin('opacity'),
+  };
+}

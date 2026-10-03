@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
+import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import {
   bindHistoryRecipeMintWitnessPlanV1,
   consumeHistoryRecipeMintWitnessV1,
@@ -407,15 +409,6 @@ interface OpacityDraft {
   layerIds: string[];
   before: Document;
   beforeSelectedLayerIds: string[];
-}
-
-type EffectDraftKind = 'param' | 'opacity';
-
-interface EffectDraft {
-  layerId: string;
-  nodeId: string;
-  kind: EffectDraftKind;
-  before: Document;
 }
 
 type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, `operator-${string}`>;
@@ -1110,12 +1103,13 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
-  previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
-  beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => void;
-  previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
-  commitEffectParamChange: (layerId: string, nodeId: string) => void;
+  previewEffectOpacity: (token: EffectDraftToken, value: number) => EffectDraftResult;
+  beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => EffectDraftBeginResult;
+  previewEffectParam: (token: EffectDraftToken, paramName: string, value: AdjustmentParamValue) => EffectDraftResult;
+  commitEffectParamChange: (token: EffectDraftToken) => EffectDraftResult;
   /** Restore an effect preview exactly, without creating a history command. */
-  cancelEffectParamChange: (layerId: string, nodeId: string) => void;
+  cancelEffectParamChange: (token: EffectDraftToken) => EffectDraftResult;
+  keepEffectDraftCurrentState: (token: EffectDraftToken) => EffectDraftResult;
   toggleGroupCollapsed: (layerId: string) => void;
   setAllGroupsCollapsed: (collapsed: boolean) => void;
   addLayerMask: (fill: MaskFill) => void;
@@ -1222,7 +1216,113 @@ interface ActiveHistoryReplay {
 
 // ── 7. Atomic store implementation ───────────────────────────────────────────
 
-export const useEditorStore = create<EditorState>((set, get) => {
+export const useEditorStore = create<EditorState>((rawSet, get, api) => {
+  const issuedEffectTokens = new WeakSet<EffectDraftToken>();
+  const settledEffectTokens = new WeakSet<EffectDraftToken>();
+  let effectAdmissionGeneration = 0;
+  const effectSettlementReceipts = new WeakMap<EffectDraftToken, ReturnType<typeof effectDraftWitness>>();
+  const effectCommitReceipts = new WeakMap<EffectDraftToken, {
+    command: WeakRef<Command>; witness: ReturnType<typeof effectDraftWitness>;
+  }>();
+  const effectCommitIsCurrent = (token: EffectDraftToken): boolean => {
+    const receipt = effectCommitReceipts.get(token);
+    const state = get();
+    return !!receipt && state.effectDraft === null && ownsEffectDraft(receipt.witness, state)
+      && receipt.command.deref() === state.history.undoStack[state.history.undoStack.length - 1];
+  };
+  let retiringEffectDraft: EffectDraft | null = null;
+  let publishingEffectDraft: ActiveEffectDraft | null = null;
+  const restoredEffectDraft = (draft: EffectDraft | null, document: Document | null): EffectDraft | null => {
+    if (!draft) return null;
+    const token = Object.freeze({}) as EffectDraftToken;
+    issuedEffectTokens.add(token);
+    effectAdmissionGeneration += 1;
+    return {
+      version: 1, phase: 'conflict', token, layerId: draft.layerId, nodeId: draft.nodeId,
+      kind: draft.kind, positiveRevisionFloor: Math.max(0, draft.positiveRevisionFloor ?? 0,
+        document?.revision ?? 0, 'before' in draft ? draft.before?.revision ?? 0 : 0),
+    };
+  };
+  // Normalize ownership before subscribers see any native or slice publication.
+  // Only exact settlement may retire a live record while changing its witnesses.
+  const set: typeof rawSet = (update, replace) => rawSet((current) => {
+    const patch = typeof update === 'function' ? update(current) : update;
+    const live = get();
+    if (Object.is(patch, live)) return patch;
+    if (!live.effectDraft && !patch.effectDraft) return patch;
+    const next = replace ? patch as EditorState : { ...live, ...patch };
+    let draft = next.effectDraft;
+    if (!draft && live.effectDraft && retiringEffectDraft !== live.effectDraft
+      && next.document?.id === live.document?.id && next.documentReplacementEpoch === live.documentReplacementEpoch) {
+      draft = conflictEffectDraft(live.effectDraft);
+    }
+    if (draft && (draft.version !== 1 || !issuedEffectTokens.has(draft.token) || settledEffectTokens.has(draft.token)
+      || (draft.phase === 'active' && draft !== live.effectDraft && draft !== publishingEffectDraft))) {
+      draft = restoredEffectDraft(draft, next.document);
+    } else if (draft?.phase === 'active' && !ownsEffectDraft(draft, next)) {
+      draft = conflictEffectDraft(draft);
+    }
+    if (draft === publishingEffectDraft) publishingEffectDraft = null;
+    if (draft && next.document && next.document.revision > draft.positiveRevisionFloor) {
+      draft = { ...draft, positiveRevisionFloor: next.document.revision };
+    }
+    return draft === next.effectDraft ? patch : { ...patch, effectDraft: draft };
+  }, replace);
+  api.setState = set;
+  const retainEffectConflict = (draft: EffectDraft, documentId: string | null, replacementEpoch: number, admissionGeneration: number): void => {
+    try {
+      set((state) => effectAdmissionGeneration === admissionGeneration
+        && (state.document?.id ?? null) === documentId
+        && state.documentReplacementEpoch === replacementEpoch
+        && (!state.effectDraft || state.effectDraft.token === draft.token)
+        ? { effectDraft: conflictEffectDraft(draft) } : state);
+    } catch { /* A notification failure does not widen the recovery record's ownership. */ }
+  };
+  const settleEffectState = (draft: EffectDraft, update: (state: EditorState) => Partial<EditorState>): boolean => {
+    const ownerDocumentId = get().document?.id ?? null;
+    const ownerReplacementEpoch = get().documentReplacementEpoch;
+    const ownerAdmissionGeneration = effectAdmissionGeneration;
+    const previous = retiringEffectDraft;
+    const publication: { witness: ReturnType<typeof effectDraftWitness> | null } = { witness: null };
+    retiringEffectDraft = draft;
+    try {
+      set((state) => {
+        if (state.effectDraft !== draft) return state;
+        const patch = update(state);
+        if (patch === state) return state;
+        publication.witness = effectDraftWitness({ ...state, ...patch });
+        return patch;
+      });
+    } catch { /* Inspect the exact live publication after subscriber notification. */ }
+    finally { retiringEffectDraft = previous; }
+    const state = get();
+    if (state.effectDraft === null && publication.witness && ownsEffectDraft(publication.witness, state)) {
+      settledEffectTokens.add(draft.token);
+      effectSettlementReceipts.set(draft.token, publication.witness);
+      return true;
+    }
+    if (state.effectDraft === draft && draft.phase === 'active' && ownsEffectDraft(draft, state)) return false;
+    retainEffectConflict(draft, ownerDocumentId, ownerReplacementEpoch, ownerAdmissionGeneration);
+    return false;
+  };
+  const currentOwnedEffectDraft = (token: EffectDraftToken): ActiveEffectDraft | null => {
+    const state = get();
+    const draft = state.effectDraft;
+    if (!draft || draft.token !== token || !issuedEffectTokens.has(token)) return null;
+    if (draft.phase !== 'active') return null;
+    if (ownsEffectDraft(draft, state)) return draft;
+    try { set({ effectDraft: conflictEffectDraft(draft) }); } catch { /* Preserve the conflict despite subscriber failure. */ }
+    return null;
+  };
+  const effectDraftRefusal = (token: EffectDraftToken): EffectDraftResult => {
+    if (!settledEffectTokens.has(token)) return { status: get().effectDraft?.token === token && get().effectDraft?.phase === 'conflict' ? 'conflict' : 'refused' };
+    const receipt = effectSettlementReceipts.get(token);
+    return { status: 'unchanged', undoReady: effectCommitReceipts.has(token) ? effectCommitIsCurrent(token)
+      : !!receipt && get().effectDraft === null && ownsEffectDraft(receipt, get()) };
+  };
+  const assertEffectDraftSettled = (): void => {
+    if (get().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+  };
   // A command whose do/undo closure is currently publishing its document
   // revision. Reentrant subscribers must not dispose it if their follow-up
   // temporarily clears its redo branch before the outer history transition
@@ -1546,6 +1646,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       void token;
       throw new Error('Automation owns the active document until the variant is restored.');
     }
+    assertEffectDraftSettled();
   };
 
   // The public restore action opens its own transaction. Variant cleanup is
@@ -1580,7 +1681,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // re-fit it, exactly as a hand-held view is treated.
       viewportFollowsCanvas: false,
       opacityDraft: session.opacityDraft,
-      effectDraft: session.effectDraft,
+      effectDraft: restoredEffectDraft(session.effectDraft, document),
       selectedEffectId: normalizedLayerState?.selectedEffectId ?? null,
       activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
       quickMaskActive: session.quickMaskActive,
@@ -1998,6 +2099,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     completedDocument?: Document,
     expectedPredecessor?: Document,
     completedSelectedLayerIds?: readonly string[],
+    completedEffectDraft?: ActiveEffectDraft,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
@@ -2013,26 +2115,30 @@ export const useEditorStore = create<EditorState>((set, get) => {
     // `bumpRevision` below only replaces the wrapper object, so the selection
     // identity the estimator compares is already decided here — and computing
     // it outside the updater keeps that updater free of side effects.
-    billRetainedSelectionMask(contextual.command, get().document, completedDocument ?? get().document);
+    billRetainedSelectionMask(contextual.command, completedEffectDraft?.before ?? get().document, completedDocument ?? get().document);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
     const publishedDocumentRef: { value: Document | null } = { value: null };
+    const effectPublicationRef: { witness: ReturnType<typeof effectDraftWitness> | null } = { witness: null };
     let predecessorMismatch = false;
 
     activeHistoryTransaction = contextual.command;
+    const previousRetiringEffectDraft = retiringEffectDraft;
+    if (completedEffectDraft) retiringEffectDraft = completedEffectDraft;
     try {
       try {
         set((state) => {
         // The completed command was planned from this exact model object. A
         // same-id/revision replacement is still a different editor state and
         // must never be overwritten by an old undoable command.
-        if (expectedPredecessor !== undefined && state.document !== expectedPredecessor) {
+        if ((expectedPredecessor !== undefined && state.document !== expectedPredecessor)
+          || (completedEffectDraft && (state.effectDraft !== completedEffectDraft || !ownsEffectDraft(completedEffectDraft, state)))) {
           predecessorMismatch = true;
           return state;
         }
         const completed = completedDocument ?? state.document;
-        const document = completed ? bumpRevision(completed) : completed;
+        const document = completedEffectDraft ? completed : completed ? bumpRevision(completed) : completed;
         const requestedSelection = completedSelectedLayerIds
           ?? (document?.activeLayerId === state.document?.activeLayerId
             ? state.selectedLayerIds
@@ -2053,6 +2159,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         const nextState = {
+          ...(completedEffectDraft ? { effectDraft: null } : {}),
           document,
           activeLayerId: layerMutationState?.activeLayerId ?? null,
           selectedLayerIds: layerMutationState?.selectedLayerIds ?? [],
@@ -2077,6 +2184,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           pendingInitialFit: false,
           dirty: document !== null,
         };
+        if (completedEffectDraft && document) effectPublicationRef.witness = effectDraftWitness({ ...state, ...nextState });
         // This is the last fallible-publication preparation step. Record the
         // actual first postimage only after every plan/ownership calculation
         // above has completed, immediately before Zustand applies `nextState`.
@@ -2114,13 +2222,50 @@ export const useEditorStore = create<EditorState>((set, get) => {
           publishedCommandsByDocument.set(publishedDocumentRef.value, contextual.command);
           linkPublishedDocuments(contextual.command, publishedDocumentRef.value);
         }
+        if (completedEffectDraft && effectPublicationRef.witness
+          && published.effectDraft?.token !== completedEffectDraft.token
+          && (published.history.undoStack.includes(contextual.command) || published.history.redoStack.includes(contextual.command))) {
+          effectCommitReceipts.set(completedEffectDraft.token, {
+            command: new WeakRef(contextual.command), witness: effectPublicationRef.witness,
+          });
+          settledEffectTokens.add(completedEffectDraft.token);
+        }
         disposeRetiredHistoryAfterPublish(plan);
       }
 
       return witnessRef.value;
     } finally {
+      retiringEffectDraft = previousRetiringEffectDraft;
       activeHistoryTransaction = null;
     }
+  };
+
+  const previewOwnedEffect = (
+    token: EffectDraftToken,
+    kind: EffectDraftKind,
+    update: (document: Document, draft: ActiveEffectDraft) => Document,
+  ): EffectDraftResult => {
+    try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+    const draft = currentOwnedEffectDraft(token);
+    if (!draft) return effectDraftRefusal(token);
+    if (draft.kind !== kind) return { status: 'refused' };
+    let publishedDraft: ActiveEffectDraft | null = null;
+    try {
+      set((state) => {
+        if (state.effectDraft !== draft || !ownsEffectDraft(draft, state)) return state;
+        const document = withTransientRevision(update(state.document!, draft));
+        const mutation = setDocumentForLayerMutation(document, state);
+        const next = { ...state, ...mutation };
+        publishedDraft = { ...draft, ...effectDraftWitness(next) };
+        recordIsolationDocument(state, undefined, document);
+        publishingEffectDraft = publishedDraft;
+        return { ...mutation, effectDraft: publishedDraft };
+      });
+    } catch { /* Subscribers run after both document and ownership are published. */ }
+    finally { publishingEffectDraft = null; }
+    const current = get();
+    return publishedDraft && current.effectDraft === publishedDraft && ownsEffectDraft(publishedDraft, current)
+      ? { status: 'previewed' } : effectDraftRefusal(token);
   };
 
   const bumpCurrentDocument = (
@@ -2457,6 +2602,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (activeDocumentTransition !== null) {
         throw new Error('Another document tab is still loading.');
       }
+      assertEffectDraftSettled();
       const token = Object.freeze({}) as DocumentTransitionToken;
       activeDocumentTransition = {
         token,
@@ -2570,7 +2716,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         layerThumbnails: state.layerThumbnails,
         pendingInitialFit: state.pendingInitialFit,
         opacityDraft: state.opacityDraft,
-        effectDraft: state.effectDraft,
+        effectDraft: state.effectDraft?.phase === 'active' ? conflictEffectDraft(state.effectDraft) : state.effectDraft,
         selectedEffectId: state.selectedEffectId,
         activeEditTarget: state.activeEditTarget,
         quickMaskActive: state.quickMaskActive,
@@ -2597,6 +2743,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         throw new Error('Another automation variant is still restoring the active document.');
       }
 
+      assertEffectDraftSettled();
       const token = Object.freeze({}) as DocumentIsolationToken;
       activeDocumentIsolation = {
         token,
@@ -2694,6 +2841,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     restoreDocumentSession: (session, isolationToken, transitionToken) => {
       assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed(isolationToken, transitionToken);
+      assertEffectDraftSettled();
       activeHistoryTransaction = historyTransactionSentinel;
       try {
         restoreDocumentSessionWithinTransaction(session, isolationToken, transitionToken);
@@ -3554,7 +3703,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
     undo: () => {
       assertHistoryTransactionIdle();
       assertDocumentMutationAllowed();
+      const draft = get().effectDraft;
+      if (draft) {
+        const result = get().commitEffectParamChange(draft.token);
+        if (result.status !== 'committed' && result.status !== 'unchanged') return;
+        if (get().effectDraft) return;
+        if (result.status === 'committed' ? !effectCommitIsCurrent(draft.token)
+          : effectDraftRefusal(draft.token).undoReady !== true) return;
+      }
       sanitizeTombstonedHistory();
+      if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
       const result = undoCommand(historyBefore);
@@ -3709,6 +3867,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     redo: () => {
       assertHistoryTransactionIdle();
       assertDocumentMutationAllowed();
+      if (get().effectDraft) return;
       sanitizeTombstonedHistory();
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
@@ -5496,88 +5655,92 @@ export const useEditorStore = create<EditorState>((set, get) => {
         operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
       );
     },
-    previewEffectOpacity: (layerId, nodeId, value) => {
-      assertDocumentMutationAllowed();
-      set((state) => {
-        if (!state.document) return state;
-        const next = setEffectOpacityValue(state.document, layerId, nodeId, value);
-        const staged = state.effectDraft ? withTransientRevision(next) : next;
-        recordIsolationDocument(state, undefined, staged);
-        return setDocumentForLayerMutation(staged, state);
-      });
-    },
+    previewEffectOpacity: (token, value) => previewOwnedEffect(token, 'opacity', (document, draft) =>
+      setEffectOpacityValue(document, draft.layerId, draft.nodeId, value)),
     beginEffectParamChange: (layerId, nodeId, kind = 'param') => {
-      assertDocumentMutationAllowed();
-      const document = get().document;
-
-      if (!document || !findLayerEffect(document, layerId, nodeId)) {
-        return;
-      }
-
-      set({ effectDraft: { layerId, nodeId, kind, before: document } });
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const state = get();
+      const document = state.document;
+      if (state.effectDraft) return { status: state.effectDraft.phase === 'conflict' ? 'conflict' : 'refused' };
+      if (!document || document.revision < 0 || state.opacityDraft || !findLayerEffect(document, layerId, nodeId)) return { status: 'refused' };
+      const token = Object.freeze({}) as EffectDraftToken;
+      issuedEffectTokens.add(token);
+      effectAdmissionGeneration += 1;
+      const draft: ActiveEffectDraft = {
+        version: 1, phase: 'active', token, layerId, nodeId, kind, before: document,
+        beforeSelectedLayerIds: [...state.selectedLayerIds], positiveRevisionFloor: document.revision,
+        ...effectDraftWitness(state),
+      };
+      publishingEffectDraft = draft;
+      try { set({ effectDraft: draft }); } catch { /* Publication is judged from the exact live record. */ }
+      finally { publishingEffectDraft = null; }
+      return get().effectDraft === draft && ownsEffectDraft(draft, get())
+        ? { status: 'started', token } : { status: 'refused' };
     },
-    previewEffectParam: (layerId, nodeId, paramName, value) => {
-      assertDocumentMutationAllowed();
-      set((state) => {
-        if (!state.document) return state;
-        const next = setEffectParamValue(state.document, layerId, nodeId, paramName, value);
-        const staged = state.effectDraft ? withTransientRevision(next) : next;
-        recordIsolationDocument(state, undefined, staged);
-        return setDocumentForLayerMutation(staged, state);
-      });
-    },
-    commitEffectParamChange: (layerId, nodeId) => {
-      assertDocumentMutationAllowed();
-      const draft = get().effectDraft;
-      const after = get().document;
-
-      if (!draft || draft.layerId !== layerId || draft.nodeId !== nodeId || !after) {
-        set({ effectDraft: null });
-        return;
-      }
-
-      set((state) => {
-        recordIsolationDocument(state, undefined, state.document);
-        return { effectDraft: null };
-      });
-
-      // Preview ticks may have stamped a transient revision; restore a committed one.
+    previewEffectParam: (token, paramName, value) => previewOwnedEffect(token, 'param', (document, draft) =>
+      setEffectParamValue(document, draft.layerId, draft.nodeId, paramName, value)),
+    commitEffectParamChange: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedEffectDraft(token);
+      if (!draft) return effectDraftRefusal(token);
+      const ownerAdmissionGeneration = effectAdmissionGeneration;
+      const after = get().document!;
       const committed = committedRevisionAfterPreview(after, draft.before);
-
-      if (findLayerEffect(draft.before, layerId, nodeId) === findLayerEffect(after, layerId, nodeId)) {
-        // No net effect change, but a transient preview left the document on a
-        // temporary revision — settle it back so thumbnails/scopes refresh.
-        if (committed !== after) {
-          set((state) => setDocumentForLayerMutation(committed, state));
-        }
-        return;
+      if (findLayerEffect(draft.before, draft.layerId, draft.nodeId) === findLayerEffect(after, draft.layerId, draft.nodeId)) {
+        settleEffectState(draft, (state) => {
+          if (!ownsEffectDraft(draft, state)) return state;
+          return { ...(committed === after ? {} : setDocumentForLayerMutation(committed, state)), effectDraft: null };
+        });
+        return effectDraftRefusal(token);
       }
-
+      const before = draft.before;
+      const selectedLayerIds = draft.beforeSelectedLayerIds;
       const command: Command = {
         label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
-        do: () => setDocumentFromCommand(committed),
-        undo: () => setDocumentFromCommand(draft.before),
+        do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
+        undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
-      attachOperatorHistoryRecipeMintWitnessV1(
-        command,
-        draft.before,
-        committed,
-        operatorNodeRecipeMintFromDocumentV1(committed, layerId, nodeId),
-      );
-      executeCommand(command);
+      try {
+        completedDocumentCommandWitnesses.set(command, {
+          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+        });
+        attachOperatorHistoryRecipeMintWitnessV1(command, before, committed,
+          operatorNodeRecipeMintFromDocumentV1(committed, draft.layerId, draft.nodeId));
+        pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, draft);
+      } catch { /* Pre-publication failure leaves the exact draft available for recovery. */ }
+      if (effectCommitReceipts.has(token)) return { status: 'committed', undoReady: effectCommitIsCurrent(token) };
+      if (get().effectDraft === draft && ownsEffectDraft(draft, get())) return { status: 'refused' };
+      retainEffectConflict(draft, draft.before.id, draft.replacementEpoch, ownerAdmissionGeneration);
+      return effectDraftRefusal(token);
     },
-    cancelEffectParamChange: (layerId, nodeId) => {
-      assertDocumentMutationAllowed();
+    cancelEffectParamChange: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
+      const draft = currentOwnedEffectDraft(token);
+      if (!draft) return effectDraftRefusal(token);
+      try {
+        settleEffectState(draft, (state) => {
+          if (state.effectDraft !== draft || !ownsEffectDraft(draft, state)) return state;
+          recordIsolationDocument(state, undefined, draft.before);
+          return { ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds),
+            effectDraft: null, historyThumbnailCaptureTarget: null };
+        });
+      } catch { /* A subscriber may throw after the cancellation was published. */ }
+      return { status: settledEffectTokens.has(token) ? 'cancelled' : 'refused' };
+    },
+    keepEffectDraftCurrentState: (token) => {
+      try { assertHistoryTransactionIdle(); assertDocumentMutationAllowed(); } catch { return { status: 'refused' }; }
       const draft = get().effectDraft;
-      if (!draft || draft.layerId !== layerId || draft.nodeId !== nodeId) return;
-      set((state) => {
-        recordIsolationDocument(state, undefined, draft.before);
-        return {
-          ...setDocumentForLayerMutation(draft.before, state),
-          effectDraft: null,
-          historyThumbnailCaptureTarget: null,
-        };
-      });
+      if (!draft || draft.token !== token || draft.phase !== 'conflict' || !issuedEffectTokens.has(token)) return { status: 'refused' };
+      const before = get().document;
+      const kept = before && before.revision <= 0
+        ? { ...before, revision: Math.max(0, draft.positiveRevisionFloor) + 1 } : before;
+      try {
+        settleEffectState(draft, (state) => {
+          if (state.effectDraft !== draft || state.document !== before) return state;
+          return { document: kept, effectDraft: null, dirty: state.dirty || kept !== state.document };
+        });
+      } catch { /* Only the live publication determines whether recovery succeeded. */ }
+      return { status: settledEffectTokens.has(token) ? 'kept' : 'refused' };
     },
     toggleGroupCollapsed: (layerId) => {
       runDocumentCommand('Toggle group', (document) => {

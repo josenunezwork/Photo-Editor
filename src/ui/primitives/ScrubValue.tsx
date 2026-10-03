@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -6,6 +6,12 @@ import { clampFinite } from '@/lib/mathUtils';
 import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
 
 import { Tooltip } from './Tooltip';
+
+interface ScrubTransaction {
+  preview: (value: number) => boolean;
+  commit: () => boolean;
+  cancel: () => boolean;
+}
 
 interface ScrubValueProps {
   value: number;
@@ -37,11 +43,12 @@ interface ScrubValueProps {
    */
   pointerOnly?: boolean;
   /** Opens the host's preview transaction — called only once a real scrub begins. */
-  begin: () => void;
+  begin?: () => void;
   /** Live preview during the gesture. */
-  preview: (value: number) => void;
+  preview?: (value: number) => void;
   /** Commits the transaction opened by begin(). */
-  commit: () => void;
+  commit?: () => void;
+  createGesture?: () => ScrubTransaction | null;
 }
 
 function defaultFormat(value: number): string {
@@ -76,24 +83,26 @@ export function ScrubValue({
   begin,
   preview,
   commit,
+  createGesture,
 }: ScrubValueProps) {
-  const dragRef = useRef<{ startX: number; startValue: number; scrubbing: boolean } | null>(null);
+  const dragRef = useRef<{ startX: number; startValue: number; scrubbing: boolean; pointerId: number; handle: ScrubTransaction | null; retire?: () => void } | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
+  useEffect(() => () => { dragRef.current?.retire?.(); dragRef.current = null; }, []);
 
   const handlePointerDown = (event: PointerEvent<HTMLSpanElement>) => {
-    if (disabled || event.button !== 0) {
+    if (disabled || event.button !== 0 || (createGesture && dragRef.current)) {
       return;
     }
 
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { startX: event.clientX, startValue: value, scrubbing: false };
+    dragRef.current = { startX: event.clientX, startValue: value, scrubbing: false, pointerId: event.pointerId, handle: null };
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLSpanElement>) => {
     const drag = dragRef.current;
 
-    if (!drag) {
+    if (!drag || (createGesture && drag.pointerId !== event.pointerId)) {
       return;
     }
 
@@ -104,27 +113,47 @@ export function ScrubValue({
         return;
       }
 
+      if (createGesture) {
+        drag.handle = createGesture();
+        if (!drag.handle) { dragRef.current = null; return; }
+        const handle = drag.handle;
+        const keydown = (key: globalThis.KeyboardEvent) => {
+          if (dragRef.current !== drag || key.isComposing || key.defaultPrevented) return;
+          const cancel = key.key === 'Escape';
+          const undo = (key.metaKey || key.ctrlKey) && !key.shiftKey && !key.altKey && key.key.toLowerCase() === 'z';
+          if (!cancel && !undo) return;
+          dragRef.current = null; drag.retire?.(); setScrubbing(false);
+          const settled = cancel ? handle.cancel() : handle.commit();
+          if (cancel || !settled) { key.preventDefault(); key.stopImmediatePropagation(); }
+        };
+        window.addEventListener('keydown', keydown, true);
+        drag.retire = () => window.removeEventListener('keydown', keydown, true);
+      } else begin?.();
       drag.scrubbing = true;
       setScrubbing(true);
-      begin();
     }
 
-    preview(scrubValue(drag.startValue, deltaX, { step, min, max }, { shift: event.shiftKey, alt: event.altKey }));
+    const next = scrubValue(drag.startValue, deltaX, { step, min, max }, { shift: event.shiftKey, alt: event.altKey });
+    if (drag.handle) {
+      if (!drag.handle.preview(next)) { drag.retire?.(); dragRef.current = null; setScrubbing(false); }
+    } else preview?.(next);
   };
 
   const endDrag = (event: PointerEvent<HTMLSpanElement>) => {
     const drag = dragRef.current;
 
-    if (!drag) {
+    if (!drag || (createGesture && drag.pointerId !== event.pointerId)) {
       return;
     }
 
+    dragRef.current = null;
+    drag.retire?.();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
 
     if (drag.scrubbing) {
-      commit();
+      if (drag.handle) drag.handle.commit(); else commit?.();
       setScrubbing(false);
     }
 
@@ -136,9 +165,10 @@ export function ScrubValue({
       return;
     }
 
-    begin();
-    preview(defaultValue);
-    commit();
+    if (createGesture) {
+      const handle = createGesture();
+      if (handle?.preview(defaultValue)) handle.commit();
+    } else { begin?.(); preview?.(defaultValue); commit?.(); }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
@@ -146,6 +176,13 @@ export function ScrubValue({
       return;
     }
 
+    if (event.key === 'Escape' && dragRef.current?.handle) {
+      event.preventDefault(); event.stopPropagation();
+      const handle = dragRef.current.handle;
+      dragRef.current.retire?.();
+      dragRef.current = null; setScrubbing(false); handle.cancel();
+      return;
+    }
     const stepAmount = step * (event.shiftKey ? 10 : 1);
     let next: number | null = null;
 
@@ -164,9 +201,10 @@ export function ScrubValue({
     }
 
     event.preventDefault();
-    begin();
-    preview(clampFinite(next, min, max));
-    commit();
+    if (createGesture) {
+      const handle = createGesture();
+      if (handle?.preview(clampFinite(next, min, max))) handle.commit();
+    } else { begin?.(); preview?.(clampFinite(next, min, max)); commit?.(); }
   };
 
   const formatted = format(value) + suffix;
@@ -201,8 +239,9 @@ export function ScrubValue({
       )}
       data-scrub-readout={label}
       onDoubleClick={resetToDefault}
-      onKeyDown={pointerOnly ? undefined : handleKeyDown}
+      onKeyDown={pointerOnly ? (event) => { if (event.key === 'Escape') handleKeyDown(event); } : handleKeyDown}
       onPointerCancel={endDrag}
+      onLostPointerCapture={createGesture ? endDrag : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}

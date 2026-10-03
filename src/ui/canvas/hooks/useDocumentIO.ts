@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
+import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
@@ -268,7 +269,7 @@ export interface DocumentIOActions {
     fidelity: SnapshotFidelity,
     requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
   ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
-  readonly openLibrarySnapshotInTab: (tileDocumentId: string, title: string) => Promise<OpenLibrarySnapshotResult>;
+  readonly openLibrarySnapshotInTab: (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean }) => Promise<OpenLibrarySnapshotResult>;
   readonly withTransientLibrarySnapshotDocument: <T>(
     request: { readonly tileDocumentId: string; readonly title: string },
     callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
@@ -501,7 +502,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new Error('Finish or cancel the active edit before placing an image.');
+        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const documentWitness = {
         document: currentDocument,
@@ -546,7 +547,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       );
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
-        throw new Error('Finish or cancel the active edit before placing an image.');
+        throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const liveDocument = useEditorStore.getState().document;
       if (
@@ -1159,7 +1160,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // from its own control, while a raster session must be finished at the
   // canvas. Reporting only the raster copy strands a user holding a draft.
   const documentTabChangeBlockedMessage = useCallback((): string => (
-    sourceDocumentDraftIsActive()
+    useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
       ? 'Finish or cancel the active edit before changing document tabs.'
       : 'Finish the active raster edit before changing document tabs.'
   ), [sourceDocumentDraftIsActive]);
@@ -1169,6 +1170,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
     options: {
       retainBusyOnSuccess?: boolean;
+      preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
       failureFeedback?: DocumentTabFailureFeedback;
       /** A transient automation lease keeps this token through isolation setup. */
@@ -1264,12 +1266,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       captureLiveDocumentTab(nextTabId);
-      // Every document-opening path funnels through here (file/project open,
-      // drag-drop, sample + tours, quick canvas, New Document, recents, bridge
-      // openProjectDocument, session recovery), so leaving the hub once on success
-      // covers them all. The guard in setHubOpen is satisfied now that a live
-      // document exists.
-      setHubOpen(false);
+      // Library callers can own a revocable presentation claim independently
+      // of this completed native Open. Other entry points still reveal the canvas.
+      if (options.preserveHubOnOpen !== true) setHubOpen(false);
       operationSucceeded = true;
       return true;
     } catch (error) {
@@ -1392,6 +1391,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       {
         retainBusyOnSuccess,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+        preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
         afterPublished: () => flushOpenPublicationEffects(publicationEffects),
       },
@@ -1437,7 +1437,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (
       sourceDocumentEditIsActive()
     ) {
-      throw new Error('Finish the active raster edit before opening a transient automation document.');
+      throw new Error(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : 'Finish the active raster edit before opening a transient automation document.');
     }
 
     const transitionToken = sourceState.acquireDocumentTransition();
@@ -1736,6 +1736,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await openProject(file, { ...options, transitionToken, deferPublication: (effect) => publicationEffects.push(effect) });
     }, {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+      preserveHubOnOpen: options.preserveHubOnOpen,
     });
     if (!opened) return false;
 
@@ -1759,6 +1760,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await openOpenRaster(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+      preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return opened;
@@ -1770,6 +1772,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       await openPhotoshop(file, { ...options, deferPublication: (effect) => publicationEffects.push(effect) }, transitionToken);
     }, {
       executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+      preserveHubOnOpen: options.preserveHubOnOpen,
       afterPublished: () => flushOpenPublicationEffects(publicationEffects),
     });
     return opened;
@@ -1895,158 +1898,226 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, setCloseDocumentRequest, syncLiveDocumentTab]);
 
   const closeDocumentTab = useCallback(async (tabId: string) => {
-    if (tabOperationBusyRef.current || closeInFlightRef.current) {
-      return;
-    }
+    if (tabOperationBusyRef.current || closeInFlightRef.current) return;
     if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       showToast(documentTabChangeBlockedMessage(), 'info');
       return;
     }
-
     const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
-
-    if (!closingTab) {
-      return;
-    }
-
+    if (!closingTab) return;
+    const confirmationDocument = tabId === activeDocumentTabIdRef.current
+      ? useEditorStore.getState().document : closingTab.session?.document ?? null;
+    const confirmationHistory = tabId === activeDocumentTabIdRef.current
+      ? useEditorStore.getState().history : closingTab.session?.history ?? null;
+    let transitionToken: DocumentTransitionToken | null = null;
+    let busyHeld = false;
+    let retainedCloseFence = false;
+    let releaseCorrespondence = () => true;
+    const quarantineClose = (phase: 'publishing' | 'restoring') => {
+      retainedCloseFence = true;
+      try { tabTransitionRef.current = true; } catch { /* Publication may precede notification failure. */ }
+      try { tabOperationBusyRef.current = true; } catch { /* The native quarantine remains authoritative. */ }
+      if (!transitionToken) return;
+      try {
+        useEditorStore.getState().quarantineStudioPublicationTransition(transitionToken, phase,
+          phase === 'restoring' ? 'restore-integrity-failed' : 'publication-integrity-failed');
+      } catch { /* The closure-held native transition still refuses mutation. */ }
+    };
+    const releaseCloseTransition = () => {
+      if (!transitionToken || retainedCloseFence) return;
+      if (!releaseCorrespondence()) {
+        quarantineClose('publishing');
+        throw new Error(EFFECT_DRAFT_COPY.closeChanged);
+      }
+      useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      transitionToken = null;
+    };
+    const publishCloseStep = (publish: () => void, holds: () => boolean) => {
+      let publicationError: unknown = null;
+      try { publish(); } catch (error) { publicationError = error; }
+      if (!holds()) throw publicationError ?? new Error(EFFECT_DRAFT_COPY.closeChanged);
+    };
+    const tabPublicationHolds = (tabs: readonly DocumentTabSession[], activeId: string) => {
+      const current = useDocumentTabsStore.getState();
+      return current.activeTabId === activeId && activeDocumentTabIdRef.current === activeId
+        && current.tabs.length === tabs.length && current.tabs.every((tab, index) => {
+          const expected = tabs[index];
+          if (!expected || tab.id !== expected.id || tab.kind !== expected.kind) return false;
+          if (!expected.session) return tab.session === null;
+          const dirty = current.savedDocumentByTabId.get(expected.id) === expected.session.document ? false : expected.session.dirty;
+          return !!tab.session && editorDocumentSessionsEqual(tab.session, { ...expected.session, dirty });
+        });
+    };
+    const assertNoEffectDraft = () => {
+      if (useEditorStore.getState().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
+    };
     closeInFlightRef.current = true;
     try {
       const closeChoice = await confirmCloseDocumentTab(closingTab);
       if (closeChoice.action === 'cancel') return;
-      if (closeChoice.action === 'switch-to-save') {
-        await switchDocumentTab(tabId);
+      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
+        showToast(documentTabChangeBlockedMessage(), 'info');
+        return;
       }
+      if (closeChoice.action === 'switch-to-save') await switchDocumentTab(tabId);
       if (closeChoice.action === 'save' || closeChoice.action === 'switch-to-save') {
-        // Revalidate all three identities after the asynchronous dialog. This
-        // is deliberately identity based: a newly bound same-name handle is
-        // still a different destination and requires a fresh confirmation.
         if (documentFileHandlesRef.current.get(tabId) !== closeChoice.handle
           || documentFileHandleDocumentsRef.current.get(tabId) !== closeChoice.document
           || documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.document !== closeChoice.document
           || !(await saveProject(undefined, closeChoice))) return;
       }
-
-      if (tabId !== activeDocumentTabIdRef.current) {
-      // Remove the inactive tab from authority before touching its resources.
-      // A disposer may make partial progress and throw, so it must never leave
-      // a still-addressable tab backed by a partially retired session.
-      try {
-        commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId));
-        documentFileHandlesRef.current.delete(tabId);
-        documentFileHandleDocumentsRef.current.delete(tabId);
-      } catch (error) {
-        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+      // Confirmation and Save both yield. Reacquire the native fence before
+      // publishing busy/tab state, whose subscribers may attempt a new draft.
+      if (tabOperationBusyRef.current) return;
+      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
+        showToast(documentTabChangeBlockedMessage(), 'info');
         return;
       }
-      try {
-        if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
-      } catch (error) {
-        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+      const currentClosingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+      if (!currentClosingTab) return;
+      const activeId = activeDocumentTabIdRef.current;
+      const source = useEditorStore.getState();
+      const closingDocument = tabId === activeId ? source.document : currentClosingTab.session?.document ?? null;
+      const closingHistory = tabId === activeId ? source.history : currentClosingTab.session?.history ?? null;
+      if (closingDocument !== confirmationDocument || closingHistory !== confirmationHistory) {
+        showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+        return;
       }
+      transitionToken = source.acquireDocumentTransition();
+      const sourceTabs = [...documentTabsRef.current];
+      const sourceSession = source.captureDocumentSession();
+      releaseCorrespondence = () => {
+        const current = useEditorStore.getState();
+        return activeDocumentTabIdRef.current === activeId && current.document === source.document
+          && current.history === source.history && current.effectDraft === null
+          && current.documentReplacementEpoch === source.documentReplacementEpoch;
+      };
+      busyHeld = true;
+      acquireTabBusy();
+      assertNoEffectDraft();
+      if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
+
+      if (tabId !== activeId) {
+        const remainingTabs = sourceTabs.filter((tab) => tab.id !== tabId);
+        publishCloseStep(() => commitDocumentTabState(remainingTabs, activeId),
+          () => releaseCorrespondence() && tabPublicationHolds(remainingTabs, activeId));
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
+        releaseCloseTransition();
+        try {
+          if (currentClosingTab.session) useEditorStore.getState().disposeDocumentSession(currentClosingTab.session);
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+        } catch (error) {
+          showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+        }
         return;
       }
 
-    const targetId = nextDocumentTabIdAfterClose(documentTabsRef.current, tabId);
-
-    if (!targetId) {
-      const editorState = useEditorStore.getState();
-      const live = editorState.captureDocumentSession();
-      const sourceHubOpen = editorState.hubOpen;
-      const emptyTab = createEmptyDocumentTab(createId('document-tab'));
-      let publishedEmptyTarget = false;
+      const targetId = nextDocumentTabIdAfterClose(sourceTabs, tabId);
+      const targetTab = targetId ? sourceTabs.find((tab) => tab.id === targetId)
+        : createEmptyDocumentTab(createId('document-tab'));
+      if (!targetTab) return;
+      const finalTargetId = targetTab.id;
+      // A replacement can apply before notification throws. Until a target or
+      // rollback pair is proven, neither mutation nor autosave may resume.
+      releaseCorrespondence = () => false;
+      let pairedTarget = false;
       try {
-        setDocument(null);
-        // Closing the last tab drops back to the Project Hub (document === null now
-        // makes this unconditional, but set it explicitly to keep the intent local).
-        setHubOpen(true);
-        commitDocumentTabState([emptyTab], emptyTab.id);
-        publishedEmptyTarget = true;
+        assertNoEffectDraft();
+        publishCloseStep(() => restoreLiveDocumentTab(targetTab, transitionToken ?? undefined), () => {
+          const restored = useEditorStore.getState();
+          const expectedDraft = targetTab.session?.effectDraft;
+          const draft = restored.effectDraft;
+          const draftMatches = expectedDraft ? draft?.phase === 'conflict'
+            && draft.layerId === expectedDraft.layerId && draft.nodeId === expectedDraft.nodeId
+            && draft.kind === expectedDraft.kind && draft.token !== expectedDraft.token
+            : draft === null;
+          return restored.documentReplacementEpoch === source.documentReplacementEpoch + 1
+            && restored.document === (targetTab.session?.document ?? null)
+            && (targetTab.session ? restored.history === targetTab.session.history
+              : restored.history.undoStack.length === 0 && restored.history.redoStack.length === 0)
+            && draftMatches;
+        });
+        const restored = useEditorStore.getState();
+        const restoredSession = restored.captureDocumentSession();
+        const targetHolds = () => {
+          const current = useEditorStore.getState();
+          return current.documentReplacementEpoch === restored.documentReplacementEpoch
+            && editorDocumentSessionsEqual(current.captureDocumentSession(), restoredSession);
+        };
+        // The native publication is proven even when its observer threw before
+        // restoreLiveDocumentTab could request the canvas redraw.
+        try { compositorRef.current?.invalidate(); } catch { /* Redraw failure does not undo the proven native publication. */ }
+        dirtyRef.current = true;
+        if (!targetId) publishCloseStep(() => setHubOpen(true),
+          () => targetHolds() && useEditorStore.getState().hubOpen);
+        const publishedTarget: DocumentTabSession = restoredSession.document ? {
+          ...targetTab, kind: 'document', title: documentTabTitle(restoredSession.document.name, restoredSession.savedProjectName),
+          dirty: restoredSession.dirty, memoryBytes: estimateDocumentSessionBytes(restoredSession), session: restoredSession,
+        } : createEmptyDocumentTab(finalTargetId);
+        const finalTabs = targetId
+          ? sourceTabs.filter((tab) => tab.id !== tabId).map((tab) => tab.id === targetId ? publishedTarget : tab)
+          : [publishedTarget];
+        publishCloseStep(() => commitDocumentTabState(finalTabs, finalTargetId),
+          () => targetHolds() && tabPublicationHolds(finalTabs, finalTargetId));
+        releaseCorrespondence = () => targetHolds() && tabPublicationHolds(finalTabs, finalTargetId);
+        pairedTarget = true;
         documentFileHandlesRef.current.delete(tabId);
         documentFileHandleDocumentsRef.current.delete(tabId);
+        releaseCloseTransition();
+        try {
+          useEditorStore.getState().disposeDocumentSession(sourceSession);
+          void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
+        } catch (error) {
+          showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+        }
       } catch (error) {
-        // Publication did not complete, so the source remains authoritative and
-        // must remain resident. Restoring uses the exact live session, not a
-        // potentially stale tab snapshot.
-        if (!publishedEmptyTarget) {
+        if (!pairedTarget && !useEditorStore.getState().effectDraft) {
           try {
-            useEditorStore.getState().restoreDocumentSession(live);
-            setHubOpen(sourceHubOpen);
-            commitDocumentTabState(documentTabsRef.current, tabId);
-          } catch {
-            // Preserve the original publication failure below; no source
-            // disposal is attempted in this state.
-          }
+            const rollbackEpoch = useEditorStore.getState().documentReplacementEpoch;
+            publishCloseStep(() => useEditorStore.getState().restoreDocumentSession(sourceSession, undefined, transitionToken ?? undefined), () => {
+              const current = useEditorStore.getState();
+              return current.documentReplacementEpoch === rollbackEpoch + 1
+                && current.document === sourceSession.document && current.history === sourceSession.history
+                && current.effectDraft === null;
+            });
+            const rollback = useEditorStore.getState();
+            const rollbackSession = rollback.captureDocumentSession();
+            const rollbackHolds = () => {
+              const current = useEditorStore.getState();
+              return current.documentReplacementEpoch === rollback.documentReplacementEpoch
+                && editorDocumentSessionsEqual(current.captureDocumentSession(), rollbackSession);
+            };
+            publishCloseStep(() => setHubOpen(source.hubOpen),
+              () => rollbackHolds() && useEditorStore.getState().hubOpen === source.hubOpen);
+            const rollbackTabs = sourceTabs.map((tab) => tab.id === tabId ? { ...tab, session: rollbackSession } : tab);
+            publishCloseStep(() => commitDocumentTabState(rollbackTabs, tabId),
+              () => rollbackHolds() && tabPublicationHolds(rollbackTabs, tabId));
+            releaseCorrespondence = () => rollbackHolds() && tabPublicationHolds(rollbackTabs, tabId);
+            try { compositorRef.current?.invalidate(); } catch { /* The restored session and tab remain the release witnesses. */ }
+            dirtyRef.current = true;
+          } catch { quarantineClose('restoring'); }
+        } else if (!pairedTarget) {
+          // A published recovery draft belongs to the target. Retain it and
+          // all source resources when its tab correspondence cannot be proven.
+          quarantineClose('publishing');
         }
         showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
-        return;
-      }
-      try {
-        useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
-      } catch (error) {
-        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
-      }
-      return;
-    }
-
-    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetId);
-
-    if (!targetTab) {
-      return;
-    }
-
-      try {
-        acquireTabBusy();
-      } catch (error) {
-        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
-        return;
-      }
-
-    let publishedTarget = false;
-    let sourceSession: EditorDocumentSession | null = null;
-    try {
-      const live = useEditorStore.getState().captureDocumentSession();
-      sourceSession = live;
-      restoreLiveDocumentTab(targetTab);
-      syncLiveDocumentTab(targetId);
-      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
-      publishedTarget = true;
-      documentFileHandlesRef.current.delete(tabId);
-      documentFileHandleDocumentsRef.current.delete(tabId);
-      try {
-        useEditorStore.getState().disposeDocumentSession(live);
-        void clearRecoveryCheckpointAfterCompletedAction(tabId, cleanupRecoveryCheckpoint, reportRecoveryCleanupFailure);
-      } catch (error) {
-        // The target has already become the live/editor/tab authority. Do not
-        // revive the source after partial cleanup.
-        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
     } catch (error) {
-      if (!publishedTarget) {
-        if (sourceSession) {
-          try {
-            useEditorStore.getState().restoreDocumentSession(sourceSession);
-            compositorRef.current?.invalidate();
-            commitDocumentTabState(documentTabsRef.current, tabId);
-          } catch {
-            // Keep the original close failure as the actionable error. The
-            // source was not disposed because target publication never held.
-          }
-        }
-      }
       showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
     } finally {
-      releaseTabBusy();
-    }
-    } finally {
-      closeInFlightRef.current = false;
+      try { releaseCloseTransition(); }
+      finally {
+        try { if (busyHeld && !retainedCloseFence) releaseTabBusy(); }
+        finally { closeInFlightRef.current = false; }
+      }
     }
   // `saveProject` is declared below; it is intentionally read from this
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
-  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, documentTabsRef, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -2253,6 +2324,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     };
 
     if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
+      if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (sourceDocumentEditIsActive()) return refuse('Finish the active raster edit before saving.');
       if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the pending editor operation before saving.');
       return refuse(initialDocument
@@ -2314,6 +2386,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // snapshot. This keeps an older encode from later overwriting newer
       // pixels and serializes the tab against ordinary editor commands.
       saveStage = 'prepare';
+      if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       transitionToken = useEditorStore.getState().acquireDocumentTransition();
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;
@@ -2322,6 +2395,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().document !== currentDocument) return refuse('The document changed before saving could begin. Review it and save again.');
       const archive = await createGimpshopArchive({
         document: currentDocument,
         viewport: savingSession.viewport,
@@ -2329,6 +2404,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: useEditorStore.getState().savedSelectionsForDocument(currentDocument.id),
       });
+      if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
+      if (useEditorStore.getState().document !== currentDocument) return refuse('The document changed before saving could begin. Review it and save again.');
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
@@ -3040,8 +3117,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   /**
    * CR9 § 3A — the exact editable hydration, callable with tab options.
    *
-   * `openLibrarySnapshotInTab` below is this with no options, byte-identical in
-   * behaviour. The transient rollout lease needs the same hydration under an
+   * `openLibrarySnapshotInTab` forwards its presentation option through this
+   * path. The transient rollout lease needs the same hydration under an
    * already-held transition token and busy fence, and a second copy of a
    * serial resource-upload loop that must stay in step with the snapshot
    * format is exactly the duplication that rots.
@@ -3051,6 +3128,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     title: string,
     tabOptions: {
       retainBusyOnSuccess?: boolean;
+      preserveHubOnOpen?: boolean;
       executionGateAlreadyOwned?: boolean;
       transitionToken?: DocumentTransitionToken;
     } = {},
@@ -3175,8 +3253,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
-    (tileDocumentId: string, title: string): Promise<OpenLibrarySnapshotResult> =>
-      hydrateLibrarySnapshotIntoTab(tileDocumentId, title),
+    (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean }): Promise<OpenLibrarySnapshotResult> =>
+      hydrateLibrarySnapshotIntoTab(tileDocumentId, title, options),
     [hydrateLibrarySnapshotIntoTab],
   );
 

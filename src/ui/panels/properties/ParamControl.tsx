@@ -17,20 +17,19 @@ import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { GradientRampWidget } from './GradientRampWidget';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
 
+import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
+
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
 
 interface ParamControlProps {
-  begin: () => void;
-  cancel?: () => void;
-  commit: () => void;
+  createGesture: (paramName: string) => EffectGestureFactory<AdjustmentParamValue>;
   histogram: HistogramData | null;
   node: AdjustmentNode;
-  preview: (paramName: string, value: AdjustmentParamValue) => void;
   setParam: (paramName: string, value: AdjustmentParamValue) => void;
   spec: ParamSpec;
 }
 
-export function ParamControl({ begin, cancel, commit, histogram, node, preview, setParam, spec }: ParamControlProps) {
+export function ParamControl({ createGesture, histogram, node, setParam, spec }: ParamControlProps) {
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {
@@ -76,11 +75,11 @@ export function ParamControl({ begin, cancel, commit, histogram, node, preview, 
   }
 
   if (spec.kind === 'levels') {
-    return <LevelsWidget begin={begin} commit={commit} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onPreview={(levels) => preview(spec.name, levels)} onSet={(levels) => setParam(spec.name, levels)} />;
+    return <LevelsWidget createGesture={createGesture(spec.name)} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onSet={(levels) => setParam(spec.name, levels)} />;
   }
 
   if (spec.kind === 'curve') {
-    return <CurvesWidget begin={begin} commit={commit} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onCancel={cancel} onPreview={(curves) => preview(spec.name, curves)} onSet={(curves) => setParam(spec.name, curves)} />;
+    return <CurvesWidget createGesture={createGesture(spec.name)} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onSet={(curves) => setParam(spec.name, curves)} />;
   }
 
   if (spec.kind === 'gradient') {
@@ -88,31 +87,27 @@ export function ParamControl({ begin, cancel, commit, histogram, node, preview, 
   }
 
   if (Array.isArray(value)) {
-    return <ArraySliderControl begin={begin} commit={commit} spec={spec} value={value} onPreview={(next) => preview(spec.name, next)} onSet={(next) => setParam(spec.name, next)} />;
+    return <ArraySliderControl createGesture={createGesture(spec.name)} spec={spec} value={value} onSet={(next) => setParam(spec.name, next)} />;
   }
 
   return (
     <ScalarSliderControl
-      begin={begin}
-      commit={commit}
+      createGesture={createGesture(spec.name)}
       spec={spec}
       value={typeof value === 'number' ? value : typeof spec.defaultValue === 'number' ? spec.defaultValue : 0}
-      onPreview={(next) => preview(spec.name, next)}
       onSet={(next) => setParam(spec.name, next)}
     />
   );
 }
 
 interface ArraySliderControlProps {
-  begin: () => void;
-  commit: () => void;
+  createGesture: EffectGestureFactory<number[]>;
   spec: Extract<ParamSpec, { kind: 'slider' | 'angle' }>;
   value: number[];
-  onPreview: (value: number[]) => void;
   onSet: (value: number[]) => void;
 }
 
-function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: ArraySliderControlProps) {
+function ArraySliderControl({ createGesture, spec, value, onSet }: ArraySliderControlProps) {
   const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGES;
 
   return (
@@ -120,17 +115,18 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
       <div className="text-[11px] font-medium text-secondary">{spec.label}</div>
       {value.map((entry, index) => {
         const label = labels[index] ?? 'Value ' + (index + 1).toString();
-        const update = (next: number, live: boolean) => {
+        const update = (next: number) => {
           const copy = [...value];
           copy[index] = clampFinite(next, spec.min, spec.max);
 
-          if (live) {
-            onPreview(copy);
-          } else {
-            onSet(copy);
-          }
+          onSet(copy);
         };
 
+        const entryGesture = mapEffectGesture(createGesture, (next: number) => {
+          const copy = [...value];
+          copy[index] = clampFinite(next, spec.min, spec.max);
+          return copy;
+        });
         const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
           ? (spec.defaultValue[index] as number)
           : undefined;
@@ -140,27 +136,25 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
             <div className="flex justify-between text-[10px] text-muted">
               <span>{label}</span>
               <ScrubValue
-                begin={begin}
-                commit={commit}
+                createGesture={entryGesture}
                 defaultValue={entryDefault}
                 format={formatNumber}
                 label={label}
                 max={spec.max}
                 min={spec.min}
                 pointerOnly
-                preview={(next) => update(next, true)}
                 step={spec.step}
                 value={entry}
               />
             </div>
             <div className="grid grid-cols-[1fr_62px] items-center gap-2">
-              <EffectDraftSlider begin={begin} commit={commit} label={spec.label + ' ' + label} max={spec.max} min={spec.min} onPreview={next => update(next, true)} step={spec.step} value={entry} />
+              <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={spec.max} min={spec.min} step={spec.step} value={entry} />
               <DraftNumberInput
                 aria-label={spec.label + ' ' + label + ' value'}
                 label=""
                 max={spec.max}
                 min={spec.min}
-                onCommit={(next) => update(next, false)}
+                onCommit={update}
                 step={spec.step}
                 value={Number(entry.toFixed(3))}
               />

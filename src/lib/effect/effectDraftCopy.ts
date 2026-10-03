@@ -1,0 +1,18 @@
+export const EFFECT_DRAFT_COPY = {
+  recoveryTitle: 'Adjustment Recovery',
+  activeTitle: 'Adjustment in Progress',
+  activeBody: 'Finish this adjustment to add it to History, or cancel it to restore the image from before the adjustment.',
+  conflictTitle: 'Adjustment Needs a Decision',
+  conflictAnnouncement: 'The adjustment needs a decision. Use Keep Current State in Inspector to preserve the current image.',
+  conflictBody: 'The image or editing context changed during this adjustment. Keep Current State preserves what you see. You can then use History and Undo to review earlier changes. Save Project As may be needed to save a separate copy.',
+  finish: 'Finish Adjustment',
+  cancel: 'Cancel Adjustment',
+  keep: 'Keep Current State',
+  refused: 'The adjustment could not be settled. Review the adjustment recovery controls in Inspector.',
+  blocked: 'Finish or cancel the adjustment in Inspector before continuing. If it needs recovery, choose Keep Current State.',
+  finished: 'Adjustment added to History.',
+  cancelled: 'Adjustment cancelled.',
+  kept: 'Current state kept. Review History before undoing earlier changes.',
+  unchanged: 'Adjustment already settled or unchanged.',
+  closeChanged: 'The document changed before it could be closed. Review it and close it again.',
+} as const;

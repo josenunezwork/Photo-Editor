@@ -145,6 +145,8 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_C
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
+import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
+import { useEffectDraftGesture } from './properties/useEffectDraftGesture';
 import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
@@ -339,11 +341,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
   const setLayoutFrames = useEditorStore((state) => state.setLayoutFrames);
   const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
-  const previewEffectOpacity = useEditorStore((state) => state.previewEffectOpacity);
-  const beginEffectParamChange = useEditorStore((state) => state.beginEffectParamChange);
-  const previewEffectParam = useEditorStore((state) => state.previewEffectParam);
-  const commitEffectParamChange = useEditorStore((state) => state.commitEffectParamChange);
-  const cancelEffectParamChange = useEditorStore((state) => state.cancelEffectParamChange);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [effectDropIndicator, setEffectDropIndicator] = useState<{ nodeId: string; position: EffectDropPosition } | null>(
     null,
@@ -693,6 +690,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
     return (
       <div className="space-y-3 p-3">
+        <EffectDraftRecovery />
         {layoutFramesLead ? layoutFrames : null}
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -912,6 +910,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-col gap-3 p-3">
+      <EffectDraftRecovery />
       {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
@@ -1167,15 +1166,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   {EFFECT_WORKSPACE_COPY.missingLutHelp}
                 </div>
               ) : <NodeEditor
-                beginEffectParamChange={beginEffectParamChange}
-                cancelEffectParamChange={cancelEffectParamChange}
-                commitEffectParamChange={commitEffectParamChange}
                 histogram={histogram}
                 key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
                 layerId={activeLayer.id}
                 node={selectedNode}
-                previewEffectOpacity={previewEffectOpacity}
-                previewEffectParam={previewEffectParam}
                 setEffectOpacity={setEffectOpacity}
                 setEffectParam={setEffectParam}
               />}
@@ -3996,37 +3990,23 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
 }
 
 interface NodeEditorProps {
-  beginEffectParamChange: (layerId: string, nodeId: string, kind?: 'param' | 'opacity') => void;
-  cancelEffectParamChange: (layerId: string, nodeId: string) => void;
-  commitEffectParamChange: (layerId: string, nodeId: string) => void;
   histogram: HistogramData | null;
   layerId: string;
   node: AdjustmentNode;
-  previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
-  previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
 }
 
 function NodeEditor({
-  beginEffectParamChange,
-  cancelEffectParamChange,
-  commitEffectParamChange,
   histogram,
   layerId,
   node,
-  previewEffectOpacity,
-  previewEffectParam,
   setEffectOpacity,
   setEffectParam,
 }: NodeEditorProps) {
+  const gestures = useEffectDraftGesture(layerId, node.id);
   if (!hasOp(node.type)) return null;
   const definition = getOpDefinition(node.type);
-  const begin = () => beginEffectParamChange(layerId, node.id, 'param');
-  const beginOpacity = () => beginEffectParamChange(layerId, node.id, 'opacity');
-  const commit = () => commitEffectParamChange(layerId, node.id);
-  const cancel = () => cancelEffectParamChange(layerId, node.id);
-  const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
   const opacityPercent = effectOpacityPercent(node);
 
@@ -4039,12 +4019,10 @@ function NodeEditor({
         </div>
         <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
           <EffectDraftSlider
-            begin={beginOpacity}
-            commit={commit}
+            createGesture={gestures.opacity}
             label="Adjustment or filter opacity"
             max={1}
             min={0}
-            onPreview={(value) => previewEffectOpacity(layerId, node.id, value)}
             step={0.01}
             value={node.opacity ?? 1}
           />
@@ -4067,13 +4045,10 @@ function NodeEditor({
         ) : (
           definition.params.map((spec) => (
             <ParamControl
-              begin={begin}
-              cancel={cancel}
-              commit={commit}
+              createGesture={gestures.parameter}
               histogram={histogram}
               key={spec.name}
               node={node}
-              preview={preview}
               setParam={setParam}
               spec={spec}
             />
