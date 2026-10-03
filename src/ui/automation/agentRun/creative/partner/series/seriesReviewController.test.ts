@@ -200,9 +200,9 @@ function deferred<T>() {
 }
 
 describe('unprepared Series metadata recovery', () => {
-  it('retries failed project/context reads once per explicit request without preparing native work', async () => {
+  it.each(['readProject', 'readContext'] as const)('retries failed %s once per explicit request without preparing native work', async (failedRead) => {
     const input = fixture();
-    input.readProject.mockRejectedValueOnce(new Error('storage unavailable'));
+    input[failedRead].mockRejectedValueOnce(new Error('storage unavailable'));
     await input.controller.load();
     expect(input.controller.canRecoverInitialSetup()).toBe(true);
     expect(input.controller.getView()).toMatchObject({ phase: 'unavailable', message: COPY.projectUnavailable });
