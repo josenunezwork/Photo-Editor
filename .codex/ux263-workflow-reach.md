@@ -321,6 +321,20 @@ reviews. No reset, duplicated writer, test or publication was introduced.
 - E: independent Astra review found no important source defect. Controls are lazy-parsed but
   install-precached; validation is Canvas-reachable. Emitted size and native acceptance remain unrun.
   Product commit92adb548 is integrated as508b0b525; root's human type bridge preceded implementation.
+- C: independent Sol review found no important source or UX defect. Complete channel equality,
+  native publication and History retention remain separate from the unrun rendering and input
+  acceptance. Product ff2752c8 integrated as 0fc1869b1.
+- D: independent Astra review found no important source or UX defect. Source correspondence,
+  serialized preparation and reservations are supported by inspection; no cross-window atomicity
+  or peak-process memory claim applies. Product 785b6512 integrated as d6879b96f.
+- G: independent Sol review identified two P2 gaps: a tiny decimal can pass composer admission but
+  fail native numeric-literal proof, and bridge refusal leaves an enabled launcher silent. The
+  original writer owns bounded corrections to composer representation admission and activation
+  feedback. Native grammar and execution policy remain unchanged; corrected source needs readback.
+- F: writer returned the nine owned files frozen. Root removed its unused duplicate menu-copy
+  export because the committed launcher already uses MENU_BAR_COPY. Root's launcher is view/input,
+  opening only human review; Delete retains its separate confirmation and native mutation guard.
+  Independent review includes the actual root store mapping and menu/catalog/parity wiring.
 
 ### Additional returned package costs
 
@@ -350,3 +364,19 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   memo11 dependencies in Workspace; resident coordinator2 states/3 refs/2 layouts; body1 state/3 refs/
   layout/ID. At most7 operations and16 strings≤32 characters, original-goal reference/weak native target,
   one import without visit payload; no pixel/storage/provider resource. See ADR0068 for full price.
+- F: manager host/workflow/body total two states, five refs and four layout declarations. Cold and
+  active phases each own four scoped imperative store subscriptions, sequentially, plus the host
+  request selector; five store consumers exist during an active review. Dormant compact selection
+  UI adds one selector to its inherited three. One body-subtree observer with five filtered
+  attributes and four visit listeners adds real document-wide observation and ancestor/geometry
+  work. No new timer/frame/polling/pixel/Blob/URL/GPU/persistence resource is introduced. At most
+  eight detached metadata rows, one raw name (HTML maxLength 256, IME acceptance unrun), scalar
+  result/review flags and weak native/request/focus witnesses survive; document names retain native
+  sizing. Synchronous Apply/Renew temporarily hold native graphs and clear them on settlement.
+  Metadata Rename shares ID/order/coverage/bounds, while native History still retains its existing
+  buffers/graphs. Apply reads 20 bindings and its successor predicate 18; host layout 10, workflow
+  mount 11, review 12, native Rename 2. Those larger optional closures are explicitly accepted.
+  Composition blocks dispatch/source switching; Delete starts at Keep Selection. Cold-load state
+  releases its observation closures on admission/retirement. Refusals remain distinct even when
+  continuation retires, and undispatched attempts preserve the previous mutation result. All native,
+  input, focus, resource, persistence, emitted and offline acceptance remains deferred.

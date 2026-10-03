@@ -1237,6 +1237,19 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   request-kind predicate admits only Rename/Delete through Manage, preserving Save/Replace/Delete
   legacy modes. No source identity, History, capacity or isolation guard is widened. Native metadata
   commands retain their existing record-array and shared encoded-buffer ownership.
+- **Saved-selection management:** host/workflow/body add two states, five refs and four layouts.
+  Active and cold phases each own four imperative store subscriptions sequentially, plus the host
+  request selector. Dormant compact selection UI adds one selector. One document-body observer
+  with five filtered attributes and four visit listeners perform real ancestor/geometry work;
+  cleanup discards observers and loading closures. No new timer/frame/polling/pixel/URL/GPU/storage
+  resource. At most eight metadata rows, a raw name field (HTML maxLength 256; composition unrun),
+  scalar outcomes and weak witnesses survive. Native names retain their existing size policy.
+  Apply/Renew temporarily hold native document/History/entry references synchronously; settlement
+  clears them. Native metadata History retains existing shared encoded buffers and graphs. Apply
+  reads 20 runtime bindings, successor 18, host layout 10, workflow mount 11, source review 12 and
+  native Rename 2. The optional larger closures are accepted; no broad capture moves into the
+  protected parents. Four-policy saved-selection-management routing keeps the body optional, while
+  host and native metadata changes remain resident. Costs are source inventories, not measurements.
 - **Ordered local request bridge:** the complete Workspace family reads42 existing bindings (25
   refs,15 values, writeGoal/setRunSourceChoice); these overlap nested counts and must not be summed.
   Capture owner26 locals+3 modules, retained currentness34+3, unavailable18, replacement3. Source
