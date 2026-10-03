@@ -7934,7 +7934,10 @@ inventory, recorded batch history and return to accepted Ask areas. All eight is
 returned complete packages, now independently source-reviewed and serially integrated. Guide loading,
 Jobs geometry/focus and Ask page-departure/refusal corrections received independent readback. Root
 registered six optional non-Agent families and one reviewed-area body within the existing Agent root,
-with unchanged approved caps. Manuals, ADR accounting and package receipts accompany the frozen tree;
-one shared Astra/Sol source review is pending before this local batch receipt.
+with unchanged approved caps. Shared frozen review at `9f1e1fc3b` cleared native/resource/routing
+integration and found two remaining loading-exit focus paths. Their isolated corrections received
+independent Sol readback and were integrated as `dce936887` and `018571ed7`; no source blockers remain.
+Final product snapshot is `018571ed71301f49db062c6f7954c445499e73b2`. Manuals, ADR accounting and
+package receipts accompany this locally complete batch; source review provides no runtime qualification.
 All tests, checks, builds, browsers, scanners, new test material, measurements and publication remain
 owner-deferred. Qualified main stays `94eb32eaf`; this work is local and not runtime-qualified.

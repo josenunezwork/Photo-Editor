@@ -63,10 +63,11 @@ No executable qualification is authorized by this record.
 
 ## Current disposition
 
-All eight packages are implemented, independently source-reviewed and integrated locally. Bounded
-guide/Jobs/Ask corrections received independent readback. Root optional routing and manuals are
-integrated for frozen combined source review. Executable acceptance remains deferred for the entire
-UX255–UX261 round; published main is unchanged.
+All eight packages are implemented and integrated locally. Package reviews, the frozen combined
+source review and all bounded correction readbacks are complete without remaining source blockers.
+Root optional routing, manuals and ADR accounting accompany the changes. Final product snapshot is
+018571ed71301f49db062c6f7954c445499e73b2; the final receipt changes documentation only. Executable
+acceptance remains deferred for the entire UX255–UX261 round; published main is unchanged.
 
 ## Accepted C — Precise Blend If ranges
 
@@ -467,10 +468,11 @@ found no blockers; all native clipping/resource/Undo, source-reader, accessibili
 ### C — Blend If implementation
 
 Nine assigned files; protected forwarding and captures priced in ADR0068 before integration.
-Resident1state/4refs/2layouts plus Widget presentation ref; optional2states/2refs and no per-field
+Resident1state/6refs/2layouts plus Widget presentation ref; optional2states/2refs and no per-field
 lifecycle. One scoped editor subscription, ancestor/canvas MutationObserver, four departure
 listeners and temporary Apply observer. Open/dispatch/publication/draft-replacement manual counts
-11/8/9/10 include helper/global references, unlike some other package count conventions. Five weak
+14/8/9/10 include helper/global references, unlike some other package count conventions. Pending
+Close additionally uses at most one cancellable focus frame, as priced below. Five weak
 native and up to three weak DOM witnesses, one copied original, eight <=4-character drafts/channel.
 Overlong IME input is left in native text while the bounded model uses an invalid sentinel. Require
 valid edit target and settled state rather than native repair/settlement. O(layers)/O(History)/
@@ -568,6 +570,8 @@ Current receipts:
 | A guides | Sol review and correction readback clear | d1b57f124 | 92d856996 |
 | G batch history | Sol review and correction readback clear | 573c91b3b | edf400b76 |
 | H reviewed Ask areas | Astra native/resource, Sol UX and Astra correction readback clear | 418fdbd1a | c248f8dd4 |
+| C combined loading exit | Sol bounded readback clear | 439baa22a | dce936887 |
+| G combined loading exit | Sol bounded readback clear | e2ee02f42 | 018571ed7 |
 
 A review identified pending-load Cancel omitted from focus ownership. The correction binds a fifth
 launcher ref and scalar visit token to the exact Cancel; observe/focus/close read6/3/6 bindings and
@@ -598,9 +602,9 @@ Independent Sol review found no blockers in the four-file registration diff: six
 are consistently pinned, emitted, enumerated, excluded from install precache and charged to the
 unchanged aggregate; agent-reviewed-areas is pinned before the broad UI prefix and uses existing
 agent-lazy enumeration/exclusion/Agent accounting. Root added the exact native inspection-helper pin
-next to its candidate-adapter pin. The four-file routing commit is51ced57f. Actual consumer review
-is included in the pending frozen combined source review. Emitted graphs, bytes, offline behavior
-and formal measurements remain deferred.
+next to its candidate-adapter pin. The four-file routing commit is51ced57f. Combined Astra source
+review confirmed actual consumers, first-match routing, enumeration, precache exclusion and unchanged
+aggregate constants. Emitted graphs, bytes, offline behavior and formal measurements remain deferred.
 
 ## Combined source review
 
@@ -610,8 +614,9 @@ Astra found no material native/resource/routing integration blockers, including 
 H cleanup/interfaces and actual optional consumers. Sol found no documentation mismatch, but found
 two separate pending-exit focus paths: Blend If's loading Close is outside visit ownership, and
 Jobs' loading/failure Return neither binds its content nor invokes restoration. Sole isolated Sol
-writers based at the frozen tree own these two minimal fixes; source readback follows before serial
-integration. The unchanged combined review remains applicable outside those bounded paths.
+writers based at the frozen tree corrected these two paths; separate independent Sol readbacks found
+each original finding resolved without a new material regression. Root integrated their exact diffs
+serially. The unchanged combined review remains applicable outside those bounded paths.
 
 The C correction changes two production files (+32/−6 at writer return): stable pending-button ref/
 visit token, owned focus, and guarded cancellable return for explicit pre-presentation close. Resident
@@ -622,9 +627,23 @@ G's two-file correction (+12/−3) keys/binds the fallback to its owner and clos
 explicit Return gesture. Binding requires current owner, restoration visible/focused document and
 existing claimant/visit guards; connected Jobs content is fallback. No added hooks/resources.
 Gesture/nested-fallback read2/1 bindings; bindContent1→2, sharing the existing weak DOM slot.
-Both sole writers returned frozen ownership; independent readbacks are pending.
+Both sole writers and independent readbacks returned ownership. The final product tree differs from
+the shared frozen review only by these four reviewed product files and root accounting documents.
 
 This is not an executable landing gate. All UX255–UX261 acceptance and existing-reader reconciliation
 remain unrun until the owner explicitly authorizes closeout testing. No tests or new test material
 were added this round. Ordinary metadata shows all original eight isolated slices committed clean,
 and primary HEAD/main/recorded origin/main remain94eb32eaf. No remote refresh or publication occurred.
+
+## Remaining work
+
+- Continue the owner's loop with normal/default Sol/Astra leaves and independent ownership; avoid
+  repeating these eight workflows. Preserve all preceding local UX255–UX260 work.
+- When authorized, reconcile existing interface/mocks/source readers and run one shared executable
+  closeout on the frozen combined UX255 onward tree. The source-only receipts above substitute for
+  none of the required type, test, browser, native-resource, emitted-budget or offline evidence.
+- Include the held-import loading exits, page departure/no revival, selected snapshot native linkage,
+  exact History/publication, recovery read failure/selection, width rounding/queue attribution, sparse
+  job evidence and Ask preview allocation/release cases described in each package.
+- Keep qualified main at the prior published baseline until that authorized closeout passes. No cap,
+  assertion or native authority has been widened to avoid the deferred work.
