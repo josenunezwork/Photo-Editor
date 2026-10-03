@@ -1,5 +1,6 @@
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ExportSourceExpectation } from '@/lib/export/exportSource';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
@@ -321,6 +322,9 @@ export interface CanvasActions extends AutomationCanvasActions {
    * observer replaces the Boolean that gates Save and Close.
    */
   saveProject: (fileName?: string, onRefusal?: (reason: string) => void, onOutcome?: ProjectSaveOutcomeObserver) => Promise<boolean>;
+  /** Read-only observations for this document visit; neither establishes disk arrival. */
+  readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;
+  readProjectSaveAttempt: () => Readonly<ProjectSaveAttempt> | null;
   exportOpenRaster: LayeredExportAction;
   exportFlattenedOpenRaster: LayeredExportAction;
   exportPhotoshop: LayeredExportAction;

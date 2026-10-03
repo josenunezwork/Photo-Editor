@@ -229,6 +229,7 @@ import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
+import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -5021,6 +5022,7 @@ export function CanvasView() {
     placeFilePicker,
     replaceContentsFilePicker,
     runAsNewDocumentTab,
+    readProjectSaveDestination,
     saveProject,
     setLoadedDocument,
     switchDocumentTab,
@@ -5029,6 +5031,12 @@ export function CanvasView() {
     withTransientDocumentLease,
     withTransientImageDocument,
   } = documentLifecycle;
+  const projectSaveFeedback = useProjectSaveFeedback({
+    activeDocumentTabId,
+    document,
+    nativeSave: saveProject,
+    readDestination: readProjectSaveDestination,
+  });
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -8807,7 +8815,9 @@ export function CanvasView() {
       openPhotoshopFile: openPhotoshopInDocumentTab,
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
-      saveProject: (fileName, onRefusal, onOutcome) => saveProject(fileName, undefined, onRefusal, onOutcome),
+      saveProject: projectSaveFeedback.save,
+      readProjectSaveDestination,
+      readProjectSaveAttempt: projectSaveFeedback.readAttempt,
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,

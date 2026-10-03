@@ -1,0 +1,107 @@
+import { useCallback, useLayoutEffect, useRef } from 'react';
+
+import type { Document } from '@/model/Document';
+import { errorMessage } from '@/lib/platform/errors';
+import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import {
+  projectSavePresentationOutcome,
+  projectSavePresentationText,
+  type ProjectSaveAttempt,
+  type ProjectSaveDestination,
+} from '@/lib/project/projectSavePresentation';
+import { documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
+
+interface SaveObservation {
+  witness: WeakRef<Document>;
+  attempt: Readonly<ProjectSaveAttempt>;
+}
+
+function observationIsCurrent(observation: SaveObservation, destination: Readonly<ProjectSaveDestination>): boolean {
+  const state = useEditorStore.getState();
+  const witness = observation.witness.deref();
+  const captured = observation.attempt.destination;
+  const current = witness !== undefined && state.document !== null
+    && captured.tabId === destination.tabId && captured.documentEpoch === destination.documentEpoch
+    && captured.documentId === destination.documentId
+    && (witness === state.document || documentsSharePublishedLineage(witness, state.document));
+  if (current && state.document && witness !== state.document) observation.witness = new WeakRef(state.document);
+  return current;
+}
+
+/** Observes the native transaction without postponing its synchronous permission gesture. */
+export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSave, readDestination }: {
+  readonly activeDocumentTabId: string;
+  readonly document: Document | null;
+  readonly nativeSave: (
+    fileName?: string,
+    expected?: undefined,
+    onRefusal?: (reason: string) => void,
+    onOutcome?: ProjectSaveOutcomeObserver,
+  ) => Promise<boolean>;
+  readonly readDestination: () => Readonly<ProjectSaveDestination>;
+}) {
+  const ownershipRef = useRef<{ mounted: boolean; latest: SaveObservation | null }>({ mounted: false, latest: null });
+
+  useLayoutEffect(() => {
+    ownershipRef.current.mounted = true;
+    return () => {
+      ownershipRef.current.mounted = false;
+      ownershipRef.current.latest = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const latest = ownershipRef.current.latest;
+    if (latest && !observationIsCurrent(latest, readDestination())) ownershipRef.current.latest = null;
+  }, [activeDocumentTabId, document, readDestination]);
+
+  const readAttempt = useCallback((): Readonly<ProjectSaveAttempt> | null => {
+    const latest = ownershipRef.current.latest;
+    return ownershipRef.current.mounted && latest && observationIsCurrent(latest, readDestination()) ? latest.attempt : null;
+  }, [readDestination]);
+
+  const save = useCallback((fileName?: string, onRefusal?: (reason: string) => void,
+    onOutcome?: ProjectSaveOutcomeObserver): Promise<boolean> => {
+    // Save As owns its own terminal presentation and unlink disclosure.
+    if (fileName !== undefined) return nativeSave(fileName, undefined, onRefusal, onOutcome);
+    const currentDocument = useEditorStore.getState().document;
+    if (!currentDocument || !ownershipRef.current.mounted) return nativeSave(fileName, undefined, onRefusal, onOutcome);
+    const observation: SaveObservation = {
+      witness: new WeakRef(currentDocument),
+      attempt: Object.freeze({ destination: readDestination(), documentRevision: currentDocument.revision,
+        pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null }),
+    };
+    ownershipRef.current.latest = observation;
+    const ownsAttempt = () => ownershipRef.current.mounted && ownershipRef.current.latest === observation
+      && observationIsCurrent(observation, readDestination());
+    const settle = (nativeResult: boolean | null, rejected: boolean, reason?: string) => {
+      if (!ownsAttempt()) return;
+      observation.attempt = Object.freeze({ ...observation.attempt, pending: false, nativeResult, rejected,
+        refusal: reason === undefined ? observation.attempt.refusal : projectSavePresentationText(reason, 2048) });
+    };
+    try {
+      // No await, scheduling, or presentation callback precedes native invocation.
+      const result = nativeSave(fileName, undefined, (reason) => {
+        if (ownsAttempt()) observation.attempt = Object.freeze({ ...observation.attempt, refusal: projectSavePresentationText(reason, 2048) });
+        onRefusal?.(reason);
+      }, (outcome) => {
+        if (ownsAttempt() && observation.attempt.outcome === null) {
+          observation.attempt = Object.freeze({ ...observation.attempt, outcome: projectSavePresentationOutcome(outcome) });
+        }
+        onOutcome?.(outcome);
+      });
+      return result.then((complete) => {
+        settle(complete, false);
+        return complete;
+      }, (error: unknown) => {
+        settle(null, true, errorMessage(error, observation.attempt.refusal ?? ''));
+        throw error;
+      });
+    } catch (error) {
+      settle(null, true, errorMessage(error, observation.attempt.refusal ?? ''));
+      throw error;
+    }
+  }, [nativeSave, readDestination]);
+
+  return { readAttempt, save };
+}

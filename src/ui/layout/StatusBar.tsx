@@ -1,3 +1,5 @@
+import { Component, Suspense, lazy, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+
 import {
   useEditorStore,
 } from '@/state/editorStore';
@@ -20,10 +22,78 @@ import {
 } from '@/lib/shell/statusBar';
 import { toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
-import { Tooltip } from '@/ui/primitives';
+import { Dialog, Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
+import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
+import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
+import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
+
+const loadProjectSaveDetails = async () => ({
+  default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
+});
+
+function SaveDetailsLoadNotice({ failed, onClose }: { failed: boolean; onClose: () => void }) {
+  return <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }} title={SAVE_COPY.title}>
+    <p role={failed ? 'alert' : 'status'} className="text-[12px] leading-5 text-primary">
+      {failed ? SAVE_COPY.loadFailure : SAVE_COPY.loadPending}
+    </p>
+    <div className="mt-4 flex justify-end">
+      <button type="button" className="focus-ring min-h-9 rounded border border-control bg-input px-3 text-[12px] text-primary hover:bg-hover" onClick={onClose}>
+        {SAVE_COPY.close}
+      </button>
+    </div>
+  </Dialog>;
+}
+
+/** Recognized lazy-load failures leave a deliberate Close path; application faults propagate. */
+class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: () => void }, { failed: boolean; error: unknown }> {
+  state = { failed: false, error: null as unknown };
+  static getDerivedStateFromError(error: unknown) { return { failed: true, error }; }
+  render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    if (!isModulePreloadError(this.state.error)) throw this.state.error;
+    return <SaveDetailsLoadNotice failed={true} onClose={this.props.onClose} />;
+  }
+}
+
+function SaveDetailsEntry({ actions, meta, className, savedProjectName }: {
+  actions: CanvasActions | null; meta: StatusBarMeta; className: string; savedProjectName: string | null;
+}) {
+  const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
+  // A deliberate new visit owns a fresh lazy request after a failed first use.
+  const Details = useMemo(() => visit ? lazy(loadProjectSaveDetails) : null, [visit]);
+  const current = actions?.readProjectSaveDestination() ?? null;
+  const currentVisit = visit !== null && current !== null && visit.tabId === current.tabId
+    && visit.documentId === current.documentId && visit.documentEpoch === current.documentEpoch;
+  // The stable host owns restoration across loading, Details, and Save Project As.
+  useDialogFocusRestore(currentVisit);
+  useLayoutEffect(() => { if (visit && !currentVisit) setVisit(null); }, [currentVisit, visit]);
+  const close = () => setVisit(null);
+  return <>
+    <Tooltip content={SAVE_COPY.entry} side="top">
+      <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + className}
+        aria-label={meta.ariaLabel + ' ' + SAVE_COPY.entry} aria-haspopup="dialog" aria-expanded={currentVisit}
+        aria-disabled={!actions} onClick={(event) => {
+          const destination = actions?.readProjectSaveDestination();
+          if (destination && destination.kind !== 'no-document') {
+            rememberDialogOpener(null);
+            event.currentTarget.focus({ preventScroll: true });
+            setVisit(destination);
+          }
+        }}>
+        <span aria-hidden="true">{meta.label}</span>
+      </button>
+    </Tooltip>
+    {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close}>
+      <Suspense fallback={<SaveDetailsLoadNotice failed={false} onClose={close} />}>
+        <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.ariaLabel)} savedProjectName={savedProjectName} />
+      </Suspense>
+    </SaveDetailsLoadBoundary> : null}
+  </>;
+}
 
 /**
  * The row has two kinds of label. Seven key/value readouts spell their key as
@@ -188,7 +258,7 @@ export function StatusBar() {
           {document.name + (dirty ? '*' : '')}
         </span>
         <span className="shrink-0">
-          <StatusValue className="text-muted" meta={saveStatusMeta} />
+          <SaveDetailsEntry actions={canvasActions} className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} />
         </span>
         <AutosaveProtectionIndicator />
         <span className="hidden shrink-0 min-[540px]:inline">
@@ -231,7 +301,7 @@ export function StatusBar() {
           row cannot do that — the bar's own `overflow-hidden` is the only clip,
           and the fields that can truncate are the ones that give way. */}
       <span className="min-w-0 flex-1 truncate text-secondary min-[768px]:min-w-[120px]">{document.name + (dirty ? '*' : '')}</span>
-      <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
+      <span className="shrink-0">State: <SaveDetailsEntry actions={canvasActions} className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} /></span>
       <AutosaveProtectionIndicator />
       <span className={statusBarFieldClass('document-size')}>{dimensionText(document.width, document.height)}</span>
       <span className={statusBarFieldClass('document-dpi')}>{document.dpi.toString() + ' dpi'}</span>

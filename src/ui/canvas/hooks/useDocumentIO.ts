@@ -37,6 +37,7 @@ import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -2312,6 +2313,24 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, [fileInputRef, filePickerModeRef]);
 
+  const readProjectSaveDestination = useCallback((): Readonly<ProjectSaveDestination> => {
+    const state = useEditorStore.getState();
+    const currentDocument = state.document;
+    const tabId = activeDocumentTabIdRef.current;
+    const handle = documentFileHandlesRef.current.get(tabId);
+    const boundDocument = documentFileHandleDocumentsRef.current.get(tabId);
+    const corresponds = currentDocument !== null && boundDocument !== undefined
+      && (boundDocument === currentDocument || documentsSharePublishedLineage(boundDocument, currentDocument));
+    return Object.freeze({
+      tabId,
+      documentId: currentDocument?.id ?? null,
+      documentEpoch: state.documentReplacementEpoch,
+      kind: !currentDocument ? 'no-document' : !handle ? 'download' : corresponds ? 'opened-file' : 'correspondence-review',
+      fileName: currentDocument ? projectSavePresentationText(state.savedProjectName ?? projectDownloadName(currentDocument)) : null,
+      openedFileName: handle ? projectSavePresentationText(handle.name) : null,
+    });
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef]);
+
   const saveProject = useCallback(async (
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
@@ -2758,6 +2777,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     replaceContentsFilePicker,
     restoreLiveDocumentTab,
     runAsNewDocumentTab,
+    readProjectSaveDestination,
     saveProject,
     setLoadedDocument,
     switchDocumentTab,
