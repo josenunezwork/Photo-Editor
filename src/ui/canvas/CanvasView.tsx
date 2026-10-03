@@ -356,7 +356,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
-import { CropActionStrip } from './overlay/CropActionStrip';
+import { CropActionStrip, type CropPreviewCompletion } from './overlay/CropActionStrip';
 import { CANVAS_PEEK_INSET_VARIABLE, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -1307,6 +1307,7 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
 
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
+  const cropPreviewCompletionRef = useRef<CropPreviewCompletion | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /**
    * CR4 § 3.9 — the one captured run-checkpoint before-source and whether it
@@ -8938,6 +8939,7 @@ export function CanvasView() {
     commitInlineTextEdit,
     compositorRef,
     containerRef,
+    cropPreviewCompletionRef,
     deleteGuide,
     dirtyRef,
     document,
@@ -9730,11 +9732,22 @@ export function CanvasView() {
         <CropActionStrip
           bottomControlsInsetPx={transientCanvasMarksBottomInsetPx}
           canvasSize={canvasSize}
+          canvasFocusRef={containerRef}
           documentSize={document}
-          onApply={commitCrop}
-          onCancel={() => setInteraction(null)}
+          onApply={(rect) => {
+            if (interactionRef.current?.type !== 'crop') return false;
+            commitCrop(rect);
+            return interactionRef.current === null;
+          }}
+          onCancel={() => {
+            if (interactionRef.current?.type !== 'crop') return false;
+            interactionRef.current = null;
+            setInteraction(null);
+            return true;
+          }}
           onRectChange={updateCropPreviewRect}
           rect={cropPreview.rect}
+          ref={cropPreviewCompletionRef}
           viewport={viewport}
         />
       ) : null}

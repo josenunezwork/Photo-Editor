@@ -110,6 +110,7 @@ import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
   cornersRotated,
@@ -1011,6 +1012,7 @@ const liquifySessionMachine = createLayerSessionMachine<
 export interface CanvasInteractionPorts {
   readonly state: CanvasInteractionState;
   readonly containerRef: MutableRefObject<HTMLElement | null>;
+  readonly cropPreviewCompletionRef?: MutableRefObject<CropPreviewCompletion | null>;
   readonly compositorRef: MutableRefObject<Compositor | null>;
   readonly dirtyRef: MutableRefObject<boolean>;
   readonly tabOperationBusyRef: { readonly current: boolean };
@@ -1198,6 +1200,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     commitInlineTextEdit,
     compositorRef,
     containerRef,
+    cropPreviewCompletionRef,
     deleteGuide,
     dirtyRef,
     document,
@@ -3382,6 +3385,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
   commitCropRef.current = commitCrop;
 
+  const commitCropPreview = useCallback(
+    () => cropPreviewCompletionRef?.current?.apply() ?? false,
+    [cropPreviewCompletionRef],
+  );
+
   const commitTransform = useCallback(
     (rect: RectShape) => {
       const currentDocument = useEditorStore.getState().document;
@@ -5098,6 +5106,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
+      if ((event.key === 'Enter' || event.key === 'Escape')
+        && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
 
       if (event.key === 'Escape' && activeTool === 'wand' && wandPreviewLastPointRef.current) {
         clearWandPreview();
@@ -5241,8 +5251,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Enter' && interaction?.type === 'crop') {
-        commitCrop(interaction.rect);
+        if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
+        if (!event.repeat) commitCropPreview();
         return;
       }
 
@@ -5372,7 +5383,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCrop, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {

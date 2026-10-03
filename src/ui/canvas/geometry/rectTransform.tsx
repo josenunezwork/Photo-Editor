@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
@@ -339,20 +341,25 @@ export function cropCursorClass(target: RectDragKind | null): string | null {
 }
 
 export function CropGeometryInput({
+  accessibleLabel,
   label,
   max,
   onValue,
   value,
 }: {
+  accessibleLabel: string;
   label: string;
   max: number;
   onValue: (value: number) => void;
   value: number;
 }) {
+  const [unfinishedText, setUnfinishedText] = useState<string | null>(null);
+
   return (
     <label className="flex items-center gap-1 text-[10px] text-muted">
       <span>{label}</span>
       <input
+        aria-label={accessibleLabel}
         className="focus-ring numeric h-7 w-14 rounded border border-border bg-input px-1.5 text-right text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
         max={max}
         min={0}
@@ -360,12 +367,15 @@ export function CropGeometryInput({
           const nextValue = event.currentTarget.valueAsNumber;
 
           if (Number.isFinite(nextValue)) {
+            setUnfinishedText(null);
             onValue(nextValue);
+          } else {
+            setUnfinishedText(event.currentTarget.value);
           }
         }}
         step={1}
         type="number"
-        value={value}
+        value={unfinishedText ?? value}
       />
     </label>
   );
