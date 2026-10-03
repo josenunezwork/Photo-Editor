@@ -144,6 +144,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
 import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
+import { usePanelNavigation } from './usePanelNavigation';
+import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCopy';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
@@ -750,6 +752,7 @@ export function MenuBar() {
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const menuRowViewportRef = useRef<HTMLElement>(null);
 
   // Mount gate for the lazy `menuBarDialogs` group. The union
@@ -2308,6 +2311,14 @@ export function MenuBar() {
       };
     };
 
+    const goToPanelItem = (panel: PanelId): DropdownItem => ({
+      commandId: 'editor.window.go-to-' + panel + '-panel',
+      label: panelNavigationLabel(panel, experienceMode),
+      sideEffect: 'view',
+      managesFocusOnClose: true,
+      onSelect: () => goToPanel(panel),
+    });
+
     // Explicit capture list: the dispatcher is pure, so every binding it reads is
     // named here rather than closed over. Two arrive narrowed — the group as a
     // presence flag, the merge meta as its reason string — because nothing else
@@ -3425,6 +3436,10 @@ export function MenuBar() {
               focusAutomationPanelItem(),
             ],
           },
+          {
+            label: PANEL_NAVIGATION_COPY.submenu,
+            children: panelIds.map(goToPanelItem),
+          },
           { label: '-' },
           {
             label: 'Collapse All Panels',
@@ -3506,7 +3521,7 @@ export function MenuBar() {
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasGuides, hasRasterBelow, hasSelection,
-    invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
+    goToPanel, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,
