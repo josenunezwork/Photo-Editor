@@ -74,7 +74,8 @@ export function LayerMaskReviewDialogHost() {
           && active.isConnected && !active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]')) return;
         const panel = origin.panel?.deref();
         if (origin.panel && (!panel || !visible(panel) || panel.getAttribute('data-layer-search-query') !== origin.query
-          || panel.getAttribute('data-layer-color-filter') !== origin.color)) return;
+          || panel.getAttribute('data-layer-color-filter') !== origin.color
+          || panel.getAttribute('data-layer-filter-key') !== origin.filterKey)) return;
         const row = intent.inspect && panel ? [...panel.querySelectorAll<HTMLElement>('[data-layer-id]')]
           .find((entry) => entry.dataset.layerId === intent.review.layerId && visible(entry)) : null;
         const opener = origin.opener?.deref();
@@ -84,6 +85,7 @@ export function LayerMaskReviewDialogHost() {
         if (target && visible(target) && intent.current()) {
           target.focus({ preventScroll: true });
           if (target === row && document.activeElement === target && intent.current()
+            && panel?.getAttribute('data-layer-filter-key') === origin.filterKey
             && !document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) && visible(target)) {
             target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }

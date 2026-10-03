@@ -155,10 +155,12 @@ export function layerListEmptyState({
   colorLabel = 'all',
   hasDocument,
   query = '',
+  workflowFiltersActive = false,
 }: {
   colorLabel?: LayerListColorFilter;
   hasDocument: boolean;
   query?: string;
+  workflowFiltersActive?: boolean;
 }): LayerListEmptyState {
   if (!hasDocument) {
     return {
@@ -171,9 +173,11 @@ export function layerListEmptyState({
   const trimmedQuery = query.trim();
   const hasColorFilter = colorLabel !== 'all';
 
-  if (trimmedQuery || hasColorFilter) {
+  if (trimmedQuery || hasColorFilter || workflowFiltersActive) {
     return {
-      body: layerFilterEmptyBody(trimmedQuery, colorLabel),
+      body: workflowFiltersActive
+        ? 'No layers match the current search, label, type, and state filters. Clear filters to show the full stack.'
+        : layerFilterEmptyBody(trimmedQuery, colorLabel),
       kind: 'clear-filters',
       title: 'No matching layers',
     };

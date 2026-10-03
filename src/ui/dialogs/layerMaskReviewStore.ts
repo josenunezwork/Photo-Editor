@@ -28,6 +28,7 @@ export interface MaskReviewOrigin {
   readonly panel: WeakRef<HTMLElement> | null;
   readonly query: string | null;
   readonly color: string | null;
+  readonly filterKey: string | null;
 }
 interface MaskFacts {
   readonly documentName: string;
@@ -302,7 +303,7 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
   const visit = {};
   const review: LayerMaskReview = { visit, documentId: document.id, layerId, operation, facts: factsFor(document, layer),
     origin: origin ?? { opener: opener instanceof HTMLElement && opener !== globalThis.document.body
-      && opener !== globalThis.document.documentElement ? new WeakRef(opener) : null, panel: null, query: null, color: null },
+      && opener !== globalThis.document.documentElement ? new WeakRef(opener) : null, panel: null, query: null, color: null, filterKey: null },
     phase: 'review', message: null };
   watch(claim, visit);
   watchOpening(visit, review.origin);

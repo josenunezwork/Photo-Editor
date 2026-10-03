@@ -16,6 +16,7 @@ import type { Selection } from './Selection';
 import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layer/layerQuad';
+import { activeLayerWorkflowFilterCount, layerMatchesWorkflowFilters, type LayerWorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {
@@ -260,7 +261,7 @@ export interface LayerSearchResult {
 
 export type LayerColorFilter = LayerColorLabel | 'all';
 
-export interface LayerTreeFilter {
+export interface LayerTreeFilter extends Partial<LayerWorkflowFilters> {
   query?: string;
   colorLabel?: LayerColorFilter;
 }
@@ -438,17 +439,18 @@ function layerSearchTextMatches(searchText: string, query: string): boolean {
   return queryTokens.every((queryToken) => searchTokens.some((searchToken) => searchToken.startsWith(queryToken)));
 }
 
-function layerMatchesFilter(document: Document, layer: Layer, query: string, colorLabel: LayerColorFilter): boolean {
+function layerMatchesFilter(document: Document, layer: Layer, query: string, colorLabel: LayerColorFilter, facets: Partial<LayerWorkflowFilters>): boolean {
   const queryMatches = layerSearchTextMatches(layerSearchText(document, layer), query);
   const colorMatches = colorLabel === 'all' || layer.colorLabel === colorLabel;
-  return queryMatches && colorMatches;
+  return queryMatches && colorMatches && layerMatchesWorkflowFilters(layer, facets);
 }
 
 export function filterLayerTreeTopDown(document: Document, filter: string | LayerTreeFilter): LayerSearchResult {
   const normalizedQuery = normalizeSearchText(typeof filter === 'string' ? filter : filter.query ?? '');
   const colorLabel = typeof filter === 'string' ? 'all' : filter.colorLabel ?? 'all';
+  const facets = typeof filter === 'string' ? {} : filter;
 
-  if (!normalizedQuery && colorLabel === 'all') {
+  if (!normalizedQuery && colorLabel === 'all' && activeLayerWorkflowFilterCount(facets) === 0) {
     return {
       layers: flattenLayerTreeTopDown(document),
       matchingLayerIds: new Set(),
@@ -474,7 +476,7 @@ export function filterLayerTreeTopDown(document: Document, filter: string | Laye
     const children = childrenByParent.get(parentId) ?? [];
 
     for (const layer of children) {
-      const selfMatches = layerMatchesFilter(document, layer, normalizedQuery, colorLabel);
+      const selfMatches = layerMatchesFilter(document, layer, normalizedQuery, colorLabel, facets);
 
       if (selfMatches) {
         matchingLayerIds.add(layer.id);

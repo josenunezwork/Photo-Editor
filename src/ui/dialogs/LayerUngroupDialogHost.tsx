@@ -84,7 +84,8 @@ export function LayerUngroupDialogHost() {
     if (!panel || !filters || !panel.contains(filters) || panel.ownerDocument !== document || filters.ownerDocument !== document
       || document !== globalThis.document || !document.hasFocus() || document.visibilityState !== 'visible'
       || document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) || !visible(panel)
-      || panel.getAttribute('data-layer-search-query') !== origin.query || panel.getAttribute('data-layer-color-filter') !== origin.color) return;
+      || panel.getAttribute('data-layer-search-query') !== origin.query || panel.getAttribute('data-layer-color-filter') !== origin.color
+      || panel.getAttribute('data-layer-filter-key') !== origin.filterKey) return;
     const focused = document.activeElement;
     if (focused !== null && focused !== document.body && focused !== document.documentElement && focused !== claim.button && focused !== claim.focused?.deref()) return;
     const replacement = [...panel.querySelectorAll<HTMLElement>('[data-layer-id]')].find((row) => row.dataset.layerId === claim.activeLayerId && visible(row));
@@ -100,7 +101,8 @@ export function LayerUngroupDialogHost() {
         && current.selectedLayerIds.length === claim.selectedLayerIds.length
         && current.selectedLayerIds.every((id, index) => id === claim.selectedLayerIds[index])
         && !document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) && document.hasFocus() && document.visibilityState === 'visible'
-        && panel.getAttribute('data-layer-search-query') === origin.query && panel.getAttribute('data-layer-color-filter') === origin.color) {
+        && panel.getAttribute('data-layer-search-query') === origin.query && panel.getAttribute('data-layer-color-filter') === origin.color
+        && panel.getAttribute('data-layer-filter-key') === origin.filterKey) {
         destination.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
     }

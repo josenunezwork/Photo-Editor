@@ -27,6 +27,7 @@ export interface UngroupOrigin {
   readonly filters: WeakRef<HTMLButtonElement>;
   readonly query: string | null;
   readonly color: string | null;
+  readonly filterKey: string | null;
 }
 interface Impact {
   readonly path: string;

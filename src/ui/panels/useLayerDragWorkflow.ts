@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type DragEvent, type MutableRefObject, type RefObject } from 'react';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
-import { getLayerAndDescendantIds, type Document, type LayerColorFilter } from '@/model/Document';
+import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,8 +23,7 @@ interface LayerDragOwner extends Omit<LayerMoveOwner, 'document'> {
   readonly list: WeakRef<HTMLDivElement>;
   readonly row: WeakRef<HTMLElement>;
   readonly sourceId: string;
-  readonly query: string;
-  readonly color: LayerColorFilter;
+  readonly filterKey: string;
   readonly visit: object;
   readonly workspace: PanelVisit;
   readonly token: string;
@@ -94,7 +93,7 @@ function ownerNodesAreCurrent(
     && panel.isConnected && list.isConnected && row.isConnected
     && panel.ownerDocument === domDocument && list.ownerDocument === domDocument && row.ownerDocument === domDocument
     && panel.contains(list) && list.contains(row) && row.dataset.layerId === owner.sourceId
-    && panel.dataset.layerSearchQuery === owner.query && panel.dataset.layerColorFilter === owner.color
+    && panel.dataset.layerFilterKey === owner.filterKey
     && domDocument.visibilityState === 'visible'
     && panelInteractionAvailable(panel);
 }
@@ -129,10 +128,10 @@ function renderedDocumentMatches(owner: LayerDragOwner, document: Document | nul
 }
 
 function dragOwnerIsCurrent(
-  owner: LayerDragOwner, document: Document | null, query: string, color: LayerColorFilter,
+  owner: LayerDragOwner, document: Document | null, filterKey: string, filterActive: boolean,
   panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
 ): boolean {
-  return renderedDocumentMatches(owner, document) && query === owner.query && color === owner.color
+  return !filterActive && renderedDocumentMatches(owner, document) && filterKey === owner.filterKey
     && liveMoveOwner(owner, useEditorStore.getState()) !== null && ownerNodesAreCurrent(owner, panel, list, visit);
 }
 
@@ -142,15 +141,15 @@ function movingLayerMembership(owner: LayerMoveOwner): ReadonlySet<string> {
 }
 
 function captureDragOwner(
-  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, query: string, color: LayerColorFilter,
+  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, filterKey: string, filterActive: boolean,
   panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
   selectionAnchorRef: MutableRefObject<string | null>,
 ): LayerDragOwner | null {
   const state = useEditorStore.getState();
-  if (!document || state.document !== document || !panelAvailable(state) || query.trim() !== '' || color !== 'all'
+  if (!document || state.document !== document || !panelAvailable(state) || filterActive
     || !panel || !list || !panel.isConnected || !panel.contains(list)
     || panel.ownerDocument !== globalThis.document || !rowBelongsToList(event.currentTarget, layerId, list)
-    || panel.dataset.layerSearchQuery !== query || panel.dataset.layerColorFilter !== color
+    || panel.dataset.layerFilterKey !== filterKey
     || globalThis.document.visibilityState !== 'visible'
     || !panelInteractionAvailable(panel)
     || !document.layers.some((layer) => layer.id === layerId)) return null;
@@ -166,17 +165,17 @@ function captureDragOwner(
   return {
     ...moveOwner, document: new WeakRef(moveOwner.document), renderedDocument: new WeakRef(document), history: new WeakRef(after.history),
     panel: new WeakRef(panel), list: new WeakRef(list), row: new WeakRef(event.currentTarget), sourceId: layerId,
-    query, color, visit, workspace: panelVisit(after), token: crypto.randomUUID(),
+    filterKey, visit, workspace: panelVisit(after), token: crypto.randomUUID(),
     movingIds: movingLayerMembership(moveOwner),
   };
 }
 
 function admitLayerDrag(
-  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, query: string, color: LayerColorFilter,
+  event: DragEvent<HTMLElement>, layerId: string, document: Document | null, filterKey: string, filterActive: boolean,
   panel: HTMLDivElement | null, list: HTMLDivElement | null, visit: object,
   selectionAnchorRef: MutableRefObject<string | null>, ownerRef: MutableRefObject<LayerDragOwner | null>,
 ): LayerDragOwner | null {
-  const owner = captureDragOwner(event, layerId, document, query, color, panel, list, visit, selectionAnchorRef);
+  const owner = captureDragOwner(event, layerId, document, filterKey, filterActive, panel, list, visit, selectionAnchorRef);
   if (!owner) return null;
   ownerRef.current = owner;
   try {
@@ -215,8 +214,8 @@ function dropOwnedLayers(
 /** A panel visit owns one drag until synchronous retirement or consumption before native execution. */
 export function useLayerDragWorkflow(
   document: Document | null,
-  query: string,
-  color: LayerColorFilter,
+  filterKey: string,
+  filterActive: boolean,
   panelRef: RefObject<HTMLDivElement>,
   listRef: RefObject<HTMLDivElement>,
   selectionAnchorRef: MutableRefObject<string | null>,
@@ -281,7 +280,7 @@ export function useLayerDragWorkflow(
 
   useLayoutEffect(() => {
     const owner = ownerRef.current;
-    if (owner && !dragOwnerIsCurrent(owner, document, query, color, panelRef.current, listRef.current, visitRef.current)) {
+    if (owner && !dragOwnerIsCurrent(owner, document, filterKey, filterActive, panelRef.current, listRef.current, visitRef.current)) {
       retire(LAYER_DRAG_COPY.retired);
     }
   });
@@ -289,7 +288,7 @@ export function useLayerDragWorkflow(
   const currentOwner = () => {
     const owner = ownerRef.current;
     if (!owner) return null;
-    if (!dragOwnerIsCurrent(owner, document, query, color, panelRef.current, listRef.current, visitRef.current)) {
+    if (!dragOwnerIsCurrent(owner, document, filterKey, filterActive, panelRef.current, listRef.current, visitRef.current)) {
       retire(LAYER_DRAG_COPY.retired);
       return null;
     }
@@ -298,7 +297,7 @@ export function useLayerDragWorkflow(
 
   const start = (event: DragEvent<HTMLElement>, layerId: string) => {
     retire(null);
-    const owner = admitLayerDrag(event, layerId, document, query, color, panelRef.current, listRef.current,
+    const owner = admitLayerDrag(event, layerId, document, filterKey, filterActive, panelRef.current, listRef.current,
       visitRef.current, selectionAnchorRef, ownerRef);
     if (!owner) {
       event.preventDefault();

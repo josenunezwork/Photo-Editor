@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
-import type { Document, LayerColorFilter } from '@/model/Document';
+import type { Document } from '@/model/Document';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { commandPublishedForDocument, useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
@@ -36,8 +36,7 @@ interface LayerRowActionFocusClaim extends LayerRowSelection {
   readonly domDocument: HTMLButtonElement['ownerDocument'];
   readonly document: Document;
   readonly documentReplacementEpoch: number;
-  readonly query: string;
-  readonly color: LayerColorFilter;
+  readonly filterKey: string;
   readonly displayedLayerIds: readonly string[];
   readonly history: HistoryState;
   readonly action: LayerRowFocusAction;
@@ -68,8 +67,7 @@ function focusVisible(element: HTMLElement): boolean {
 
 function captureRowActionFocus(
   document: Document | null,
-  query: string,
-  color: LayerColorFilter,
+  filterKey: string,
   displayedLayerIds: readonly string[],
   panelRef: RefObject<HTMLDivElement>,
   listRef: RefObject<HTMLDivElement>,
@@ -92,12 +90,13 @@ function captureRowActionFocus(
     || filters.ownerDocument !== domDocument || row.ownerDocument !== domDocument
     || !panel.contains(list) || !panel.contains(filters) || !list.contains(row)
     || row.dataset.layerId !== layerId || !displayedLayerIds.includes(layerId)
+    || panel.dataset.layerFilterKey !== filterKey
     || domDocument.visibilityState !== 'visible' || !domDocument.hasFocus()
     || domDocument.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)) return null;
   return {
     button, row, layerId, panel, list, filters, domDocument, document,
     documentReplacementEpoch: state.documentReplacementEpoch,
-    query, color, displayedLayerIds, history: state.history, action,
+    filterKey, displayedLayerIds, history: state.history, action,
     label: ROW_ACTION_LABELS[action], activeLayerId: state.activeLayerId,
     selectedLayerIds: state.selectedLayerIds, activeEditTarget: state.activeEditTarget,
     phase: 'executing', postDocument: null, command: null,
@@ -137,8 +136,7 @@ function armRowActionFocus(claim: LayerRowActionFocusClaim): boolean {
 function focusAfterRowAction(
   claim: LayerRowActionFocusClaim,
   document: Document | null,
-  query: string,
-  color: LayerColorFilter,
+  filterKey: string,
   displayedLayerIds: readonly string[],
   panelRef: RefObject<HTMLDivElement>,
   listRef: RefObject<HTMLDivElement>,
@@ -148,7 +146,8 @@ function focusAfterRowAction(
   const domDocument = claim.domDocument;
   if (document !== claim.postDocument || state.document !== claim.postDocument
     || state.documentReplacementEpoch !== claim.documentReplacementEpoch
-    || !selectionMatches(claim, state) || query !== claim.query || color !== claim.color
+    || !selectionMatches(claim, state) || filterKey !== claim.filterKey
+    || claim.panel.dataset.layerFilterKey !== claim.filterKey
     || newRowActionCommand(claim, state.history) !== claim.command
     || claim.button.isConnected || claim.row.isConnected || displayedLayerIds.includes(claim.layerId)
     || panelRef.current !== claim.panel || filtersRef.current !== claim.filters
@@ -194,8 +193,7 @@ function focusAfterRowAction(
 
 export function useLayerRowActionFocus(
   document: Document | null,
-  query: string,
-  color: LayerColorFilter,
+  filterKey: string,
   displayedLayerIds: readonly string[],
   panelRef: RefObject<HTMLDivElement>,
   listRef: RefObject<HTMLDivElement>,
@@ -210,7 +208,7 @@ export function useLayerRowActionFocus(
     mutate: () => void,
   ) => {
     retire();
-    const claim = captureRowActionFocus(document, query, color, displayedLayerIds, panelRef, listRef, filtersRef, button, layerId, action);
+    const claim = captureRowActionFocus(document, filterKey, displayedLayerIds, panelRef, listRef, filtersRef, button, layerId, action);
     claimRef.current = claim;
     try {
       mutate();
@@ -219,7 +217,7 @@ export function useLayerRowActionFocus(
       throw error;
     }
     if (claim && claimRef.current === claim && !armRowActionFocus(claim)) retire();
-  }, [color, displayedLayerIds, document, filtersRef, listRef, panelRef, query, retire]);
+  }, [displayedLayerIds, document, filterKey, filtersRef, listRef, panelRef, retire]);
 
   useLayoutEffect(() => {
     const domDocument = globalThis.document;
@@ -270,7 +268,7 @@ export function useLayerRowActionFocus(
     claimRef.current = null;
     if (!claim || claim.phase !== 'armed') return;
     focusAfterRowAction(
-      claim, document, query, color, displayedLayerIds, panelRef, listRef, filtersRef,
+      claim, document, filterKey, displayedLayerIds, panelRef, listRef, filtersRef,
     );
   });
 

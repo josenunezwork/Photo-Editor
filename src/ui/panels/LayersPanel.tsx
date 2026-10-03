@@ -37,6 +37,7 @@ import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
+import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -49,7 +50,6 @@ import {
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelClearFiltersMeta,
-  layerPanelFilterDisclosureMeta,
   layerPanelFooterActionMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -103,6 +103,8 @@ import { useLayerGroupingWorkflow } from './useLayerGroupingWorkflow';
 import { LAYER_GROUPING_WORKFLOW_COPY } from './layerGroupingWorkflowCopy';
 import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
+import { LayerWorkflowFilters } from './LayerWorkflowFilters';
+import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -132,6 +134,7 @@ interface RenameExitFocusClaim {
   readonly domDocument: HTMLInputElement['ownerDocument'];
   readonly document: Document;
   readonly documentReplacementEpoch: number;
+  readonly filterKey: string;
 }
 
 function renameExitFocusVisible(element: HTMLElement): boolean {
@@ -988,6 +991,8 @@ export function LayersPanel() {
   const [fileDragActive, setFileDragActive] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
+  const [layerWorkflowFilters, setLayerWorkflowFilters] = useState<WorkflowFilters>(DEFAULT_LAYER_WORKFLOW_FILTERS);
+  const layerFilterKey = layerWorkflowFilterKey(layerSearch, layerColorFilter, layerWorkflowFilters);
   const [layerFiltersExpanded, setLayerFiltersExpanded] = useState(false);
   const [restoreFilterDisclosureFocus, setRestoreFilterDisclosureFocus] = useState(false);
   const selectionAnchorRef = useRef<string | null>(null);
@@ -1000,7 +1005,7 @@ export function LayersPanel() {
   useLayoutEffect(() => {
     const panel = panelRef.current;
     return () => { if (panel) retireLayerMaskReviewFromPanel(panel); };
-  }, [layerSearch, layerColorFilter]);
+  }, [layerFilterKey]);
   const observedActiveLayerRef = useRef({ documentId: document?.id ?? null, layerId: activeLayerId });
   const filterDisclosureRef = useRef<HTMLButtonElement | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
@@ -1071,10 +1076,10 @@ export function LayersPanel() {
   const layerSearchResult = useMemo(
     () => (
       document
-        ? filterLayerTreeTopDown(document, { colorLabel: layerColorFilter, query: layerSearch })
+        ? filterLayerTreeTopDown(document, { colorLabel: layerColorFilter, query: layerSearch, ...layerWorkflowFilters })
         : { layers: [], matchingLayerIds: new Set<string>(), query: '', colorLabel: 'all' as const }
     ),
-    [document, layerColorFilter, layerSearch],
+    [document, layerColorFilter, layerSearch, layerWorkflowFilters],
   );
   const layers = layerSearchResult.layers;
   // One pass over the stack instead of a `find`-per-ancestor walk and an
@@ -1082,8 +1087,10 @@ export function LayersPanel() {
   // together made panel render O(n²) in the layer count.
   const layerTreeIndex = useMemo(() => layerTreeRowIndex(document), [document]);
   const visibleLayerIds = layers.map((layer) => layer.id);
+  const workflowFilterCount = activeLayerWorkflowFilterCount(layerWorkflowFilters);
+  const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all' || workflowFilterCount > 0;
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
-    document, layerSearch, layerColorFilter, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
+    document, layerFilterKey, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
   );
   const publishLayerDragNotice = useCallback((notice: string | null) => {
     moveNoticeWitnessRef.current = notice === null ? null : captureLayerMoveNoticeWitness(useEditorStore.getState());
@@ -1091,7 +1098,7 @@ export function LayersPanel() {
   }, []);
   const { draggingLayerIds, dropIndicator, dragFeedback, startLayerDrag, overLayerDrag, dropLayerDrag,
     retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
-    document, layerSearch, layerColorFilter, panelRef, layerListRef, selectionAnchorRef,
+    document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer,
   );
   useLayoutEffect(() => {
@@ -1103,6 +1110,7 @@ export function LayersPanel() {
     if (renamingLayerId !== null || claim.input.isConnected
       || panelRef.current !== claim.panel || layerListRef.current !== claim.list
       || document !== claim.document || state.document !== claim.document
+      || layerFilterKey !== claim.filterKey || claim.panel.dataset.layerFilterKey !== claim.filterKey
       || state.documentReplacementEpoch !== claim.documentReplacementEpoch
       || domDocument !== globalThis.document || claim.input.ownerDocument !== domDocument
       || claim.panel.ownerDocument !== domDocument || claim.list.ownerDocument !== domDocument
@@ -1122,10 +1130,9 @@ export function LayersPanel() {
     : visibleLayerIds.find((layerId) => selectedLayerIdSet.has(layerId))
       ?? visibleLayerIds[0]
       ?? null;
-  const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
-  const groupingWorkflow = useLayerGroupingWorkflow(panelRef, JSON.stringify([layerSearch, layerColorFilter]), layerFilterActive);
+  const groupingWorkflow = useLayerGroupingWorkflow(panelRef, layerFilterKey, layerFilterActive);
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
-  const namingWorkflow = useLayerNamingWorkflow(panelRef, JSON.stringify([layerSearch, layerColorFilter]));
+  const namingWorkflow = useLayerNamingWorkflow(panelRef, layerFilterKey);
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
@@ -1168,7 +1175,7 @@ export function LayersPanel() {
       .find((candidate) => candidate.dataset.layerId === activeLayerId);
     row?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [activeLayerId, document?.id, layerFilterActive]);
-  const activeLabelFilterCount = layerSearchResult.colorLabel === 'all' ? 0 : 1;
+  const activeFacetFilterCount = (layerSearchResult.colorLabel === 'all' ? 0 : 1) + workflowFilterCount;
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
   const layerFilterCount = layerFilterActive
     ? layerFilterCountMeta(matchedLayerCount, layers.length, document?.layers.length ?? 0)
@@ -1200,6 +1207,7 @@ export function LayersPanel() {
     colorLabel: layerSearchResult.colorLabel,
     hasDocument: Boolean(document),
     query: layerSearchResult.query,
+    workflowFiltersActive: workflowFilterCount > 0,
   });
   const maskCreateOptions = useMemo(
     () => layerMaskCreateOptions(activeLayer, hasSelection),
@@ -1293,10 +1301,12 @@ export function LayersPanel() {
       + selectionCount.toString() + ' selected layers'
     : lockActionMeta.tooltip;
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
-  const clearFiltersMeta = layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
-  const filterDisclosureMeta = layerPanelFilterDisclosureMeta(
+  const clearFiltersMeta = document && layerFilterActive
+    ? { ariaLabel: LAYER_WORKFLOW_FILTER_COPY.clear, tooltip: LAYER_WORKFLOW_FILTER_COPY.clear }
+    : layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
+  const filterDisclosureMeta = layerWorkflowDisclosureMeta(
     Boolean(document),
-    activeLabelFilterCount,
+    activeFacetFilterCount,
     layerFiltersExpanded,
   );
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
@@ -1500,12 +1510,19 @@ export function LayersPanel() {
     retireLayerRowActionFocus();
     setLayerColorFilter(color);
   };
+  const changeLayerWorkflowFilters = (filters: WorkflowFilters) => {
+    retireLayerDrag();
+    closeLayerMove();
+    retireLayerRowActionFocus();
+    setLayerWorkflowFilters(filters);
+  };
   const clearLayerFilters = () => {
     retireLayerDrag();
     closeLayerMove();
     retireLayerRowActionFocus();
     setLayerSearch('');
     setLayerColorFilter('all');
+    setLayerWorkflowFilters(DEFAULT_LAYER_WORKFLOW_FILTERS);
     setRestoreFilterDisclosureFocus(true);
   };
 
@@ -1603,7 +1620,7 @@ export function LayersPanel() {
       || row.dataset.layerId !== layerId) return null;
     const claim: RenameExitFocusClaim = {
       input, row, panel, list, layerId, domDocument, document,
-      documentReplacementEpoch: state.documentReplacementEpoch,
+      documentReplacementEpoch: state.documentReplacementEpoch, filterKey: layerFilterKey,
     };
     renameExitFocusRef.current = claim;
     return claim;
@@ -1613,6 +1630,7 @@ export function LayersPanel() {
     renameExitFocusRef.current = null;
     const state = useEditorStore.getState();
     if (!state.document || state.documentReplacementEpoch !== claim.documentReplacementEpoch
+      || layerFilterKey !== claim.filterKey || claim.panel.dataset.layerFilterKey !== claim.filterKey
       || claim.input.ownerDocument !== claim.domDocument
       || claim.domDocument.activeElement !== claim.input || !claim.input.isConnected
       || panelRef.current !== claim.panel || layerListRef.current !== claim.list
@@ -1702,6 +1720,7 @@ export function LayersPanel() {
       opener: row ? new WeakRef(row) : null, panel: panel ? new WeakRef(panel) : null,
       query: panel?.getAttribute('data-layer-search-query') ?? null,
       color: panel?.getAttribute('data-layer-color-filter') ?? null,
+      filterKey: panel?.getAttribute('data-layer-filter-key') ?? null,
     });
   };
   const requestMergeDown = (layer: Layer) => {
@@ -1888,7 +1907,8 @@ export function LayersPanel() {
         .find((entry) => entry.dataset.layerId === layer.id && entry.isConnected);
       rememberDialogOpener(row ?? null);
       requestLayerUngroupReview(layer.id, panel && filters ? { panel: new WeakRef(panel), filters: new WeakRef(filters),
-        query: panel.getAttribute('data-layer-search-query'), color: panel.getAttribute('data-layer-color-filter') } : null);
+        query: panel.getAttribute('data-layer-search-query'), color: panel.getAttribute('data-layer-color-filter'),
+        filterKey: panel.getAttribute('data-layer-filter-key') } : null);
     }
     if (action === 'collapse-all-groups') setAllGroupsCollapsed(true);
     if (action === 'expand-all-groups') setAllGroupsCollapsed(false);
@@ -1897,7 +1917,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} ref={panelRef}>
+    <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
           <div className="min-w-0">
@@ -2078,7 +2098,7 @@ export function LayersPanel() {
             // stack-status group above for why the `h-7 items-center` row alone
             // does not give either control a target height.
             'focus-ring inline-flex h-6 min-w-0 flex-1 items-center gap-1 rounded px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40',
-            activeLabelFilterCount > 0 && 'bg-accent-surface text-primary',
+            activeFacetFilterCount > 0 && 'bg-accent-surface text-primary',
           )}
           disabled={!document}
           onClick={() => setLayerFiltersExpanded((expanded) => !expanded)}
@@ -2126,46 +2146,48 @@ export function LayersPanel() {
         nothing to filter.
       */}
       {layerFiltersExpanded && document ? (
-        <div
-          aria-label="Layer label filters"
-          className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2"
-          id="layer-label-filters"
-          role="group"
-        >
-          {layerColorFilterOptions.map((option) => {
-            const active = layerColorFilter === option.value;
-            const meta = layerColorFilterOptionMeta(option.value, layerColorFilterCounts[option.value], active);
+        <div aria-label={LAYER_WORKFLOW_FILTER_COPY.group} className="space-y-2 rounded border border-border bg-input p-2" id="layer-label-filters" role="group">
+          <LayerWorkflowFilters value={layerWorkflowFilters} onChange={changeLayerWorkflowFilters} />
+          <div
+            aria-label="Layer label filters"
+            className="flex min-h-8 flex-wrap items-center gap-1 rounded border border-border bg-input p-1"
+            role="group"
+          >
+            {layerColorFilterOptions.map((option) => {
+              const active = layerColorFilter === option.value;
+              const meta = layerColorFilterOptionMeta(option.value, layerColorFilterCounts[option.value], active);
 
-            return (
-              <Tooltip content={meta.tooltip} key={option.value} side="bottom">
-                <button
-                  aria-label={meta.ariaLabel}
-                  aria-pressed={active}
-                  className={clsx(
-                    'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
-                    active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
-                  )}
-                  onClick={() => {
-                    changeLayerColorFilter(option.value);
-                    setLayerFiltersExpanded(true);
-                  }}
-                  type="button"
-                >
-                  {option.value === 'all' ? (
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-3.5 rounded-sm border border-border"
-                      style={{ background: 'conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)' }}
-                    />
-                  ) : option.color ? (
-                    <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm" style={{ backgroundColor: option.color }} />
-                  ) : (
-                    <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-dashed border-muted" />
-                  )}
-                </button>
-              </Tooltip>
-            );
-          })}
+              return (
+                <Tooltip content={meta.tooltip} key={option.value} side="bottom">
+                  <button
+                    aria-label={meta.ariaLabel}
+                    aria-pressed={active}
+                    className={clsx(
+                      'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro',
+                      active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
+                    )}
+                    onClick={() => {
+                      changeLayerColorFilter(option.value);
+                      setLayerFiltersExpanded(true);
+                    }}
+                    type="button"
+                  >
+                    {option.value === 'all' ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 rounded-sm border border-border"
+                        style={{ background: 'conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #3b82f6, #a855f7, #ef4444)' }}
+                      />
+                    ) : option.color ? (
+                      <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm" style={{ backgroundColor: option.color }} />
+                    ) : (
+                      <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-dashed border-muted" />
+                    )}
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
@@ -2175,7 +2197,7 @@ export function LayersPanel() {
           context={{ ...layerSelectionWorkspaceContext, document }}
           displayedLayerIds={filteredLayerIdSet}
           filterActive={layerFilterActive}
-          filterKey={JSON.stringify([layerSearch, layerColorFilter])}
+          filterKey={layerFilterKey}
           key={document.id + ':' + layerSelectionWorkspaceContext.documentReplacementEpoch.toString()}
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
