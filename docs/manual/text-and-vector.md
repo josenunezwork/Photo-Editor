@@ -641,12 +641,13 @@ Each change is its own History step with a descriptive label — *Enable vector 
 stroke width*, *Enable vector gradient*, *Edit vector gradient start*, *Edit vector stroke
 align*, *Edit vector stroke dash*, and so on.
 
-Two limits are stated in the UI rather than hidden:
+For a layer with several shapes, choose an **Appearance shape** by its ordinal or Previous/Next.
+**Use Selected Anchor’s Shape** explicitly adopts the shape of the selected anchor. Moving an anchor
+selection alone keeps the appearance target unchanged, so unfinished fill and stroke entries stay
+with the chosen shape. Each edit preserves the other shapes; an edit that would normalize untouched
+authored fields is refused. A changed or replaced target requires choosing a shape again.
 
-- **These controls edit the first shape only.** Both creation paths produce exactly one
-  shape, so this only matters for multi-shape content that arrived through interchange. The
-  panel then shows: *These controls edit the first shape only. Rasterize the layer to bake
-  the rest.*
+- **Path to Selection and Rasterize apply to the whole layer**, regardless of the appearance target.
 - Every fill/stroke control — and **Rasterize vector layer** — is disabled on a locked layer,
   with the tooltip *Unlock the vector layer to edit its fill and stroke* (the rasterize button
   says *Unlock the active vector layer first*). **Vector path to selection** stays available,

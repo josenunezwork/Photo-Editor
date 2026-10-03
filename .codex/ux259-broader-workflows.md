@@ -343,3 +343,20 @@ one review prompt incorrectly said seven, corrected by the actual inventory.
 > Exact large-callback prices are in ADR0068; native IME/Undo/focus/speech and all executable gates
 > remain deferred. Standalone conversation fixtures need a controlled draft host; decision/focus,
 > Workspace recipient/refusal/continuation and redaction readers remain unedited acceptance debt.
+
+B is integrated as `30053d61d` from isolated `35fd8cc166`. Independent Astra source review found no
+blockers in positional ownership, navigation-before-blur, exact own successor recognition, unchanged
+native resource boundaries and input lifetime. Root then simplified two refusal sentences to omit
+internal publication terminology, without changing admission. Those copy edits join combined review.
+
+> **DEVIATION (implementation, 2026-10-03):** Native clone/validation normalizes optional presence,
+> signed zero and field ordering. B preflights full validation and recursive comparison to refuse
+> normalization of untouched authored fields. Some noncanonical content therefore remains uneditable
+> through this path. A mounted Zustand selector tracks retirement; no global listener/observer/timer.
+> Two state cells/six refs plus ordinal numeric primitive state and useShallow internals retain a
+> scalar target with four weak witnesses; dispatch temporarily uses up to three weak pending witnesses
+> and local clone/validation objects. Manual reads: selector6/choose12/abandon4/apply13/lifecycle7/
+> ordinal focus3/draft setup2/cleanup2/anchor adoption5. Existing uncapped anchor enumeration, full
+> cloning/validation/comparison/rendering and layer lookup remain real costs. No extra retained pixel
+> resources or native atomicity claim. Properties residency remains; accessible-tree, vector-anchor,
+> mock ownership/publication, native IME/color-well/focus, pixels/Undo and byte acceptance are deferred.
