@@ -22,6 +22,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Ungroup review returns keyboard focus to the surviving layer without the dialog moving it back to the canvas.
 - Acknowledging a Jobs result keeps the intended next control focused when its row moves; closing the dialog still revokes that focus handoff.
 - The open-document finder fits its full touch target on phones and tablets. Compact phone Start cards keep project creation visible without scrolling.
+- Creative Studio keeps its discard confirmation and reference review above the workspace, with keyboard focus and explicit approval retirement preserved.
 
 ### Captured styles, exports and snapshot intent (2026-10-03)
 

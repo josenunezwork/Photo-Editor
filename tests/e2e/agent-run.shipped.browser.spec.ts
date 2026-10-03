@@ -10,6 +10,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { ASK_WORKSPACE_LOAD_COPY } from '@/ui/layout/askWorkspaceLoadCopy';
 import { AUTOMATION_JOB_LATE_CANCEL_COPY } from '@/ui/automation/jobs/automationJobsViewModel';
+import { studioExitCopy } from '@/ui/creativeStudio/creativeStudioCopy';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
@@ -432,6 +433,8 @@ test('runs the composite local plan keylessly in the shipped artifact and native
   const after = await shippedStatus(page);
   expect(after.history.undoCount).toBeGreaterThan(before.history.undoCount);
   expect(after.document?.revision ?? 0).toBeGreaterThan(before.document?.revision ?? 0);
+  await page.locator('#canvas-workspace').focus();
+  await expect(page.locator('#canvas-workspace')).toBeFocused();
   await page.keyboard.press('Control+z');
   await expect
     .poll(async () => (await shippedStatus(page)).history.undoCount)
@@ -871,8 +874,18 @@ test('ships the whole staged Creative Studio, and cancelling it leaves the sourc
 
   // Cancellation: leaving Studio creates no document and no tab.
   await studio.getByRole('button', { name: 'Close Creative Studio' }).filter({ visible: true }).click();
+  const exit = page.getByRole('dialog', { name: studioExitCopy.title });
+  await expect(exit).toBeVisible();
+  await expect(exit.getByRole('button', { name: studioExitCopy.keepReviewing, exact: true })).toBeFocused();
+  await exit.getByRole('button', { name: studioExitCopy.keepReviewing, exact: true }).click();
+  await expect(exit).toBeHidden();
+  await expect(studio.getByRole('button', { name: 'Exact Direction Approved' })).toBeVisible();
+  await studio.getByRole('button', { name: 'Close Creative Studio' }).filter({ visible: true }).click();
+  await expect(exit).toBeVisible();
+  await exit.getByRole('button', { name: studioExitCopy.discardApproval, exact: true }).click();
   await expect(studio).toBeHidden();
   await expect(page.locator('.app-chrome')).not.toHaveAttribute('inert', '');
+  await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeFocused();
   expect(await shippedStatus(page)).toEqual(before);
   await expect(page.getByRole('tab', { name: /Creative Studio Composition/ })).toHaveCount(0);
 

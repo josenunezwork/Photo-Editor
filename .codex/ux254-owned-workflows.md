@@ -614,3 +614,24 @@ five-viewport census passes with its original limits. The phone screenshot shows
 entire project button above the fold without Jobs overlap. Existing Color-panel and
 phone contrast improvements will lower their baseline; no counter limit is raised.
 The combined gate is rerun after these source changes before publication.
+
+
+### Shipped artifact repairs (2026-10-03)
+
+The standalone artifact diagnostic at `c1fed53d` passed 18 cases and exposed three
+failures. Two were stale browser preconditions: native Undo/Redo must target the
+canvas outside the automation shortcut boundary, and local Creative correction
+must explicitly select reviewed pace. Their fixtures now establish those exact
+conditions while retaining the original mutation, pixel, history and traffic checks.
+
+Creative Studio's required discard confirmation was behind its opaque workspace.
+Both local Studio dialogs now place their portalled overlay and content above that
+workspace. The confirmation preserves Keep Reviewing, explicit discard, approval
+retirement and Window focus return. An independent normal/default Sol source review
+cleared the final diff; all 36 Studio component cases and scoped lint pass. The shipped
+regression exercises real pointer clicks, retained approval, confirmed discard,
+unchanged source/tab state, and approval revocation after reopening.
+
+Final artifact reruns and the combined frozen-tree gate are still pending. The
+census baseline now retains only measured improvements: tablet Color clipping 8→0,
+phone Color clipping 14→11 and phone Essentials low-contrast 1→0. No limit was raised.
