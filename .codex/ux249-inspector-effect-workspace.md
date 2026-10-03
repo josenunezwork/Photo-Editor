@@ -110,3 +110,14 @@ install/new material now. Broad draft-token infrastructure remains explicit sepa
 > Undo→Redo as observation boundaries: add DOM draft admission and synchronous offer
 > retirement/call-window publication observation. Source remains ungranted; renewed
 > indexed GOs precede implementation. No saved operation or store semantics change.**
+
+> **DEVIATION (implementation, 2026-10-02): Actual UX review identifies conditional
+> Clear, Reveal selected effect and contextual Undo controls removing their own focused
+> buttons without a handoff. Preserve a stable focusable control or use the existing
+> guarded focus request for the still-current explicit activation, targeting Search,
+> the exact revealed row or a surviving workspace control. Intervening owner/focus
+> intent must retire the request; do not add a second listener system. Disabled-effect
+> copy says changes are retained, since parameter editing does not prove a project/file
+> save. These bounded corrections remain inside the seven-product grant. Architecture
+> and adversarial initial source clearances remain historical; renew actual review
+> after the repaired checkout returns. No native execution is claimed.**
