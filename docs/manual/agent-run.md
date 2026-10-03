@@ -520,6 +520,17 @@ their tool, operation, target, and effect, and telling you how many of them chan
 Your two answers are **Approve Plan** and **Decline Plan** — nothing else in the app can approve a
 plan.
 
+For an ordinary reviewed plan, **Approve through this step** narrows its included prefix, with
+at least two steps retained. **Review this step exactly** makes an included change pause before
+execution even when other run permissions could defer review. Each control identifies its step.
+The card's allowance, preview and approval use the same edited candidate. Changing the candidate
+retires the previous preview and strength release and asks for preview-sharing consent again.
+
+An excluded step receives no plan allowance. Later proposals still follow the current run
+permissions and remaining limits; narrowing a plan does not promise that the whole run ends there.
+Departure from the plan drops that approval. Exact-review strength changes belong to the later
+proposal review. Instant and Autopilot retain their existing behavior.
+
 - Approving is an explicit, plan-scoped allowance grant. The card names the exact number of listed
   edits, turns, and visual checks before the gesture. It may authorize more than the standard
   four-edit segment (up to eight listed edits), but it grants no new tools or targets: only the

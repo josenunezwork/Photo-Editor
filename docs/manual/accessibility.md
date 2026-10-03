@@ -185,6 +185,17 @@ Agent Run disabled, it only reveals Automation and keeps the normal menu focus r
 
 ### The Layers panel is a treegrid
 
+**Review Selected Layers** is a separate named member list, preserving the treegrid's keyboard
+model. Exact-match collection distinguishes search matches from contextual rows. Ask's comparison
+chooser dismisses on Escape from either its trigger or its choices. Plan review controls include
+their step heading and target in their accessible description.
+
+Open Recent keeps the initiating row mounted through pending/refused reopening. Shared dialogs
+leave composition Escape with the active input. Selected-text formatting opens an immediate
+review while first-use controls load; its settled text range stays explicit. Captured-color
+comparison similarly keeps a stable Close control during loading. These source contracts still
+require native keyboard, IME and assistive-technology acceptance in the next authorized closeout.
+
 The layer stack is a `role="treegrid"` whose rows are `role="row"` with `aria-selected`. From a
 focused row:
 

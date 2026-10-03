@@ -311,6 +311,115 @@ RGBA16F/RGBA8, refusal/capacity/Neither/Done, chooser focus/speech/layout, zero 
 resource/byte limits. Event/coordinator/experiment/refinement/host/decision/CP continuity readers stay
 unchanged until authorized testing. Root manuals: Ask, architecture, accessibility.
 
+## Implementation and source-review receipts
+
+This round remains local and unqualified. All leaves use the explicit default-service Sol/Astra
+CLI route and return a frozen checkout. Shared connection timeouts caused retries in the same
+processes; assignments were not duplicated. No executable checks or test-material edits occurred.
+
+| Package | Local product integration | Source review and correction |
+|---|---|---|
+| A — Open Recent | `0454d19a0` | Sol found a shared Dialog composition-Escape gap; root adds the capture-phase IME guard. Four package files otherwise had no source blockers. |
+| B — Layer selection | `119925855` | Astra found review copy implied a mask target had already changed. Copy now describes only the explicit collection/removal actions. |
+| C — Selected text | `fb21179ed` | Sol found four native/capability/disclosure issues. Astra corrected them; bounded Sol readback reported all resolved with no additional source blocker. |
+| D — Library filters | `3b7c8a8c8` | Sol found additive Select Shown could include hidden selections; guidance now explicitly clears selection first. |
+| E — Save details | `9fd38b3f6` | Sol found lost opener ownership and incomplete unlink disclosure. The writer corrected both and bounded the new savepoint display; combined review includes the correction. |
+| F — Captured colors | `a613674a2` | Sol source review reported no blockers. Root owns first-use registration. |
+| G — Plan tailoring | `55f4d314b` | Astra found indistinguishable step controls and an overbroad post-drift review promise. Controls now reference step headings/targets; copy respects independent run permissions. |
+| H — Ask comparison | `dfd5dae11` | Astra found Escape missing when focus stayed on the trigger; the enclosing chooser section now handles dismissal. |
+
+All eight packages have returned ownership and are serially integrated. E's Sol review found dialog replacement
+lost the original status opener and SaveAs unlink disclosure omitted incomplete completion. Root
+returned E for visit-wide focus restoration, honest unlink copy and bounded savepoint-label display.
+C's review found replay could advance without a checked renderer, synchronous bridge
+reentry could invalidate ownership, the model's code-point fallback was insufficient for new
+grapheme-safe authoring, and Width had no raster effect. Root returned C for bounded corrections:
+invocation-specific install fences, fail-closed genuine segmentation, and adjacent CSS/SVG-only
+Width disclosure. No renderer algorithm expansion is granted.
+
+C's correction writer returned frozen ownership with a per-invocation checked-install fence for
+Apply and both replay directions. Initial UI admission is retired in finally; replay uses its
+current native boundary and the command's expected sidecar. The guard checks document/revision,
+epoch, layer/text, History, active/edit target, selected array, bridge and checked-method identities
+before and after rendering. Genuine segmentation absence/throw refuses authoring; model import
+fallback stays unchanged. Width now says CSS/SVG handoff only with adjacent, associated explanation.
+Bounded independent source readback reported all four findings resolved, with no new source blocker.
+E now retains opener ownership at the stable Save Details host across both dialog replacements,
+honors other valid focus claimants, and discloses unlinking even after incomplete editor completion.
+
+### Actual source costs and material decisions
+
+- A: one state, three refs, one layout lifecycle and one projection memo. The exact handle remains
+  retained through refusal until dismissal/replacement; a File remains transient through native
+  settlement. Retired attempts can overlap newer visits until settlement. Projection is O(N) and
+  may display N+1 rows. Manual row renderer19/runner8/ownership4; protected MenuBar adapter2.
+- B: two states/one attempt-focus ref/one expanded-only metadata memo/two layouts/three local
+  capture handlers. Weak document outcome evidence and copied IDs remain; synchronous settlement
+  temporarily copies O(History) Undo/Redo reference arrays. Ancestry walks are cycle-bounded;
+  invalid ancestry avoids native structural normalization. That inherited normalizer can reach
+  O(M × N × D), worst-case cubic, for deep fully selected stacks. Manual parent binding5/mount10/
+  selection14/organize9/reconcile7/focus4/retire1/projection4/intent2/settlement7/queued update3.
+- C: three state cells/five refs, one review-scoped store listener and at most one drawer
+  MutationObserver. It drains records before load completion/Apply because hidden Inspector content
+  can remain mounted. Four weak native witnesses, seven summary values and a161-unit excerpt remain;
+  family/name strings have inherited limits. Launch15/Apply10/load8/5/observer4; native7/build7/
+  initial Do4/Undo3 manual reads. The correction reduces Do/Undo to1/1, adds install6/assert11
+  and four additional linear layer searches per invocation. No added UI state or pixel allocation.
+  Text rendering remains source-sized. The new public action's pin/reader
+  reconciliation is explicitly deferred. No FontBrowser or text-renderer algorithm change.
+- D: one scoped state object/title ref, memoized shown references and at most N+1 camera choices,
+  retaining a vanished selected camera. Two native date-validity flags keep partial input restrictive;
+  a reset version remounts advanced fields on Clear while preserving the title focus target.
+  Manual hook10/component15/12 props; parent adds8 and removes6 runtime import reads.
+- E: after correction, five refs/five React states/one load-boundary class state/five layouts/
+  one passive effect/one memoized callback/one memo. One latest
+  scalar observation and weak document witness, a details visit and acknowledgement remain.
+  Filenames cap at1,024 UTF-16 units and reasons2,048; native duration and SaveAs draft limits
+  are inherited. Descriptor7/adapter8/ownership4/settlement4/details Save10/recovery4/SaveAs3/
+  status launch3/retirement3/factory3; Canvas invocation5. Stable-host focus ownership adds one
+  opener element/open Boolean and an existing deferred frame on dismissal or unmount. No new
+  subscription, listener or timer; clearing a remembered menu opener can cancel its existing timer.
+  The new savepoint paragraph is capped at1,024 units; the legacy status aria label remains uncapped.
+- F: launcher1 state/2 refs/2 layouts; body4 states/3 refs/2 layouts. One subscription exists only
+  while open to retire hidden-but-mounted Color visits. Two copied records cap strings at3,548 UTF-16
+  bytes; up to25 chooser records add44,350 bytes, with transient overlap during refresh. These exceed
+  the initial estimate and remain metadata only. Open3/close2/reconcile3/show6/choose10/reuse4/copy7/
+  focus3 manual reads. Clipboard uses one native write instead of the shared asynchronous DOM
+  fallback, preventing retired focus movement; an admitted write can still settle after close.
+- G: native state transitions clone steps, so exact current state owns postures; only proven repair
+  restoration transfers them. A step marked exact review retains its preset preview but leaves
+  strength adjustment to the later proposal review. Hook await8/executor12/edit10/settle8/
+  resolver1/sharing3; Workspace run gains4 reads and reset sites one ref. O(8) metadata only.
+- H: one state/ref/useId, at most two scalar choices; context adds exact view revision as a
+  conservative fence. Launcher start9/click7/property5/close2/host3/startTaste13 manual reads.
+  Existing favorite plus two probes, three iterations,3 MP and4 MiB scratch limits remain.
+
+These counts are manual inventories, not measurements. No new product pixel snapshots, URL
+ownership, provider transport, persistent grants or budget increases are introduced. C retains
+the existing native rendering allocation; F's clipboard async context lasts until settlement.
+
+### First-use registration
+
+The root maps exact `text-format` and `color-comparison` names to their own non-Agent output
+roots. Six exact private-module pins exclude shared font, contrast, native text and launcher code.
+Both roots are enumerated into the precache builder, explicitly excluded and counted against the
+existing non-Agent aggregate. An independent Sol policy review found the preload guard reads
+basenames; root corrects the new bans to `text-format-` and `color-comparison-`. Existing guards,
+budget constants, Agent attribution and service-worker behavior remain unchanged.
+Registration commit is `fe3a2688`; the shared Dialog correction is `26678ba8`.
+
+Runtime import inspection found both families start at explicit launch, with no private runtime
+imports from their callers. Emitted routing, first-use/offline behavior and byte fit are unmeasured.
+Exact-inventory readers in check-bundle-budget, vite.config.chunk-policy, chunk-policy and sw-build
+tests remain unchanged for owner-authorized reconciliation.
+
+### Combined source review
+
+Product integration ends at `9fd38b3f6`. Root consolidates manuals, ADR prices, this receipt and PLAN,
+then freezes the combined tree for independent cross-package source review. Its pending result is
+separate from all package receipts. No executable landing gate, browser or runtime qualification
+has run; main remains untouched.
+
 ## Deferred closeout
 
 ### Adjacent root-owned correction — zero-radius Border guide
@@ -321,6 +430,14 @@ Root changes only that summary branch and its manual statement. The existing alg
 History and resource path remain untouched. No added state/import/dependency/capture. The existing
 selection-adjust summary reader requires a changed Border expectation at authorized closeout;
 no test material or executable validation runs now. Combined source review will include this edit.
+
+### Adjacent root-owned correction — composition Escape
+
+A's reviewer traced the installed Radix capture-phase Escape callback to shared Dialog. A composing
+search could dismiss the retained Open Recent workflow before a field's bubble handler ran. Root
+prevents dismissal for native isComposing or keyCode229 at that callback, retaining ordinary Escape
+and active numeric-draft handling. No new state/listener or product authority. Existing Dialog/IME
+readers and actual native composition acceptance remain deferred; combined review includes the seam.
 
 When the owner authorizes testing, reconcile the specifically identified existing readers without
 weakening assertions, freeze the combined UX255 onward tree and run the shared repository gate and

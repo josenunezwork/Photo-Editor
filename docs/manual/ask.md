@@ -323,7 +323,12 @@ instead.
 
 ## Comparing two treatments
 
-**Compare Two Treatments** prepares two real candidates on your own photo and asks you to pick.
+With one eligible property, **Compare Exposure** or **Compare Warmth** starts that comparison
+directly. With both, **Compare Two Treatments** first lets you choose the property and shows its
+current value. Opening or dismissing the chooser performs no image work. A stale choice asks you
+to reopen it against the current draft; it never substitutes a newer draft silently.
+
+Starting a chosen comparison prepares two real candidates on your own photo and asks you to pick.
 The card is titled **Choose the Warmth** or **Choose the Light**, and reads *Compare the treatments,
 then choose what feels closer*.
 
@@ -340,6 +345,7 @@ then choose what feels closer*.
 Comparing publishes nothing and writes no History. When you finish, the card goes and the ordinary
 **Keep** control comes back on the favourite — one Keep, one History entry, still yours to make.
 Words you had already typed in the composer are untouched throughout.
+Comparing the other property requires a separate explicit comparison.
 
 ---
 

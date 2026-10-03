@@ -751,6 +751,20 @@ If an eye or Shift-click mask action removes the focused row from the filtered l
 to the next surviving row, then the previous row, or **Filters** if neither remains. This handoff
 keeps layer selection unchanged and yields when you move focus or start another action.
 
+### Collecting search matches
+
+With search or a label filter active, **Select Matches** replaces the selection with exact matches;
+**Add Matches** adds them to the existing selection. Contextual ancestors and descendants are
+included only if they match too. An empty match set leaves the selection alone.
+
+**Review Selected Layers** lists every selected member with its numbered ancestry path, active
+state and whether it sits outside the current filter. It explains the descendants covered by
+selected groups and lets you remove individual members while keeping at least one selected.
+Changing the active member targets layer pixels and may clear effect targeting or Solo preview.
+
+**Clear Filters to Organize** preserves that selection and the groups' stored expansion state.
+Then use the existing Move or Group controls. Reviewing or collecting never moves or groups layers.
+
 ### The stack status readout
 
 Beside **Filters** is a compact icon-and-count readout for visible layers (`9/17`), hidden layers,

@@ -62,6 +62,22 @@ requests; your browser will normally add `(1)`, `(2)` to the second file name. U
 As…** for a named download copy. That action deliberately detaches any existing in-place handle
 from the new saved identity.
 
+### Inspecting ordinary Save
+
+The status bar's save-state control opens **Project Save Details**. It separates **Next Save**
+(opened file or browser download), **Last Savepoint**, and **Latest Ordinary Save Attempt**.
+Reading these details does not request permission or read a device file.
+
+An attempt retains refusal, delivery and incomplete editor-bookkeeping evidence. A past receipt
+does not certify later edits or saved-selection changes. A failed write or close may still have
+changed the opened file; an uncertain download may already have reached the browser.
+
+Review the file or downloads before acknowledging another save, then deliberately choose
+**Save Again** or **Save Project As…**. Save As opens its existing Download Copy workflow. It can
+stop ordinary Save from updating the original file even if a later editor step fails; review
+**Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
+dialog opens automatically.
+
 File names are sanitised: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
 runs of whitespace collapse to a single space, an empty name becomes `Untitled`, and the
 `.gimpshop` extension is enforced (a name that already ends in `.gimpshop`, even repeated, is not

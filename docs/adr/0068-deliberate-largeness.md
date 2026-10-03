@@ -55,6 +55,18 @@ Named, test-enforced mechanisms — not taste:
 
 ### `src/state/editorStore.ts` — better big
 
+> **Addendum (2026-10-03, UX257 selected text).** The native range-style action adds one checked
+> History command through the existing text rasterization and resource bridge. Manual outer reads:
+> action7/build7/Do1/Undo1/install6/invocation assertion11 after source-review corrections.
+> Each invocation adds four linear layer searches and checks ownership around resource entry;
+> replay uses current native ownership, not the original UI capture. A complete partition and
+> merge admits at most256 final runs before
+> rasterization; transient spans can reach2R+3 and grapheme boundaries scale with content length.
+> Existing source-sized RGBA rendering and checked-install resources remain material. UI ownership
+> is weak and no additional pixel snapshot is retained. Exact command/History correspondence is
+> required for confirmed publication; bridge exceptions remain unconfirmed. Public-store pins,
+> text/resource readers, runtime acceptance and formal capture/size measurements remain deferred.
+
 > **Addendum (2026-10-03, UX254 saved-selection metadata).** A closed metadata extension of
 > pushCompletedCommand publishes target records with Document/revision/dirty/History. The slice
 > takes seven native ports; no generic publisher is exposed. Replay requires exact native command,
@@ -166,6 +178,22 @@ none importing the store back.
 > commit port.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
+
+> **Addendum (2026-10-03, UX257 Save observations).** One satellite invocation reads5 identifiers
+> and replaces the shared forwarding adapter without adding another closure. The read-only native
+> destination descriptor reads7; feedback Save8/ownership4/settlement4; details Save10/recovery4/
+> SaveAs3; status launch3/retirement3/lazy factory3. These manual counts exclude browser globals.
+> Five refs, five state cells, one load-boundary class state, five layouts, one passive effect,
+> one memoized callback and one memo retain
+> one scalar observation/weak document witness, details visit and recovery acknowledgement.
+> Filenames cap at1,024 UTF-16 units and reasons2,048; native duration and SaveAs draft limits stay.
+> No added pixels, archive, File, handle, URL, listener, subscription, timer or persistence.
+> Native Save ordering, return/rejection, lineage and save-and-close authority remain dependencies.
+> State growth exceeds the initial estimate to price lazy lifetime and explicit acknowledgement.
+> Stable-host focus restoration retains the opener through dialog replacements and uses the
+> existing deferred frame on dismissal/unmount, respecting another focus claimant. The new
+> savepoint paragraph is capped; legacy status-label length remains inherited.
+> Runtime failure/reentry/delivery, readers, formal captures and bundle qualification remain deferred.
 
 > **Addendum (2026-10-03, UX253 chosen recovery).** The existing controller adds scalar selection
 > keys and exact visit correspondence; Canvas forwards two existing-controller callbacks after the
@@ -322,6 +350,18 @@ deferred-seams list; still priced above value.
 > silence of flatten, stamp, merge down and the multi-layer merge.
 
 ### `src/ui/automation/agentRun/AgentRunWorkspace.tsx` — mixed; core is the point
+
+> **Addendum (2026-10-03, UX257 reviewed plan editing).** One candidate coordinates prefix allowance,
+> preset alignment, preview staging, sharing and one-use approval. The serial run closure gains4
+> runtime identifiers, repair/reset sites one posture ref, Canvas approval one pending-review binding,
+> and the hook bridge six existing ownership inputs. Manual hook outer reads: resolver1/sharing3/
+> await8/Promise executor12/edit10/settlement8. Original/candidate metadata and immutable approved
+> postures remain O(8); borrowed document references and one revision scalar add no retained pixels,
+> URLs, checkpoints or History commands. Existing preview/abort owners remain authoritative.
+> Exact-review steps leave strength adjustment to their later proposal review. Native transitions
+> transfer posture ownership by current state identity; only proven repair restoration retains it.
+> No durable or provider grant is added. Formal captures, native timing/Stop/repair/resource acceptance
+> and emitted budgets remain owner-deferred; see UX257 G.
 
 > **Addendum (2026-10-03, UX251 Run History retention).** A private presentation hook observes
 > the existing terminal append attempts without moving receipt construction, admission or native
@@ -620,6 +660,16 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX257 retained Open Recent).** The native adapter reads2 outer values
+> and forwards the exact captured File/handle pair with native OpenFileResult. The picker adapter
+> remains2. Manual satellite reads: runner8/ownership4/layout5/cleanup3/clear3/change-open3/retry3/
+> picker4; dialog row renderer19 and retained projection2. One state, three refs, layout lifecycle
+> and projection memo retain one copied target summary and exact handle through refusal until
+> dismissal/replacement; a File stays transient until native settlement. Retired async attempts can
+> overlap later visits until they settle. O(N) projection may show N+1 rows; file/name bytes and
+> native duration retain inherited limits. No copied pixels, timer, subscription or persistence.
+> Source pricing does not qualify focus, native open/handle behavior, readers or emitted budgets.
+
 > **Addendum (2026-10-03, UX256 mask review).** Apply/Delete Mask move their duplicated local review
 > state into one owned satellite. Manual outer-binding prices excluding globals/types: MenuBar
 > Apply/Delete openers five each; Delete Layer/Delete Selected/Merge cancellation crossings six,
@@ -762,6 +812,17 @@ zero props) to follow.
 > file's SECTION MAP cannot name that reader even to document it.
 
 ### `src/ui/panels/PropertiesPanel.tsx` — mixed
+
+> **Addendum (2026-10-03, UX257 selected text).** Properties captures a settled textarea range
+> for explicit first-use review while its ordinary typography controls remain layer defaults.
+> Manual outer reads: admission3/launcher2; hook launch15/Apply10/load success8/failure5/observer4;
+> lazy numeric renderer10/submit4. Three state cells, five refs, a review-scoped store listener and
+> at most one drawer MutationObserver keep hidden mounted Inspector content from retaining a live
+> review. Pending observer records are drained before load completion and Apply. Four weak native
+> witnesses, scalar owner/range/direction, seven summary values and a161-unit excerpt remain; names
+> and family strings have inherited limits. No UI pixel buffers, URLs or persistence. Exact first-use
+> source pins charge three private modules to the non-Agent family; shared font/native helpers keep
+> existing residency. Native/store costs are priced above. All executable qualification is deferred.
 
 > **Addendum (2026-10-03, UX256 selected-effect control).** The selected editor gains a stateless
 > enablement satellite so search cannot hide its only Enable/Disable control. Manual source prices,

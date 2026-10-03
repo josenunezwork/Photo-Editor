@@ -416,9 +416,12 @@ a tile that already carries a rating keeps its stars visible. Click a star to se
 rating; clicking the star that is already set clears the rating. The flag button beside the
 stars cycles **none → pick → reject → none**.
 
-**Filter and sort.** Above the grid, a chip row filters the visible set: **All**,
-**Picks**, **Rejects**, then **★1**–**★5**. The star chips are "at least" filters — **★3**
-keeps 3-, 4-, and 5-star documents. Beside it, **Sort documents** orders by:
+**Filter and sort.** Search document titles above the grid, then open **Filters** to combine
+flag, rating, camera and capture-date criteria. Ratings are minimums, with a separate Unrated
+choice. Unknown camera and capture dates are explicit choices. Date ranges include both local
+calendar days; incomplete or inverted dates keep results empty until corrected. A camera that
+no longer has matching documents remains selected until you change it. **Clear Filters** clears
+the criteria while keeping sort order. **Sort documents** orders by:
 
 | Sort | Order |
 |---|---|
@@ -427,8 +430,8 @@ keeps 3-, 4-, and 5-star documents. Beside it, **Sort documents** orders by:
 | **Rating** | Highest first; unrated documents last |
 | **Title** | Case-insensitive A→Z |
 
-An empty result explains itself: *"No picks yet."*, *"No rejects yet."*, or *"No documents
-rated ★3 or higher."*
+An empty result says that no documents match the filters. Unrated and unflagged describe stored
+metadata; they do not establish whether a photo has been reviewed.
 
 **Batch actions.** While a filter is narrowing the grid, a bar appears showing *"N
 documents shown"* plus two actions:
@@ -443,7 +446,7 @@ documents shown"* plus two actions:
   failures ask you to check that document and browser downloads before trying again. Long titles
   are shortened in the middle, so use the Library title to identify the full name; duplicate
   titles remain possible. File arrival on disk remains unconfirmed.
-- **Remove rejects** — the one action that is *not* scoped to the filter: it targets every
+- **Remove All Project Rejects** — targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
   the confirmation names that count. It confirms first (*"Snapshot documents have their
   stored pixels deleted; linked files stay on your device"*), then removes them one at a
@@ -458,8 +461,12 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 Choose **Select Documents**, then use tile checkboxes or **Select Shown**. Sorting and filtering
 retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
-returns to All without changing sort order, and **Clear Selection** removes the selection.
+clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
+
+**Select Shown** adds to the existing selection. To remove only the shown set, enter selection
+mode, choose **Clear Selection**, then **Select Shown**, and inspect **Remove Selected**.
+Hidden selections otherwise remain included. Ordinary Cull cannot start from an empty shown set.
 
 Selected actions include hidden selected documents. **Cull Selected** reviews them in the current
 sort order. **Export Selected** makes the same individual browser download requests as Export Shown.

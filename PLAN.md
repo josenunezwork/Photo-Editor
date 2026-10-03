@@ -7859,8 +7859,13 @@ in the next authorized acceptance scope; neither local batch is runtime-qualifie
 ## UX257 — Broader editor workflows (2026-10-03)
 
 🔵 [UX257](.codex/ux257-editor-workflows.md) starts from local `437c32bbd`, preserving UX255/256.
-Eight normal/default Sol/Astra discovery lanes cover document recovery, layer organization, text
-and Properties, Library photo organization, native saving, selection/Color, Agent Run recovery
-and Ask creative workflows. Accepted packages require concrete source evidence and bounded isolated
-ownership. All executable qualification, test material and publication remain owner-deferred;
-qualified main remains `94eb32eaf`.
+Eight normal/default Sol/Astra lanes implemented retained Open Recent recovery, exact layer-match
+selection, selected-word text formatting, compound Library filters, ordinary Save details,
+captured-color comparison, reviewed plan tailoring and explicit Ask comparison properties.
+All writers returned ownership. Independent source review produced corrections for native text
+replay/reentry and grapheme admission, save focus/unlink disclosure, destructive-scope guidance,
+step labels and chooser dismissal. Text corrections received bounded independent source readback.
+Serial product integration ends at `9fd38b3f6`; one combined source review follows the frozen
+documentation tree. First-use routing preserves approved budgets, with actual costs unmeasured.
+All executable qualification, test material and publication remain owner-deferred; qualified main
+remains `94eb32eaf`. UX255 onward requires one authorized combined closeout before landing.

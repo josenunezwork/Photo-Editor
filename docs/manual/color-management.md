@@ -165,6 +165,20 @@ not live samplers.
 - Up to **24** readouts are kept, and they persist in this browser's local
   storage.
 
+## Comparing captured colors
+
+**Compare Captured Colors** opens two roles for explicitly chosen last-pick or pinned readouts.
+Each choice copies its color and source context. Later picks, pin edits and document changes
+do not change those choices; use the replacement controls to choose again.
+
+The preview and ratio compare the captured opaque HEX colors as text and background. They do
+not resample the image or account for transparency. Swap the roles, clear either choice or
+copy the comparison. Separate foreground/background actions reuse one color through the ordinary
+working-color controls. An unconfirmed action asks you to inspect the current swatch.
+
+The panel loads when opened and may need a connection on cold first use. Clipboard completion
+does not reopen it or move focus after dismissal.
+
 ## Contrast readout
 
 Between the swatch tile and the palettes, the Color panel shows the live

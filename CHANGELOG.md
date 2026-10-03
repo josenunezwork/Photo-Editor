@@ -16,7 +16,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Broader editor workflows (2026-10-03, UX257)
 
+- Open Recent retains failed attempts and offers explicit retry or file-picker recovery.
+- Collect exact layer matches, inspect the complete selection, and reveal hidden members before organizing.
+- Format selected words in the Inspector through one explicit History operation.
+- Combine title, rating, flag, camera and capture-date filters across Library shown-set actions.
+- Inspect ordinary Save destination and delivery details before deliberate recovery.
+- Compare two captured colors without replacing working swatches.
+- Tailor an ordinary Agent Run plan's approved prefix and exact step reviews before approval.
+- Choose Exposure or Warmth for an eligible Ask treatment comparison.
 - Selection Border correctly describes an empty result at radius 0 before applying it.
+- Dialogs preserve active composition when Escape belongs to the input.
 
 ### Workflow depth across the editor (2026-10-03, UX256)
 

@@ -1142,6 +1142,26 @@ controls keyboard reachable, and preserve the compiled design-token boundary in 
 
 ### Workspace experience disclosure
 
+Selected-word formatting is launched by `properties/useSelectedTextFormatting.ts` from a settled
+Properties textarea range. Three private `panels/text-format-lazy/` modules load only for explicit
+review; shared font/catalog/native text helpers keep existing residency. The native
+`commitTextRunStyle` command owns checked installation and History. Captured-color comparison
+likewise keeps a small `color/CapturedColorComparisonLauncher.tsx` outside three private
+`panels/color-comparison-lazy/` modules. Its two choices copy scalar sample facts without resampling.
+Both exact source families belong to the non-Agent first-use budget and cache after successful use.
+
+Open Recent's workflow satellite retains one exact entry/handle pair through refusal. Ordinary Save
+feedback is a scalar observation around the native transaction; the lazy details surface separates
+current destination, saved state and historical delivery evidence. Neither presentation acquires
+file authority. Library photo discovery uses one composed metadata projection for shown-set
+actions, while selected-set actions preserve hidden IDs. Layer match collection uses native
+selection only; its member review explains structural group scope before existing actions.
+
+Ordinary Agent Run review derives one admitted candidate for allowance, preset preview and both
+approval surfaces. Exact-review postures are ephemeral and bound to accepted native state, never
+durable grants. Ask's treatment chooser binds one eligible property to the displayed input context;
+omitted selectors retain existing callers and explicit invalid selectors refuse before work starts.
+
 `src/lib/shell/experienceMode.ts` defines the `essentials | pro` presentation preference. It is deliberately
 outside the Document model: changing it must not create a history command, mark a document dirty, alter
 pixels, change file compatibility, or grant/revoke any capability. `main.tsx` resolves the saved choice

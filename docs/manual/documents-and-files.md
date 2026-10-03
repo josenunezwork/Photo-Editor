@@ -132,10 +132,14 @@ if the tab limit is reached partway through, the remainder are skipped with
 
 ### Open Recent
 
-**File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, the entry
-reopens the exact file after a permission re-check. When the handle is missing or has gone stale
-(moved, deleted, or denied), the app falls back to the normal picker so you can point at the file
-again. Browser security is the reason: names can be remembered, handles often cannot.
+**File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
+uses that exact handle after a permission re-check. The chosen row and search stay visible while
+the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
+**Pick Again…** lets you locate a file yourself when access is unavailable.
+
+The dialog closes after a confirmed document open. An unconfirmed open does not prove that a
+portable Library project import failed; inspect the native result before retrying. Closing the
+dialog retires its feedback, but an already admitted native open can still finish.
 
 ### Drag and drop
 

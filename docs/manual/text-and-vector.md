@@ -199,9 +199,8 @@ Two behaviours are easy to trip over and are worth stating plainly:
 
 - Setting **Weight** to 600 or more turns the **Bold** toggle on; setting it below 600 turns
   it off. Toggling **Bold** by hand sets weight 700 or 400 respectively.
-- **Width %** is applied through the canvas `fontStretch` property. If the browser's 2D
-  canvas does not support it, the value is stored and exported but has no effect on the
-  rendered pixels.
+- **Width %** is stored for CSS/SVG handoff. The current renderer's percentage assignment does
+  not change canvas pixels.
 
 Every field change is one History step labelled **Edit text**.
 
@@ -213,6 +212,25 @@ still creates a new text layer as usual, and where a locked text layer overlaps 
 unlocked layer's editor still opens.
 
 ---
+
+## Formatting selected words
+
+In the Inspector content field, select a word or phrase and choose **Format Selected Text…**.
+Finish any content edit or composition first. The review shows the captured phrase and layer,
+including mixed formatting where the selection crosses style ranges.
+
+Choose only the fields you want to change: font, size, weight, italic or tracking. Width is
+stored for CSS/SVG handoff and does not change the canvas rendering.
+**Leave unchanged** preserves each character's existing value. **Use Layer Defaults** removes
+those character overrides while preserving color and decoration. Applying the review creates
+one History step; Undo restores the previous formatting.
+
+Ordinary **Layer Defaults** controls still describe the whole layer and text-box layout. They do
+not overwrite selected-text overrides. The review refuses stale selections, incomplete characters
+and changes that would exceed 256 style ranges. Browsers without genuine grapheme segmentation
+cannot author selected-text formatting. An unconfirmed result asks you to inspect the text
+and History before another edit. Formatting controls load on first use; a cold offline open may
+need a connection.
 
 ## The font browser
 
