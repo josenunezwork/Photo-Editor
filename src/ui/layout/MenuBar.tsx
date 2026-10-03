@@ -258,7 +258,6 @@ const SizeOnlyDialog = lazy(async () => ({ default: (await importMenuBarDialogs(
 const NewGuideDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }));
 const PhotoActionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PhotoActionDialog }));
 const RecentFilesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }));
-const SelectionAdjustDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SelectionAdjustDialog }));
 const ColorRangeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }));
 const SavedSelectionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }));
 const EditorHandoffFallbackDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }));
@@ -323,13 +322,6 @@ const layerAnchorItems: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-center', label: 'Bottom Center' },
   { anchor: 'bottom-right', label: 'Bottom Right' },
 ];
-
-const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
-  feather: 12,
-  grow: 8,
-  shrink: 8,
-  border: 6,
-};
 
 const visibleDialogCommandTitles = new Set([
   'About GIMPshop Web',
@@ -581,10 +573,6 @@ export function MenuBar() {
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
   const invertSelection = useEditorStore((state) => state.invertSelection);
-  const featherSelection = useEditorStore((state) => state.featherActiveSelection);
-  const growSelection = useEditorStore((state) => state.growActiveSelection);
-  const shrinkSelection = useEditorStore((state) => state.shrinkActiveSelection);
-  const borderSelection = useEditorStore((state) => state.borderActiveSelection);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
   const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -746,9 +734,6 @@ export function MenuBar() {
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
-  const [selectionAdjustDialogOpen, setSelectionAdjustDialogOpen] = useState(false);
-  const [selectionAdjustKind, setSelectionAdjustKind] = useState<SelectionAdjustKind>('feather');
-  const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
   const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -764,7 +749,7 @@ export function MenuBar() {
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
-    || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen || photoAction !== null
+    || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
     || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
@@ -1438,15 +1423,8 @@ export function MenuBar() {
   }, [openColorRangeDialog, runColorRangeWithParameters]);
 
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
-    if (!useEditorStore.getState().document?.selection?.bounds) {
-      return;
-    }
-
-    setSelectionAdjustKind(kind);
-    setSelectionAdjustRadius(selectionAdjustDefaults[kind]);
-    setMenuDialogsMounted(true);
-    setSelectionAdjustDialogOpen(true);
-  }, []);
+    actions?.openSelectionRefinement(kind);
+  }, [actions]);
 
   const copyActiveTextLayer = useCallback((format: TextLayerClipboardFormat) => {
     const currentDocument = useEditorStore.getState().document;
@@ -3217,10 +3195,10 @@ export function MenuBar() {
             onSelect: () => actions?.openLocalSegmentationSelection('sky-estimate'),
           },
           { label: '-' },
-          { label: 'Feather…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
-          { label: 'Grow…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
-          { label: 'Shrink…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
-          { label: 'Border…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
+          { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
+          { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
+          { label: 'Shrink…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
+          { label: 'Border…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
           { label: '-' },
           {
             label: 'Alpha to Selection',
@@ -3824,22 +3802,6 @@ export function MenuBar() {
     actions?.showToast('Added ' + newGuideOrientation + ' guide.', 'success');
   };
 
-  const submitSelectionAdjust = () => {
-    const radius = Math.max(0, Math.round(selectionAdjustRadius));
-
-    if (selectionAdjustKind === 'feather') {
-      featherSelection(radius);
-    } else if (selectionAdjustKind === 'grow') {
-      growSelection(radius);
-    } else if (selectionAdjustKind === 'shrink') {
-      shrinkSelection(radius);
-    } else {
-      borderSelection(radius);
-    }
-
-    setSelectionAdjustDialogOpen(false);
-  };
-
   // Nine triggers need more label width than a 375 px row has, and the row's own
   // scrollbar is hidden, so without this overflow control Window, Help, View and
   // Filter scroll off-screen with nothing on screen saying they are there.
@@ -4226,17 +4188,6 @@ export function MenuBar() {
           />
           <ColorRangeDialog />
           <SavedSelectionDialog />
-          <SelectionAdjustDialog
-            documentHeight={document?.height ?? null}
-            documentWidth={document?.width ?? null}
-            kind={selectionAdjustKind}
-            onOpenChange={setSelectionAdjustDialogOpen}
-            onRadiusChange={setSelectionAdjustRadius}
-            onSubmit={submitSelectionAdjust}
-            open={selectionAdjustDialogOpen}
-            radius={selectionAdjustRadius}
-            selectionBounds={document?.selection?.bounds ?? null}
-          />
           <RecentFilesDialog
             entries={recentFiles}
             onClear={openClearRecentDialog}

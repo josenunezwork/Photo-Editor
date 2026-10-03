@@ -1,3 +1,4 @@
+import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
@@ -316,6 +317,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
+  /** Opens human selection review only; absent from the automation action interface. */
+  openSelectionRefinement: (kind: SelectionAdjustKind) => void;
   /**
    * `onRefusal` receives the sentence the save already computed for its toast.
    * A modal can show that reason above the toast stack. `onOutcome` observes

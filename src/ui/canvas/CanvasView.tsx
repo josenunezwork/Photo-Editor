@@ -1,3 +1,5 @@
+import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
+import { SelectionRefinementMount } from './SelectionRefinementMount';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
 import { contentAwareScaleAlreadyRunningMessage, contentAwareScaleBusyLabel, contentAwareScaleCancelButtonText, contentAwareScaleCancelLabel, contentAwareScaleCancelledMessage, contentAwareScaleDocumentChangedMessage, contentAwareScalePublicationFailedMessage, contentAwareScaleStaleMessage, contentAwareScaleSuccessMessage } from './contentAwareScaleCopy';
 import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from './pixelOps/contentAwareScalePublication';
@@ -1361,6 +1363,7 @@ export function CanvasView() {
     consumed: boolean;
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
+  const selectionRefinement = useSelectionRefinementWorkflow();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
   // armed, and the region currently under review. Both are transient; neither
@@ -8794,6 +8797,7 @@ export function CanvasView() {
       switchDocumentTab,
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,
+      openSelectionRefinement: selectionRefinement.open,
       openFilePicker,
       openNewDocumentSetup,
       placeFilePicker,
@@ -10027,6 +10031,7 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
+      <SelectionRefinementMount workflow={selectionRefinement} />
       <CanvasViewBar onZoomReadout={showZoomReadout} />
       {circleItRegion ? (
         <CircleItReviewMount

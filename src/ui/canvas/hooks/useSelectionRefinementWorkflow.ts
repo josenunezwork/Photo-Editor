@@ -1,0 +1,373 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+
+import type { Document } from '@/model/Document';
+import type { Selection, SelectionBounds } from '@/model/Selection';
+import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import type { HistoryState } from '@/state/history';
+import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyOutcomeText } from '@/ui/canvas/selectionRefinementCopy';
+
+type State = ReturnType<typeof useEditorStore.getState>;
+interface Claim {
+  document: WeakRef<Document>;
+  selection: WeakRef<Selection>;
+  history: WeakRef<HistoryState>;
+  bridge: WeakRef<NonNullable<State['resourceBridge']>> | null;
+  epoch: number;
+  revision: number;
+  zen: boolean;
+  undoCount: number;
+  redoCount: number;
+  tabId: string | null;
+  askOpen: boolean;
+  askSurface: string;
+  askPanels: boolean;
+}
+let nextVisitId = 0;
+
+export interface SelectionRefinementView {
+  id: number;
+  token: object;
+  decision: object;
+  kind: SelectionAdjustKind;
+  radii: Record<SelectionAdjustKind, number>;
+  name: string;
+  width: number | null;
+  height: number | null;
+  bounds: SelectionBounds | null;
+  feather: number;
+  hasSelection: boolean;
+  ready: boolean;
+  message: string | null;
+}
+interface Visit {
+  view: SelectionRefinementView;
+  outcomeSequence: number;
+  claim: Claim | null;
+  stop: () => void;
+  drain: () => void;
+  stopOpening: () => void;
+  focusPending: boolean;
+  focusTarget: WeakRef<HTMLElement> | null;
+  opener: WeakRef<HTMLElement> | null;
+  canvas: WeakRef<HTMLElement>;
+  openingHidden: WeakRef<Element>[];
+  dispatch: ((state: State, previous?: State) => boolean) | null;
+  departed: boolean;
+}
+
+function eligible(state: State): boolean {
+  const tabs = useDocumentTabsStore.getState();
+  return !!state.document?.selection && !state.hubOpen && !state.automationDocumentIsolationActive
+    && !state.automationIsolationQuarantine && !state.studioPublicationTransitionQuarantine
+    && !state.effectDraft && !state.opacityDraft && !tabs.busy && !tabs.transitioning
+    && !tabs.automationLease && !tabs.automationIsolation && !useCreativeStudioLayoutStore.getState().open;
+}
+function capture(state: State): Claim | null {
+  const ask = useAgentWorkspaceStore.getState();
+  return eligible(state) && state.document?.selection ? {
+    document: new WeakRef(state.document), selection: new WeakRef(state.document.selection),
+    history: new WeakRef(state.history), bridge: state.resourceBridge ? new WeakRef(state.resourceBridge) : null,
+    epoch: state.documentReplacementEpoch, revision: state.document.revision, zen: state.zenMode,
+    undoCount: state.history.undoStack.length, redoCount: state.history.redoStack.length,
+    tabId: useDocumentTabsStore.getState().activeTabId, askOpen: ask.open, askSurface: ask.surface, askPanels: ask.editorPanelsVisible,
+  } : null;
+}
+function environment(claim: Claim, state: State): boolean {
+  const ask = useAgentWorkspaceStore.getState();
+  return eligible(state) && state.documentReplacementEpoch === claim.epoch && state.zenMode === claim.zen
+    && useDocumentTabsStore.getState().activeTabId === claim.tabId
+    && ask.open === claim.askOpen && ask.surface === claim.askSurface && ask.editorPanelsVisible === claim.askPanels
+    && (claim.bridge ? !!claim.bridge.deref() && state.resourceBridge === claim.bridge.deref() : state.resourceBridge === null);
+}
+function exact(claim: Claim, state: State): boolean {
+  return environment(claim, state) && !!claim.document.deref() && state.document === claim.document.deref()
+    && state.document?.revision === claim.revision && state.document.selection === claim.selection.deref()
+    && state.history === claim.history.deref() && state.history.undoStack.length === claim.undoCount
+    && state.history.redoStack.length === claim.redoCount;
+}
+function facts(state: State) {
+  return { name: state.document?.name ?? '', width: state.document?.width ?? null,
+    height: state.document?.height ?? null, bounds: state.document?.selection?.bounds ? { ...state.document.selection.bounds } : null,
+    feather: state.document?.selection?.feather ?? 0, hasSelection: !!state.document?.selection };
+}
+function visible(canvas: HTMLElement, allowAriaHidden = false): boolean {
+  return canvas.isConnected && !canvas.closest(allowAriaHidden ? '[inert], [hidden]' : '[inert], [hidden], [aria-hidden="true"]')
+    && canvas.getClientRects().length > 0;
+}
+function committedPresentation(canvas: HTMLElement): boolean {
+  return !canvas.closest('[data-transient-document-preview-active="true"], [data-history-scrub-active="true"]');
+}
+function presentationCurrent(visit: Visit, records: MutationRecord[]): boolean {
+  const canvas = visit.canvas.deref();
+  if (!canvas || !visible(canvas, true) || !committedPresentation(canvas)) return false;
+  for (const record of records) {
+    if (!(record.target instanceof Element) || !(record.target === canvas || record.target.contains(canvas))) continue;
+    const target = record.target;
+    const openingIndex = visit.openingHidden.findIndex((entry) => entry.deref() === target);
+    // The launching menu releases its own aria-hidden ancestors once; reopening is a departure.
+    if (record.attributeName === 'aria-hidden' && record.oldValue === 'true' && openingIndex !== -1) {
+      visit.openingHidden.splice(openingIndex, 1);
+      continue;
+    }
+    return false;
+  }
+  for (let node: Element | null = canvas; node; node = node.parentElement) {
+    if (node.getAttribute('aria-hidden') === 'true' && !visit.openingHidden.some((entry) => entry.deref() === node)) return false;
+  }
+  return true;
+}
+function focusOpening(visit: Visit): void {
+  const heading = visit.focusTarget?.deref();
+  if (!visit.focusPending || !heading || !globalThis.document.hasFocus() || !visible(heading)) return;
+  visit.focusPending = false;
+  heading.focus({ preventScroll: true });
+  visit.stopOpening();
+}
+function selectionSuccessor(source: Document, result: Document): boolean {
+  const keys = Object.keys(source) as Array<keyof Document>;
+  return result !== source && result.revision === source.revision + 1 && !!result.selection
+    && result.selection !== source.selection && result.selection.width === source.width && result.selection.height === source.height
+    && Object.keys(result).length === keys.length
+    && keys.every((key) => key === 'selection' || key === 'revision' || result[key] === source[key]);
+}
+
+/** Owns one manual selection decision; native commands retain all masks and Undo resources. */
+export function useSelectionRefinementWorkflow() {
+  const [view, setView] = useState<SelectionRefinementView | null>(null);
+  const visitRef = useRef<Visit | null>(null);
+  const mountedRef = useRef(false);
+  const publish = useCallback((visit: Visit, next: SelectionRefinementView) => {
+    if (!mountedRef.current || visitRef.current !== visit) return;
+    visit.view = next;
+    setView(next);
+  }, []);
+  const retire = useCallback((visit: Visit, message: string = COPY.retired) => {
+    visit.departed = true;
+    visit.claim = null;
+    visit.focusPending = false;
+    visit.stopOpening();
+    visit.stop();
+    publish(visit, { ...visit.view, ready: false, message });
+  }, [publish]);
+  const close = useCallback((token: object, restore = true) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token) return;
+    visit.drain();
+    const canvas = visit.canvas.deref();
+    const canFocus = restore && canvas && visible(canvas) && !!globalThis.document.activeElement?.closest('[data-selection-refinement]');
+    visit.departed = true;
+    visit.stopOpening();
+    visit.stop();
+    visitRef.current = null;
+    setView(null);
+    if (canFocus && canvas) {
+      const opener = visit.opener?.deref();
+      (opener?.isConnected && visible(opener) ? opener : canvas).focus({ preventScroll: true });
+    }
+  }, []);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const visit = visitRef.current;
+      visitRef.current = null;
+      if (visit) { visit.departed = true; visit.stopOpening(); visit.stop(); }
+    };
+  }, []);
+
+  const watch = useCallback((visit: Visit) => {
+    const claim = visit.claim;
+    if (!claim) return;
+    const stopStore = useEditorStore.subscribe((notified, previous) => {
+      if (visitRef.current !== visit || !visit.claim) return;
+      const live = useEditorStore.getState();
+      if (visit.dispatch) {
+        if (![previous, notified, live].every((sample) => visit.dispatch?.(sample, previous))) visit.departed = true;
+      } else if (![previous, notified, live].every((sample) => exact(claim, sample))) retire(visit);
+    });
+    // These independent shell stores can leave and return before an editor notification.
+    const stopTabs = useDocumentTabsStore.subscribe((next, previous) => {
+      if ([previous, next, useDocumentTabsStore.getState()].some((state) => state.activeTabId !== claim.tabId
+        || state.busy || state.transitioning || state.automationLease || state.automationIsolation)) retire(visit);
+    });
+    const stopAsk = useAgentWorkspaceStore.subscribe((next, previous) => {
+      if ([previous, next, useAgentWorkspaceStore.getState()].some((state) => state.open !== claim.askOpen
+        || state.surface !== claim.askSurface || state.editorPanelsVisible !== claim.askPanels)) retire(visit);
+    });
+    const stopStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => {
+      if (previous.open || next.open || useCreativeStudioLayoutStore.getState().open) retire(visit);
+    });
+    const observer = new MutationObserver((records) => {
+      if (!presentationCurrent(visit, records)) retire(visit);
+      else focusOpening(visit);
+    });
+    if (visit.canvas.deref()) observer.observe(globalThis.document.body, { subtree: true, attributes: true, attributeOldValue: true,
+      attributeFilter: ['inert', 'hidden', 'aria-hidden', 'data-transient-document-preview-active', 'data-history-scrub-active'] });
+    visit.drain = () => {
+      if (!presentationCurrent(visit, observer.takeRecords())) retire(visit);
+    };
+    visit.stop = () => {
+      stopStore(); stopTabs(); stopAsk(); stopStudio(); observer.disconnect();
+      visit.stop = () => undefined; visit.drain = () => undefined;
+    };
+  }, [retire]);
+
+  const open = useCallback((kind: SelectionAdjustKind) => {
+    if (!mountedRef.current) return;
+    const canvas = globalThis.document.getElementById('canvas-workspace');
+    if (!canvas || !visible(canvas, true)) return;
+    const previous = visitRef.current;
+    if (previous) { previous.departed = true; previous.stopOpening(); previous.stop(); }
+    const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
+    const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
+    const visit: Visit = {
+      view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6 },
+        ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
+      outcomeSequence: 0, claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
+        && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
+      openingHidden: [],
+      stop: () => undefined, drain: () => undefined, stopOpening: () => undefined,
+      focusPending: true, focusTarget: null, dispatch: null, departed: false,
+    };
+    for (let node: Element | null = canvas; node; node = node.parentElement) {
+      if (node.getAttribute('aria-hidden') === 'true') visit.openingHidden.push(new WeakRef(node));
+    }
+    visitRef.current = visit;
+    const abandonFocus = () => { visit.focusPending = false; visit.stopOpening(); };
+    const observeFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target === globalThis.document.body || target === globalThis.document.documentElement
+        || target === visit.opener?.deref() || target.closest('[role="menu"], [data-radix-focus-guard], [data-selection-refinement]')) return;
+      abandonFocus();
+    };
+    globalThis.document.addEventListener('pointerdown', abandonFocus, true);
+    globalThis.document.addEventListener('keydown', abandonFocus, true);
+    globalThis.document.addEventListener('focusin', observeFocus, true);
+    window.addEventListener('blur', abandonFocus);
+    visit.stopOpening = () => {
+      globalThis.document.removeEventListener('pointerdown', abandonFocus, true);
+      globalThis.document.removeEventListener('keydown', abandonFocus, true);
+      globalThis.document.removeEventListener('focusin', observeFocus, true);
+      window.removeEventListener('blur', abandonFocus);
+      visit.focusTarget = null;
+      visit.stopOpening = () => undefined;
+    };
+    watch(visit);
+    publish(visit, visit.view);
+  }, [publish, watch]);
+  const focus = useCallback((token: object, node: HTMLElement | null) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || !node) return;
+    visit.focusTarget = new WeakRef(node);
+    const stopOpening = visit.stopOpening;
+    const frame = window.requestAnimationFrame(() => {
+      visit.drain();
+      if (visitRef.current === visit) focusOpening(visit);
+    });
+    visit.stopOpening = () => { window.cancelAnimationFrame(frame); stopOpening(); };
+  }, []);
+  const change = useCallback((token: object, kind: SelectionAdjustKind, radius?: number) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || visit.dispatch) return;
+    publish(visit, { ...visit.view, kind, ...(radius === undefined ? {} : {
+      radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
+    }) });
+  }, [publish]);
+  const review = useCallback((token: object) => {
+    const visit = visitRef.current, state = useEditorStore.getState();
+    if (!visit || visit.view.token !== token || visit.dispatch) return;
+    visit.stop();
+    const canvas = visit.canvas.deref();
+    visit.claim = canvas && visible(canvas) && committedPresentation(canvas) ? capture(state) : null;
+    visit.departed = false;
+    watch(visit);
+    publish(visit, { ...visit.view, decision: {}, ...facts(state), ready: !!visit.claim, message: visit.claim ? null : COPY.refused });
+  }, [publish, watch]);
+
+  const apply = useCallback((token: object, decision: object) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
+    const kind = visit.view.kind, radius = visit.view.radii[kind], sequence = ++visit.outcomeSequence;
+    visit.drain();
+    const claim = visit.claim, before = useEditorStore.getState(), source = before.document;
+    if (!claim || !source || !exact(claim, before)) {
+      retire(visit, refinementApplyOutcomeText(sequence, kind, radius, 'retired'));
+      return;
+    }
+    const label = `${COPY.operations[kind]} selection`;
+    const historyMatches = (history: HistoryState): boolean => {
+      const command = history.undoStack.at(-1), prefixLength = history.undoStack.length - 1;
+      return !!command && command.label === label && !before.history.undoStack.includes(command)
+        && !before.history.redoStack.includes(command) && history.redoStack.length === 0
+        && prefixLength <= before.history.undoStack.length
+        && history.undoStack.every((entry, index) => index === prefixLength
+          || entry === before.history.undoStack[before.history.undoStack.length - prefixLength + index]);
+    };
+    let resultDocument: Document | null = null, resultHistory: HistoryState | null = null;
+    visit.departed = false;
+    visit.dispatch = (sample, previous) => {
+      if (!environment(claim, sample)) return false;
+      if (previous && ((previous.document !== source && sample.document === source)
+        || (previous.history !== before.history && sample.history === before.history))) return false;
+      if (sample.document === source) return exact(claim, sample);
+      if (!sample.document || !selectionSuccessor(source, sample.document)
+        || (resultDocument && resultDocument !== sample.document)) return false;
+      resultDocument = sample.document;
+      if (sample.history === before.history) return true;
+      if (!historyMatches(sample.history) || (resultHistory && resultHistory !== sample.history)) return false;
+      resultHistory = sample.history;
+      return true;
+    };
+    publish(visit, { ...visit.view, ready: false, message: COPY.applying });
+    let dispatched = false, threw = false;
+    try {
+      if (!visit.departed && visitRef.current === visit && exact(claim, useEditorStore.getState())) {
+        dispatched = true;
+        if (kind === 'feather') before.featherActiveSelection(radius);
+        else if (kind === 'grow') before.growActiveSelection(radius);
+        else if (kind === 'shrink') before.shrinkActiveSelection(radius);
+        else before.borderActiveSelection(radius);
+      }
+    } catch { threw = true; }
+    const after = useEditorStore.getState();
+    const corresponds = !visit.departed && visit.dispatch(after);
+    visit.dispatch = null;
+    visit.stop();
+    if (visitRef.current !== visit) return;
+    const command = after.history.undoStack.at(-1);
+    const confirmed = dispatched && corresponds && !!after.document && selectionSuccessor(source, after.document)
+      && historyMatches(after.history) && !!command && commandPublishedForDocument(after.document) === command;
+    visit.claim = confirmed ? capture(after) : null;
+    watch(visit);
+    publish(visit, { ...visit.view, decision: {}, ...(confirmed ? facts(after) : {}), ready: !!visit.claim,
+      message: refinementApplyOutcomeText(sequence, kind, radius, confirmed ? (threw ? 'publishedWithError' : 'published')
+        : !dispatched ? 'retired' : exact(claim, after) ? 'unchanged' : 'uncertain') });
+  }, [publish, retire, watch]);
+
+  const save = useCallback((token: object, decision: object) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
+    visit.drain();
+    const claim = visit.claim, state = useEditorStore.getState();
+    if (!claim || !exact(claim, state) || !state.document?.selection?.bounds) { retire(visit); return; }
+    publish(visit, { ...visit.view, ready: false });
+    visit.stopOpening();
+    if (visit.departed || !exact(claim, useEditorStore.getState())) { retire(visit); return; }
+    try {
+      state.openSavedSelectionDialog('save');
+    } catch { /* The native request can publish before a notification throws; inspect that exact handoff. */ }
+    const after = useEditorStore.getState();
+    if (visit.departed || visitRef.current !== visit || !exact(claim, after)
+      || after.savedSelectionDialogRequest === state.savedSelectionDialogRequest
+      || after.savedSelectionDialogRequest?.document.deref() !== state.document
+      || after.savedSelectionDialog !== 'save') { retire(visit, COPY.saveFailed); return; }
+    close(token, false);
+  }, [close, publish, retire]);
+  return { view, open, close, focus, change, review, apply, save };
+}
+
+export type SelectionRefinementWorkflow = ReturnType<typeof useSelectionRefinementWorkflow>;
