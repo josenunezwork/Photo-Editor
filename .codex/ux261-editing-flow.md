@@ -139,3 +139,119 @@ memory remain real; writer limits24/512MiB are not universal read bounds. Reader
 acceptance for unavailable/failed/empty storage, either inventory failure, normalization, retries,
 checkpoint replacement/legacy identities, late startup/close/reopen, operation exclusion, stable
 focus/announcements and emitted cost remain deferred.
+
+## Accepted A — Inspect and correct existing guides
+
+Source evidence: Canvas guide controls omit offscreen cross-axis extents, can fall outside the
+clipped viewport and overlap for coincident guides. Existing guide keyboard controls only nudge;
+New Guide creates precise coordinates but cannot edit an existing one. Native moveGuide/deleteGuide
+already provide Undo. Add Guides beside rulers in CanvasViewBar, opening a first-use workspace with
+orientation/coordinate/original ordinal and stable identity, filtering and at most50 rendered rows.
+Choosing a row is a draft. Move Guide uses a detached exact subpixel coordinate and explicit action;
+Delete This Guide uses explicit confirmation of that exact guide. No-op adds no History. Confirmed
+edits keep the workspace usable and each remains a separate native command.
+
+Locate on Canvas is a separate native viewport action at current zoom, with confirmed navigation
+before closing and focusing the existing guide control. Hidden guides require an explicit Show
+Guides gesture. No camera motion on row selection. No creation, bulk edit, Clear All, snapping,
+persistence, algorithm, shortcut or automation changes. Refuse invalid coordinates/duplicate IDs
+without normalizing on opening. Exact document/epoch/dimensions/History/guide identity and position
+bind mutations. Native document publication then History and final command witness govern results,
+including trimming; reentry or foreign change retires. Retain inert drafts with explicit Review
+Current Guides. No retry/compensating Undo. Preserve IME/text Undo/Escape and later focus claimants.
+
+Writer owns CanvasViewBar launcher/context only; overlay/CanvasGuideWorkflowLauncher.tsx and focused
+launcher copy/type siblings; guide-workflow-lazy/GuideWorkspace.tsx, useGuideWorkflow.ts,
+guideWorkflowModel.ts and guideWorkflowCopy.ts; CanvasView.tsx only live read-only admission predicate
+and view-bar forwarding. F separately owns recovery prop forwarding in another checkout; preserve
+that code on integration. Native guide/viewport slices, interactions/announcements, NewGuideDialog,
+MenuBar, editorStore/History/resources/algorithms stay read-only. Parent predicate reads existing
+sourceDocumentEditIsActive and five preview refs without canceling/settling them.
+
+Price actual captures/state/ref growth; proposed parent predicate6, one mount binding, no parent
+state. Resident owner approximately2states/3refs and optional4states/4refs plus draft machinery.
+One scoped editor observer during load/open, narrow presentation observer/visibility/pagehide,
+at most one cancellable focus frame. Weak native/DOM witnesses; O(N)guide traversal,50row refs,
+no images/URLs/workers/polling. Native History thumbnail capture/encoding/cache and compositor/
+Navigator refresh remain real costs. Root registers guide-workflow first-use family and non-Agent
+accounting. Reader/acceptance debts include hidden/offscreen/coincident/subpixel guides, no-op,
+one Undo, reentry/trimming, previews/pointer ownership, import/departure/focus/IME, narrow view bar,
+offline fallback and actual emitted bytes. Manual distinguishes camera from document edits.
+
+## Accepted D — Open selected local snapshots together
+
+Source evidence: the existing project selection toolbar has no selected Open action; the ordinary
+single-document open closes the Hub after success. Users repeat Hub/project navigation for each
+image. Native openLibrarySnapshotInTab supports preserveHubOnOpen. Add Open Selected, capture the
+complete ordered selection including hidden members at the gesture, and show an optional review.
+One project,1–24 current local snapshot heads only; mixed linked-handle/placeholders refuse the
+whole review with individual Open/recovery guidance. Never silently omit a selected document.
+
+Open Tabs performs sequential native hydration with preserveHubOnOpen, keeping Hub visible.
+Retain per-target opened/refused/unconfirmed/not-started results. Continue Editing is a separate
+settled gesture. Stop After This Document/departure prevents later calls; the admitted call may
+finish. Stop on first refusal or uncertain attribution; another attempt needs a fresh reviewed
+unopened set. Preserve filters, sort, selected IDs, tabs and dirty work. No compensating tab close,
+Cloud recovery, permission requests, versions, flattening, deduplication or project creation.
+
+Native result lacks tab/document IDs. Establish exact output through a scoped publication witness,
+including empty-tab reuse, before adding linkage; whichever document is active after await is not
+proof. Ambiguity stops and avoids guessed linkage. Check source membership/head identity before each
+call and retire foreign view/source changes; never substitute a newer head. Preserve native locks,
+capacity/rollback/resources. Capacity display reserves nothing. Decline if exact attribution needs
+native authority expansion rather than silently narrowing the contract.
+
+Writer owns ProjectDetail launcher/mount/reservation/native-open adapter/dialog coordination only;
+ProjectDocumentSelectionToolbar launcher only; useProjectSnapshotOpenWorkflow.ts and
+projectSnapshotOpenCopy.ts; snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx,
+snapshotOpenCoordinator.ts, snapshotOpenModel.ts and its focused copy module if needed. Native
+reserveWork, ordinary Open, Canvas IO, tabs, snapshot/Library stores, linkage helpers and hosted/
+automation/other project workflows remain read-only. Root owns library-snapshot-open first-use root.
+
+Price actual captures and lifecycle counts; suggested owner2states/4refs, body2states/2refs, bounded
+queue/status flags, three scoped Library/Editor/tabs observers and no polling/timers/workers/pixels.
+At most24plain records plus weak native/DOM witnesses; O(N)project projection and O(24×N)validation.
+One native hydration at a time; opened tab resources remain until normal close. Existing24tab,
+512MiBsession/1GiBaggregate estimates do not bound transient hydration/GPU peaks. Admission may
+allocate before native refusal. Pending reservations live until admitted settlement after departure.
+Deferred readers and acceptance include mixed/hidden/order scope, corrupt/capacity/empty-tab reuse,
+exact linkage/Save Version, Stop/reentry/departure, partial outcomes, dirty work and native release,
+focus/speech, cold loading and budgets. Manuals disclose local snapshot-only access and partial work.
+
+## Accepted E — Prepare a reviewed export width set
+
+Source evidence: queue additions use relative scales; making320/640/960/1280pixel variants requires
+individual additions/width settlements. Native four-decimal0.01–8scale conversion can make requested
+width unattainable. Add Prepare Width Set beside queue controls, optional inline review in Export.
+Accept1–8integer widths, commas/newlines, in entered order; text<=256characters. Show each requested
+width, exact native resulting dimensions/scale/full filename and generated -320w-style suffix.
+Use existing scale/dimension/name/validation helpers. Refuse non-exact widths, duplicate/colliding
+scales, invalid dimensions or names, showing attainable result without substitution/sort/dedup.
+
+Replace Size Queue is one explicit atomic existing seedExportQueue with fresh monotonic IDs. Show
+displaced sizes and custom suffixes. Cancel changes nothing; retain a factual applied outcome and
+explicit return to ordinary size editing. Export remains a separate gesture. No encode/download,
+resize/History, preset save or persistence. Presets remain relative. Unavailable for native-size
+16-bit TIFF, unresolved scoped dimensions, stale source or active export; fallback queue remains.
+
+Bind to exact source expectation/generation, scope, settled scoped dimensions, queue identity,
+filename and format. Recheck committed correspondence at mutation. Reuse source-review observer;
+do not promise observation of every transient UI setting. Preserve old run receipts/Remaining
+eligibility, disclose changed settings requiring a new run; comparison retires on active-row change.
+Use form="", explicit buttons, native text Undo/IME and draft Escape ownership. Late import never
+autofocuses; explicit return restores only an owned connected focus target.
+
+Writer owns ExportDialog narrow context/admission/apply/mount and ExportQueuePanel launcher only;
+ExportWidthSetOwner.tsx/exportWidthSetOwnerCopy.ts; export-size-set-lazy/ExportWidthSetReview.tsx,
+exportWidthSetModel.ts and exportWidthSetCopy.ts. Native workspace/queue/source-review/comparison,
+presets/persistence/run manifests/recovery, Canvas/export/encoders/resources/History remain read-only.
+Root owns export-size-set first-use root and unchanged budgets. No protected parent expected.
+
+Price actual captures/state/ref cost; proposed4states/6refs/2layouts and no additional subscriptions,
+observers/global listeners/timers/workers. Keep<=8before/8candidate descriptors, bounded filename
+presentation<=320characters with explicit refusal rather than truncated admission. Parse<=256 and
+native quadratic validation<=8. No additional pixel/Blob/URL/handle retention. Queue Apply triggers
+existing active preview encode costs; imports retain small retired closures until settlement.
+Deferred readers/acceptance include scoped dimensions, exact conversion/collisions/eight-row limits,
+source/queue changes, suffix/preset displacement, run/comparison continuity, IME/Undo/Escape/focus,
+offline failure and emitted bytes. Manuals explain review replacement and relative preset storage.
