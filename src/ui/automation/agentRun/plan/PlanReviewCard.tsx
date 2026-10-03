@@ -46,8 +46,8 @@ function predictionClause(
  * not a second one. A plan carries no free text at all, so there is nothing
  * provider-authored here to render even by accident.
  *
- * **Approve** and **Decline** are the only gestures, and they are the only way
- * a plan is ever approved: nothing else in the harness may approve one.
+ * **Approve** and **Decline** settle the review; the editing controls only
+ * narrow the candidate and never approve it.
  * Approving creates the exact plan-scoped allowance named on the card. It
  * grants no new tools or targets, but it can authorize more edits than the
  * ordinary four-edit segment because the operator reviewed every listed step
