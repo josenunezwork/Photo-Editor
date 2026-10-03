@@ -307,3 +307,36 @@ Canvas restore callback captures15 external bindings (previous14); adapter12, ho
 Stop2/progress10/continuation4/presentation4. Eager emitted bytes unmeasured.
 Deferred reader debt includes new controls/unattempted result fixtures and exact recovery callback/
 catch source slices; no tests or new test material ran.
+
+### C — Effect color reuse
+
+Ten files returned frozen for source review. Stored originals require six-digit opaque HEX:
+native curveMath.colorParam does not interpret imported shorthand like the draft normalizer does.
+Authored candidates may use3/6digits; unsupported originals refuse unchanged. NodeEditor is inline
+in PropertiesPanel; no separate PropertiesNodeEditor exists. Its existing composition ref bridges
+the launch admission. Native normalization/LUT pruning outside the exact successor yields
+unconfirmed. Every Apply consumes review; unchanged normalized colors dispatch nothing.
+
+One resident aggregate state/6refs/8callbacks/2layouts; optional2states/3refs/layout/ID.
+Active review owns Editor observation, MutationObserver and4departure listeners. Apply adds one
+synchronous verification observer and inherited undo.observeMutation, both finally-disposed.
+At most1cancelable focus frame; presented dialog return is Radix. Up to51scalar sources, labels≤80
+and excerpts≤120; weak native/DOM witnesses. Native effect/layer/History traversal costs remain
+unbounded by source count. Parent mount11locals; render7plusNodeEditor, preview2refs;
+param-map6plusParamControl; dispatch3locals+8runtimeimports. No new pixel/GL/Blob/URL/storage/worker.
+Four-consumer registration is already root-owned; runtime/type/emitted acceptance remains pending.
+
+### E — Export format sets
+
+Eight files returned frozen for source review. Source falsification: buildExportDownloadTargets
+can normalize/drop rows, so the planner uses unchanged exportTargetFileName and
+exportTargetDimensions directly with existing dimension/duplicate-scale admission.
+The authored matte and metadata controls now consider the complete set: JPEG resolves Alpha to
+white while transparent companions retain it, and PNG/JPEG companions can receive metadata when
+WebP is primary. Preview uses only primary effective settings. Native encoders remain unchanged.
+
+One bounded state and layout added, one target memo removed. No new application ref/observer/
+listener/timer/worker/resource. At most24temporary descriptors;8admitted frozen descriptors and
+receipts. Existing quality Slider may mount for a lossy companion; Radix costs remain inherited.
+Menu submitExport still captures only actions locally. Each file retains native sequential
+capture/encode costs; bytecap is not a memorylimit. Typed submission fixtures/readers remain deferred.

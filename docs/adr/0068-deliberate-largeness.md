@@ -1386,3 +1386,20 @@ automated closure accounting and emitted-size measurement remain owner-deferred.
   O(N) projection per progress publication and potentially O(N²) aggregate presentation work.
   Native decoding/tab capture/tile/GPU allocation/asynchronous cleanup remain real inherited
   costs. Coordinator/copy are eager Canvas additions with unmeasured emitted cost.
+- **Effect color reuse:** parent mount11local bindings, render callback7plusNodeEditor,
+  preview predicate2refs, parameter-map6plusParamControl; reviewed dispatch3enclosinglocals and
+  8runtimeimports. Resident1aggregate state/6refs/8callbacks/2layouts; optional2states/3refs/
+  layout/ID. Active visit adds1Editor subscription,1MutationObserver and4departure listeners;
+  Apply temporarily owns1verification subscription plus inherited Inspector undo observation.
+  At most1cancellable frame for unpresented close; Radix owns presented-dialog focus.
+  Up to51frozen scalar color descriptors with labels≤80/excerpts≤120 and weak native/DOM witnesses.
+  No added pixels/sampling/GL/Blob/URL/storage/worker/polling/timer. Native document/effect copies,
+  normalization/LUT pruning/History/rendering and full native collection verification remain
+  costs beyond the51source bound. Optional body has four-consumer non-Agent routing.
+- **Export format sets:**1bounded state and1layout added,1memo removed; no new application
+  ref/subscription/listener/observer/timer/worker/resource. Hook-free panel adds2native checkboxes;
+  existing quality Slider can mount for a companion with inherited Radix lifecycle costs.
+  Up to24temporary descriptors,8frozen admitted files/receipts; no native owner/pixel/Blob/URL/
+  handle retained by descriptors. Menu submitExport retains1local capture(actions). Native
+  compositor capture/encode remains sequential per admitted file; bytecap is not a memory cap.
+  Existing Export residency and approved limits remain.
