@@ -7797,3 +7797,25 @@ Sol and Luna are permitted for closeout; Fast processing is no longer requested.
 Qualification and publication are pending. Main remains unchanged until the combined frozen
 tree passes its required checks. Native accessibility, persistence/resource behavior, browser
 evidence and published SHA remain separate claims.
+
+
+### UX43–UX254 shared closeout qualified (2026-10-03)
+
+🟢 Frozen `8c13ddeacf2a18bf05ecf9976849f12b1831861f` passes the complete shared gate:
+20,154 unit tests (32 existing skips), 205 editor browser cases, 282 Agent Run browser
+cases, five-context UI census, source/build contracts and all approved size/shape guards.
+The same final product tree separately passes 21 standalone and 24 Agentic artifact cases,
+both privacy inspections and the final app-start/sample-render smoke check.
+
+The [UX254 shared receipt](.codex/ux254-owned-workflows.md#shared-closeout-qualification--ux43-through-ux254-2026-10-03)
+records failures repaired, exact timings, final bundle sizes and remaining limits. It
+supersedes earlier deferred automated qualification statements for the combined tree;
+historical manual checklists, OS accessibility/IME, live-provider, hosted-backend and
+deployment claims are not silently marked complete. Direct main publication is authorized
+and follows clean ancestry and remote-SHA verification.
+
+After successful publication the owner requests a new broad improvement loop using only
+GPT-6.1 Sol and GPT-6 Astra with normal/default processing. Testing, checks, builds,
+browser runs and new test material are deferred again until the next explicit authorization.
+Use independent isolated writers, source review and serial local integration; keep the
+qualified published main unchanged during that resumed round.

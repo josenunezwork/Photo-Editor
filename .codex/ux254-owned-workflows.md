@@ -648,3 +648,60 @@ Gate `29864e9a` passed verify, then stopped at one stale skeleton source expecta
 The reader now pins both the existing 32px fine-pointer height and the 48px coarse-pointer
 height on the live strip and its placeholder. All 16 focused skeleton cases pass.
 The product tree is unchanged by this reader correction. Final qualification remains pending.
+
+
+### Shared closeout qualification — UX43 through UX254 (2026-10-03)
+
+**GREEN.** The combined frozen tree at
+`8c13ddeacf2a18bf05ecf9976849f12b1831861f` passed `npm run gate` in 20m47s.
+No product, test or gate source changed during the run. The subsequent edits are
+this receipt and the PLAN bridge only; publication requires their documentation
+check and an unchanged executable tree. Local evidence is retained under
+`/private/tmp/photo-editor-closeout-20261003/`.
+
+| Gate stage | Result | Duration |
+| --- | --- | --- |
+| Verify: types, lint, imports, docs, UI/automation/hosted contracts, production build, comments | Pass | 1m11s |
+| Complete unit corpus | 1,567 files; 20,154 passed, 32 existing skips | 4m21s |
+| Editor browser | 205 passed | 4m10s |
+| Agent Run browser | 282 passed | 9m18s |
+| UI census | All five contexts pass the retained stricter baseline | 1m47s |
+| Bundle, source shape, WASM and offline-precache guards | Pass | 0m02s |
+
+The separate production-artifact suites also pass: standalone 21/21 (2.3m) and
+Agentic 24/24 (2.0m). They ran on the same final product tree at `29864e9a`; only
+the skeleton reader and records changed afterward. Both artifact privacy inspections
+pass, including standalone reinspection after the shared gate. Standalone manifest
+and offline-app release markers pass. `npm install` completed earlier without changing
+the lockfile; no dependency upgrade was included.
+
+Final emitted gzip measurements:
+
+| Artifact | Entry | Boot | Installed JS | Agent family | Non-Agent on demand |
+| --- | --- | --- | --- | --- | --- |
+| Standalone | 227.98 kB | 572.23 kB | 1199.48 kB | 657.27 kB | 349.69 kB |
+| Agentic | 227.99 kB | 572.23 kB | 1199.53 kB | 691.63 kB | 353.44 kB |
+
+Authorized installed/Agent caps are 1220 kB and 675/710 kB. Entry, boot, non-Agent,
+WASM, source-shape and privacy caps remain unchanged. WASM is 18702.12 kB raw /
+5677.24 kB gzip; the approved path/hash inventory and 97-URL offline precache pass.
+These are size and reachability results, not a new startup-performance claim.
+
+The final `npm run dev` smoke starts on port 5599 in 138 ms. In the app browser,
+Project Hub opens the built-in layered sample, its text and image render, and the
+browser error log is empty. The temporary tab and owned server were closed.
+`qualified-editor-desktop.png` retains the gate's inspected desktop census image.
+
+This receipt supersedes historical deferred **automated qualification** statements
+for the integrated UX43–UX254 tree. It does not mark every historical manual checklist
+complete. OS VoiceOver and real OS IME sessions, live paid-provider calls, hosted backend
+execution and deployment remain separate, unclaimed checks. The new native archive
+canary uses opaque paint and hard selection coverage; it does not add a fractional-alpha
+archive claim. Existing native and algorithm tests retain their own measured scopes.
+
+The owner authorizes direct main publication after this receipt. Verify clean main,
+remote ancestry, exact pushed SHA and clean worktrees before reporting it. Only after
+successful publication, restart the improvement heartbeat: broad isolated Sol/Astra
+packages at normal/default processing, tests and new test material deferred until the
+owner authorizes the next round's qualification. Published main stays qualified while
+new improvement commits remain local.
