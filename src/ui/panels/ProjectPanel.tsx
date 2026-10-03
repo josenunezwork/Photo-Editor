@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PROJECT_BUSY_REFUSAL, PROJECT_NO_ACTIVE_DOCUMENT_REFUSAL, PROJECT_NO_DOCUMENTS_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
 
 import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
@@ -97,6 +97,17 @@ function assertVersionSourceStillLive(captured: EditorDocument): void {
   }
 }
 
+// Capture retains its reservation after presentation retires; releasing it early
+// would admit overlapping document work while addCurrentDocument still persists.
+interface AddCurrentOwner {
+  project: LibraryProject;
+  document: EditorDocument;
+  revision: number;
+  actions: NonNullable<ReturnType<typeof useCanvasActions>>;
+  phase: 'assessing' | 'confirming' | 'capturing';
+  retired: boolean;
+}
+
 /**
  * `ProjectPanel` — the Pro-only Projects dock surface (IMP6 Home & Library).
  * A named collection of documents lives in {@link useLibraryStore}, saved in this
@@ -138,13 +149,61 @@ export function ProjectPanel() {
   // A single in-flight flag: snapshotting, reopening, and batch export all read
   // the compositor / IndexedDB and should not overlap. It disables every
   // document action button while any one of them runs.
-  const [working, setWorking] = useState(false);
+  const [working, setWorkingState] = useState(false);
+  const workingRef = useRef(false);
+  const addCurrentOwnerRef = useRef<AddCurrentOwner | null>(null);
+  const mountedRef = useRef(false);
   const [flattenedTarget, setFlattenedTarget] = useState<{
     project: LibraryProject;
-    ref?: LibraryDocumentRef;
+    ref: LibraryDocumentRef;
+    documentId: string;
+    revision: number;
+  } | {
+    project: LibraryProject;
+    ref?: undefined;
+    owner: AddCurrentOwner;
     documentId: string;
     revision: number;
   } | null>(null);
+
+  const setWorking = useCallback((next: boolean): void => {
+    workingRef.current = next;
+    setWorkingState(next);
+  }, []);
+
+  const isAddCurrentOwnerCurrent = useCallback((owner: AddCurrentOwner): boolean => {
+    if (!mountedRef.current || addCurrentOwnerRef.current !== owner || owner.retired) return false;
+    const document = useEditorStore.getState().document;
+    return document === owner.document && document.revision === owner.revision
+      && (owner.phase === 'capturing'
+        || useLibraryStore.getState().projects.find((project) => project.id === owner.project.id) === owner.project);
+  }, []);
+
+  const releaseAddCurrentOwner = useCallback((owner: AddCurrentOwner): void => {
+    if (addCurrentOwnerRef.current !== owner) return;
+    owner.retired = true;
+    addCurrentOwnerRef.current = null;
+    if (!mountedRef.current) return;
+    setWorking(false);
+    setFlattenedTarget((target) => target && !target.ref && target.owner === owner ? null : target);
+  }, [setWorking]);
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const owner = addCurrentOwnerRef.current;
+      if (owner) owner.retired = true;
+      addCurrentOwnerRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const owner = addCurrentOwnerRef.current;
+    if (!owner || isAddCurrentOwnerCurrent(owner)) return;
+    owner.retired = true;
+    if (owner.phase !== 'capturing') releaseAddCurrentOwner(owner);
+  }, [activeDocument, activeDocument?.revision, projects, isAddCurrentOwnerCurrent, releaseAddCurrentOwner]);
 
   useEffect(() => {
     if (!hydrated) {
@@ -198,7 +257,7 @@ export function ProjectPanel() {
     setDeleteTarget(null);
   };
   const confirmRemoveDocument = () => {
-    if (!removeTarget) {
+    if (!removeTarget || workingRef.current) {
       return;
     }
     void removeDocumentFromProject(removeTarget.project.id, removeTarget.ref.id).catch((error: unknown) => {
@@ -224,32 +283,47 @@ export function ProjectPanel() {
     return projectDocumentToFile(ref);
   };
 
-  const saveCurrentSnapshot = async (project: LibraryProject, fidelity: 'editable' | 'flattened'): Promise<void> => {
-    if (!actions || !activeDocument || working) {
+  const saveCurrentSnapshot = async (owner: AddCurrentOwner, fidelity: 'editable' | 'flattened'): Promise<void> => {
+    if (!workingRef.current || !isAddCurrentOwnerCurrent(owner)) {
+      releaseAddCurrentOwner(owner);
       return;
     }
 
-    setWorking(true);
-
     try {
-      const ref = await addCurrentDocument({ projectId: project.id, document: activeDocument, actions, addDocumentToProject, fidelity });
-      actions.showToast(`Added “${ref.title}” to ${project.name}.`, 'success');
+      const ref = await addCurrentDocument({ projectId: owner.project.id, document: owner.document, actions: owner.actions, addDocumentToProject, fidelity });
+      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(`Added “${ref.title}” to ${owner.project.name}.`, 'success');
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
     } finally {
-      setWorking(false);
+      releaseAddCurrentOwner(owner);
     }
   };
 
   const handleAddCurrent = async (project: LibraryProject): Promise<void> => {
-    if (!actions || !activeDocument || working) return;
-    const choice = editableSnapshotDecision(await assessProjectSnapshotCapacity(activeDocument, 'editable'));
-    if (choice.kind === 'capture-editable') {
-      await saveCurrentSnapshot(project, 'editable');
-    } else if (choice.kind === 'confirm-flattened') {
-      setFlattenedTarget({ project, documentId: activeDocument.id, revision: activeDocument.revision });
-    } else {
-      actions.showToast(choice.message, 'error');
+    if (!actions || !activeDocument || workingRef.current) return;
+    const owner: AddCurrentOwner = {
+      project, document: activeDocument, revision: activeDocument.revision, actions,
+      phase: 'assessing', retired: false,
+    };
+    addCurrentOwnerRef.current = owner;
+    setWorking(true);
+    try {
+      if (!isAddCurrentOwnerCurrent(owner)) return;
+      const choice = editableSnapshotDecision(await assessProjectSnapshotCapacity(owner.document, 'editable'));
+      if (!isAddCurrentOwnerCurrent(owner)) return;
+      if (choice.kind === 'capture-editable') {
+        owner.phase = 'capturing';
+        await saveCurrentSnapshot(owner, 'editable');
+      } else if (choice.kind === 'confirm-flattened') {
+        owner.phase = 'confirming';
+        setFlattenedTarget({ project, owner, documentId: owner.document.id, revision: owner.revision });
+      } else {
+        owner.actions.showToast(choice.message, 'error');
+      }
+    } catch (error) {
+      if (isAddCurrentOwnerCurrent(owner)) owner.actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+    } finally {
+      if (owner.phase !== 'confirming') releaseAddCurrentOwner(owner);
     }
   };
 
@@ -257,7 +331,7 @@ export function ProjectPanel() {
   // from. Canvas captures direct GPU resources; the store then archives the
   // outgoing head into `versions[]`, refreshes metadata, and prunes at the cap.
   const handleSaveVersion = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
-    if (!actions || !activeDocument || working || ref.source.kind !== 'snapshot') {
+    if (!actions || !activeDocument || workingRef.current || ref.source.kind !== 'snapshot') {
       return;
     }
 
@@ -297,7 +371,7 @@ export function ProjectPanel() {
   };
 
   const handleOpenDocument = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
-    if (!actions || working) {
+    if (!actions || workingRef.current) {
       return;
     }
 
@@ -354,7 +428,7 @@ export function ProjectPanel() {
   };
 
   const handleExportAll = async (project: LibraryProject): Promise<void> => {
-    if (!actions || working || project.documents.length === 0) {
+    if (!actions || workingRef.current || project.documents.length === 0) {
       return;
     }
 
@@ -595,7 +669,7 @@ export function ProjectPanel() {
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger-surface hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-remove={ref.id}
                           disabled={working}
-                          onClick={() => setRemoveTarget({ project, ref })}
+                          onClick={() => { if (!workingRef.current) setRemoveTarget({ project, ref }); }}
                           type="button"
                         >
                           <X aria-hidden="true" className="h-3 w-3" />
@@ -682,14 +756,22 @@ export function ProjectPanel() {
       <ProjectSnapshotFallbackDialog
         onConfirm={() => {
           const target = flattenedTarget;
-          setFlattenedTarget(null);
           if (!target) return;
-          if (!pendingSnapshotMatches(target, activeDocument)) {
-            actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
+          if (!target.ref) {
+            const owner = target.owner;
+            if (owner.phase !== 'confirming' || !isAddCurrentOwnerCurrent(owner)) {
+              if (owner.phase === 'confirming') releaseAddCurrentOwner(owner);
+              return;
+            }
+            owner.phase = 'capturing';
+            setFlattenedTarget((current) => current === target ? null : current);
+            void saveCurrentSnapshot(owner, 'flattened');
             return;
           }
-          if (!target.ref) {
-            void saveCurrentSnapshot(target.project, 'flattened');
+          if (workingRef.current) return;
+          setFlattenedTarget((current) => current === target ? null : current);
+          if (!pendingSnapshotMatches(target, activeDocument)) {
+            actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
             return;
           }
           const versionRef = target.ref;
@@ -712,7 +794,14 @@ export function ProjectPanel() {
             }
           })();
         }}
-        onOpenChange={(open) => { if (!open) setFlattenedTarget(null); }}
+        onOpenChange={(open) => {
+          if (open) return;
+          if (flattenedTarget && !flattenedTarget.ref) {
+            if (flattenedTarget.owner.phase === 'confirming') releaseAddCurrentOwner(flattenedTarget.owner);
+          } else {
+            setFlattenedTarget((current) => current === flattenedTarget ? null : current);
+          }
+        }}
         open={flattenedTarget !== null}
       />
 
