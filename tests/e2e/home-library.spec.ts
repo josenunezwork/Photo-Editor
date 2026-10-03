@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
+import { RECOVERY_REVIEW_COPY, recoveryReviewDiscardSummary } from '@/ui/canvas/recoverySessionCopy';
+
 import { collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
 
 // Accessible name shared with ux-intuitiveness.spec.ts; kept as a literal so the
@@ -174,13 +177,8 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   await expect(panel.locator(`[data-project-row="${created.id}"]`)).toBeVisible();
   await expect(panel.locator('[data-project-name]')).toHaveText(projectName);
 
-  // The quick canvas is a dirty tab (`newDocument` opens dirty), and the editor
-  // checkpoints a dirty tab after 2.5 s of quiet. Whether that checkpoint lands
-  // before the reload used to depend on the machine: the Mac reaches the reload
-  // first, the two-core Linux runner does not, and there "Restore Previous
-  // Tabs?" then covered the hub and swallowed the Start click for the whole
-  // ceiling (CI run 35181774551). Wait for the checkpoint on quiet ground so
-  // both machines reload into the same state, and discard it after.
+  // Wait for the dirty tab's real checkpoint before reload so recovery cleanup
+  // always exercises durable data rather than depending on autosave timing.
   await expect
     .poll(() => page.evaluate(async () => {
       const { loadRecoverySessions } = await import('/src/lib/platform/sessionRecovery.ts');
@@ -194,10 +192,22 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   await expect.poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
 
-  const restore = page.getByRole('dialog', { name: 'Restore Previous Tabs?' });
-  await expect(restore).toBeVisible();
-  await restore.getByRole('button', { name: 'Discard', exact: true }).click();
-  await expect(restore).toBeHidden();
+  const recovery = page.getByRole('dialog', { name: RECOVERY_REVIEW_COPY.label });
+  if (!await recovery.isVisible()) {
+    await page.getByRole('button', { name: RECOVERY_REVIEW_COPY.label, exact: true }).click();
+  }
+  await expect(recovery).toBeVisible();
+  await expect(recovery.getByRole('list', { name: RECOVERY_REVIEW_COPY.identities }).getByRole('listitem')).toHaveCount(1);
+  await recovery.getByRole('button', { name: RECOVERY_REVIEW_COPY.discard, exact: true }).click();
+  await expect(recovery.getByRole('status')).toHaveText(recoveryReviewDiscardSummary(1, 0));
+  await expect
+    .poll(() => page.evaluate(async () => {
+      const { loadRecoverySessions } = await import('/src/lib/platform/sessionRecovery.ts');
+      return (await loadRecoverySessions()).length;
+    }), { message: 'the reviewed quick-canvas checkpoint has been deleted' })
+    .toBe(0);
+  await recovery.getByRole('button', { name: dialogCloseMeta(RECOVERY_REVIEW_COPY.label).ariaLabel, exact: true }).click();
+  await expect(recovery).toBeHidden();
 
   await expect
     .poll(async () => (await api.listProjects()).map((project) => project.name))
