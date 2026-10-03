@@ -1,11 +1,16 @@
+import { useRef } from 'react';
 import { Save, Trash2 } from 'lucide-react';
 import { exportScaleLabel } from '@/lib/export/workspace';
+import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';
-import type { ExportQueueRow, ScopedExportWorkspacePreset } from './exportWorkspaceModel';
+import type { ExportPresetReplacement, ExportQueueRow, ScopedExportWorkspacePreset } from './exportWorkspaceModel';
 import {
   EXPORT_WORKSPACE_COPY as COPY, exportBackdropSummary, exportPresetDeleteLabel,
-  exportPresetReplacePrompt, exportSettingSummary, exportSuffixSummary,
+  exportSettingSummary, exportSuffixSummary,
 } from './exportWorkspaceCopy';
+import {
+  EXPORT_PRESET_INVENTORY_COPY as INVENTORY_COPY, exportPresetInventoryNotice, exportPresetReviewPrompt,
+} from './exportPresetInventoryCopy';
 
 interface ExportPresetPanelProps {
   picker: { options: { value: string; label: string }[]; value: string; selectedName: string | null; empty: boolean };
@@ -16,23 +21,43 @@ interface ExportPresetPanelProps {
   error: string | null;
   name: string;
   status: string;
-  replacementName: string | null;
-  actions: { apply: (name: string) => void; delete: () => void; name: (name: string) => void; save: () => void; replace: () => void; cancel: () => void };
+  inventory: ExportPresetInventory;
+  replacement: ExportPresetReplacement | null;
+  sessionSelected: boolean;
+  conflict: boolean;
+  previousSelection: boolean;
+  actions: { apply: (name: string) => void; delete: () => void; name: (name: string) => void; save: () => void; replace: () => void; cancel: () => void; refresh: () => void };
 }
 
-export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, dimensionsUnavailableReason, error, name, status, replacementName, actions }: ExportPresetPanelProps) {
+export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, dimensionsUnavailableReason, error, name, status, inventory, replacement, sessionSelected, conflict, previousSelection, actions }: ExportPresetPanelProps) {
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const notice = exportPresetInventoryNotice(inventory);
+  const deleteLabel = exportPresetDeleteLabel(picker.selectedName, sessionSelected);
+  const finishDecision = (trigger: HTMLButtonElement, action: () => void) => {
+    action();
+    if (document.activeElement === trigger && nameInputRef.current?.isConnected) {
+      nameInputRef.current.focus({ preventScroll: true });
+    }
+  };
   return (
     <section className="space-y-2 rounded border border-border bg-input p-3">
-      <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{COPY.presetTitle}</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">{COPY.presetTitle}</div>
+        <button className="focus-ring min-h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+          onClick={actions.refresh} type="button">{inventory.kind === 'readable' ? INVENTORY_COPY.refresh : INVENTORY_COPY.retry}</button>
+      </div>
+      {notice ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">{notice}</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
-        <Select disabled={picker.empty} disabledTooltip={COPY.presetEmpty} label="Saved export preset" onChange={actions.apply} options={picker.options} value={picker.value} />
-        <TooltipIconButton disabled={!picker.selectedName} label={exportPresetDeleteLabel(picker.selectedName)} onClick={actions.delete} side="bottom" size="sm" tooltip={exportPresetDeleteLabel(picker.selectedName)}>
+        <Select disabled={picker.empty} disabledTooltip={notice || COPY.presetEmpty} label={INVENTORY_COPY.label} onChange={actions.apply} options={picker.options} value={picker.value} />
+        <TooltipIconButton disabled={!picker.selectedName} label={deleteLabel} onClick={(event) => finishDecision(event.currentTarget, actions.delete)} side="bottom" size="sm" tooltip={deleteLabel}>
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+      {conflict ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.conflict}</p> : null}
+      {previousSelection ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.previous}</p> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
         {/* No form owner: composition cannot implicitly submit an export. */}
-        <input aria-label={COPY.presetName} className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
+        <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
           form="" maxLength={40} onChange={(event) => actions.name(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -56,14 +81,15 @@ export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, 
       </div> : null}
       {dimensionsUnavailableReason ? <p className="text-[10px] leading-4 text-secondary">{dimensionsUnavailableReason}</p> : null}
       {error ? <p className="text-[10px] leading-4 text-primary">{COPY.invalidPreset} {deepColor ? COPY.retainedRepair : ''}</p> : null}
-      {replacementName ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary">
-        <p>{exportPresetReplacePrompt(replacementName)}</p>
+      {replacement ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary">
+        <p>{exportPresetReviewPrompt(replacement.candidate.name, Boolean(replacement.stored), replacement.session !== null)}</p>
         <div className="flex flex-wrap gap-2">
-          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={actions.replace} type="button">{COPY.replace}</button>
-          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={actions.cancel} type="button">{COPY.cancel}</button>
+          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
+          <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>
         </div>
       </div> : null}
-      <div aria-live="polite" className="min-h-4 text-[10px] text-muted">{status}</div>
+      <p className="text-[10px] leading-4 text-muted">{INVENTORY_COPY.concurrency}</p>
+      <div aria-atomic="true" aria-live="polite" className="min-h-4 text-[10px] text-muted">{status}</div>
     </section>
   );
 }

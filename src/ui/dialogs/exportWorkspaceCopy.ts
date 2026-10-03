@@ -81,8 +81,10 @@ export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
 export const exportPresetReplacePrompt = (name: string) => 'Replace “' + name + '” with these settings?';
 export const exportPresetSaved = (name: string, persisted: boolean) => persisted
   ? 'Saved “' + name + '” locally.'
-  : 'Saved “' + name + '” for this session, but browser storage is unavailable.';
-export const exportPresetDeleteLabel = (name: string | null) => name ? 'Delete “' + name + '”' : 'Delete saved export preset. Choose a saved preset to delete';
+  : 'Kept “' + name + '” for this session. Saving to browser storage was not confirmed.';
+export const exportPresetDeleteLabel = (name: string | null, session = false) => name
+  ? 'Delete ' + (session ? 'session-only setup ' : 'stored preset ') + '“' + name + '”'
+  : 'Delete saved export preset. Choose a saved preset to delete';
 export const exportManifestCount = (count: number) => countNoun(count, 'file');
 export const exportSettingSummary = (scope: string, format: ExportFormat, background: ExportBackground, quality: number, bitDepth?: number) => {
   const summary = exportSummary({ background, format, quality, scale: 1, sourceWidth: null, sourceHeight: null });

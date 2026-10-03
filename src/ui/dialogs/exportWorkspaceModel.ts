@@ -1,3 +1,4 @@
+import type { ScopedExportPreset, StoredExportPreset } from '@/lib/export/exportPresetInventory';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import type { ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
@@ -7,11 +8,15 @@ import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import {
   clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
-  type ExportDownloadTarget, type ExportSizeTarget, type ExportWorkspacePreset,
+  type ExportDownloadTarget, type ExportSizeTarget,
 } from '@/lib/export/workspace';
 import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
 
-export type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
+export type ScopedExportWorkspacePreset = ScopedExportPreset;
+export interface ExportPresetChoice extends StoredExportPreset {
+  id: string;
+  origin: 'stored' | 'session';
+}
 export interface ExportQueueItem extends ExportSizeTarget { id: number }
 export interface ExportQueueDraft { activeId: number; items: ExportQueueItem[]; nextId: number }
 export interface ExportQueueRow extends ExportQueueItem {
@@ -23,8 +28,8 @@ export interface ExportQueueRow extends ExportQueueItem {
 export interface ExportPresetReplacement {
   candidate: ScopedExportWorkspacePreset;
   fingerprint: string;
-  existing: ScopedExportWorkspacePreset;
-  list: ScopedExportWorkspacePreset[];
+  stored: StoredExportPreset | null | undefined;
+  session: ScopedExportWorkspacePreset | null;
 }
 export interface ExportRunRecord {
   background: ExportBackground;

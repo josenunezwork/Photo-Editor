@@ -19,15 +19,9 @@ import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/l
 import {
   buildExportDownloadTargets,
   createExportWorkspacePreset,
-  EXPORT_WORKSPACE_PRESETS_STORAGE_KEY,
   exportEstimateEligibility,
   exportTargetValidationError,
   formatExportBytes,
-  loadExportWorkspacePresets,
-  MAX_EXPORT_PRESETS,
-  persistExportWorkspacePresets,
-  removeExportWorkspacePreset,
-  upsertExportWorkspacePreset,
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
@@ -49,9 +43,14 @@ import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
 import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
-  type ExportPresetReplacement, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
+  type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportPresetSaved, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
+import { useExportPresetInventory } from './useExportPresetInventory';
+import {
+  EXPORT_PRESET_INVENTORY_COPY, exportPresetApplied, exportPresetEntryLabel,
+  exportPresetModifiedLabel, exportPresetPreviousLabel,
+} from './exportPresetInventoryCopy';
 import { useExportSourceReview, type ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { ExportEncodingComparisonOwner, type ExportComparisonOwner, type SettledExportEncoding } from './exportEncodingComparisonOwner';
@@ -70,42 +69,6 @@ import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 // ── 1. Scope and Preset Helpers ─────────────────────────────────────────────
-
-function isExportScope(value: unknown): value is ExportScope {
-  return value === 'document' || value === 'selection' || value === 'active-layer';
-}
-
-function loadScopedExportWorkspacePresets(): ScopedExportWorkspacePreset[] {
-  const presets = loadExportWorkspacePresets();
-  const scopesByName = new Map<string, ExportScope>();
-
-  try {
-    const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY)
-      : null;
-    const value: unknown = raw ? JSON.parse(raw) : null;
-
-    if (Array.isArray(value)) {
-      for (const candidate of value) {
-        if (!candidate || typeof candidate !== 'object') {
-          continue;
-        }
-
-        const record = candidate as { name?: unknown; scope?: unknown };
-        if (typeof record.name === 'string' && isExportScope(record.scope)) {
-          scopesByName.set(record.name.trim().toLocaleLowerCase(), record.scope);
-        }
-      }
-    }
-  } catch {
-    // The base preset loader already handles malformed or unavailable storage.
-  }
-
-  return presets.map((preset) => ({
-    ...preset,
-    scope: scopesByName.get(preset.name.toLocaleLowerCase()) ?? 'document',
-  }));
-}
 
 function availableExportScope(
   requested: ExportScope,
@@ -226,10 +189,7 @@ export function ExportDialog({
   // open and is deliberately absent from the stored preset schema.
   const [bitDepth, setBitDepth] = useState<8 | 16>(8);
   const [preview, setPreview] = useState<ExportPreviewState>(INITIAL_EXPORT_PREVIEW_STATE);
-  const [presets, setPresets] = useState<ScopedExportWorkspacePreset[]>(loadScopedExportWorkspacePresets);
-  const [selectedPresetName, setSelectedPresetName] = useState(EXPORT_PRESET_NONE);
   const [presetName, setPresetName] = useState('');
-  const [presetStatus, setPresetStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   // Download requests completed and how many were queued. Null while idle, so the
   // footer's single-file wording is decided by the run, not by a queue the user
@@ -239,7 +199,6 @@ export function ExportDialog({
   const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; activeIndex: number | null; singleFileName: string | null; stopRequested: boolean } | null>(null);
   const [runRecord, setRunRecord] = useState<ExportRunRecord | null>(null);
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
-  const [presetReplacement, setPresetReplacement] = useState<ExportPresetReplacement | null>(null);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
   const [metadataStatusMessage, setMetadataStatusMessage] = useState('');
@@ -445,13 +404,15 @@ export function ExportDialog({
     name: presetName, background: backgroundForFormat, format: exportFormat, previewBackdrop,
     quality: exportQuality, scope: exportScope, sizes: sizeTargets,
   });
-  const replacementValid = presetReplacement !== null && presetReplacement.fingerprint === presetDraftFingerprint
-    && presetReplacement.list === presets && presets.includes(presetReplacement.existing) && !presetQueueError;
+  const presetInventory = useExportPresetInventory(open, visit, presetDraftFingerprint,
+    presetQueueError ? displayedPresetQueueError ? EXPORT_WORKSPACE_COPY.invalidPreset
+      : scopedDimensionsReason ?? EXPORT_WORKSPACE_COPY.invalidPreset : null);
   const presetOptions = [
-    { value: EXPORT_PRESET_NONE, label: presets.length > 0 ? 'Choose a saved preset' : 'No saved presets yet' },
-    ...presets.map((preset) => ({ value: preset.name, label: preset.name })),
+    { value: EXPORT_PRESET_NONE, label: presetInventory.entries.length > 0 ? EXPORT_PRESET_INVENTORY_COPY.choose
+      : presetInventory.inventory.kind === 'readable' ? EXPORT_PRESET_INVENTORY_COPY.empty : EXPORT_PRESET_INVENTORY_COPY.unknown },
+    ...presetInventory.entries.map((entry) => ({ value: entry.id, label: exportPresetEntryLabel(entry.preset.name, entry.origin) })),
   ];
-  const selectedPreset = presets.find((preset) => preset.name === selectedPresetName) ?? null;
+  const selectedPreset = presetInventory.selected?.preset ?? null;
   const selectedPresetIsModified = selectedPreset !== null && (
     selectedPreset.format !== exportFormat
     || selectedPreset.background !== backgroundForFormat
@@ -464,10 +425,12 @@ export function ExportDialog({
       return !current || current.scale !== target.scale || current.suffix !== target.suffix;
     })
   );
-  const presetPickerOptions = selectedPresetIsModified
-    ? [...presetOptions, { value: EXPORT_PRESET_MODIFIED, label: 'Modified — ' + selectedPresetName }]
+  const presetPickerOptions = selectedPreset && (selectedPresetIsModified || !presetInventory.selectedAvailable)
+    ? [...presetOptions, { value: EXPORT_PRESET_MODIFIED, label: selectedPresetIsModified
+      ? exportPresetModifiedLabel(selectedPreset.name) : exportPresetPreviousLabel(selectedPreset.name) }]
     : presetOptions;
-  const presetPickerValue = selectedPresetIsModified ? EXPORT_PRESET_MODIFIED : selectedPresetName;
+  const presetPickerValue = selectedPreset && (selectedPresetIsModified || !presetInventory.selectedAvailable)
+    ? EXPORT_PRESET_MODIFIED : presetInventory.selected?.id ?? EXPORT_PRESET_NONE;
   const previewStatusText = sourceReason ?? (avifSupportPending
     ? EXPORT_AVIF_PENDING_COPY.previewLabel
     : displayedPreview.status === 'loading'
@@ -515,13 +478,6 @@ export function ExportDialog({
   // ── 4. Preview Lifecycle ────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (presetReplacement && !replacementValid) {
-      setPresetReplacement(null);
-      setPresetStatus(EXPORT_WORKSPACE_COPY.replacementStale);
-    }
-  }, [presetReplacement, replacementValid]);
-
-  useEffect(() => {
     let canceled = false;
 
     void isAvifExportSupported().then((supported) => {
@@ -560,7 +516,6 @@ export function ExportDialog({
     wasOpenRef.current = open;
 
     if (opening) {
-      setPresetStatus('');
       setExportError(null);
       setBitDepth(8);
       setScopeFallbackNotice(null);
@@ -574,7 +529,6 @@ export function ExportDialog({
       setExporting(false);
       setExportProgress(null);
       setRunRecord(null);
-      setPresetReplacement(null);
       exportAbortRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Defaults seed only on the closed-to-open edge; the following effect handles live scope availability without resetting other form state.
@@ -853,21 +807,10 @@ export function ExportDialog({
     snapshotCacheRef.current = null;
     setPreviewRetryGeneration((current) => current + 1);
   };
-  const applyPreset = (name: string) => {
-    if (name === EXPORT_PRESET_MODIFIED) {
-      return;
-    }
-    setSelectedPresetName(name);
-
-    if (name === EXPORT_PRESET_NONE) {
-      return;
-    }
-
-    const preset = presets.find((candidate) => candidate.name === name);
-
-    if (!preset) {
-      return;
-    }
+  const applyPreset = (id: string) => {
+    if (id === EXPORT_PRESET_MODIFIED) return;
+    const preset = presetInventory.choose(id);
+    if (!preset) return;
 
     onFormatChange(preset.format);
     onBackgroundChange(preset.background);
@@ -875,66 +818,11 @@ export function ExportDialog({
     setPreviewBackdrop(preset.previewBackdrop);
     setQueue((current) => seedExportQueue(preset.sizes, current.nextId));
     setBitDepth(8);
-    setPresetReplacement(null);
     const scopeResolution = availableExportScope(preset.scope, hasSelection, activeLayerExportable);
     setExportScope(scopeResolution.scope);
     setScopeFallbackNotice(scopeResolution.notice);
     setPresetName(preset.name);
-    setPresetStatus(
-      'Applied ' + preset.name + '.' + (scopeResolution.notice ? ' Export scope fell back to Document.' : ''),
-    );
-  };
-  const persistPreset = (preset: ScopedExportWorkspacePreset) => {
-    const next = upsertExportWorkspacePreset(presets, preset) as ScopedExportWorkspacePreset[];
-    setPresets(next);
-    const persisted = persistExportWorkspacePresets(next);
-    setSelectedPresetName(preset.name);
-    setPresetName(preset.name);
-    setPresetReplacement(null);
-    setPresetStatus(exportPresetSaved(preset.name, persisted));
-  };
-  const savePreset = () => {
-    if (presetQueueError) {
-      setPresetStatus(displayedPresetQueueError ? EXPORT_WORKSPACE_COPY.invalidPreset : scopedDimensionsReason ?? EXPORT_WORKSPACE_COPY.invalidPreset);
-      return;
-    }
-    if (!presetCandidate) {
-      setPresetStatus(EXPORT_WORKSPACE_COPY.nameRequired);
-      return;
-    }
-    const existing = presets.find((preset) => preset.name.toLocaleLowerCase() === presetCandidate.name.toLocaleLowerCase());
-    if (existing) {
-      setPresetReplacement({ candidate: presetCandidate, existing, fingerprint: presetDraftFingerprint, list: presets });
-      setPresetStatus('');
-      return;
-    }
-    if (presets.length >= MAX_EXPORT_PRESETS) {
-      setPresetStatus(EXPORT_WORKSPACE_COPY.capacity);
-      return;
-    }
-    persistPreset(presetCandidate);
-  };
-  const replacePreset = () => {
-    if (!presetReplacement || !replacementValid || presetQueueError) {
-      setPresetReplacement(null);
-      setPresetStatus(EXPORT_WORKSPACE_COPY.replacementStale);
-      return;
-    }
-    persistPreset(presetReplacement.candidate);
-  };
-  const deletePreset = () => {
-    if (selectedPresetName === EXPORT_PRESET_NONE) {
-      return;
-    }
-
-    setPresetReplacement(null);
-    const next = removeExportWorkspacePreset(presets, selectedPresetName) as ScopedExportWorkspacePreset[];
-    setPresets(next);
-    const persisted = persistExportWorkspacePresets(next);
-    setPresetStatus(persisted
-      ? 'Deleted ' + selectedPresetName + '.'
-      : 'Removed ' + selectedPresetName + ' for this session; browser storage could not be updated.');
-    setSelectedPresetName(EXPORT_PRESET_NONE);
+    presetInventory.announce(exportPresetApplied(preset.name, Boolean(scopeResolution.notice), id.startsWith('session:')));
   };
   const updateExportMetadata = (field: keyof ExportMetadata, value: string) => {
     setMetadataStatusMessage('');
@@ -1587,11 +1475,17 @@ export function ExportDialog({
                 </section>
 
                 <ExportPresetPanel
-                  actions={{ apply: applyPreset, delete: deletePreset, name: setPresetName, save: savePreset, replace: replacePreset, cancel: () => setPresetReplacement(null) }}
+                  actions={{ apply: applyPreset, delete: presetInventory.remove, name: setPresetName,
+                    save: () => presetInventory.save(presetCandidate), replace: () => presetInventory.save(presetCandidate, true),
+                    cancel: presetInventory.cancel, refresh: presetInventory.refresh }}
                   candidate={presetCandidate} deepColor={deepColor} error={displayedPresetQueueError} name={presetName}
-                  picker={{ options: presetPickerOptions, value: presetPickerValue, selectedName: selectedPresetName === EXPORT_PRESET_NONE ? null : selectedPresetName, empty: presets.length === 0 }}
-                  replacementName={replacementValid ? presetReplacement?.existing.name ?? null : null}
-                  dimensionsUnavailableReason={scopedDimensionsReason} retainedRows={displayedRetainedRows} status={presetStatus}
+                  picker={{ options: presetPickerOptions, value: presetPickerValue,
+                    selectedName: presetInventory.selectedAvailable ? selectedPreset?.name ?? null : null,
+                    empty: presetInventory.entries.length === 0 }}
+                  inventory={presetInventory.inventory} replacement={presetInventory.replacement}
+                  sessionSelected={presetInventory.selected?.origin === 'session'} conflict={presetInventory.conflict}
+                  previousSelection={selectedPreset !== null && !presetInventory.selectedAvailable}
+                  dimensionsUnavailableReason={scopedDimensionsReason} retainedRows={displayedRetainedRows} status={presetInventory.status}
                 />
               </div>
             </div>
