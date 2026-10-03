@@ -242,6 +242,23 @@ deferred-seams list; still priced above value.
 > silence of flatten, stamp, merge down and the multi-layer merge.
 
 ### `src/ui/automation/agentRun/AgentRunWorkspace.tsx` — mixed; core is the point
+
+> **Addendum (2026-10-03, UX251 Run History retention).** A private presentation hook observes
+> the existing terminal append attempts without moving receipt construction, admission or native
+> authority. Its one state, two refs, ten callbacks and one layout lifecycle retain identifiers and
+> the existing store reference; seven returned function ports connect it to the workspace. Manual
+> source pricing puts the largest hook callback at three outer bindings. The existing document
+> observer reads ten outer bindings (nested observer eight); ordinary persistence grows from 29
+> to 30 (deferred callback two to four), and Autopilot settlement from 36 to 37 (nested publisher
+> 15 to 16). These existing orchestration closures remain in place and are not twelve-port seams.
+> Stop captures its active owner before cleanup; its callback grows from two to four bindings.
+> New-run, Clear and hydration paths add one or three bindings. The existing observer subscription
+> is reused; no new listener, timer, receipt copy, schema or provider authority is introduced.
+> One mounted polite status host reports unconfirmed retention without retrying an append.
+> Independent source review covered delayed output ownership, isolation release, Stop and Clear.
+> These are manual prices, not formal measurement: type, native speech, reader and emitted-budget
+> acceptance remain deferred by the owner. See `.codex/ux251-parallel-workflows.md`.
+
 The authority/orchestration spine: run state machine, every consent grant, checkpoint/revert/
 refund ledger, transports, and the promise-resolver bridges — ~63 useState + ~106 useRef and
 three serial closures (`prepareExactPreview` :2176, `executeProposal` :2338–3073, `run`

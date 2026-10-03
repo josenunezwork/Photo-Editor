@@ -338,3 +338,12 @@ and all unrun acceptance; a local source-reviewed package is not a qualified or 
 - F imported as `c165d80bf`; root updated Crop manual and Unreleased after source clearance.
   B starts at `676e8f5c7` in isolated document-navigation checkout, after F and the root-owned C
   option contract. Native `useDocumentIO` remains A-owned; B preserves the C scalar option.
+
+### Review correction: recovery inventory absence (2026-10-03)
+
+B's discovery suggested pruning handled identities against each fresh inventory. Actual review
+falsified that mechanism: the existing loader returns an empty list on a read failure and excludes
+foreign-live records. Absence cannot prove deletion. The repair retains handled suppression across
+unconfirmed absence in a declared bounded metadata cache; replacing an observed identity for the
+same record key remains permissible. The cache's eventual eviction limit must be reported, with no
+new persistence schema or deletion authority. This correction precedes repair and import.
