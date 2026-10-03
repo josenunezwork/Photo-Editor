@@ -455,6 +455,13 @@ photos.*
    status — *Checked draft; not saved*, *Needs a decision*, *Could not prepare*, *Unchanged
    recommendation*, *Excluded by you*, and so on. **Compare Source and Draft** shows the pair, and
    **Select draft for Keep** is the tick that puts one in the next step.
+   Within the comparison, **Previous Photo** and **Next Photo** inspect the photos from the filter
+   used when you opened it. The position counts navigation, not approval. Select the displayed draft
+   beside the images, or leave it unselected; viewing alone never chooses it. **Return to Selected
+   Drafts** moves to the existing exact-set review. Each traversal loads one source; a Library
+   thumbnail or changed-source disclosure remains distinct from an exact matching source preview.
+   Changing the filter or Series ends that comparison sequence. **Close Comparison** returns to its
+   opener when it is still visible, otherwise to the Series heading.
 4. **Review Selected Drafts**, then **Keep These *n* Drafts**. This is the only step that writes:
    *Save new Library versions for only the selected drafts below. Prior versions remain available.*
 5. Each saved photo then offers **Review Put Back**, which opens **Review the Previous Version**

@@ -299,3 +299,29 @@ focus generation retirement, Pro/Essentials/narrow behavior, menu/palette or aut
 > and at most one cancellable focus-return frame retain no document resources. Actual capture counts
 > are recorded in ADR0068. Catalog pin/memo/parity/focus readers, drawer coupling, native accessibility
 > and emitted budgets remain acceptance debt. Existing consumers were preserved.
+
+G is integrated as `c806b1017` from isolated `491485f92`. Astra source review found two display
+issues: unrelated Keep/Put Back busy state announced source inspection, and the repeated photo
+name lacked narrow-pane wrapping. Root corrected both; independent Sol bounded readback confirmed
+resolution. Exact selection/Keep, inspection serialization, stale callbacks and retained-host scope
+had no other source findings. The frozen five-file package adds one immutable sequence (≤23 IDs,
+shared array across positions), one inspection Boolean, three DOM refs/three layouts and no new
+subscriptions/timers/cache. Manual controller reads: open13/inspect11/binding6/traverse6/select6/
+comparison select2/close4; Workspace lifecycle3/close5/return4/opener5; satellite focus2/navigation4/
+other handlers3. Existing native source hydration/render/hash/PNG and image decoding remain real costs.
+
+> **DEVIATION (implementation, 2026-10-03):** G also retires on subscriptionActive because Ask can
+> hide without unmounting. Native runtime has source-retirement rather than a disposal flag; empty
+> source updates outside owned inspection conservatively retire navigation. Departure retires
+> presentation without disposing admitted work; explicit Close retains native cancellation/release.
+> Return-to-selection heading uses the existing immediate-sibling composition and is a maintenance
+> dependency. Agent on-demand residency, native resource ceilings and all prior acceptance debt remain.
+
+Routing support is committed in isolated `8b0c372015` and awaits consumer integration. Independent
+Astra source review found no four-file policy blocker but identified a concrete existing prefix-order
+reader obligation. Root moved all three new prefixes after the eviction exact pins; Sol bounded
+readback confirmed that ordering without executing the reader. Exact registries, entry/boot source
+and basename bans, top-level precache exclusion and unchanged non-Agent accounting are connected.
+Two registries/four helpers/two mapping callbacks add build-time filename work; no browser state or
+resources. Consumer source boundaries inspected while writers were active require final frozen
+readback; actual emitted graph, offline behavior and byte fit remain unqualified.
