@@ -46,6 +46,25 @@ export function historySnapshotRetentionCount(retained: number, limit: number): 
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
   'The current state is hidden by the active filters.';
 
+export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'The requested state is current in History.';
+export const HISTORY_TIMELINE_RETURN_REFUSED =
+  'The requested state was not reached. Review the current timeline before trying again.';
+export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
+  'The adjustment preview prevented Redo. Finish or cancel the preview before returning to a later state.';
+export const HISTORY_TIMELINE_RETURN_STALE =
+  'The document or timeline changed before this return. Choose a state from the current timeline.';
+export const HISTORY_TIMELINE_RETURN_UNCERTAIN =
+  'The return could not be confirmed. History or pixels may have changed. Review the current state before continuing.';
+export const HISTORY_TIMELINE_RETURN_REVEAL_FAILED =
+  'The current state could not be revealed. Review the document and timeline before trying again.';
+export const HISTORY_TIMELINE_RETURN_SHOW = 'Show Current State';
+export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear Filters and Show Current State';
+export const HISTORY_TIMELINE_RETURN_DISMISS = 'Dismiss history return outcome';
+
+export function historyTimelineRequestedState(entryIndex: number, label: string): string {
+  return 'Requested state: ' + historyStateLabel(entryIndex) + ' · ' + label;
+}
+
 export function historyCurrentStateReadout(entryIndex: number, label: string): string {
   return 'Current state: ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
@@ -105,3 +124,6 @@ export function historyStaleSnapshotNotice(count: number): string {
 export function historySnapshotLimitLabel(max: number): string {
   return 'History snapshot limit reached (' + max.toString() + ')';
 }
+
+// Alternation gives identical explicit outcomes a new live-region text mutation.
+export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';

@@ -127,6 +127,8 @@ import {
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
+import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
+import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -238,7 +240,6 @@ export function HistoryPanel() {
   const history = useEditorStore((state) => state.history);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
-  const jumpToHistory = useEditorStore((state) => state.jumpToHistory);
   // Subscribe to the document IDENTITY, not the object. A revision bump — including every
   // coalesced drag-preview frame — must not re-render a timeline whose content did not change.
   const documentId = useEditorStore((state) => state.document?.id ?? null);
@@ -482,6 +483,12 @@ export function HistoryPanel() {
   const clearHistoryPreview = useCallback(() => {
     actions?.previewHistorySnapshot(null);
   }, [actions]);
+
+  const clearTimelineReturnFilters = useCallback(() => {
+    setHistorySearch('');
+    setHistoryKindFilter(null);
+  }, []);
+  const timelineReturn = useHistoryTimelineReturn(history, historyTimelineRef, clearHistoryPreview, clearTimelineReturnFilters, filtering);
 
   // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
   const handleHistoryRowFocus = useCallback((index: number, thumbnailKey: string) => {
@@ -1011,13 +1018,19 @@ export function HistoryPanel() {
         />
       ) : null}
       {currentEntry ? (
-        <div className="rounded border border-border bg-panel px-2 py-1.5">
+        <div className="focus-ring rounded border border-border bg-panel px-2 py-1.5" data-history-current-state="true" tabIndex={-1}>
           <p className="break-words text-[11px] text-primary">
             {historyCurrentStateReadout(currentIndex, currentEntry.label)}
           </p>
           {currentStateHidden ? (
             <p className="mt-1 text-[10px] leading-4 text-secondary">{HISTORY_CURRENT_STATE_HIDDEN_NOTICE}</p>
           ) : null}
+          <HistoryTimelineReturnNotice
+            clearsFilters={currentStateHidden}
+            onDismiss={timelineReturn.dismiss}
+            onShow={timelineReturn.show}
+            outcome={timelineReturn.outcome}
+          />
         </div>
       ) : null}
       <div
@@ -1089,7 +1102,7 @@ export function HistoryPanel() {
                 onPreview={previewHistoryRow}
                 onPreviewClear={clearHistoryPreview}
                 onRequestThumbnail={requestThumbnail}
-                onJump={jumpToHistory}
+                onJump={timelineReturn.jump}
                 thumbnail={documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null}
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}

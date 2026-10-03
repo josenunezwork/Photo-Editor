@@ -1,0 +1,52 @@
+import { X } from 'lucide-react';
+import {
+  HISTORY_TIMELINE_RETURN_DISMISS,
+  HISTORY_TIMELINE_RETURN_REVEAL_FAILED,
+  HISTORY_TIMELINE_RETURN_REPEAT_MARK,
+  HISTORY_TIMELINE_RETURN_SHOW,
+  HISTORY_TIMELINE_RETURN_SHOW_FILTERED,
+  historyTimelineRequestedState,
+} from './historyPanelCopy';
+import type { HistoryTimelineReturnOutcome } from './useHistoryTimelineReturn';
+
+interface Props {
+  outcome: HistoryTimelineReturnOutcome | null;
+  clearsFilters: boolean;
+  onShow: (outcome: HistoryTimelineReturnOutcome, origin: HTMLButtonElement, clearsFilters: boolean) => void;
+  onDismiss: (outcome: HistoryTimelineReturnOutcome, origin: HTMLButtonElement) => void;
+}
+
+export function HistoryTimelineReturnNotice({ outcome, clearsFilters, onShow, onDismiss }: Props) {
+  return (
+    <div>
+      <div aria-atomic="true" aria-live="polite" role="status">
+        {outcome ? (
+          <div className="mt-2 space-y-1 break-words text-[11px] leading-4 text-secondary">
+            <p>{historyTimelineRequestedState(outcome.index, outcome.label)}</p>
+            <p>{outcome.message}{outcome.repeatAnnouncement ? HISTORY_TIMELINE_RETURN_REPEAT_MARK : ''}</p>
+            {outcome.revealFailed ? <p>{HISTORY_TIMELINE_RETURN_REVEAL_FAILED}</p> : null}
+          </div>
+        ) : null}
+      </div>
+      {outcome ? (
+        <div className="mt-2 flex items-start gap-1">
+          <button
+            className="focus-ring min-h-6 flex-1 rounded border border-border bg-input px-2 py-1 text-left text-[11px] text-primary transition-colors hover:bg-hover"
+            onClick={(event) => onShow(outcome, event.currentTarget, clearsFilters)}
+            type="button"
+          >
+            {clearsFilters ? HISTORY_TIMELINE_RETURN_SHOW_FILTERED : HISTORY_TIMELINE_RETURN_SHOW}
+          </button>
+          <button
+            aria-label={HISTORY_TIMELINE_RETURN_DISMISS}
+            className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary"
+            onClick={(event) => onDismiss(outcome, event.currentTarget)}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
