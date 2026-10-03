@@ -105,10 +105,52 @@ teardown recovery, Keep with negative revision, Undo/Redo and all permission/tra
 No new pixels, LUT copies, GPU snapshots, polling, persisted records or provider imports.
 Report retained records, listeners/subscriptions, closure costs and exact production consumers.
 
-## B. Document navigation and recovery — discovery only
+## B. Open Documents and Recovery Review — starts after F's Canvas seam import
 
-Reserve no native store/effect or `useDocumentIO.ts` edits. Concrete non-overlapping ownership
-and implementation admission follow the specialist's completed source design.
+The 24-tab summaries are already shared by the tab strip and Hub Continue cards, but horizontal
+truncated titles make repeated names/distant unsaved tabs difficult to locate. Native switching can
+fulfill after refusal; active identity, not fulfilled Promise<void>, proves the selected tab. Existing
+Canvas recovery clears offered rows, restores a batch, retains failed rows, but renders its dialog
+only without a document. Partial success hides failures; dismiss releases rows and startup load runs
+once. Closing tabs disposes sessions, so no Reopen Closed Tab feature is implied.
+
+Sole products: `src/ui/layout/DocumentTabStrip.tsx`, new `DocumentNavigator.tsx` and copy in that
+directory; `src/ui/hub/ProjectHub.tsx`; `src/ui/canvas/CanvasActionsContext.tsx`;
+`src/ui/canvas/CanvasView.tsx`; new `hooks/useRecoveryReview.ts` and
+`overlay/RecoveryReviewDialog.tsx` in canvas; existing `src/ui/canvas/recoverySessionCopy.ts`.
+A gateway projection change, if actually required for the callback, must be named to root first.
+No editorStore/useDocumentIO/effect control edit, command ID or new automation surface.
+
+Mount the same small named navigator from editor strip and Hub, including zero-tab Hub recovery
+access. Search full names, filter unsaved, show original ordinal/current/name/memory metadata. Use
+existing native switch and verify published active identity; Hub keeps its confirmed activation and
+request epoch. Refusal/stale results keep navigator available; no duplicate mutation-error feedback.
+Keep all current tab strip close/navigation/focus/overflow and Hub Continue cards.
+
+Explicit Review Recovery Checkpoints freshly loads existing storage through a presentation controller.
+Keep original Restore All/Discard batch semantics and existing native callbacks. Failed rows stay
+reviewable with another document open. Serialize review operations, retire stale loads/presentation
+on exact request/lifetime and layout cleanup; dismiss/unmount cannot revoke admitted native work.
+Release loaded payload list on close; dialog receives only metadata. No automatic load loops or new
+storage/schema writes. Empty copy says no checkpoints found because loader cannot distinguish
+empty from failed storage.
+
+Mandatory exclusion: normalized currently-open tab IDs (legacy missing ID becomes current), rechecked
+before Restore/Discard. Restored checkpoints get fresh tab IDs, so inside the existing successful
+`if (opened)` branch observe that original checkpoint's handled metadata synchronously before existing
+cleanup scheduling, without changing native mutation/disposal/order. Exact checkpointId when present;
+legacy record-key/savedAt suppression is best effort and must be described that way. Prune handled
+metadata against each fresh inventory to bound it. Do not retain pixel payloads in metadata or dialog.
+Existing cross-window probing/legacy freshness limits remain; no stronger claim.
+
+Suggested navigator five ports, controller at most eight Canvas inputs, dialog ten; report actual
+semantic captures and imports. Existing Canvas recovery family remains, one success observer adds
+one capture/dependency. New shared UI becomes Hub-reachable, no GPU/readback/listener requirements.
+Root prices ADR0068 seam before import; formal/emitted measurement waits. Deferred readers:
+recoverySessionDismissal source anchor/wiring/partial copy; ProjectHub.continue identity/refusal/stale
+claims; strip/gateway focus/busy/proxy readers. Prefer optional presentation callbacks for compatible
+fixtures with exact production wiring. Root updates documents-and-files, performance-and-privacy,
+project-hub and overview recovery/tabs prose.
 
 ## C. Project Library open/recovery ownership
 
