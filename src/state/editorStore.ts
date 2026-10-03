@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { projectLayerUngroup } from '@/lib/layer/layerUngroup';
 import { conflictEffectDraft, effectDraftWitness, ownsEffectDraft, type ActiveEffectDraft, type EffectDraft, type EffectDraftBeginResult, type EffectDraftKind, type EffectDraftResult, type EffectDraftToken } from './effectDraft';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import {
@@ -6053,18 +6054,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     ungroupLayer: (layerId) => {
       runDocumentCommand(
         'Ungroup layer',
-        (document) => {
-          const group = findLayerById(document.layers, layerId);
-
-          if (!group || group.type !== 'group') {
-            return document;
-          }
-
-          const layers = document.layers
-            .filter((layer) => layer.id !== layerId)
-            .map((layer) => (layer.parentId === layerId ? { ...layer, parentId: group.parentId } : layer));
-          return replaceLayers(document, layers, group.parentId);
-        },
+        (document) => projectLayerUngroup(document, layerId),
         undefined,
         undefined,
         undefined,

@@ -323,7 +323,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.toggle-only-this-layer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Show Only This Layer' },
   { group: 'Layer', id: 'editor.layer.toggle-selected-layer-locks', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Lock Selected Layers' },
   { group: 'Layer', id: 'editor.layer.toggle-selected-layers', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide Selected Layers' },
-  { group: 'Layer', id: 'editor.layer.ungroup-layer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Ungroup Layer' },
+  { group: 'Layer', id: 'editor.layer.ungroup-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Ungroup Layer' },
   { group: 'Layer', id: 'editor.layer.vector-path-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vector Path to Selection' },
   { group: 'Layer Effects Presets', id: 'editor.preset.fx.beveled-button', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Apply Beveled Button FX' },
   { group: 'Layer Effects Presets', id: 'editor.preset.fx.chrome', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Apply Chrome FX' },

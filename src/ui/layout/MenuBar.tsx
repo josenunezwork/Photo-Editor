@@ -123,6 +123,7 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
+import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
@@ -251,6 +252,7 @@ const SaveProjectAsDialog = lazy(async () => ({ default: (await importMenuBarDia
 const PreferencesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PreferencesDialog }));
 const ShortcutsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }));
 const AboutDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }));
+const LayerUngroupDialogHost = lazy(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }));
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -520,7 +522,6 @@ export function MenuBar() {
   const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
   const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
-  const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const applyPreset = useEditorStore((state) => state.applyPreset);
@@ -604,6 +605,18 @@ export function MenuBar() {
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
+  const layerUngroupReviewOpen = useLayerUngroupReviewStore((state) => state.review !== null);
+  const layerUngroupHostAliveRef = useRef(false);
+  useEffect(() => {
+    layerUngroupHostAliveRef.current = true;
+    return () => {
+      layerUngroupHostAliveRef.current = false;
+      const visit = useLayerUngroupReviewStore.getState().review;
+      queueMicrotask(() => {
+        if (!layerUngroupHostAliveRef.current && useLayerUngroupReviewStore.getState().review === visit) closeLayerUngroupReview();
+      });
+    };
+  }, []);
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -739,7 +752,7 @@ export function MenuBar() {
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
-    || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen;
+    || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
 
   useEffect(() => {
@@ -3080,7 +3093,7 @@ export function MenuBar() {
                 disabledReason: menuCommandsCopy.selectMultipleLayers,
                 onSelect: () => groupActiveLayer(),
               },
-              { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
+              { label: 'Ungroup Layer', opensDialog: true, disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
                 disabled: collapseAllGroupsMeta.disabled,
@@ -3533,7 +3546,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, undoSavedPaletteChange, ungroupLayer, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
   ]);
 
   // In hub mode only File and Help stay visible — the other menus are
@@ -4037,6 +4050,7 @@ export function MenuBar() {
           `menuDialogsVisible` above states the mount-and-latch rule. */}
       {menuDialogsVisible ? (
         <Suspense fallback={null}>
+          <LayerUngroupDialogHost />
           <DocumentSizeDialog
             actionLabel="Create"
             fill={fill}

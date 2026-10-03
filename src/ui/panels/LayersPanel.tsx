@@ -84,6 +84,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { useLayerRowActionFocus } from './useLayerRowActionFocus';
+import { requestLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewStore';
+import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
 import { LAYER_MOVE_COPY, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
@@ -958,7 +960,6 @@ export function LayersPanel() {
   const flipLayer = useEditorStore((state) => state.flipLayer);
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
-  const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameCancelledRef = useRef(false);
@@ -1899,7 +1900,14 @@ export function LayersPanel() {
     if (action === 'mask-apply') requestApplyMask(layer);
     if (action === 'mask-delete') requestDeleteMask(layer);
     if (action === 'group') groupActiveLayer();
-    if (action === 'ungroup') ungroupLayer(layer.id);
+    if (action === 'ungroup') {
+      const panel = panelRef.current, filters = filterDisclosureRef.current;
+      const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
+        .find((entry) => entry.dataset.layerId === layer.id && entry.isConnected);
+      rememberDialogOpener(row ?? null);
+      requestLayerUngroupReview(layer.id, panel && filters ? { panel: new WeakRef(panel), filters: new WeakRef(filters),
+        query: panel.getAttribute('data-layer-search-query'), color: panel.getAttribute('data-layer-color-filter') } : null);
+    }
     if (action === 'collapse-all-groups') setAllGroupsCollapsed(true);
     if (action === 'expand-all-groups') setAllGroupsCollapsed(false);
     if (action === 'group-pass-through') setLayerBlendMode(layer.id, 'pass-through', false);
@@ -1907,7 +1915,7 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-1 p-2" ref={panelRef}>
+    <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
           <div className="min-w-0">
