@@ -60,4 +60,92 @@ keyboard/IME/focus and live-provider evidence. All such work remains unrun here.
 
 ## Current disposition
 
-Independent discovery is in progress. No product package has been admitted or implemented.
+Independent discovery is in progress. Packages D, G and H below are admitted for isolated
+implementation; the remaining lanes are still gathering source evidence.
+
+## Accepted D — Continuous rating and flag edits
+
+ProjectDetail's ordinary tile rating/flag handlers discard the native changed/no-op/missing
+result and only toast thrown errors. projectPhotoQueryModel removes newly rated items from
+Unrated and excludes flags that no longer match; a focused tile can therefore disappear.
+The existing selection work reservation already owns attempt identity and departure retirement.
+
+Use that reservation once per explicit ordinary tile gesture. Preserve current-star-to-clear
+and flag cycling. Keep one compact pending/latest result near the grid, distinguishing returned
+changed/unchanged/absent/missing evidence from an unconfirmed rejection. Native publication can
+precede rejection. Do not retain the returned full project or imply UI metadata is atomic CAS.
+For an owned keyboard gesture, retain the same control when possible; when a confirmed edit
+removes it, prefer the next surviving captured neighbor, then previous, then an existing filter.
+Reveal only within the detail scroller. A later focus claimant, filter/sort change, modal or
+departure permanently retires handoff. Pointer gestures do not advance focus. Preserve filters,
+sort and selected IDs, with no automatic retry or compensation.
+
+Own ProjectDetail.tsx ordinary tile dispatch/context/status only and new projects/
+useProjectTileCullWorkflow.ts, projectTileCullModel.ts, ProjectTileCullStatus.tsx and
+projectTileCullCopy.ts. Store/DB, selection reservation, query/sort, CullMode, other Library
+workflows, Cloud, codecs and Canvas I/O remain read-only. Keep satellites in existing lazy detail.
+Proposed costs: one aggregate state, approximately four refs/two layouts, no new store observer,
+at most three attempt-scoped focus/page listeners, one scalar result and two neighbor IDs with
+weak DOM witnesses. O(N) projection lookup and native full metadata transaction costs remain.
+Report actual captures and lifetime. Later acceptance covers publication-before-settlement,
+all outcomes, filtering/sorting, repeated input, focus/modals/away-back, reservation release,
+speech, responsive UI and emitted residency. Existing ProjectDetail/store/culling readers remain
+unmodified. Root updates project-hub/accessibility manuals and shared records.
+
+## Accepted G — Retained acknowledgement outcomes
+
+JobRow.markReviewed currently owns failures locally; native cache publication can move its keyed
+row before the call returns. automationJobControlOutcomes omits acknowledgement and its explicit
+saved-state projection omits attentionReviewedAt. Native markAttentionReviewed already writes
+only acknowledgement/update timestamps and validates the existing attention condition.
+
+Extend the existing dialog-owned request/outcome workflow to Acknowledge Alert. Retain pending
+and terminal evidence across row moves/filtering. A matching returned acknowledgement is a
+historical fact; typed missing/corrupt/invalid transitions remain distinct and rejection remains
+unconfirmed. Explicit Check Saved State includes the captured marker/time and current unresolved
+attention condition, without assigning causality or erasing earlier uncertainty. Preserve the
+existing successful announcement and next-attention/Saved/History focus route, exact-target and
+newer-focus precedence. Presentation callback failures must not rewrite native settlement.
+Close retires presentation; admitted work settles. No automatic read/retry or bulk action.
+
+Own five existing jobs files: AutomationJobsDialog.tsx acknowledgement adapter only,
+useAutomationJobControlOutcomes.ts, automationJobControlOutcomes.ts,
+automationJobControlOutcomeCopy.ts and AutomationJobControlOutcome.tsx. Native database/store,
+attention eligibility, execution, Cancel, checkpoint/batch surfaces and all authority stay.
+Target zero additional hooks/listeners/resources; reuse two states/seven refs/two layouts and
+the existing 32 completed per-job records plus latest summary. Pending distinct jobs remain
+inherited uncapped work; full native record allocation still occurs. Add scalar marker evidence
+only. Existing Jobs lazy graph and caps stay. Report actual captures, bounded copy and speech.
+Defer controls/focus/hook/native/browser readers and publication/rejection/concurrency/Resume/
+departure tests. Root updates automation-recipes, architecture and shared records.
+
+## Accepted H — Cancellable Ask preparation and exact draft ownership
+
+CreativePartnerWorkspaceHost initial submit waits for admitSource and then dispatches without
+a separately revocable pending request. Its recordSubmission clears matching text, so typing
+A→B→A while admission waits can lose newer words. The original Ask spec includes Cancel check/
+return, but the current checking strip exposes status only. Native admission has no independent
+abort handle; preserve its ownership and busy lifetime.
+
+Give the initial request a one-use owner with exact session, captured text and composer edit
+generation. Add Cancel Pending Request in the existing checking strip. Cancel synchronously
+revokes dispatch; the already-started photo check may finish, retaining its native busy guard.
+Canceled completion neither dispatches, appends Conversation nor clears words. No overlapping
+capture or implicit resubmit. After dispatch consumes ownership, runtime Stop remains authority.
+Clear Unsent Words remains a draft action. Clear after successful submission only if its edit
+generation still matches, including A→B→A, Clear/retype and accepted ingress. Context-only source
+rebinding must not falsely count as a human edit. Cancel may return focus only from its owned
+gesture; settlement never steals focus. Disposal/replacement retires permanently, while existing
+mounted-session behavior when switching Ask sections/manual panels remains intact.
+
+Own partner/host/CreativePartnerWorkspaceHost.tsx initial submit/composer/checking strip only,
+creativePartnerHostCopy.ts and new useAskInitialRequest.ts. Native admitSource/resources,
+controller grammar/eligibility, reconciliation, Stop/Keep, provider consent, incoming-draft store
+and other Ask workflows remain read-only. Report a falsified ownership assumption before expansion.
+Proposed cost: one small presentation state, two refs, one cleanup effect, zero new listeners/
+subscriptions/timers/frames/resources. One ≤2,000-character request plus scalar ownership; native
+session remains inherited by the outstanding promise. Keep the existing Agent prefix residency.
+Report actual closure prices. Later acceptance includes cancel/settlement races, disposal,
+duplicate capture, hidden/reopened Ask, ingress and same-text edit generations, IME/focus and
+provider/mutation absence. Host/Experience/Composer and Ask browser readers remain deferred.
+Root updates Ask manual and shared records.
