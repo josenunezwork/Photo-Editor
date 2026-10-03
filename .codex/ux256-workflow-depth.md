@@ -156,3 +156,112 @@ responsive/touch, native bytes/resource life and emitted budgets. Existing vecto
 may need presentation-reader migration while retaining its byte oracle. Manuals: saving/export,
 documents/files and accessibility. Root will reconcile the manual's stale PSD layer-style claim
 against native capability metadata; no new codec capability is implied.
+
+### A — Remember and return to a Navigator view
+
+Accepted source-backed workflow gap: Fit/Actual Size/selection/layer framing replace the camera,
+with no explicit return to an earlier detail. Add one temporary Remember View → explore → Return
+to View workflow with deliberate replacement and Forget. Own NavigatorPanel.tsx mounting only,
+and new NavigatorViewMemory.tsx, useNavigatorViewMemory.ts, navigatorViewMemoryModel.ts and
+navigatorViewMemoryCopy.ts in panels. Show remembered zoom and document-coordinate destination;
+keep continuously changing coordinates out of live speech. Preserve a stable Return button.
+
+Capture only finite scalar camera/document ID/epoch/dimensions/canvas geometry; reconstruct centre
+against the current measured canvas. Use native setViewport once, keeping its fence/clamp/manual
+view semantics. Read actual post-state before claiming return because publication can throw or
+reenter; never compensate over newer navigation. Permanently retire on previous/live document,
+epoch, dimension or presentation departure, including Hub/Zen, collapse/unmount and away/back.
+Ordinary same-size edits may retain coordinates, with no content-identity promise. No pixels,
+History, dirtiness, selections, persistence, thumbnail sampling or automation changes.
+
+One scalar record, approximately two state cells/three refs/one scoped observer; no image/capture,
+timer, polling, global listener or new eager edge. Estimate8–11 return captures,5–8 lifecycle,
+report actual. Existing lazy panel; no protected parent change. Deferred acceptance: resize/zoom/
+centre/physical touch/keyboard/focus/speech, invalid geometry, publication refusal/reentry and
+permanent retirement, native navigation/History/pixel invariants, existing Navigator readers and
+emitted budgets. Root manuals: canvas/view, accessibility and architecture.
+
+### B — Owned mask finishing review
+
+Source gap: row/menu Apply/Delete Mask reviews retain only IDs and recompute against live state;
+mask removal/Undo can revive an old dialog. Review omits disabled-mask Apply and effects/clipping/
+group consequences. Own only LayersPanel mask regions; MenuBar mask state/selectors/openers/
+confirmations/menu/host/dependency regions; menuBarDialogs export; and new dialogs/
+layerMaskReviewStore.ts, LayerMaskReviewDialogHost.tsx, layerMaskReviewCopy.ts and
+LayerMaskReviewLoadBoundary.tsx. One shared lazy mask-specific host, stable command IDs and manual
+confirmation authority. Freeze one target with document/name/path/kind/mask state and relevant
+stack facts. Explain disabled stored coverage is applied; enabled effects may change appearance;
+group/clipping scope is metadata, not a pixel preview. No appearance-preservation promise.
+
+Bind confirmation to exact document/revision/epoch/History/resource bridge/selection/edit target.
+Consume before one native dispatch. Permanently retire on previous/live divergence and away/back;
+explicit Review Current Mask mints a fresh decision only. Cancel initially focused. No filter
+clearing, group expansion or reselection to complete old authority. Use checked native publication
+witnesses, distinguish unconfirmed outcomes, never retry a dispatched mutation automatically.
+Recognized lazy-load failure retires owner and remains dismissible. Preserve native action,
+backup/disposal/Undo/Redo/edit-target/resource accounting and exact algorithms.
+
+Inherited native debt remains explicit: Apply Mask ignores Boolean copyLayer/restoreLayer results,
+and optional resource bridges/compositor early returns can leave GPU success unproven. A History
+witness establishes publication, not correct coverage/copy. Do not claim native success/Undo
+qualification from this UI slice. Record this debt for the authorized closeout rather than
+silently expanding to pixel/resource code.
+
+One weak owner and scalar facts/copied selected IDs, O(selection) retention with uncapped names;
+no pixels/commands/Blobs/URLs. Fact ancestry/base traversal may be quadratic. One scoped observer,
+small lifecycle/focus state, at most one cancellable focus-return frame. Target8–12 captures;
+report actual MenuBar ADR0068 pricing before integration. Lazy dialog boundary preserved. Deferred:
+both entry families, disabled/group/clipping/effects, divergence/revival/reentry, duplicate/late/
+lazy failure, focus/speech/layout, GPU copy/context-loss/native exact Undo and accounting, existing
+mask/menu/pin/canary readers and emitted budgets. Root manuals: layers, History, accessibility.
+
+### C — Control the selected effect in context
+
+Source gap: filtering hides the selected disabled effect's only enable control while its editor
+remains mounted and says to enable it. Solo can temporarily show a stored-disabled effect. Own
+PropertiesPanel selected-state binding only, properties/useEffectStackBrowser.ts selected-toggle
+and outcome branch, effectWorkspaceCopy.ts and new SelectedEffectStateControls.tsx. Add stable
+Enable/Disable Effect beside selected editing, with distinct accessible name and Enabled/Disabled
+in stack state. Explain Solo's temporary visibility; preserve existing Solo/Reveal/Back controls.
+Do not clear search or unmount editor to change enabled state.
+
+Recheck exact live document/layer/selected node, unique ID membership and unavailable operation/
+LUT eligibility before dispatch. Use native draft settlement, toggleEffect and contextual Undo
+observation. Confirmed publication offers existing Undo; uncertainty invites inspection, never
+claims no change or retries automatically. Preserve parameter/order/opacity/LUT/History/renderer
+and disabled custom-Look semantics. No new state/ref/subscription/listener/timer/persistence or
+snapshot intended, only stateless satellite plus existing feedback. O(stack) uniqueness at gesture;
+approximately six presentation inputs, parent callback two bindings and existing mutation seam.
+Actual Properties ADR0068 captures required before integration; lazy panel graph retained.
+Deferred: hidden/repeated/disabled Look effects, Solo transitions, Undo/Redo/refusal/publication
+throw/draft/IME/replacement/duplicate IDs/LUT, focus/speech/touch/layout, existing effect/admission/
+Solo/Inspector readers and emitted budgets. Root manuals: adjustments, presets/Looks.
+
+### H — Ask Activity returns to live Series review
+
+Top-level Activity currently includes saved Series only and always routes to inert saved review,
+while nested Series Activity has retained live controllers. Own partner/creativePartnerSeriesHost.ts
+non-creating lookup; series/SeriesWorkspace.tsx retained lookup/external Activity navigation/shared
+projection; seriesReviewController.ts result-bearing live-only admission; activityProjection.ts,
+activityCopy.ts; new activity/AskActivityBridge.tsx; and host/CreativePartnerWorkspaceHost.tsx
+Activity composition/routing/external navigation bindings only.
+
+Merge existing assignment, exact live Series and saved-only cards; deduplicate exact ID. Live Open
+Review returns to exact retained controller/ordered selection/choices; busy current remains
+inspectable, another busy switch refuses. Revalidate retained binding and exact ID synchronously;
+lost destination remains Activity with honest refusal. Eligible live Stop uses existing exact-ID
+Stop; saved-only cards stay inert and bind the displayed provenance even if availability changes.
+Ask-mounted Series Activity uses the unified list; standalone Series retains its local list.
+Observing Activity never creates runtime/controller, prepares/decodes/inspects/saves, renews grant,
+includes context or contacts provider. No native Keep/Put Back/manifest/CAS/consent/Stop/pagehide/
+resource changes; unmount/navigation do not dispose admitted work.
+
+One mounted retained-controller subscription; no new child-runtime registry, polling or timer.
+Reference existing snapshots/controller only while mounted plus scalar route/refusal metadata;
+no new pixels/Blobs/documents/persisted records. Work proportional to retained/saved card sets;
+inherited retained live-chain aggregate has no explicit ceiling (23-photo per-set is not global).
+Estimate6–10 routing,3–5 projection,10–13 navigation captures; report actual. Agent on-demand graph
+only, no protected large parent change. Deferred: exact original/remaining selection continuity,
+busy/refusal/Stop, provenance/dedup/read failure/reload/remount/retirement, zero native/provider/
+preparation effects, focus/speech/layout/subscription/resource/typing and budget evidence. Existing
+host mocks need non-creating lookup; preserve no-runtime and saved-only assertions. Root manual: Ask.
