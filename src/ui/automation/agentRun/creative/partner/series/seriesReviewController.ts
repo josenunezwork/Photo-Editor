@@ -7,7 +7,7 @@ import { loadProjectContextV1, type ProjectContextSelectionV1, type ProjectConte
 import type { LibraryProject } from '@/lib/library/types';
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { SERIES_COPY as COPY } from './seriesCopy';
-import { projectSeriesTargets, type SeriesFilter, type SeriesTargetPresentation, type SeriesTargetView } from './seriesView';
+import { projectSeriesComparisonIds, projectSeriesTargets, type SeriesComparisonSequence, type SeriesFilter, type SeriesTargetPresentation, type SeriesTargetView } from './seriesView';
 
 type Runtime = ReturnType<typeof createCreativePartnerSeriesRuntimeV1>;
 export type SeriesLiveReviewAdmission = 'opened' | 'busy' | 'unavailable';
@@ -24,6 +24,8 @@ export interface SeriesReviewControllerView {
   readonly filter: SeriesFilter;
   readonly snapshot: CreativePartnerSeriesSnapshotV1;
   readonly inspectedId: string | null;
+  readonly comparison: SeriesComparisonSequence | null;
+  readonly comparisonInspecting: boolean;
   readonly message: string | null;
   readonly contextIncluded: boolean;
   readonly canPrepare: boolean;
@@ -67,6 +69,8 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   let included: string[] = []; let excluded: string[] = [];
   let groups: SeriesPreparationGroupV1[] = []; let confirmed: string[] = [];
   let selected: string[] = []; let filter: SeriesFilter = 'all'; let inspectedId: string | null = null;
+  let comparison: SeriesComparisonSequence | null = null;
+  let comparisonInspecting = false;
   let message: string | null = null;
   let neutralPatch: Extract<SeriesTargetColorIntentV1, { kind: 'neutral-patch' }> | null = null; let neutralConfirmed = false;
   let colorIntents = new Map<string, SeriesTargetColorIntentV1>();
@@ -135,7 +139,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       putBackTargetId, canPutBack: !snapshot.busy && !!putBackTargetId && snapshot.putBackReview?.documentRefId === putBackTargetId
         && snapshot.putBackReview.reviewDigest === putBackReviewDigest && snapshot.putBackReview.status === 'not-dispatched',
       savedReviews, savedReview: savedReviews.find(item => item.seriesId === savedReviewId) ?? null, savedStatus, unknownSavedRecords,
-      targets, presentations, groups: displayedGroups, confirmedGroupIds: [...confirmed], selectedIds: [...selected], consideredIds: [...included], filter, snapshot, inspectedId,
+      targets, presentations, groups: displayedGroups, confirmedGroupIds: [...confirmed], selectedIds: [...selected], consideredIds: [...included], filter, snapshot, inspectedId, comparison, comparisonInspecting,
       message: message ?? (snapshot.refusal ? ASK_REFUSAL_COPY[snapshot.refusal] : null), contextIncluded: !!context && (context.records.length > 0 || context.briefRevision !== null),
       reviewingRemaining: pendingRemaining !== null, otherSeries: [...savedChoices.keys()].filter(value => value !== runtime).map(value => value.getSnapshot()),
       canPrepare: editable() && !neutralPatch && (!pendingRemaining || included.every(id => snapshot.remainingRefIds.includes(id))) && included.length > 0 && included.length <= 23 && included.some(id => !excluded.includes(id))
@@ -146,6 +150,28 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   };
   let view = build();
   const emit = () => { if (disposed) return; view = build(); for (const listener of listeners) listener(); };
+  const retireComparison = () => { comparison = null; inspectedId = null; };
+  const comparisonMatches = (identity: object, id: string) => !disposed && phase === 'review' && !!comparison
+    && comparison === identity && comparison.targetRefIds[comparison.index] === id && inspectedId === id
+    && comparison.filter === filter && comparison.seriesId === snapshot.preparation?.scope.seriesId
+    && !!snapshot.manifest && comparison.manifestId === snapshot.manifest.manifestId && comparison.manifestDigest === snapshot.manifest.manifestDigest;
+  const inspectTarget = async (id: string) => {
+    const config = configuration();
+    if (disposed || snapshot.busy || comparisonInspecting || !config || !view.targets.some(target => target.documentRefId === id && target.canInspect)) return;
+    const ownedComparison = comparison; const ownedRuntime = runtime;
+    comparisonInspecting = true; inspectedId = id;
+    try {
+      emit();
+      if (!ownedComparison || !comparisonMatches(ownedComparison, id) || runtime !== ownedRuntime || snapshot.busy) return;
+      const accepted = await ownedRuntime.inspectSource(config, id);
+      if (!accepted && comparisonMatches(ownedComparison, id) && !snapshot.sourceInspection && snapshot.refusal === null) retireComparison();
+    }
+    finally { comparisonInspecting = false; emit(); }
+  };
+  const select = (id: string, value: boolean) => {
+    if (disposed || snapshot.busy || comparisonInspecting || !view.targets.some(target => target.documentRefId === id && target.canSelect)) return;
+    selected = value ? [...new Set([...selected, id])] : selected.filter(ref => ref !== id); emit();
+  };
   const invalidateChoices = () => { confirmed = []; selected = []; inspectedId = null; message = null; };
   const normalizedGroups = (next: readonly SeriesPreparationGroupV1[]): SeriesPreparationGroupV1[] => next
     .map(group => ({ ...group, targetRefIds: included.filter(id => group.targetRefIds.includes(id)) }))
@@ -154,6 +180,11 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   const onRuntimeChange = () => {
     const previous = snapshot;
     snapshot = runtime.getSnapshot();
+    // Native disposal exposes source retirement, not a disposal flag. Inspection owns
+    // its temporary empty slot; later empty-slot updates conservatively end navigation.
+    if (snapshot.manifest !== previous.manifest || snapshot.preparation?.scope.seriesId !== previous.preparation?.scope.seriesId
+      || snapshot.stopRequested && !previous.stopRequested
+      || !comparisonInspecting && !snapshot.sourceInspection) retireComparison();
     if (neutralPatch && !inspectedMatches(neutralPatch)) { neutralPatch = null; neutralConfirmed = false; }
     if (snapshot.manifest?.manifestDigest !== previous.manifest?.manifestDigest || snapshot.preparation?.scope.seriesId !== previous.preparation?.scope.seriesId) {
       selected = []; inspectedId = null;
@@ -163,6 +194,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   let unsubscribe = runtime.subscribe(onRuntimeChange);
   const switchRuntime = (next: Runtime) => {
     if (next === runtime) return;
+    retireComparison();
     if (!pendingRemaining) savedChoices.set(runtime, captureChoices());
     putBackTargetId = null; putBackReviewDigest = null;
     unsubscribe(); runtime = next; snapshot = runtime.getSnapshot();
@@ -173,6 +205,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
   const load = async (recovering = false) => {
     if (disposed || recovering && !canRecoverInitialSetup()) return;
     const ownedGeneration = ++generation;
+    retireComparison();
     loading = true; phase = 'loading'; message = null; emit();
     try {
       const [loaded, savedContext] = await Promise.all([(deps.readProject ?? loadProjectStrict)(deps.projectId), (deps.readContext ?? loadProjectContextV1)(deps.projectId)]);
@@ -217,7 +250,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     load: () => load(),
     canRecoverInitialSetup,
     retryProjectRead: () => load(true),
-    showActivity() { if (!loading && !unavailable) { phase = 'activity'; savedReviewId = null; emit(); void refreshSaved(); } },
+    showActivity() { if (!loading && !unavailable) { retireComparison(); phase = 'activity'; savedReviewId = null; emit(); void refreshSaved(); } },
     refreshSaved,
     showLiveReview(seriesId: string): SeriesLiveReviewAdmission {
       if (disposed || loading || unavailable) return 'unavailable';
@@ -241,7 +274,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       if (seriesId && snapshot.preparation?.scope.seriesId !== seriesId) {
         const previous = [...savedChoices.keys()].find(value => value.getSnapshot().preparation?.scope.seriesId === seriesId);
         if (!previous) {
-          if (savedReviews.some(item => item.seriesId === seriesId)) { savedReviewId = seriesId; phase = 'saved-review'; filter = 'all'; emit(); }
+          if (savedReviews.some(item => item.seriesId === seriesId)) { retireComparison(); savedReviewId = seriesId; phase = 'saved-review'; filter = 'all'; emit(); }
           return;
         }
         if (snapshot.busy) return;
@@ -252,20 +285,40 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
     },
     reviewRemaining() {
       if (disposed || snapshot.busy || !snapshot.remainingRefIds.length || pendingRemaining) return;
+      retireComparison();
       savedChoices.set(runtime, captureChoices()); pendingRemaining = runtime;
       included = [...snapshot.remainingRefIds]; excluded = []; selected = []; confirmed = []; inspectedId = null;
       groups = normalizedGroups((snapshot.manifest?.groups ?? groups).map(group => ({ ...group, targetRefIds: group.targetRefIds.filter(id => included.includes(id)) })));
       phase = 'setup'; message = COPY.remainingChooseAnchor; emit();
     },
     editScope() { if (!snapshot.preparation && !snapshot.busy && !disposed) { phase = 'setup'; message = null; emit(); } },
-    setFilter(value: SeriesFilter) { filter = value; emit(); },
+    setFilter(value: SeriesFilter) { if (value !== filter) retireComparison(); filter = value; emit(); },
+    retireComparison() { if (!comparison) return; retireComparison(); emit(); },
     async inspect(id: string | null) {
       if (disposed) return;
-      if (id === null) { inspectedId = null; runtime.closeSourceInspection(); emit(); return; }
-      if (snapshot.busy) return;
-      const config = configuration();
-      if (!config || !view.targets.some(target => target.documentRefId === id && target.canInspect)) return;
-      inspectedId = id; emit(); await runtime.inspectSource(config, id);
+      if (id === null) { retireComparison(); runtime.closeSourceInspection(); emit(); return; }
+      const manifest = snapshot.manifest;
+      if (snapshot.busy || comparisonInspecting || phase !== 'review' || !manifest || !configuration()) return;
+      const targetRefIds = projectSeriesComparisonIds(manifest, view.targets, filter);
+      const index = targetRefIds.indexOf(id); if (index < 0) return;
+      comparison = Object.freeze({ identity: {}, seriesId: manifest.scope.seriesId, manifestId: manifest.manifestId,
+        manifestDigest: manifest.manifestDigest, filter, targetRefIds: Object.freeze(targetRefIds), index });
+      await inspectTarget(id);
+    },
+    async traverseComparison(identity: object, fromId: string, direction: -1 | 1) {
+      if (!comparisonMatches(identity, fromId) || snapshot.busy || comparisonInspecting || !comparison || direction !== -1 && direction !== 1) return;
+      const index = comparison.index + direction;
+      const id = comparison.targetRefIds[index];
+      if (!id || !view.targets.some(target => target.documentRefId === id && target.canInspect)) return;
+      comparison = Object.freeze({ ...comparison, index });
+      await inspectTarget(id);
+    },
+    selectComparison(identity: object, id: string, value: boolean) {
+      if (comparisonMatches(identity, id)) select(id, value);
+    },
+    closeComparison(identity: object, id: string) {
+      if (!comparisonMatches(identity, id)) return false;
+      retireComparison(); runtime.closeSourceInspection(); emit(); return true;
     },
     async chooseNeutral(id: string) {
       const config = configuration();
@@ -338,10 +391,7 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       if (!editable() || !groups.some(group => group.groupId === id)) return;
       confirmed = value ? [...new Set([...confirmed, id])] : confirmed.filter(ref => ref !== id); emit();
     },
-    select(id: string, value: boolean) {
-      if (disposed || snapshot.busy || !view.targets.some(target => target.documentRefId === id && target.canSelect)) return;
-      selected = value ? [...new Set([...selected, id])] : selected.filter(ref => ref !== id); emit();
-    },
+    select,
     async prepare() {
       if (disposed || !view.canPrepare || !context) return false;
       const nextConfiguration = configuration(); if (!nextConfiguration) return false;
@@ -368,9 +418,14 @@ export function createSeriesReviewController(deps: SeriesReviewControllerDeps) {
       if (disposed) return;
       const target = typeof seriesId === 'string' && snapshot.preparation?.scope.seriesId !== seriesId
         ? [...savedChoices.keys()].find(value => value.getSnapshot().preparation?.scope.seriesId === seriesId) : runtime;
+      if (target === runtime) retireComparison();
       target?.stop();
     },
-    dispose() { disposed = true; generation++; savedGeneration++; unsubscribe(); savedChoices.clear(); listeners.clear(); },
+    dispose() {
+      retireComparison(); disposed = true;
+      view = Object.freeze({ ...view, comparison: null, inspectedId: null });
+      generation++; savedGeneration++; unsubscribe(); savedChoices.clear(); listeners.clear();
+    },
   };
 }
 export type SeriesReviewController = ReturnType<typeof createSeriesReviewController>;

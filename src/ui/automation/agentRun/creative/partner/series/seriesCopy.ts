@@ -18,6 +18,13 @@ export const SERIES_COPY = {
   scope: 'Choose the Series Photos', includeInSet: 'Consider this photo', editScope: 'Edit Series Scope',
   groupNew: 'Start a Lighting Group', reviewSelected: 'Review Selected Drafts', openActivity: 'Activity', returnReview: 'Return to Series Review',
   draftPreview: 'Rendered Draft Preview', sourcePreview: 'Saved Source Preview', closeComparison: 'Close Comparison',
+  previousComparison: 'Previous Photo', nextComparison: 'Next Photo', returnSelection: 'Return to Selected Drafts',
+  comparisonSelect: 'Select this comparison draft for Keep',
+  sourceThumbnail: 'Library Source Thumbnail',
+  inspectingComparison: 'Inspecting this source photo…',
+  comparisonSourceUnavailable: 'An inspected source preview is unavailable. The Library thumbnail is shown when available.',
+  comparisonSourceChanged: 'The inspected source does not match this prepared draft. The Library thumbnail is shown when available; review the source before Keep.',
+  comparisonSelectionScope: 'Viewing a photo does not select it. Review the exact selected drafts separately before Keep.',
   closeSourcePreview: 'Close Source Preview', fullSourcePreview: 'Inspected Source Photo',
   fullSourceComparison: 'The source is shown at its original image dimensions. The rendered draft is a bounded preview; Keep revalidates its exact graph and source.',
   neutralReady: 'Neutral-area correction reviewed',
@@ -66,6 +73,8 @@ export const seriesKeepCopy = (count: number): string => `Keep These ${count} Dr
 export const seriesBudgetCopy = (attempts: number, count: number, activeMs: number): string =>
   `${countNoun(attempts, 'local attempt')} used across ${countNoun(count, 'target')} · ${Math.floor(activeMs / 1000)} seconds of active preparation`;
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
+export const seriesComparisonPositionCopy = (index: number, total: number): string => `Photo ${index + 1} of ${total}`;
+export const seriesComparisonSelectedCopy = (count: number): string => `${countNoun(count, 'draft')} selected for the separate Keep review`;
 
 export const seriesGroupName = (index: number): string => `Lighting Group ${index + 1}`;
 

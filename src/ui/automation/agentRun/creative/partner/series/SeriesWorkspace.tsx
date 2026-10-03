@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CreativePartnerSeriesRuntimeV1 } from '@/automationRuntime/creativePartnerSeriesRuntime';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -12,6 +12,7 @@ import { SeriesContactSheet } from './SeriesContactSheet';
 import { SeriesResultReview } from './SeriesResultReview';
 import { SeriesGroupReview } from './SeriesGroupReview';
 import { SeriesReviewPanel } from './SeriesReviewPanel';
+import { SeriesComparisonReview } from './SeriesComparisonReview';
 import { SERIES_COPY as COPY, seriesGroupName, seriesTargetLabel, seriesPutBackReviewCopy, seriesUnknownRecordsCopy } from './seriesCopy';
 import { createSeriesReviewController, type SeriesReviewController } from './seriesReviewController';
 
@@ -30,7 +31,33 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
   // Keep reading the current snapshot on reentry without remounting the hidden Ask body.
   const view = useSyncExternalStore(subscriptionActive ? controller.subscribe : noSubscription, controller.getView, controller.getView);
   const snapshot = view.snapshot;
-  const openActivity = onOpenActivity ?? controller.showActivity;
+  const reviewRoot = useRef<HTMLDivElement>(null);
+  const comparisonOpener = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!subscriptionActive) { controller.retireComparison(); comparisonOpener.current = null; }
+    return () => { controller.retireComparison(); comparisonOpener.current = null; };
+  }, [controller, subscriptionActive]);
+  const comparisonIdentity = view.comparison?.identity;
+  useLayoutEffect(() => { if (!comparisonIdentity) comparisonOpener.current = null; }, [comparisonIdentity]);
+  const openActivity = () => { controller.retireComparison(); (onOpenActivity ?? controller.showActivity)(); };
+  const returnToPhoto = () => { controller.retireComparison(); onReturn(); };
+  const focusHeading = (heading: HTMLHeadingElement | null) => {
+    if (!heading || !heading.getClientRects().length || heading.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    heading.tabIndex = -1; heading.focus();
+  };
+  const closeComparison = (identity: object, targetId: string) => {
+    const opener = comparisonOpener.current;
+    if (!subscriptionActive || !controller.closeComparison(identity, targetId)) return;
+    comparisonOpener.current = null;
+    if (opener && reviewRoot.current?.contains(opener) && opener.getClientRects().length && !opener.disabled
+      && !opener.closest('[hidden], [inert], [aria-hidden="true"]')) opener.focus();
+    else focusHeading(reviewRoot.current?.querySelector<HTMLHeadingElement>('h2') ?? null);
+  };
+  const returnSelection = (identity: object, targetId: string) => {
+    const current = controller.getView();
+    if (!subscriptionActive || current.phase !== 'review' || current.comparison !== identity || current.inspectedId !== targetId) return;
+    focusHeading(reviewRoot.current?.querySelector('[data-series-comparison]')?.nextElementSibling?.querySelector<HTMLHeadingElement>('h3') ?? null);
+  };
   const groupNames = Object.fromEntries(view.groups.map((group, index) => [group.groupId, seriesGroupName(/^lighting-group-[123]$/.test(group.groupId) ? Number(group.groupId.slice(-1)) - 1 : index)]));
   const groupProps = {
     groups: view.groups.map(group => ({ id: group.groupId, anchorRefId: group.anchorRefId, targetRefIds: group.targetRefIds })),
@@ -55,7 +82,7 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
           if (controller.canRecoverInitialSetup()) onChooseAnotherProject();
         }}>{COPY.chooseAnotherProject}</button> : null}
       </> : null}
-      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+      <button type="button" className={CONTROL} onClick={returnToPhoto}>{COPY.cancel}</button>
     </div>
   </section>;
   if (view.phase === 'saved-review') return <section className="grid min-w-0 gap-3 p-3 text-[12px] text-primary">
@@ -100,20 +127,16 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
     <div className="flex flex-wrap gap-3">
       <button type="button" className={CONTROL} disabled={!view.canPrepare} onClick={() => { void controller.prepare(); }}>{COPY.prepare}</button>
       <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
-      <button type="button" className={CONTROL} onClick={onReturn}>{COPY.cancel}</button>
+      <button type="button" className={CONTROL} onClick={returnToPhoto}>{COPY.cancel}</button>
     </div>
   </section>;
-  const inspected = view.targets.find(target => target.documentRefId === view.inspectedId);
-  const comparison = inspected ? <section className="grid gap-3 rounded border border-border p-3 text-[12px]">
-    <h3 className="break-words font-medium">{inspected.name}</h3>
-    <p className="text-secondary">{view.fullSourcePreviewUrl ? COPY.fullSourceComparison : COPY.previewScope}</p>
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <figure><figcaption>{view.fullSourcePreviewUrl ? COPY.fullSourcePreview : COPY.sourcePreview}</figcaption>{view.fullSourcePreviewUrl || inspected.thumbnailUrl ? <img src={view.fullSourcePreviewUrl ?? inspected.thumbnailUrl!} alt={seriesTargetLabel(view.fullSourcePreviewUrl ? COPY.fullSourcePreview : COPY.sourcePreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
-      <figure><figcaption>{COPY.draftPreview}</figcaption>{snapshot.previewUrls[inspected.documentRefId] ? <img src={snapshot.previewUrls[inspected.documentRefId]} alt={seriesTargetLabel(COPY.draftPreview, inspected.name)} className="max-h-80 w-full object-contain" /> : <p>{COPY.noPreview}</p>}</figure>
-    </div>
-    <button type="button" className={CONTROL} onClick={() => controller.inspect(null)}>{COPY.closeComparison}</button>
-  </section> : null;
-  return <div className="grid min-w-0 gap-3">
+  const comparison = view.comparison ? <SeriesComparisonReview controller={controller} view={view}
+    onClose={closeComparison} onReturnSelection={returnSelection} /> : null;
+  return <div ref={reviewRoot} className="grid min-w-0 gap-3" onClickCapture={event => {
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    if (subscriptionActive && !snapshot.busy && !view.comparisonInspecting && button instanceof HTMLButtonElement && !button.disabled
+      && button.getAttribute('aria-label')?.startsWith(`${COPY.inspect}:`)) comparisonOpener.current = button;
+  }}>
     <div className="flex flex-wrap gap-3 px-3 pt-3">
       <button type="button" className={CONTROL} onClick={openActivity}>{COPY.openActivity}</button>
       <button type="button" className={CONTROL} disabled={snapshot.preparation !== null} onClick={() => controller.editScope()}>{COPY.editScope}</button>
@@ -128,8 +151,10 @@ export function SeriesWorkspace({ controller, onReturn, onChooseAnotherProject, 
       putBackActions={view.targets.filter(target => target.status === 'saved').map(target => ({ documentRefId: target.documentRefId,
         enabled: !snapshot.busy && !snapshot.putBackJournals.some(journal => journal.documentRefId === target.documentRefId), reason: null,
         label: COPY.reviewPutBack, onPutBack: () => { void controller.preparePutBack(target.documentRefId); } }))}
-      comparison={comparison} onFilter={controller.setFilter} onSelect={controller.select} onInspect={controller.inspect}
-      onPrepare={() => undefined} onStop={() => controller.stop()} onReviewRemaining={() => controller.reviewRemaining()} onCancel={onReturn} />
+      comparison={comparison} onFilter={controller.setFilter} onSelect={controller.select} onInspect={targetId => {
+        if (subscriptionActive) void controller.inspect(targetId);
+      }}
+      onPrepare={() => undefined} onStop={() => controller.stop()} onReviewRemaining={() => controller.reviewRemaining()} onCancel={returnToPhoto} />
     {view.putBackTargetId && snapshot.putBackReview ? <section className="mx-3 grid gap-3 rounded border border-border p-3 text-[12px] text-primary">
       <h3 className="font-medium">{COPY.putBackReview}</h3>
       <p>{seriesPutBackReviewCopy(view.targets.find(target => target.documentRefId === view.putBackTargetId)?.name ?? view.putBackTargetId, snapshot.putBackReview.expectedVersionSavedAt)}</p>

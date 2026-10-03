@@ -4,6 +4,16 @@ import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askC
 import { SERIES_COPY as COPY } from './seriesCopy';
 
 export type SeriesFilter = 'all' | 'attention' | 'changed' | 'unchanged' | 'excluded';
+/** A captured navigation sequence carries no source proof or selection authority. */
+export interface SeriesComparisonSequence {
+  readonly identity: object;
+  readonly seriesId: string;
+  readonly manifestId: string;
+  readonly manifestDigest: string;
+  readonly filter: SeriesFilter;
+  readonly targetRefIds: readonly string[];
+  readonly index: number;
+}
 export type SeriesDisplayStatus = SeriesPreparationStateV1['targets'][number]['phase'] | 'saved' | 'unknown' | 'put-back' | 'saving' | 'save-refused' | 'save-not-started' | 'put-back-refused' | 'putting-back';
 /** View-only identity, presentation and scope exceptions; never a second preparation DTO. */
 export interface SeriesTargetPresentation {
@@ -85,6 +95,12 @@ export function filterSeriesTargets(targets: readonly SeriesTargetView[], filter
   return targets.filter(target => filter === 'attention' ? ATTENTION.includes(target.status) || target.status === 'unavailable'
     : filter === 'changed' ? target.status === 'ready' || target.status === 'saved'
     : target.status === filter);
+}
+export function projectSeriesComparisonIds(manifest: SeriesDraftManifestV1, targets: readonly SeriesTargetView[], filter: SeriesFilter): readonly string[] {
+  const displayed = filterSeriesTargets(targets, filter);
+  return manifest.targets.filter(target => manifest.scope.targetRefIds.includes(target.documentRefId)
+    && displayed.some(item => item.documentRefId === target.documentRefId && item.canInspect))
+    .slice(0, 23).map(target => target.documentRefId);
 }
 export function exactSeriesSelection(targets: readonly SeriesTargetView[], selectedIds: readonly string[], reviewedIds: readonly string[]): boolean {
   if (!selectedIds.length || selectedIds.length !== new Set(selectedIds).size || selectedIds.length !== reviewedIds.length) return false;
