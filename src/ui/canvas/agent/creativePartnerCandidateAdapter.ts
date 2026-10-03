@@ -27,6 +27,7 @@ import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/ag
 import { sha256Bytes, canonicalStableJson } from '@/lib/automation/core';
 import { displayedTransientFrameIsLiveV1, type DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { digestCreativePartnerNativeFrameV1, proveCreativePartnerMaskedGraphV1, type CreativePartnerNativeProofV1 } from './creativePartnerNativeProof';
+import { createReviewedRegionInspectionV1, type AcceptedRegionInspectionV1 } from './creativePartnerReviewedRegionInspection';
 
 /** Host-only closure over the actual accepted project context ticket; never a serializable grant. */
 export interface CreativePartnerPublicationContextV1 {
@@ -35,6 +36,7 @@ export interface CreativePartnerPublicationContextV1 {
   readonly withPublication: (action: () => unknown) => unknown | Promise<unknown>;
 }
 export interface CreativePartnerCandidateAdapterDependenciesV1 {
+  readonly onBeforeNativeWork?: () => void;
   readonly expectedDocument: Document;
   /** Host-only qualification switch; canonical/provider input cannot select a native backend.
    *  `null` is the capability registry's refusal — no host-enabled, qualified row names a native
@@ -86,6 +88,7 @@ export interface CreativePartnerManualDemonstrationV1 {
   readonly isCurrent: () => boolean;
 }
 export interface CreativePartnerCandidateAdapterV1 {
+  inspectAcceptedRegion(region: CreativeAssignmentRegionV1, expectedSource: CreativeAssignmentSourceV1): AcceptedRegionInspectionV1 | CreativeAssignmentRefusedV1;
   prepareManualDemonstration(count: number, signal: AbortSignal): Promise<CreativePartnerManualDemonstrationV1 | CreativeAssignmentRefusedV1>;
   acceptManualDemonstration(prepared: CreativePartnerManualDemonstrationV1, signal: AbortSignal): Promise<Readonly<{ code: 'reconciled'; source: CreativeAssignmentSourceV1; graph: CreativeAssignmentGraphV1 }> | CreativeAssignmentRefusedV1>;
   readonly native: CreativeAssignmentNativePortV1;
@@ -277,6 +280,18 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       && JSON.stringify(live.document) === anchorModel
       && (pendingOwner?.verifyInstalled() || [...committedResources.values()].every(value => registry.isInstalled(value.handle)));
   };
+  const reviewedInspection = createReviewedRegionInspectionV1({
+    beforeWork: () => ports.onBeforeNativeWork?.(),
+    capture(region, expectedSource) {
+      if (!anchorCurrent() || pendingResources || !same(expectedSource, source)) return null;
+      const mask = masks.get(region.acceptanceId);
+      if (!mask || !same(mask.region, region) || region.mapping !== 'identity-v1'
+        || region.width !== source.width || region.height !== source.height
+        || !Number.isSafeInteger(region.width) || !Number.isSafeInteger(region.height)
+        || region.width < 1 || region.height < 1 || mask.alpha8.length !== region.width * region.height) return null;
+      return { mask, source, anchor, storage };
+    },
+  });
   const contextCurrent = (c: Candidate) => { try { return !c.publicationContext || c.publicationContext.isCurrent(); } catch { return false; } };
   const current = (c: Candidate) => c.protection === frozenProtection && contextCurrent(c) && anchorCurrent() && !c.controller.signal.aborted && c.epoch === epoch
     && c.anchor.document === anchor.document && c.anchor.history === anchor.history && JSON.stringify(c.compiled.document) === c.model
@@ -472,6 +487,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return `data:image/png;base64,${btoa(binary)}`;
   }
   const adapter: CreativePartnerCandidateAdapterV1 = {
+    inspectAcceptedRegion: reviewedInspection.inspect,
     native: {
       async prepare(inputAttempt, inputDraft, signal) {
         const invocation = ++preparationEpoch;
@@ -779,8 +795,25 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     dismissPreview() { return !active || clear(active); },
     recoveryRequired: () => recovery,
-    dispose() { for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
+    dispose() { reviewedInspection.retire(); for (const c of candidates.values()) release(c); disposed = true; candidates.clear(); masks.clear(); frozenProtection = null;
       for (const value of committedResources.values()) registry.release(value.handle); committedResources.clear(); },
   };
-  return Object.freeze(adapter);
+  // Cleanup surrounds the existing algorithms, including direct private-adapter callers.
+  // Pending asynchronous work also excludes new inspection allocations until its settlement.
+  return Object.freeze({ ...adapter,
+    native: Object.freeze({ ...adapter.native, prepare: reviewedInspection.work(adapter.native.prepare), show: reviewedInspection.work(adapter.native.show),
+      dismissPreview: reviewedInspection.sync(adapter.native.dismissPreview), release: reviewedInspection.sync(adapter.native.release) }),
+    prepareManualDemonstration: reviewedInspection.work(adapter.prepareManualDemonstration),
+    acceptManualDemonstration: reviewedInspection.work(adapter.acceptManualDemonstration),
+    captureProviderImage: reviewedInspection.work(adapter.captureProviderImage),
+    captureComparison: reviewedInspection.work(adapter.captureComparison),
+    admitDraftGraph: reviewedInspection.work(adapter.admitDraftGraph),
+    adoptRegion: reviewedInspection.work(adapter.adoptRegion),
+    freezeProtection: reviewedInspection.work(adapter.freezeProtection),
+    keep: reviewedInspection.work(adapter.keep),
+    preparePublicationReview: reviewedInspection.sync(adapter.preparePublicationReview),
+    releaseRegion: reviewedInspection.sync(adapter.releaseRegion),
+    releaseProtection: reviewedInspection.sync(adapter.releaseProtection),
+    dismissPreview: reviewedInspection.sync(adapter.dismissPreview),
+  });
 }

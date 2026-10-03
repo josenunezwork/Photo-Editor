@@ -1310,7 +1310,17 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   // looking at is a preview rather than a checked draft. Read-only; it confers no Keep authority.
   const unsubscribeProgressive = options.progressiveDisplay?.subscribe(refreshProgressivePresentation);
   return Object.freeze({
-    client: Object.freeze({ getView: () => state.view, subscribe(listener: () => void) {
+    client: Object.freeze({ getView: () => state.view, getReviewedRegions() {
+      if (state.disposed) return null;
+      return Object.freeze({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId,
+        viewRevision: state.view.viewRevision,
+        source: state.view.source ? Object.freeze({ ...state.view.source }) : null,
+        context: state.view.inputContext ? Object.freeze({ ...state.view.inputContext }) : null,
+        scope: Object.freeze({ ...state.view.scope }),
+        regions: Object.freeze((state.graph?.regions ?? []).map(region => Object.freeze({ ...region,
+          source: Object.freeze({ ...region.source }) }))),
+      });
+    }, subscribe(listener: () => void) {
       if (state.disposed) return () => undefined;
       listeners.add(listener); return () => { listeners.delete(listener); };
     }, dispatch }),

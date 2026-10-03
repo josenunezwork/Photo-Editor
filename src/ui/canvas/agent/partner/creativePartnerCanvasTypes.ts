@@ -12,6 +12,7 @@ import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRu
 import type { ContextRecoveryControlsV1, ProjectContextAdmissionV1, ProjectContextControllerOptions } from '@/ui/automation/agentRun/creative/partner/context/projectContextController';
 import type { Document } from '@/model/Document';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
+import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 
 export interface CreativePartnerRegionReviewV1 {
   readonly decisionId: string;
@@ -103,6 +104,7 @@ export interface CreativePartnerProviderControlsV1 {
  * source witness, execution grant or general document mutation function.
  */
 export interface CreativePartnerCanvasSessionV1 {
+  readonly reviewedAreas: ReviewedAreasControlsV1;
   readonly client: CreativeAssignmentClientV1;
   readonly provider: CreativePartnerProviderControlsV1;
   readonly protection: CreativePartnerProtectionControlsV1;

@@ -34,6 +34,7 @@ import type { ProjectContextSelectionV1 } from '@/lib/library/creativeContinuity
 import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard';
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
+import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 
@@ -143,6 +144,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const askIds = useId();
   const [session, setSession] = useState<CreativePartnerCanvasSessionV1 | null>(null);
   const sessionRef = useRef<CreativePartnerCanvasSessionV1 | null>(null);
+  const reviewedAreasObserver = useRef<(() => void) | null>(null);
   const [view, setView] = useState<CreativeAssignmentViewV1 | null>(null);
   const [draft, setDraft] = useState<AskDraft>({ text: '', context: null });
   const draftRef = useRef(draft);
@@ -281,7 +283,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
 
   useEffect(() => {
     if (!session) return;
-    const refresh = () => { activityUpdatedAt.current = Date.now(); setView(session.client.getView()); };
+    const refresh = () => { reviewedAreasObserver.current?.(); activityUpdatedAt.current = Date.now(); setView(session.client.getView()); };
     refresh();
     return session.client.subscribe(refresh);
   }, [session]);
@@ -344,10 +346,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
   };
-  const onInput = (input: CreativeAssignmentInputV1) => {
+  const onInput = (input: CreativeAssignmentInputV1, scopeSettled?: () => boolean, expectedSession?: CreativePartnerCanvasSessionV1) => {
     const live = sessionRef.current;
     const notice = typeof failureState === 'object' && failureState !== null ? failureState : null;
     if (!live) return { code: 'refused' as const, reason: 'needs-source' as const };
+    if (expectedSession && expectedSession !== live) return { code: 'refused' as const, reason: 'stale-attempt' as const };
     if (input.type === 'submit' && !live.client.getView().source) {
       void admitSource().then(admitted => {
         if (!admitted || sessionRef.current !== live) return;
@@ -367,7 +370,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       recordSubmission(input);
     }
     if (result.code === 'accepted' && (input.type === 'set-scope' || input.type === 'accept-region')) {
-      setDraft(current => ({ ...current, context: live.client.getView().inputContext }));
+      if (!scopeSettled || scopeSettled()) {
+        const settledView = live.client.getView();
+        setDraft(current => sessionRef.current !== live || scopeSettled && live.client.getView() !== settledView
+          ? current : { ...current, context: settledView.inputContext });
+      }
     }
     return result;
   };
@@ -529,7 +536,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedManifest={consumedContext?.manifest ?? null}
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
-            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <ProtectedAreaControls controls={session.protection} /> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
+            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
+          session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
+          presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />
+          <ProtectedAreaControls controls={session.protection} /></> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <TasteComparisonLauncher view={view}
           onStart={(binding, instanceId) => {
             if (!session || sessionRef.current !== session || !tasteComparisonBindingMatchesView(binding, session.client.getView())) {

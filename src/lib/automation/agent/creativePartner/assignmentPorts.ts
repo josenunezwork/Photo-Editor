@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentAllowanceV1, CreativeAssignmentAttemptV1, CreativeAssignmentBriefV1,
   CreativeAssignmentDraftV1, CreativeAssignmentEvaluationV1, CreativeAssignmentEvidenceV1,
   CreativeAssignmentFrameV1, CreativeAssignmentGraphV1, CreativeAssignmentRefusalV1, CreativeAssignmentRefusedV1,
-  CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, ProjectContextMaterialV1,
+  CreativeAssignmentRegionV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentInputContextV1, ProjectContextMaterialV1,
 } from './assignmentTypes';
 
 /**
@@ -109,8 +109,19 @@ export interface CreativeAssignmentCoveragePortV1 {
   continue(source: CreativeAssignmentSourceV1): Readonly<{ code: 'covered' }> | CreativeAssignmentRefusedV1;
 }
 export type CreativeAssignmentDispatchResultV1 = Readonly<{ code: 'accepted' | 'queued' }> | CreativeAssignmentRefusedV1;
+export interface CreativeAssignmentReviewedRegionsV1 {
+  readonly sessionId: string;
+  readonly assignmentId: string;
+  readonly viewRevision: number;
+  readonly source: CreativeAssignmentSourceV1 | null;
+  readonly context: CreativeAssignmentInputContextV1 | null;
+  readonly scope: CreativeAssignmentScopeV1;
+  readonly regions: readonly CreativeAssignmentRegionV1[];
+}
 export interface CreativeAssignmentClientV1 {
   getView(): CreativeAssignmentViewV1;
+  /** Detached current-graph metadata, including acceptance before the next draft exists. */
+  getReviewedRegions(): CreativeAssignmentReviewedRegionsV1 | null;
   subscribe(listener: () => void): () => void;
   dispatch(input: CreativeAssignmentInputV1): CreativeAssignmentDispatchResultV1;
 }

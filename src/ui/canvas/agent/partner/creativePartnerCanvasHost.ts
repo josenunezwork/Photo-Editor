@@ -27,6 +27,7 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/cre
 import { createCreativePartnerContextHostV1 } from './creativePartnerContextHost';
 import { createCreativePartnerProviderHostV1 } from './creativePartnerProviderHost';
 import { createCreativePartnerDemonstrationAdapterV1 } from './creativePartnerDemonstrationAdapter';
+import { reviewedAreasMatchV1, type ReviewedAreaInspectionResultV1, type ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionViewV1, CreativePartnerRegionReviewV1,
   CreativePartnerTasteReviewV1 } from './creativePartnerCanvasTypes';
 
@@ -73,8 +74,13 @@ const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignm
 
 /** One private composition. Opening it captures nothing; explicit admission binds a real source. */
 export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanvasDependenciesV1): CreativePartnerCanvasSessionWithProgressiveV1 {
+  let reviewedPreview: (() => void) | null = null;
+  let reviewedWork = 0;
+  const releaseReviewedPreview = () => {
+    const release = reviewedPreview; reviewedPreview = null; release?.();
+  };
   const invalidationListeners = new Set<() => void>();
-  const notifyInvalidation = () => { for (const listener of invalidationListeners) listener(); };
+  const notifyInvalidation = () => { releaseReviewedPreview(); for (const listener of invalidationListeners) listener(); };
   let native: CreativePartnerCandidateAdapterV1 | null = null;
   let bound: Environment | null = null;
   let boundModel = '';
@@ -126,6 +132,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     ports.previewRegion(null);
   };
   const invalidate = () => {
+    releaseReviewedPreview();
     if (disposed || publishing || !bound || environmentCurrent()) return;
     const available = useEditorStore.getState().document !== null;
     if (invalidationAvailable === available) return;
@@ -528,6 +535,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     } finally { preparingReview = false; }
   };
   const unsubscribeRuntime = controller.client.subscribe(() => {
+    releaseReviewedPreview();
     provider.assignmentChanged();
     const view = controller.client.getView();
     if (currentRegion && view.decision?.decisionId !== currentRegion.decisionId) clearRegion();
@@ -555,10 +563,55 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || operation?.kind !== 'temperature' || operation.scope.kind !== 'whole-photo' || operation.tintPermille !== 0) return null;
     return { raw, draft, operation };
   };
+  const reviewedAreas: ReviewedAreasControlsV1 = Object.freeze({
+    getSnapshot() {
+      const view = controller.client.getView();
+      if (disposed || publishing || recovering || preparingReview || reviewedWork > 0 || currentRegion || !native || !environmentCurrent()
+        || protectionWorking || demonstration.getView().working || provider.controls.getView().status === 'preparing'
+        || view.execution !== 'idle' || view.publication === 'committing' || view.publication === 'uncertain'
+        || !view.actions['set-scope'].enabled || !view.inputContext) return null;
+      return controller.client.getReviewedRegions();
+    },
+    isCurrent(snapshot) { return reviewedAreasMatchV1(snapshot, reviewedAreas.getSnapshot()); },
+    inspect(snapshot, acceptanceId, clearPreview): ReviewedAreaInspectionResultV1 {
+      releaseReviewedPreview();
+      if (disposed) return { code: 'unavailable' };
+      const view = controller.client.getView();
+      if (publishing || preparingReview || reviewedWork > 0 || currentRegion || protectionWorking
+        || demonstration.getView().working || provider.controls.getView().status === 'preparing'
+        || view.execution !== 'idle' || view.publication === 'committing') return { code: 'busy' };
+      const current = reviewedAreas.getSnapshot();
+      if (current?.sessionId === snapshot.sessionId && current.assignmentId === snapshot.assignmentId
+        && !current.regions.some(value => value.acceptanceId === acceptanceId)) return { code: 'stale-binding' };
+      if (!reviewedAreasMatchV1(snapshot, current) || !snapshot.source || !native) return { code: 'unavailable' };
+      const region = snapshot.regions.find(value => value.acceptanceId === acceptanceId);
+      if (!region) return { code: 'unavailable' };
+      const adapter = native;
+      const inspection = adapter.inspectAcceptedRegion(region, snapshot.source);
+      // Native stale-region also covers an unverifiable anchor; it does not prove binding loss.
+      if ('code' in inspection) return { code: inspection.reason === 'busy' ? 'busy' : 'unavailable' };
+      reviewedPreview = clearPreview;
+      const handle = Object.freeze({
+        isCurrent: () => native === adapter && environmentCurrent() && inspection.isCurrent(),
+        copyCoverage() {
+          if (reviewedPreview !== clearPreview || !reviewedAreas.isCurrent(snapshot)) return refused('stale-region');
+          return inspection.copyCoverage();
+        },
+        release() {
+          if (reviewedPreview === clearPreview) releaseReviewedPreview();
+          inspection.release();
+        },
+      });
+      return { code: 'inspected', inspection: handle };
+    },
+    releasePreview: releaseReviewedPreview,
+  });
   const session: CreativePartnerCanvasSessionWithProgressiveV1 = {
+    reviewedAreas,
     /** Presentation-only display state. Reading it neither renders, proves nor keeps anything. */
     progressive: progressiveChannel,
     client: Object.freeze({ ...controller.client, dispatch(input: CreativeAssignmentInputV1) {
+      releaseReviewedPreview();
       const result = controller.client.dispatch(input);
       if (result.code !== 'refused' && input.type === 'stop') {
         publicationAbort?.abort(); nativeReview = null; reviewFrameId = null;
@@ -578,6 +631,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return { manifest: brief.context, dependencies: creativeAssignmentConsumedContextDependenciesV1(brief, draft.graph) };
     }, install: context.install, invalidate: context.invalidate, admission: context.admission, recovery: context.recovery, canCaptureDirection: () => direction() !== null,
       async captureDirection(projectId) {
+        reviewedWork++; releaseReviewedPreview();
+        try {
         const held = direction(), adapter = native;
         if (!held || !adapter) return null;
         const capture = await adapter.captureComparison(held.raw.frame, new AbortController().signal, 0);
@@ -592,14 +647,18 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         return { example: { version: 'creative-project-example-v1' as const, id: createId('creative-partner-example'), projectId, assignmentId,
           sourceDigest: held.raw.attempt.source.sourceDigest, sourceGeneration: held.raw.attempt.source.replacementEpoch, candidateId: held.draft.branchId,
           treatment: { templateId: 'temperature-v1' as const, temperaturePermille: held.operation.temperaturePermille }, previewDigest, createdAt: Date.now() }, preview, isCurrent };
+        } finally { reviewedWork--; }
       },
     }),
     getTasteReview: decisionId => controller.client.getView().decision?.decisionId === decisionId && tasteReview?.decisionId === decisionId ? tasteReview : null,
     async admitSource(expectedDocument) {
       if (disposed || recovering || native?.recoveryRequired()) return refused('recovery-required');
       if (publishing) return refused('busy');
+      reviewedWork++; releaseReviewedPreview();
+      try {
       const sequence = ++admission;
-      const next = await createCreativePartnerCandidateAdapterV1({ ...ports, capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
+      const next = await createCreativePartnerCandidateAdapterV1({ ...ports, onBeforeNativeWork: releaseReviewedPreview,
+        capturePublicationContext: context.capturePublicationContext, expectedDocument, compiler: CREATIVE_ASSIGNMENT_COMPILER_V1,
         // Only the masked backdrop strategy can compile and prove a frozen reference, so the
         // native strategy follows the capability registry rather than a second constant.
         nativeStrategy: creativePartnerNativeStrategyV1(),
@@ -617,8 +676,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'source-changed', source });
       const result = controller.client.dispatch({ type: 'reconcile-source', source });
       return result.code === 'refused' ? result : { code: 'admitted' as const };
+      } finally { reviewedWork--; }
     },
     async keep(review) {
+      releaseReviewedPreview();
       const view = controller.client.getView();
       const original = nativeReview;
       if (disposed || publishing || currentRegion || !native || !original || view.publicationReview !== review
@@ -648,6 +709,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } finally { publishing = false; publicationAbort = null; invalidate(); }
     },
     createRegionReview() {
+      releaseReviewedPreview();
       const view = controller.client.getView();
       const raw = rawFrameFor(view.displayedFrame);
       if (disposed || publishing || recovering || currentRegion || !native || !raw || view.execution !== 'idle') return null;
@@ -682,6 +744,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return review;
     },
     async markRegion(review) {
+      releaseReviewedPreview();
       if (disposed || currentRegion !== review) return false;
       const previous = regionAbort;
       const abort = new AbortController(); regionAbort = abort;
@@ -715,6 +778,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       controller.host.notify({ type: 'region-review-cancelled', decisionId: review.decisionId });
     },
     dispose() {
+      releaseReviewedPreview();
       if (disposed) return;
       disposed = true; admission += 1; publicationAbort?.abort();
       unsubscribeStore(); unsubscribeContext(); unsubscribeRuntime();
