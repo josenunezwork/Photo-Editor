@@ -6,6 +6,36 @@
  * of promising the next launch.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
+
+export const RECOVERY_RESTORE_BATCH_COPY = {
+  title: 'Recovery Progress and Results',
+  stop: 'Stop After Current',
+  stopping: 'Stopping After Current…',
+  finished: 'Batch Finished',
+  stopHelp: 'The current restore finishes before the batch stops. Later checkpoints stay available to restore explicitly.',
+  stoppingHelp: 'Stop requested. Waiting for the current restore to finish; no later checkpoint will start.',
+  resultsHelp: 'Results stay here until this review is closed or refreshed. Remaining checkpoints can be selected for a fresh restore attempt.',
+  waiting: 'Waiting',
+  restoring: 'Restoring…',
+  restored: 'Restored',
+  skipped: 'Skipped — source tab is open',
+  unconfirmed: 'Restoration not confirmed',
+  unattempted: 'Not attempted',
+  unconfirmedHelp: 'Inspect open tabs before trying again. This result does not confirm whether the document changed.',
+  current: (summary: string) => 'Restoring “' + summary + '”.',
+} as const;
+
+export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreStatus[]): string {
+  const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, unconfirmed: 0, unattempted: 0 };
+  for (const status of statuses) counts[status] += 1;
+  const completed = 'This batch: ' + countNoun(counts.restored, 'checkpoint') + ' restored; '
+    + countNoun(counts.skipped, 'checkpoint') + ' skipped; '
+    + countNoun(counts.unconfirmed, 'checkpoint') + ' with restoration not confirmed';
+  return completed + (counts.waiting + counts.restoring > 0
+    ? '; ' + countNoun(counts.waiting, 'checkpoint') + ' waiting; ' + countNoun(counts.restoring, 'checkpoint') + ' restoring.'
+    : '; ' + countNoun(counts.unattempted, 'checkpoint') + ' not attempted.');
+}
 
 export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {
   const failed = Math.max(0, total - restored);

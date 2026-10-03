@@ -6,11 +6,12 @@ import { contentAwareScaleCommitMatches, contentAwareScaleWorkIsCurrent } from '
 import { clearRecoveryCheckpointAfterCompletedAction } from './recoveryCheckpointCleanup';
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { RecoveryReviewDialog } from '@/ui/canvas/overlay/RecoveryReviewDialog';
+import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
-  recoveryRestoreOutcome,
-  recoveryReviewRestoreSummary,
+  recoveryRestoreBatchSummary,
+  RECOVERY_REVIEW_BOUNDARY,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -5254,14 +5255,9 @@ export function CanvasView() {
     }
   }, [setLoadedDocument, setViewport]);
 
-  const restoreSessions = useCallback(async (sessions: StoredSession[]): Promise<RecoveryRestoreReviewResult> => {
-    const failedSessions: StoredSession[] = [];
-    let restored = 0;
-    let attempted = 0;
-
-    for (const session of sessions) {
-      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) continue;
-      attempted += 1;
+  const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
+    const result = await restoreRecoveryBatch(sessions, async (session) => {
+      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
           await restoreTiledSession(session, transitionToken);
@@ -5279,21 +5275,22 @@ export function CanvasView() {
       });
 
       if (opened) {
-        restored += 1;
         recoverySuccessObserverRef.current?.(session);
         void clearRecoveryCheckpointAfterCompletedAction(
           session.tabId ?? 'current',
           cleanupRecoveryCheckpoint,
           (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
         );
-      } else {
-        failedSessions.push(session);
       }
-    }
+      return opened ? 'restored' : 'unconfirmed';
+    }, controls);
 
-    const outcome = recoveryRestoreOutcome(restored, attempted);
-    if (attempted > 0) showToast(outcome.message, outcome.tone);
-    return { retained: failedSessions, notice: recoveryReviewRestoreSummary(restored, attempted, failedSessions.length) };
+    const notice = recoveryRestoreBatchSummary(result.statuses);
+    if (controls.canPresent()) {
+      const restored = result.statuses.includes('restored');
+      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
+    }
+    return { retained: result.retained, unattempted: result.unattempted, notice };
   }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
   const recoveryReview = useRecoveryReview(restoreSessions);
@@ -9909,6 +9906,7 @@ export function CanvasView() {
         />
       ) : null}
       {recoveryReview.open ? <RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
+        restoreBatch={recoveryReview.restoreBatch} onStopRestore={recoveryReview.stopRestore}
         inventory={recoveryReview.inventory} onRefresh={recoveryReview.refresh}
         notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
         onSelectionChange={recoveryReview.select} onRestoreSelected={recoveryReview.restoreSelected}

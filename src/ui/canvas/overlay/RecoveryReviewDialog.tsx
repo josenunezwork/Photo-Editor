@@ -2,11 +2,13 @@ import { useLayoutEffect, useRef } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
+import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   RECOVERY_REVIEW_COPY as copy,
   recoveryDiscardPendingLabel,
   recoveryDismissalNote,
   RECOVERY_SELECTED_DELETE_COPY as deleteCopy,
+  RECOVERY_RESTORE_BATCH_COPY as batchCopy,
 } from '@/ui/canvas/recoverySessionCopy';
 import { canRetryRecoveryDeletion, type SelectedRecoveryDeletionReview } from '@/ui/canvas/selectedRecoveryDeletion';
 
@@ -20,6 +22,8 @@ interface RecoveryReviewDialogProps {
   onRefresh: () => void;
   onRestore: () => void;
   onRestoreSelected: () => void;
+  restoreBatch?: RecoveryRestoreBatchReview;
+  onStopRestore: () => void;
   onSelectionChange: (keys: readonly string[]) => void;
   onDiscard: () => void;
   deletion?: SelectedRecoveryDeletionReview;
@@ -28,7 +32,7 @@ interface RecoveryReviewDialogProps {
   onConfirmDeletion: () => void;
 }
 
-export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, onSelectionChange, onDiscard, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
+export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onDiscard, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
   const busy = phase !== 'ready';
   const actionable = !busy && inventory === 'read';
   const previousResults = rows.length > 0 && (phase === 'loading' || inventory !== 'read');
@@ -62,8 +66,28 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         </div> : <>
         <p className="text-[12px] leading-5 text-secondary">{copy.boundary}</p>
         <p className="text-[11px] leading-4 text-muted">{copy.exclusion}</p>
+        {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded border border-border bg-panel p-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[12px] font-medium text-primary">{batchCopy.title}</h3>
+            <button
+              aria-disabled={restoreBatch.settled || restoreBatch.stopRequested}
+              className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'}
+              onClick={() => { if (!restoreBatch.settled && !restoreBatch.stopRequested) onStopRestore(); }}
+              type="button"
+            >{restoreBatch.settled ? batchCopy.finished : restoreBatch.stopRequested ? batchCopy.stopping : batchCopy.stop}</button>
+          </div>
+          <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : restoreBatch.stopRequested ? batchCopy.stoppingHelp : batchCopy.stopHelp}</p>
+          <ul aria-label={batchCopy.title} className="max-h-[24vh] space-y-1 overflow-y-auto">
+            {restoreBatch.rows.map((row) => <li className={'rounded border bg-input px-2 py-1.5 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-border')} key={row.key}>
+              <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
+              <span className="mt-1 block text-[11px] text-muted">{copy.autosave(row.age)}</span>
+              <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
+            </li>)}
+          </ul>
+          {restoreBatch.rows.some((row) => row.status === 'unconfirmed') ? <p className="text-[11px] leading-4 text-secondary">{batchCopy.unconfirmedHelp}</p> : null}
+        </section> : null}
         {previousResults ? <p className="text-[12px] leading-5 text-secondary">{copy.previousResults}</p> : null}
-        <div aria-busy={busy} aria-label={copy.identities} className="focus-ring max-h-[40vh] overflow-y-auto rounded border border-border bg-input p-2" ref={inventoryRef} role="region" tabIndex={-1}>
+        <div aria-busy={busy} aria-label={copy.identities} className={'focus-ring overflow-y-auto rounded border border-border bg-input p-2 ' + (restoreBatch ? 'max-h-[24vh]' : 'max-h-[40vh]')} ref={inventoryRef} role="region" tabIndex={-1}>
           {rows.length > 0 ? (
             <>
               <p className="mb-2 text-[11px] text-secondary">{copy.count(rows.length)}</p>
@@ -96,7 +120,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         </div>
         </>}
         <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">
-          {phase === 'loading' ? copy.loading : phase === 'restoring' ? copy.restoring : phase === 'discarding' ? recoveryDiscardPendingLabel : phase === 'deleting' ? deleteCopy.pending : notice}
+          {phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'discarding' ? recoveryDiscardPendingLabel : phase === 'deleting' ? deleteCopy.pending : notice}
         </p>
         <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
         <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
