@@ -2,6 +2,7 @@ import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import type { ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';
+import type { ExportSourceExpectation, ExportSourceSummary } from '@/lib/export/exportSource';
 import {
   clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
@@ -33,11 +34,24 @@ export interface ExportRunRecord {
   fingerprint: string;
   format: ExportFormat;
   metadata: ExportMetadata | undefined;
-  outcome: 'running' | 'stopped' | 'failed';
+  outcome: 'running' | 'stopped' | 'failed' | 'source-changed';
   quality: number;
   scope: ExportScope;
   targets: ExportDownloadTarget[];
   total: number;
+  source: Readonly<ExportSourceSummary>;
+  sourceGeneration: number;
+}
+
+export interface ExportSubmission {
+  readonly background: ExportBackground;
+  readonly bitDepth: 8 | 16;
+  readonly format: ExportFormat;
+  readonly metadata: ExportMetadata | undefined;
+  readonly quality: number;
+  readonly scope: ExportScope;
+  readonly sourceExpectation: ExportSourceExpectation;
+  readonly targets: readonly ExportDownloadTarget[];
 }
 
 /** IDs belong to the editable dialog draft and never enter persisted or admitted targets. */

@@ -16,8 +16,7 @@ import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
-import type { ExportMetadata } from '@/lib/export/metadata';
-import { type ExportDownloadTarget } from '@/lib/export/workspace';
+import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
@@ -112,7 +111,7 @@ import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect 
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
-import { useCanvasActions, type CanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
@@ -616,6 +615,8 @@ export function MenuBar() {
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const exportVisitRef = useRef({ active: false });
+  const [exportVisit, setExportVisit] = useState(exportVisitRef.current);
   const [layeredExportRequest, setLayeredExportRequest] = useState<LayeredExportDialogRequest | null>(null);
   const [layeredExportMounted, setLayeredExportMounted] = useState(false);
   // Latches on first open so the lazy dialog module only loads on demand, then
@@ -1032,6 +1033,10 @@ export function MenuBar() {
   const openExportDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
+      exportVisitRef.current.active = false;
+      const visit = { active: true };
+      exportVisitRef.current = visit;
+      setExportVisit(visit);
       setExportFileName(exportFileNameDraft(currentDocument.name, exportFormat));
       setExportDialogMounted(true);
       setExportDialogOpen(true);
@@ -3722,19 +3727,14 @@ export function MenuBar() {
   };
 
   const submitExport = async (
-    targets: ExportDownloadTarget[],
-    scope: ExportScope,
-    metadata: ExportMetadata | undefined,
-    bitDepth: 8 | 16,
+    submission: ExportSubmission,
     controls: ExportBatchControls,
   ) => {
     if (!actions) {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
     }
 
-    const background = (exportFormat === 'jpeg' || exportFormat === 'bmp') && exportBackground === 'transparent'
-      ? 'white'
-      : exportBackground;
+    const { background, bitDepth, format, metadata, quality, scope, sourceExpectation, targets } = submission;
 
     let completed = 0;
 
@@ -3748,17 +3748,20 @@ export function MenuBar() {
       }
 
       controls.onProgress(completed, targets.length);
+      if (controls.signal.aborted) break;
       await actions.exportCompositeWithMetadata({
         background,
         bitDepth,
         fileName: target.fileName,
-        format: exportFormat,
+        format,
         ...(metadata ? { metadata } : {}),
-        quality: exportQuality,
+        quality,
         scale: target.scale,
         scope,
+        sourceExpectation,
       });
       completed += 1;
+      controls.onProgress(completed, targets.length);
     }
 
     controls.onProgress(completed, targets.length);
@@ -4397,26 +4400,22 @@ export function MenuBar() {
       {exportDialogMounted ? (
         <Suspense fallback={null}>
           <ExportDialog
-            activeLayerExportable={Boolean(activeLayer && activeLayer.type !== 'adjustment')}
-            activeLayerName={activeLayer?.name ?? null}
-            documentDpi={document?.dpi ?? null}
-            documentId={document?.id ?? null}
-            documentRevision={document?.revision ?? null}
-            documentName={document?.name ?? null}
-            documentWidth={document?.width ?? null}
-            documentHeight={document?.height ?? null}
             exportBackground={exportBackground}
             exportFileName={exportFileName}
             exportFormat={exportFormat}
             exportQuality={exportQuality}
-            hasSelection={hasSelection}
             onBackgroundChange={setExportBackground}
             onFileNameChange={setExportFileName}
             onFormatChange={changeExportFormat}
-            onOpenChange={setExportDialogOpen}
+            onOpenChange={(open) => {
+              if (exportVisitRef.current !== exportVisit) return;
+              if (!open) exportVisit.active = false;
+              setExportDialogOpen(open);
+            }}
             onQualityChange={setExportQuality}
             onSubmit={submitExport}
             open={exportDialogOpen}
+            visit={exportVisit}
           />
         </Suspense>
       ) : null}

@@ -1,5 +1,6 @@
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
+import type { ExportSourceExpectation } from '@/lib/export/exportSource';
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -131,6 +132,7 @@ export interface NewDocumentRequest {
 /** Human-authored export content; intentionally absent from AutomationCanvasActions. */
 export interface InteractiveExportRequest extends ExportRequest {
   metadata?: ExportMetadata;
+  sourceExpectation?: ExportSourceExpectation;
   /**
    * Output bit depth (ADR 0017). 16 is honored for TIFF at native scale on a
    * float-capable engine only; human-only — the automation `ExportRequest`

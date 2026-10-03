@@ -31,6 +31,7 @@ import {
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { errorMessage } from '@/lib/platform/errors';
+import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { RecentFileKind } from '@/lib/recent/recent';
@@ -168,9 +169,13 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   } = ports;
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth }: InteractiveExportRequest) => {
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation }: InteractiveExportRequest) => {
       const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
+      const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
+
+      if (sourceExpectation && !exportSourceMatches(sourceExpectation, currentDocument, documentReplacementEpoch)) {
+        throw new ExportSourceChangedError();
+      }
 
       if (!compositor || !currentDocument) {
         const failure = new Error('The canvas export engine is still starting. Try again in a moment.');
@@ -178,6 +183,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         throw failure;
       }
 
+      let captureStarted = false;
       try {
         if (format === 'tiff' && bitDepth === 16) {
           // Deep-color path (ADR 0017): float readback, quantize, lazy 16-bit
@@ -192,6 +198,11 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             throw new Error('16-bit TIFF exports at the native document size only.');
           }
 
+          if (sourceExpectation) {
+            const current = useEditorStore.getState();
+            if (!exportSourceMatches(sourceExpectation, current.document, current.documentReplacementEpoch)) throw new ExportSourceChangedError();
+          }
+          captureStarted = true;
           const pixels16 = scopedExportPixels16(compositor, currentDocument, scope);
           const flattenAlpha16 = background === 'white' || background === 'black';
           const matte16: [number, number, number] = background === 'black' ? [0, 0, 0] : [65_535, 65_535, 65_535];
@@ -211,6 +222,11 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
           return;
         }
 
+        if (sourceExpectation) {
+          const current = useEditorStore.getState();
+          if (!exportSourceMatches(sourceExpectation, current.document, current.documentReplacementEpoch)) throw new ExportSourceChangedError();
+        }
+        captureStarted = true;
         const pixels = scopedExportPixels(compositor, currentDocument, scope);
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
@@ -229,7 +245,8 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         rememberRecentFile(fileName, 'export');
         showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
-        const failure = error instanceof Error ? error : new Error('Export failed.');
+        if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
+        const failure = error instanceof Error && !(error instanceof ExportSourceChangedError) ? error : new Error('Export failed.');
         showToast(failure.message, 'error');
         throw failure;
       }
