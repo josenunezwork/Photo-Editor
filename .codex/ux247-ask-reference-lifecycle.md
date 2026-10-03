@@ -88,3 +88,13 @@ Architecture, adversarial and UX review identify ProjectContextWorkspaceAdapter.
 at153: real useProjectContextController under StrictMode, with reconnect and unmount
 revocation. Additional adapter readers cover withdrawal and assignment replacement.
 No sibling hook reader exists; no new reader is created during owner deferral.
+
+> **DEVIATION (implementation, 2026-10-02): All three actual reviewers find a final
+> notification can deactivate after pending becomes false. Teardown intentionally
+> preserves that settled snapshot/resource/URL while retiring the owner slot. The
+> returning old finalizer then clears the resource despite not owning its preserved
+> URL, leaving false availability. Distinguish a transferred exact published snapshot
+> retained by retirement from stale unpublished admission. Retired selection returns
+> false but yields cleanup of the preserved snapshot; genuinely stale unpublished
+> results still clear only their exact manager pointer. Repair is controller-only
+> before commit; renewed actual source review required. No runtime witness run.**

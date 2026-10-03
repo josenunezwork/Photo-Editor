@@ -7525,3 +7525,16 @@ matching UX renewal pending. UX250 Export package indexed: stable draft IDs, pre
 retry, explicit preset replacement/capacity and admitted per-file recovery manifest.
 Native effect-draft ownership is under separate Astra architecture discovery, with
 PropertiesPanel overlap explicitly reserved behind UX249. No two writers share checkout.
+
+### 2026-10-02 — Four Workflow Lanes and Reference Review Correction 🔵
+
+UX249 all indexed roles renew GO at344cebcf; sole Sol Inspector writer starts isolated
+9a5c3ba2. UX250 sole Astra Export writer starts separate9a5c3ba2 after independent UX
+discovery/architecture and indexing. Layers Sol implementation remains isolated.
+UX247 returns one product +103/-23; all three actual reviewers identify final-busy
+notification deactivation preserving a settled preview that the old finalizer then
+releases. Dated deviation records exact preserved-snapshot cleanup handoff before repair.
+No source commit yet for these larger packages; no tests/new material/publication.
+Native draft-token architecture is ready as future serial work after UX249, because
+gesture callback identity requires its PropertiesPanel adapters and transition/save
+recovery integration. An unused core API would not complete that boundary.
