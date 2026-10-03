@@ -75,3 +75,21 @@ no existing Delete-name locator adds a migration. Role-button Space handling is
 already excluded from canvas panning. Root records before sole engine grant to an
 explicitly routed GPT-6.1 Sol worker with Fast/priority configured. Initial no-grant
 wording becomes historical only after that grant. Actual review remains required.
+
+## Actual source review (2026-10-02)
+
+Sole GPT-6.1 Sol worker /root/curves_implementation returns both products and the
+entire engine checkout at base 21c0feb3e4242ca8419e24fded5a166098db0a32. Frozen
+ToneWidgets +14/−5 and toneWidgetsCopy +6/−0 receive SOURCE CLEAR from architecture
+/root/history_admission_design, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux. No correction or deviation.
+
+Visible Delete, endpoint predicate, callback, conditional row and geometry remain
+exact. Four copy exports and TooltipButton add five bindings to the changed control
+(3→8 distinct render reads). Deletion callback reads stay 5. One new sibling edge
+and inherited Tooltip machinery; no custom hook/ref/effect/listener/handler. Shared
+disabled opacity and numeric-draft blur consequence match the index. Six initial
+and three rerender provider migrations remain unmade; no additional reader/manual
+migration. Native focus/speech/fit, typing and formal/emitted costs remain unknown.
+Root owns source commit and serial integration, then combined architecture/final
+records. Source review does not qualify runtime or main; loop ACTIVE.

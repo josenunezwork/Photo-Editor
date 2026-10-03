@@ -13,7 +13,15 @@ import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { EffectDraftSlider, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
-import { HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { TooltipButton } from './inspectorPrimitives';
+import {
+  CURVE_ENDPOINT_DELETE_LABEL,
+  CURVE_ENDPOINT_DELETE_TOOLTIP,
+  CURVE_POINT_DELETE_LABEL,
+  CURVE_POINT_DELETE_TOOLTIP,
+  HISTOGRAM_SOURCE_LABEL,
+  HISTOGRAM_SOURCE_TOOLTIP,
+} from './toneWidgetsCopy';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
@@ -387,14 +395,15 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               value={selectedPoint.y.toFixed(3)}
             />
           </label>
-          <button
-            className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          <TooltipButton
+            className="focus-ring inline-flex h-7 items-center justify-center rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
+            label={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_LABEL : CURVE_POINT_DELETE_LABEL}
             onClick={deleteSelectedPoint}
-            type="button"
+            tooltip={selectedIndex === 0 || selectedIndex === points.length - 1 ? CURVE_ENDPOINT_DELETE_TOOLTIP : CURVE_POINT_DELETE_TOOLTIP}
           >
             Delete
-          </button>
+          </TooltipButton>
         </div>
       ) : null}
     </div>

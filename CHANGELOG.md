@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Curves endpoint guidance (2026-10-02)
+
+- Curves explains why endpoint control points cannot be deleted and how to select an interior point. The unavailable Delete control exposes this guidance on keyboard focus as well as hover.
+
+### Ask reference replacement feedback (2026-10-02)
+
+- When a current local-reference replacement is refused, Ask clears the previous reference preview and comparison claim, matching its session resources and returning to Choose Local Reference.
+
 ### Recent-file reopening feedback (2026-10-02)
 
 - Hub Recents explains when a remembered file cannot be reopened automatically and asks you to choose it again. The notice names the file and remains available in notification history.

@@ -85,3 +85,22 @@ preserves the existing finally release. This follows the indexed preservation ru
 the inherited success/finally limitations stay explicit. Root records before sole
 isolated grant to an explicitly routed GPT-6.1 Sol worker with Fast/priority configured.
 Initial no-grant wording is historical after grant; actual review remains required.
+
+## Actual source review (2026-10-02)
+
+Sole GPT-6.1 Sol worker /root/context_refusal_implementation returns its one product
+and the entire intake checkout at base 21c0feb3e4242ca8419e24fded5a166098db0a32.
+Frozen projectContextController +8/−3 receives SOURCE CLEAR from architecture
+/root/combined_source_architecture, adversarial/readers /root/native_controls_review
+and matching UX /root/handoff_actual_ux. No correction, deviation or new migration.
+
+Signal capture precedes busy notification; both exact current-operation fences,
+captured admission signal/identity callback and current-refusal URL/null cleanup
+match the contract. The preselection fence remains inside try. One local signal,
+two inline fences and two patch fields; method outer reads 7, admission callback
+3→5, no new imports/helpers/controllers/effects/listeners/timers/buffers. Existing
+resource limits and saved/included/consumed/provider boundaries stay exact. The
+inherited success/finally limitations remain open; no whole-operation safety claim.
+No mandatory reader/manual migration. Native/refusal/reentry/Strict/type/formal/
+emitted/end acceptance stays deferred. Root owns isolated commit and serial import
+after UX242, then combined architecture and final records. Broader loop ACTIVE.

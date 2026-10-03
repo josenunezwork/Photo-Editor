@@ -18,3 +18,9 @@ export const HISTOGRAM_SOURCE_LABEL = 'This layer after effects';
 export const HISTOGRAM_SOURCE_TOOLTIP =
   'Sampled from the active raster layer after its effect stack, at a 192 px maximum edge — not '
   + 'from the composite';
+
+export const CURVE_POINT_DELETE_LABEL = 'Delete selected curve point';
+export const CURVE_POINT_DELETE_TOOLTIP = CURVE_POINT_DELETE_LABEL;
+export const CURVE_ENDPOINT_DELETE_TOOLTIP =
+  'Curve endpoints cannot be deleted · select an interior point to delete it';
+export const CURVE_ENDPOINT_DELETE_LABEL = `${CURVE_POINT_DELETE_LABEL} · ${CURVE_ENDPOINT_DELETE_TOOLTIP}`;

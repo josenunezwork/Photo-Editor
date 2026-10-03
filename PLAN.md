@@ -7239,7 +7239,10 @@ browser work, installs or new test material. Curves, Ask Context, Gradient, term
 Run History and Jobs remain future designs. Fast configuration and ACTIVE heartbeat
 are retained; this bounded source checkpoint closes while the broader loop continues.
 
-### 2026-10-02 — UX242–243 Curves and Ask Context Indexed 🔵
+### 2026-10-02 — UX242–243 Curves and Ask Context Indexed ⚠️
+
+*Status note (2026-10-02): Historical pre-grant entry. Indexed approvals, explicit
+writer returns and all actual source-role clearances are recorded below; end work is deferred.*
 
 Clean engine 598c46f7 retains prior immutable products 2e2c51bff; clean intake is
 03cb4c80 and clean primary main stays b2ddd3c1. Ordinary process observation finds
@@ -7262,7 +7265,10 @@ roles, combined architecture and final records precede source checkpoint closure
 All executable/native/type/formal/emitted/end qualification is deferred. Broader
 multi-agent app loop ACTIVE; no main integration or publication.
 
-### 2026-10-02 — UX242–243 Indexed Approval and Broader Agent Routing 🔵
+### 2026-10-02 — UX242–243 Indexed Approval and Broader Agent Routing ⚠️
+
+*Status note (2026-10-02): Both sole Sol writers returned whole checkouts and their
+products passed independent source review below. The broader agent routing remains active.*
 
 Both indexed contracts at 1d08494a receive final architecture, adversarial/readers and
 matching UX GOs. No required correction, falsified premise or additional migration.
@@ -7280,3 +7286,82 @@ an explicitly routed GPT-6 Astra lane inspects durable agent-job recovery. Exist
 Sol navigation discovery finds no justified new change beyond recorded native focus
 uncertainties. Discovery is not an implementation grant or runtime qualification.
 All work remains local, one writer per checkout; main fixed and testing deferred.
+
+### 2026-10-02 — Expanded Astra and Sol Discovery Outcomes ⚠️
+
+Additional independent lanes cover seven portions including current Curves/Ask work,
+document navigation, Layers, Library restore, save and durable Jobs. Navigation
+returns no justified new source change beyond recorded native-focus uncertainties.
+These findings below are future-only, with no source grant, indexing or test material.
+
+GPT-6 Astra /root/astra_durable_jobs_discovery and independent Sol architecture
+/root/engine_recovery_discovery confirm a Jobs copy counterexample: queued→paused can
+retain zero attempts/completions while safe Resume guidance asserts a completed target
+boundary. Two existing copy/view-model products can use “Resume continues only the
+remaining targets.” in the existing eligible branch, removing the redundant interrupted
+branch. Eligibility, evidence/attempt gates and durable controls stay exact. One existing
+import edge gains a constant; message outer reads 5→6. Unsafe interrupted rows evaluate
+the same pure predicate once instead of twice. Two existing view-model expectations need
+deferred migration; three browser substring readers remain compatible. No initial
+manual migration; source counterexample only, no affected native record observed.
+
+Sol data discovery /root/library_recovery_discovery and architecture
+/root/recent_fallback_design confirm UX15's still-unhandled Restore Version result
+limit. A held version absent from the current transaction returns no-op; the store
+discards its ProjectMutationResult and ConfirmDialog closes on fulfillment. Present
+eligible targets always change, even with equal tile IDs. Suggested three-product
+scope: return the result after existing store cache reconciliation; ProjectDetail
+checks changed and throws copy otherwise; existing projectDetailCopy explains “The
+selected version was not restored. Cancel to review the project, then reopen Versions
+if that document is still available.” Whole-project missing removes its cache row and
+can unmount Detail, so no retained inline-error promise there. Existing ConfirmDialog
+error survives Cancel/reopen until next Confirm; fresh error retirement is separate.
+One successful interaction mock needs a deferred changed-result fixture; preserve the
+exact awaited-call source reader. One Hub paragraph needs alignment. Confirmation
+outer reads 3→4; no new module/store operation/schema/tile/authority. No backfill.
+
+Sol architecture /root/export_save_discovery identifies one save-stage classification
+repair: set existing saveStage to prepare before acquireDocumentTransition and session
+capture, after actual permission work. Current permission stage incorrectly diagnoses
+exceptions there, including download Save As where permission was skipped. One existing
+hook assignment; no new captures/imports/authority or changed await/admission order.
+Busy/Studio/recovery host guards narrow exposure, so native reachability remains
+unverified. No initial required reader/manual migration; no reproduced UI claim.
+
+Sol UX /root/layers_selection_discovery finds filtered eye focus may be lost when Hide
+removes its own row. Search uses token prefixes, so visible does not match invisible;
+neutral-name root rasters filtered by visible provide the source-supported removal.
+Current roving tab stop and live announcement do not move the removed control's focus.
+Native loss is inferred. A visibility-action-only, one-use ownership claim could
+focus a surviving row or stable Filters control, yielding to changed document/filter,
+newer focus or hidden panel. Exact reentry/capture/helper cost needs architecture;
+no grant from this discovery. Range-anchor work overlaps the recorded deeper NO-GO
+and remains excluded. No mandatory reader/manual migration initially established.
+
+All routes are Astra or Sol with Fast/priority configured; no automatic role fallback
+to other model families. Every source/native/type/formal/emitted/end acceptance
+remains deferred. Root records findings after the two implementation writers return.
+Current Curves/Context products remain frozen for actual review, main unchanged.
+
+### 2026-10-02 — UX242–243 Actual Source Review ⚠️
+
+At base 21c0feb3, explicit GPT-6.1 Sol workers /root/curves_implementation and
+/root/context_refusal_implementation return their granted products AND entire engine
+and intake checkouts. Root owns both again. Frozen Curves products are +20/−5;
+Context controller is +8/−3. Both receive architecture, adversarial/readers and
+matching UX SOURCE CLEAR with no correction or deviation. No manual migration.
+
+Curves preserves exact deletion/math/Undo paths and geometry; changed control reads
+3→8 render bindings, deletion callback still 5, one sibling primitive edge and
+inherited Tooltip machinery. The new disabled tab stop can finish an existing numeric
+draft on blur; native focus/fit/speech remains unverified. Context preserves resource
+caps/ownership and adds current-refusal presentation cleanup under exact signal,
+epoch, abort and disposal fences. Method reads stay 7; existing callback 3→5.
+Success post-promise and unconditional finally limitations stay explicitly inherited.
+
+Root commits locally and imports serially; three combined products +28/−8 freeze
+for combined architecture then final records. Six Curves renders and three rerenders
+need deferred TooltipProvider alignment, alongside UX241's four reader files and
+prior UX226/UX236/UX229/UX213 work. Expanded seven-area discovery remains future-only.
+Every test/check/build/browser/install/new-material/end gate remains owner-deferred.
+Primary main fixed; Astra/Sol-only Fast routing and broader loop ACTIVE.
