@@ -37,6 +37,7 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
+  'agent-reviewed-areas',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',
@@ -323,6 +324,12 @@ export const GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES = Object.freeze(['gradient-ramp
 export const LIBRARY_SOURCE_RECOVERY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-source-recovery'] as const);
 export const EXPORT_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-comparison'] as const);
 export const TARGET_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['target-review'] as const);
+export const GUIDE_WORKFLOW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['guide-workflow'] as const);
+export const LAYER_CLIPPING_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-clipping'] as const);
+export const BLEND_IF_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['blend-if-review'] as const);
+export const LIBRARY_SNAPSHOT_OPEN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-snapshot-open'] as const);
+export const EXPORT_SIZE_SET_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-size-set'] as const);
+export const JOB_HISTORY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['job-history'] as const);
 
 /**
  * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
@@ -531,6 +538,30 @@ export function exportComparisonOnDemandChunkRoot(name: string): string | null {
 
 export function targetReviewOnDemandChunkRoot(name: string): string | null {
   return (TARGET_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function guideWorkflowOnDemandChunkRoot(name: string): string | null {
+  return (GUIDE_WORKFLOW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function layerClippingOnDemandChunkRoot(name: string): string | null {
+  return (LAYER_CLIPPING_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function blendIfReviewOnDemandChunkRoot(name: string): string | null {
+  return (BLEND_IF_REVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function librarySnapshotOpenOnDemandChunkRoot(name: string): string | null {
+  return (LIBRARY_SNAPSHOT_OPEN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function exportSizeSetOnDemandChunkRoot(name: string): string | null {
+  return (EXPORT_SIZE_SET_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function jobHistoryOnDemandChunkRoot(name: string): string | null {
+  return (JOB_HISTORY_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {

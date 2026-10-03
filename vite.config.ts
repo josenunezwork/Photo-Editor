@@ -29,6 +29,12 @@ import {
   librarySourceRecoveryOnDemandChunkRoot,
   exportComparisonOnDemandChunkRoot,
   targetReviewOnDemandChunkRoot,
+  guideWorkflowOnDemandChunkRoot,
+  layerClippingOnDemandChunkRoot,
+  blendIfReviewOnDemandChunkRoot,
+  librarySnapshotOpenOnDemandChunkRoot,
+  exportSizeSetOnDemandChunkRoot,
+  jobHistoryOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   projectAutomationOnDemandChunkRoot,
   agentProviderOnDemandChunkRoot,
@@ -220,6 +226,12 @@ function hostedArtifactPostBuild() {
         librarySourceRecovery: emittedFiles(resolve(dist, 'library-source-recovery-lazy')),
         exportComparison: emittedFiles(resolve(dist, 'export-comparison-lazy')),
         targetReview: emittedFiles(resolve(dist, 'target-review-lazy')),
+        guideWorkflow: emittedFiles(resolve(dist, 'guide-workflow-lazy')),
+        layerClipping: emittedFiles(resolve(dist, 'layer-clipping-lazy')),
+        blendIfReview: emittedFiles(resolve(dist, 'blend-if-review-lazy')),
+        librarySnapshotOpen: emittedFiles(resolve(dist, 'library-snapshot-open-lazy')),
+        exportSizeSet: emittedFiles(resolve(dist, 'export-size-set-lazy')),
+        jobHistory: emittedFiles(resolve(dist, 'job-history-lazy')),
         // The 22 whole-layer CPU filters. Enumerated for the same reason, and
         // with more at stake than the reservations above: this directory is
         // non-empty from the day it is created, so an un-enumerated root would
@@ -479,6 +491,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-source-recovery', match: 'prefix', path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
+  { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
+  { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
+  { chunk: 'blend-if-review', match: 'prefix', path: 'src/ui/panels/blend-if-review-lazy/' },
+  { chunk: 'library-snapshot-open', match: 'prefix', path: 'src/ui/projects/snapshot-open-lazy/' },
+  { chunk: 'export-size-set', match: 'prefix', path: 'src/ui/dialogs/export-size-set-lazy/' },
+  { chunk: 'job-history', match: 'prefix', path: 'src/ui/automation/jobs/job-history-lazy/' },
   // IMP55 split `recipes.ts` by responsibility, but the catalog remains one
   // first-use network unit: an action that touches one part pulls most of it.
   // The source split is for people; this chunk boundary is for requests.
@@ -710,6 +728,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/automationRuntime/creativeSessionCoordinator.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativeSessionCanvasHost.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   // Geometry execution enters CanvasView only through its reviewed dynamic
   // import. Its static Agent-family dependencies otherwise form an assets/
@@ -760,6 +779,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/partner/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creative/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/creativePlanner/' },
+  { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
@@ -929,6 +949,18 @@ export function emittedChunkFileName(chunkName: string): string {
   if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
+  const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);
+  if (guideWorkflowRoot) return `${guideWorkflowRoot}/[name]-[hash].js`;
+  const layerClippingRoot = layerClippingOnDemandChunkRoot(chunkName);
+  if (layerClippingRoot) return `${layerClippingRoot}/[name]-[hash].js`;
+  const blendIfReviewRoot = blendIfReviewOnDemandChunkRoot(chunkName);
+  if (blendIfReviewRoot) return `${blendIfReviewRoot}/[name]-[hash].js`;
+  const librarySnapshotOpenRoot = librarySnapshotOpenOnDemandChunkRoot(chunkName);
+  if (librarySnapshotOpenRoot) return `${librarySnapshotOpenRoot}/[name]-[hash].js`;
+  const exportSizeSetRoot = exportSizeSetOnDemandChunkRoot(chunkName);
+  if (exportSizeSetRoot) return `${exportSizeSetRoot}/[name]-[hash].js`;
+  const jobHistoryRoot = jobHistoryOnDemandChunkRoot(chunkName);
+  if (jobHistoryRoot) return `${jobHistoryRoot}/[name]-[hash].js`;
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
   // arm here and keeps falling through to `assets/`: it still carries the
   // Layer > Merge float-pyramid trio, which must stay install-precached so a
