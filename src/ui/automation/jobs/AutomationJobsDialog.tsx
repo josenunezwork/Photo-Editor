@@ -125,8 +125,10 @@ import {
 } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
-  serializeAutomationJobTargetResultsCsv,
 } from './automationJobTargetResults';
+import { AutomationJobTargetResults } from './AutomationJobTargetResults';
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
+import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
 import {
   automationJobsHealth,
   automationJobsHealthBody,
@@ -928,6 +930,10 @@ function JobRow({
   onCopyJobSummary,
   onRetireCopyResult,
   onOpenProject,
+  onOpenTargetResults,
+  onDownloadTargetResults,
+  targetResultsPending,
+  targetResultsFeedback,
   onBeginReview,
   onContinueInteractiveAgentRun,
   onBeginResume,
@@ -960,6 +966,10 @@ function JobRow({
     expected: JobSummaryCopyResult | null,
   ) => void;
   onOpenProject?: (projectId: string) => void;
+  onOpenTargetResults: (jobId: string, trigger: HTMLElement) => void;
+  onDownloadTargetResults: (jobId: string, trigger: HTMLElement) => Promise<void>;
+  targetResultsPending: boolean;
+  targetResultsFeedback: string | null;
   onBeginReview: (trigger: HTMLElement) => JobPresentationRequest | null;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
   onBeginResume: (trigger: HTMLElement) => JobPresentationRequest | null;
@@ -1015,7 +1025,7 @@ function JobRow({
     onRetireCopyResult(job.id, copyResult);
     setLocalFeedback(text);
   };
-  const feedback = localFeedback ?? copyResult?.text ?? null;
+  const feedback = localFeedback ?? targetResultsFeedback ?? copyResult?.text ?? null;
   const [rowPending, setPending] = useState<
     // No `cancel`: R107 leaves the cancel request un-`pending` on purpose, so
     // the runner's own transactions can never disable this row's controls.
@@ -1030,7 +1040,7 @@ function JobRow({
     | 'planning-receipt'
     | null
   >(null);
-  const pending = copyPending ?? rowPending;
+  const pending = targetResultsPending ? 'target-results' : copyPending ?? rowPending;
   const progress = automationJobProgress(job);
   const batchProgress = automationJobBatchProgress(job);
   const throughput = batchProgress
@@ -1185,42 +1195,6 @@ function JobRow({
       setFeedback('Report summary download requested. Confirm it saved.');
     } catch {
       setFeedback('Could not download the report summary.');
-    }
-  };
-  const downloadTargetResults = async () => {
-    if (job.plan.kind !== 'project-batch-v1') return;
-    setPending('target-results');
-    setFeedback(null);
-    try {
-      // Target ledger entries are deliberately read only for this explicit
-      // handoff. Jobs hydration remains metadata-only and never renders them.
-      const result = await automationJobsDatabase.listItems(job.id);
-      const csv = serializeAutomationJobTargetResultsCsv(
-        job.plan,
-        result.items,
-      );
-      if (csv.rowCount === 0) {
-        setFeedback(
-          result.corruptCount > 0
-            ? `No valid target results are available; ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? 'entry was' : 'entries were'} omitted. No download was created.`
-            : 'No target results are available yet. No download was created.',
-        );
-        return;
-      }
-      saveTextFile(
-        `gimpshop-job-${job.id}-target-results.csv`,
-        csv.csv,
-        'text/csv;charset=utf-8',
-      );
-      setFeedback(
-        `Target results CSV download requested for ${csv.rowCount.toLocaleString()} ${csv.rowCount === 1 ? 'target' : 'targets'}. Confirm it saved.${result.corruptCount > 0 ? ` ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? 'entry was' : 'entries were'} omitted.` : ''}`,
-      );
-    } catch {
-      setFeedback(
-        'Could not read the local target results. Retry after refreshing Jobs.',
-      );
-    } finally {
-      setPending(null);
     }
   };
 
@@ -1630,11 +1604,26 @@ function JobRow({
           </>
         ) : null}
         {job.plan.kind === 'project-batch-v1' ? (
+          <>
+          <button
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            disabled={pending !== null}
+            onClick={(event) => {
+              onRetireRowGesturePresentation();
+              onOpenTargetResults(job.id, event.currentTarget);
+            }}
+            type="button"
+          >
+            {AUTOMATION_JOB_TARGET_RESULTS_COPY.review}
+          </button>
           <button
             aria-busy={pending === 'target-results'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
-            onClick={() => void downloadTargetResults()}
+            onClick={(event) => {
+              setFeedback(null);
+              void onDownloadTargetResults(job.id, event.currentTarget);
+            }}
             type="button"
           >
             {pending === 'target-results' ? (
@@ -1643,9 +1632,10 @@ function JobRow({
               <Download className="h-3.5 w-3.5" />
             )}
             {pending === 'target-results'
-              ? 'Preparing Target Results…'
-              : 'Download Target Results CSV'}
+              ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
+              : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
           </button>
+          </>
         ) : null}
         <button
           className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
@@ -1980,6 +1970,21 @@ export function AutomationJobsDialog({
   const exactTargetVerificationGeneration = useRef(0);
   const exactTargetTokenRef = useRef(exactTarget?.requestToken ?? null);
   const recoveryOpenVisitRef = useRef<object | null>(null);
+  const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
+  const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
+  const retireTargetResults = targetResults.retire;
+  const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) retireTargetResults();
+    onOpenChange(nextOpen);
+  }, [onOpenChange, retireTargetResults]);
+  const handleOpenProject = useCallback((projectId: string) => {
+    retireTargetResults();
+    onOpenProject?.(projectId);
+  }, [onOpenProject, retireTargetResults]);
+  const handleOpenProjects = useCallback(() => {
+    retireTargetResults();
+    onOpenProjects?.();
+  }, [onOpenProjects, retireTargetResults]);
   const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
   const presentationOwnerRef = useRef<JobPresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
@@ -2221,9 +2226,9 @@ export function AutomationJobsDialog({
         authorityGranted: false,
       }, { token, isCurrent })) return;
       if (!isCurrent()) return;
-      onOpenChange(false);
+      handleJobsOpenChange(false);
     },
-    [onOpenChange, retirePresentation],
+    [handleJobsOpenChange, retirePresentation],
   );
 
   useEffect(() => {
@@ -2992,7 +2997,7 @@ export function AutomationJobsDialog({
   };
 
   return (
-    <Dialog.Root onOpenChange={onOpenChange} open={open}>
+    <Dialog.Root onOpenChange={handleJobsOpenChange} open={open}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <Dialog.Content
@@ -3185,7 +3190,7 @@ export function AutomationJobsDialog({
                 </p>
                 <button
                   className="focus-ring mt-3 inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] hover:bg-hover"
-                  onClick={onOpenProjects}
+                  onClick={handleOpenProjects}
                   type="button"
                 >
                   Open Projects
@@ -3268,7 +3273,11 @@ export function AutomationJobsDialog({
                                 }
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
-                                onOpenProject={onOpenProject}
+                                onOpenProject={onOpenProject ? handleOpenProject : undefined}
+                                onOpenTargetResults={targetResults.openReview}
+                                onDownloadTargetResults={targetResults.downloadDirect}
+                                targetResultsPending={targetResults.downloadJobId === job.id}
+                                targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
                                 onRetireRowGesturePresentation={retireRowGesturePresentation}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
@@ -3514,7 +3523,11 @@ export function AutomationJobsDialog({
                                 }
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
-                                onOpenProject={onOpenProject}
+                                onOpenProject={onOpenProject ? handleOpenProject : undefined}
+                                onOpenTargetResults={targetResults.openReview}
+                                onDownloadTargetResults={targetResults.downloadDirect}
+                                targetResultsPending={targetResults.downloadJobId === job.id}
+                                targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
                                 onRetireRowGesturePresentation={retireRowGesturePresentation}
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
@@ -3548,6 +3561,15 @@ export function AutomationJobsDialog({
               </Dialog.Close>
             </footer>
           </main>
+          <AutomationJobTargetResults
+            review={open ? targetResults.review : null}
+            stale={targetResults.stale}
+            feedback={targetResults.reviewFeedback}
+            onClose={targetResults.closeReview}
+            onRefresh={targetResults.refreshReview}
+            onDownload={targetResults.downloadCaptured}
+            onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
+          />
           {cancelConfirmation ? (
             <ConfirmDialog
               body={cancelConfirmation.copy.body}

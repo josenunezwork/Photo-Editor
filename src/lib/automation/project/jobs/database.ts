@@ -38,6 +38,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { SeriesDraftCleanupV1, SeriesDraftPayloadV1, SeriesDraftRecordV1 } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { InteractiveRunCheckpointV1 } from './interactiveRunCheckpoint';
+import type { AutomationJobTargetResultsReadResult } from './targetResultsSnapshot';
 import {
   buildProjectBatchCancellationReport,
   buildProjectBatchUnavailableCancellationReport,
@@ -1341,6 +1342,13 @@ export class AutomationJobsDatabase {
       await requestResult(jobs.put(storable));
       return { status: 'updated', job: storable };
     });
+  }
+
+  async readTargetResultsSnapshot(jobId: string, signal?: AbortSignal): Promise<AutomationJobTargetResultsReadResult> {
+    const { readAutomationJobTargetResultsSnapshot } = await import('./targetResultsSnapshot');
+    if (signal?.aborted) throw new DOMException('Target results read retired.', 'AbortError');
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readonly', ({ store }) =>
+      readAutomationJobTargetResultsSnapshot(jobId, store(AUTOMATION_JOBS_STORE), store(AUTOMATION_JOB_ITEMS_STORE), signal));
   }
 
   async listItems(jobId: string): Promise<AutomationJobItemsResult> {

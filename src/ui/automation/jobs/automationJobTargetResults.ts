@@ -3,6 +3,12 @@ import type {
   AutomationJobItem,
   AutomationJobPlan,
 } from '@/lib/automation/project/jobs/index';
+import type {
+  AutomationJobTargetResult,
+  AutomationJobTargetResultsSnapshot,
+} from '@/lib/automation/project/jobs/targetResultsSnapshot';
+
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY, automationJobTargetResultReason } from './automationJobTargetResultsCopy';
 
 const MAX_REASON_LENGTH = 1_000;
 export const AUTOMATION_JOB_ARTIFACT_PAGE_SIZE = 50;
@@ -10,6 +16,37 @@ export const AUTOMATION_JOB_ARTIFACT_PAGE_SIZE = 50;
 export interface AutomationJobTargetResultsCsv {
   csv: string;
   rowCount: number;
+}
+
+export function automationJobTargetResultNeedsReview(row: AutomationJobTargetResult): boolean {
+  return row.evidence !== 'matched' || row.status === 'uncertain' || row.status === 'skipped';
+}
+
+/** Filters and paginates compact metadata without retaining a second full target array. */
+export function automationJobTargetResultsPage(
+  rows: readonly AutomationJobTargetResult[],
+  needsReview: boolean,
+  requestedPage: number,
+): {
+  readonly rows: readonly AutomationJobTargetResult[];
+  readonly page: number;
+  readonly pageCount: number;
+  readonly rowCount: number;
+} {
+  let rowCount = 0;
+  for (const row of rows) if (!needsReview || automationJobTargetResultNeedsReview(row)) rowCount += 1;
+  const pageCount = Math.max(1, Math.ceil(rowCount / AUTOMATION_JOB_ARTIFACT_PAGE_SIZE));
+  const page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+  const start = page * AUTOMATION_JOB_ARTIFACT_PAGE_SIZE;
+  const selected: AutomationJobTargetResult[] = [];
+  let ordinal = 0;
+  for (const row of rows) {
+    if (needsReview && !automationJobTargetResultNeedsReview(row)) continue;
+    if (ordinal >= start && selected.length < AUTOMATION_JOB_ARTIFACT_PAGE_SIZE) selected.push(row);
+    ordinal += 1;
+    if (selected.length === AUTOMATION_JOB_ARTIFACT_PAGE_SIZE) break;
+  }
+  return { rows: selected, page, pageCount, rowCount };
 }
 
 /**
@@ -46,6 +83,22 @@ export function neutralizeCsvFormula(value: string): string {
 
 function quoteCsvText(value: string): string {
   return `"${neutralizeCsvFormula(value).replace(/"/g, '""')}"`;
+}
+
+/** Serializes the exact captured metadata shown by Target Results, including unavailable evidence. */
+export function serializeAutomationJobTargetResultsSnapshotCsv(
+  snapshot: AutomationJobTargetResultsSnapshot,
+): AutomationJobTargetResultsCsv {
+  const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
+  const rows = snapshot.rows.map((row) => [
+    String(row.ordinal + 1), quoteCsvText(row.name),
+    quoteCsvText(row.status ?? copy.unavailable),
+    row.downloadRequestCount === null ? '' : String(row.downloadRequestCount),
+    quoteCsvText(row.evidence === 'matched' ? boundedReason(row.reason) : automationJobTargetResultReason(row)),
+    quoteCsvText(row.evidence),
+  ].join(','));
+  const headers = [copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason, copy.evidence];
+  return { csv: [headers.map(quoteCsvText).join(','), ...rows].join('\r\n') + '\r\n', rowCount: rows.length };
 }
 
 function targetNameByAttachment(plan: AutomationJobPlan): ReadonlyMap<string, string> {
