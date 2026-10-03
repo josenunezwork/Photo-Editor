@@ -12,7 +12,13 @@ import {
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { discardRecoverySessionCheckpoints } from '@/ui/canvas/recoverySessionDiscard';
-import { RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, recoveryReviewDiscardSummary } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, recoveryReviewDiscardSummary } from '@/ui/canvas/recoverySessionCopy';
+import {
+  canRetryRecoveryDeletion,
+  deleteSelectedRecoveryCheckpoints,
+  selectedRecoveryDeletionRow,
+  type SelectedRecoveryDeletionReview,
+} from '@/ui/canvas/selectedRecoveryDeletion';
 
 interface RecoveryIdentity {
   recordKey: string;
@@ -33,8 +39,8 @@ export interface RecoveryRestoreReviewResult {
   notice: string | null;
 }
 
-type ReviewPhase = 'loading' | 'ready' | 'restoring' | 'discarding';
-type ReviewState = { open: boolean; phase: ReviewPhase; notice: string | null; rows: RecoveryReviewRow[]; visit: object | null };
+type ReviewPhase = 'loading' | 'ready' | 'restoring' | 'discarding' | 'deleting';
+type ReviewState = { open: boolean; phase: ReviewPhase; notice: string | null; rows: RecoveryReviewRow[]; visit: object | null; deletion?: SelectedRecoveryDeletionReview };
 const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', notice: null, rows: [], visit: null };
 // Eviction bounds session metadata and can make an older undeleted checkpoint eligible again.
 const MAX_HANDLED_RECOVERY_CHECKPOINTS = MAX_RECOVERY_SESSION_RECORDS;
@@ -86,6 +92,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
     lifetime: null as object | null,
     request: null as object | null,
     operation: null as object | null,
+    deletion: null as SelectedRecoveryDeletionReview | null,
     restoreSessions,
   });
   controllerRef.current.restoreSessions = restoreSessions;
@@ -97,6 +104,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
       controller.lifetime = null;
       controller.request = null;
       controller.operation = null;
+      controller.deletion = null;
       controller.offered = [];
       controller.selected.clear();
       controller.handled.clear();
@@ -124,6 +132,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
     controllerRef.current.request = request;
     controllerRef.current.offered = [];
     controllerRef.current.selected.clear();
+    controllerRef.current.deletion = null;
     if (!startup) setState({ open: true, phase: 'loading', notice: null, rows: [], visit: request });
     try {
       const inventory = await loadRecoverySessions();
@@ -170,11 +179,12 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
     controllerRef.current.request = null;
     controllerRef.current.offered = [];
     controllerRef.current.selected.clear();
+    controllerRef.current.deletion = null;
     setState(CLOSED_REVIEW);
   }, []);
 
   const select = useCallback((keys: readonly string[], visit: object | null) => {
-    if (controllerRef.current.operation || !controllerRef.current.lifetime || !visit || controllerRef.current.request !== visit) return;
+    if (controllerRef.current.operation || controllerRef.current.deletion || !controllerRef.current.lifetime || !visit || controllerRef.current.request !== visit) return;
     const requested = new Set(keys);
     controllerRef.current.selected = new Set(controllerRef.current.offered.flatMap((session) => {
       const key = checkpointKey(session);
@@ -192,8 +202,54 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
     return !tabIsOpen(checkpoint.recordKey) && (!handled || !sameCheckpoint(handled, checkpoint));
   }, []);
 
+  const reviewDeletion = useCallback((visit: object | null) => {
+    const controller = controllerRef.current;
+    if (controller.operation || controller.deletion || !controller.lifetime || !visit || controller.request !== visit) return;
+    const rows = rowsFor(controller.offered).flatMap((row, index) => controller.selected.has(row.key)
+      ? [selectedRecoveryDeletionRow(controller.offered[index]!, row)] : []);
+    if (rows.length === 0) return;
+    const deletion = { identity: {}, rows };
+    controller.deletion = deletion;
+    setState((current) => current.visit === visit ? { ...current, deletion, notice: null } : current);
+  }, []);
+
+  const leaveDeletion = useCallback((visit: object | null, deletionId: object | undefined) => {
+    const controller = controllerRef.current;
+    if (controller.operation || !controller.lifetime || !visit || controller.request !== visit
+      || !deletionId || controller.deletion?.identity !== deletionId) return;
+    const attempted = controller.deletion.rows.some((row) => row.outcome !== 'ready' && row.outcome !== 'unsupported');
+    controller.deletion = null;
+    setState((current) => current.visit === visit ? {
+      ...current, deletion: undefined, notice: attempted ? RECOVERY_SELECTED_DELETE_COPY.inventoryNotice : null,
+    } : current);
+  }, []);
+
+  const confirmDeletion = useCallback(async (visit: object | null, deletionId: object | undefined) => {
+    const controller = controllerRef.current;
+    const deletion = controller.deletion;
+    if (controller.operation || !controller.lifetime || !visit || controller.request !== visit
+      || !deletionId || deletion?.identity !== deletionId || !deletion.rows.some(canRetryRecoveryDeletion)) return;
+    const lifetime = controller.lifetime;
+    const operation = {};
+    controller.operation = operation;
+    setState((current) => current.visit === visit ? { ...current, phase: 'deleting', notice: null } : current);
+    try {
+      const rows = await deleteSelectedRecoveryCheckpoints(deletion.rows);
+      if (controller.lifetime !== lifetime || controller.request !== visit || controller.deletion?.identity !== deletionId) return;
+      const cleared = new Set(rows.filter((row) => row.outcome === 'cleared').map((row) => row.key));
+      controller.offered = controller.offered.filter((session) => !cleared.has(checkpointKey(session)));
+      for (const key of cleared) controller.selected.delete(key);
+      controller.deletion = { identity: deletionId, rows };
+      setState({ open: true, phase: 'ready', visit, deletion: controller.deletion,
+        rows: rowsFor(controller.offered, controller.selected),
+        notice: RECOVERY_SELECTED_DELETE_COPY.settled(cleared.size, rows.length) });
+    } finally {
+      if (controller.operation === operation) controller.operation = null;
+    }
+  }, []);
+
   const run = useCallback(async (kind: 'restore' | 'restore-selected' | 'discard', visit: object | null) => {
-    if (controllerRef.current.operation || !visit || controllerRef.current.request !== visit || !controllerRef.current.lifetime) return;
+    if (controllerRef.current.operation || controllerRef.current.deletion || !visit || controllerRef.current.request !== visit || !controllerRef.current.lifetime) return;
     const lifetime = controllerRef.current.lifetime;
     const request = controllerRef.current.request;
     const operation = {};
@@ -261,6 +317,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[]) =
     restoreSelected: () => { void run('restore-selected', state.visit); },
     restore: () => { void run('restore', state.visit); },
     discard: () => { void run('discard', state.visit); },
+    reviewDeletion: () => reviewDeletion(state.visit),
+    leaveDeletion: () => leaveDeletion(state.visit, state.deletion?.identity),
+    confirmDeletion: () => { void confirmDeletion(state.visit, state.deletion?.identity); },
     observeHandled,
   };
 }

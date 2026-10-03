@@ -28,7 +28,7 @@ export function recoveryRestoreOutcome(restored: number, total: number): { messa
 
 /** Said in the prompt, because closing it is the one action with no label. */
 export const recoveryDismissalNote =
-  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore or Discard that has already started.';
+  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore, Discard or confirmed Delete that has already started.';
 
 export function recoveryDiscardFailureMessage(count: number): string {
   return `Could not discard ${count.toString()} recovery ${count === 1 ? 'checkpoint' : 'checkpoints'}. Try again.`;
@@ -99,3 +99,26 @@ export function recoveryCleanupFailureMessage(): string {
 }
 
 export const recoveryCleanupRetryLabel = 'Retry Cleanup';
+
+export const RECOVERY_SELECTED_DELETE_COPY = {
+  open: 'Delete Selected…',
+  title: 'Delete Selected Recovery Checkpoints',
+  boundary: 'Delete only the reviewed checkpoints from this device. This cannot be undone. Saved project files and Library snapshots are unchanged. A separately stored older checkpoint may still appear on a later review.',
+  unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted with Delete Selected.',
+  ready: 'Ready for deletion after confirmation.',
+  cleared: 'This reviewed checkpoint was deleted.',
+  superseded: 'This reviewed checkpoint changed or is no longer available. No replacement was deleted. Close and reopen Review Recovery Checkpoints to inspect the current inventory.',
+  protected: 'Deletion was skipped because this checkpoint belongs to an open tab or another live window. Close that tab before retrying this same checkpoint.',
+  failed: 'Deletion could not be confirmed. Retry checks this same checkpoint; it never deletes a replacement.',
+  pending: 'Deleting reviewed checkpoints…',
+  cancel: 'Cancel',
+  back: 'Back to Checkpoints',
+  retry: 'Retry Unconfirmed or Skipped',
+  confirm: 'Delete Reviewed Checkpoints',
+  inventoryNotice: 'The selected-deletion results were reviewed. Any remaining offers still refer to their original checkpoints; close and reopen this review to read the current inventory.',
+  scope: (selected: number, admitted: number) => countNoun(selected, 'selected checkpoint') + ': '
+    + countNoun(admitted, 'checkpoint') + ' with an exact version identity, '
+    + countNoun(selected - admitted, 'unsupported checkpoint') + ' retained.',
+  settled: (deleted: number, total: number) => 'Confirmed deletion of ' + countNoun(deleted, 'reviewed checkpoint')
+    + ' from ' + countNoun(total, 'selected checkpoint') + '. Review the individual outcomes.',
+} as const;

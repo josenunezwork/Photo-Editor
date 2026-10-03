@@ -162,6 +162,8 @@ export interface RecoveryCheckpointWitness {
 
 export type RecoveryCheckpointCleanupResult = 'cleared' | 'failed' | 'superseded';
 
+export type ReviewedRecoveryDeletionResult = RecoveryCheckpointCleanupResult | 'protected';
+
 export interface RecoveryCheckpointCleanupAttempt {
   readonly outcome: RecoveryCheckpointCleanupResult;
   readonly witness: RecoveryCheckpointWitness | null;
@@ -684,21 +686,52 @@ export async function captureRecoveryCheckpointWitness(tabId = KEY): Promise<Rec
   }
 }
 
+/** Reads only the offered identity; this never adopts a checkpoint from storage. */
+export function recoveryCheckpointWitnessFromOffer(session: StoredSession): RecoveryCheckpointWitness | null {
+  if (!isTiledRecoverySession(session) || typeof session.checkpointId !== 'string'
+    || session.checkpointId.length === 0) return null;
+  try {
+    if (session.tileDocumentId !== recoveryTileDocumentId(session.tabId)) return null;
+  } catch {
+    return null;
+  }
+  return { tabId: session.tabId, checkpointId: session.checkpointId, tileDocumentId: session.tileDocumentId };
+}
+
 /**
- * Deletes only the checkpoint named by a previously captured witness. A newer
- * autosave makes the operation inert instead of allowing a stale retry to
- * erase the user's newer recovery data.
+ * Deletes only the checkpoint named by a previously captured witness. Reviewed
+ * deletion also checks admission inside the transaction; neither path adopts a newer autosave.
  */
+export function clearRecoverySessionIfCurrent(
+  witness: RecoveryCheckpointWitness,
+): Promise<RecoveryCheckpointCleanupResult>;
+export function clearRecoverySessionIfCurrent(
+  witness: RecoveryCheckpointWitness,
+  admit: () => boolean,
+): Promise<ReviewedRecoveryDeletionResult>;
 export async function clearRecoverySessionIfCurrent(
   witness: RecoveryCheckpointWitness,
-): Promise<RecoveryCheckpointCleanupResult> {
-  if (!idbAvailable()) return 'cleared';
+  admit?: () => boolean,
+): Promise<ReviewedRecoveryDeletionResult> {
+  if (!idbAvailable()) return admit ? 'failed' : 'cleared';
 
   try {
     return await enqueueRecoveryMutation(async () => {
+      if (admit) {
+        if (!witness.checkpointId || witness.tileDocumentId !== recoveryTileDocumentId(witness.tabId)) return 'failed';
+        if (!admit()) return 'protected';
+        const locks = ambientRecoveryLockManager();
+        if (locks && await recoverySessionHeldElsewhere(witness.tabId, locks)) return 'protected';
+      }
       let cleared = false;
+      let protectedAtDecision = false;
       try {
         cleared = await tileStore.deleteDocumentIf(witness.tileDocumentId, (record) => {
+          // The queue and transaction reads yield; admission belongs at the synchronous decision.
+          if (admit && !admit()) {
+            protectedAtDecision = true;
+            return false;
+          }
           const session = tiledSessionFromRecord(record);
           return session?.checkpointId === witness.checkpointId
             && session.tabId === witness.tabId
@@ -706,6 +739,20 @@ export async function clearRecoverySessionIfCurrent(
         });
       } catch {
         return 'failed';
+      }
+      if (admit) {
+        if (protectedAtDecision) return 'protected';
+        if (!cleared) return 'superseded';
+        // Transaction completion proves this exact deletion even if the bookkeeping read fails.
+        try {
+          const remains = await tileStore.loadDocument<unknown>(witness.tileDocumentId) !== null;
+          if (!remains && admit()) {
+            lastSavedDocumentByTab.delete(witness.tabId);
+            forgetAutosaveTab(witness.tabId);
+            releaseRecoverySessionOwnerLock(witness.tabId);
+          }
+        } catch { /* Keep ownership metadata when its current storage state is unknown. */ }
+        return 'cleared';
       }
       const tiledRemains = await tileStore.loadDocument<unknown>(recoveryTileDocumentId(witness.tabId)) !== null;
       if (tiledRemains) return 'superseded';
