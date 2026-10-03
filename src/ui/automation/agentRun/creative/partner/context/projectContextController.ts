@@ -581,12 +581,17 @@ export function createProjectContextController(options: ProjectContextController
     async selectLocalReference(blob: Blob) {
       if (disposed || snapshot.busy) return false;
       referenceAbort.abort(); referenceAbort = new AbortController();
-      const requestEpoch = epoch;
+      const requestEpoch = epoch, signal = referenceAbort.signal;
       update({ busy: true, failure: null });
       try {
+        if (disposed || epoch !== requestEpoch || referenceAbort.signal !== signal || signal.aborted) return false;
         const result = await referenceResources.select({ referenceId: `reference-${crypto.randomUUID()}`, generation: requestEpoch,
-          blob, signal: referenceAbort.signal, isCurrent: () => !disposed && epoch === requestEpoch });
-        if (result.code !== 'admitted') { update({ failure: 'reference-unavailable' }); return false; }
+          blob, signal, isCurrent: () => !disposed && epoch === requestEpoch && referenceAbort.signal === signal });
+        if (result.code !== 'admitted') {
+          if (disposed || epoch !== requestEpoch || referenceAbort.signal !== signal || signal.aborted) return false;
+          revokeUrl(snapshot.localReferenceUrl);
+          update({ failure: 'reference-unavailable', localReference: null, localReferenceUrl: null }); return false;
+        }
         revokeUrl(snapshot.localReferenceUrl);
         update({ localReference: result.reference, localReferenceUrl: URL.createObjectURL(blob) }); return true;
       } finally { update({ busy: false }); }
