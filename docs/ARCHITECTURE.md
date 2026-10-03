@@ -400,6 +400,13 @@ offers; native results contain failed attempts only, so its controller merges th
 offers. Closing releases unchosen payloads immediately; admitted restoration may finish. This is
 separate from live tab switching and its full session state.
 
+Selected recovery deletion captures scalar per-write witnesses from the offered modern records.
+`selectedRecoveryDeletion.ts` never adopts newer storage identities or falls back to tab-wide
+deletion. The guarded `clearRecoverySessionIfCurrent` overload rechecks same-window admission at
+the synchronous conditional tile-transaction decision and distinguishes confirmed, protected,
+superseded and failed outcomes. Cross-window owner probing remains best effort, not a held lock.
+Unsupported legacy rows and untouched offers remain; dismissal cannot cancel already admitted work.
+
 `src/lib/history/historyBookmarks.ts` adds named, per-document bookmarks over retained command identity. They follow
 undo/redo and front trimming, but are deliberately not independent raster snapshots; divergent/coalesced/cleared
 history prunes anchors that can no longer be reached. Pinned picker readouts follow the same honesty boundary:

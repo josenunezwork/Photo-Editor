@@ -190,6 +190,17 @@ none importing the store back.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
 
+> **Addendum (2026-10-03, UX259 selected recovery deletion).** CanvasView forwards four new
+> presentation props with no new lexical binding. The recovery hook's manual outer reads grow
+> 19→23; new review/leave/confirm callbacks read4/3/7. One existing state/controller ref retains
+> scalar deletion review metadata; the dialog adds four refs and one layout effect (five reads).
+> The adapter reads3 and its admission callback2; native conditional deletion reads10, predicate4.
+> Selected witnesses/outcomes scale with selected rows; no extra archive/pixel resource, observer,
+> timer or storage record is added. Inventory has no unconditional24-row read bound; transaction
+> key enumeration remains proportional to checkpoint size. Inline confirmation stays Canvas-reachable
+> and adds eager bytes. Formal captures, native storage/focus/resource behavior and emitted costs
+> remain deferred; UX259 records the source review and its cross-window ownership limits.
+
 > **Addendum (2026-10-03, UX257 Save observations).** One satellite invocation reads5 identifiers
 > and replaces the shared forwarding adapter without adding another closure. The read-only native
 > destination descriptor reads7; feedback Save8/ownership4/settlement4; details Save10/recovery4/
@@ -681,6 +692,16 @@ transaction every mutator shares (:1794–1797 et al.), and canary-review-approv
 to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
+
+> **Addendum (2026-10-03, UX259 panel navigation).** Eight view-only menu entries call one
+> satellite; manual factory/item reads3/2, main action12, current-owner predicate8, editor
+> observer9, Agent/Studio observers6 each, drawer observer5, retirement2 and focus return3.
+> Zero state cells and one ref retain a pending scalar owner with three store unsubscribe handles
+> and one pending-only drawer observer. Refusal can schedule one cancellable focus-return frame.
+> Drawer work scales with mutation records/removed subtrees. The owner is released on exact focus
+> acknowledgement or departure; no document/resource witness is retained. AppShell imports MenuBar
+> eagerly, so both satellites add eager bytes despite the destination panels remaining lazy.
+> Formal captures, focus/drawer behavior, catalog readers and emitted fit are deferred in UX259.
 
 > **Addendum (2026-10-03, UX258 named duplication).** One source-owning hook replaces named-dialog
 > state/opener/callbacks; native active-only duplication remains unchanged. Zero parent inputs does

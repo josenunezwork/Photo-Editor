@@ -83,6 +83,12 @@ dividers, making editable controls easier to pick out in either theme.
 
 ### Workspace
 
+**Window → Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
+the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
+are available in Search Commands. A hidden destination is revealed; on a narrow screen its drawer
+opens. Destinations available only in Pro say **in Pro Workspace** before switching workspaces.
+The existing **Focus … Panel** actions continue to isolate one panel when that is useful.
+
 Three checkboxes and a button.
 
 | Control | What it does | Equivalent elsewhere |

@@ -680,7 +680,15 @@ It also restores viewport and document metadata. Checkpoints belonging to curren
 excluded. Check the documents you need and choose **Restore Selected**, or use **Restore All**.
 Fresh review starts with none selected; Select All and Clear Selection help adjust the set.
 **Discard All** deletes every offered checkpoint regardless of selection. Closing leaves undecided
-checkpoints stored; it does not stop a Restore or Discard already started.
+checkpoints stored; it does not stop a Restore, Discard or confirmed deletion already started.
+
+To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Review the names
+and supported subset before confirming. Older checkpoints without an exact saved identity remain
+stored and are explained in the review. The result distinguishes deleted checkpoints, changed or
+unavailable checkpoints, open-document protection and unconfirmed storage outcomes. A retry uses
+the original saved identity; it cannot delete a newer autosave. Unselected checkpoints remain.
+Deleting a modern checkpoint can leave a separate older recovery archive, which may appear in a
+later review. This action deletes the reviewed checkpoint, not the project or every recovery copy.
 
 The review keeps an inline count of actual restored or discarded checkpoints. Failed restore rows
 stay checked; failed discard rows remain available to retry, including with a document open.

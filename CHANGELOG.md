@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Broader editing and recovery workflows (2026-10-03, UX259)
+
+- Review and delete selected recovery checkpoints while retaining unselected and unsupported records.
+- Go directly to a panel from Window or Search Commands while keeping the rest of the workspace open.
+
 ### Everyday workflow continuity (2026-10-03, UX258)
 
 - Retain interrupted tab actions with their intended document and a fresh, explicit retry.

@@ -270,3 +270,32 @@ bytes to the unchanged non-Agent aggregate. Keep entry/boot prohibitions and sou
 guards. Unknown chunks stay ordinary assets; no existing graph is moved and no gate is weakened.
 No tests/scanners/builds or test material changes are authorized. Existing routing-reader updates
 remain acceptance debt. Root retains final policy review and integrates only with real consumers.
+
+## Source receipts and deviations
+
+D is integrated as `35cfbd849` from isolated `7909ed357`. Independent Sol source review found no
+blockers in exact destructive scope, queue/transaction admission, inventory/retry/dismissal or focus.
+The tile transaction resolves on completion; follow-up bookkeeping failure does not negate confirmed
+deletion. Cross-window probing remains best effort and can permit deletion if probing is unavailable;
+it is not isolation. Original cleanup callers retain their semantics. Selected deletion reports
+unconfirmed when IndexedDB is unavailable. Native acceptance remains deferred.
+
+> **DEVIATION (implementation, 2026-10-03):** D uses inline confirmation in the existing dialog,
+> without another lazy body. This adds eager Canvas-reachable code. It retains O(selected rows)
+> scalar witnesses/outcomes, no archive/pixel copies. Hook manual outer reads19→23; review/leave/
+> confirm4/3/7; dialog12, focus5; adapter3/admission2; native10/predicate4. Existing hook state/ref
+> remain, dialog adds4refs/1layout effect, Canvas forwarding adds no lexical binding. The recorded
+> inventory and transaction costs remain. The changed dismissal copy has an existing literal reader
+> requiring later reconciliation; no test material was edited.
+
+H is integrated as `dea53b889` from isolated `c11e8e9b2`; eight matching reviewed-local parity rows
+are in `713b8875`. Independent Astra source review found no blockers in layout preservation, reentry,
+focus generation retirement, Pro/Essentials/narrow behavior, menu/palette or authority scope.
+
+> **DEVIATION (implementation, 2026-10-03):** H's suggested EditorChrome residency was false:
+> AppShell imports MenuBar eagerly. Two satellites therefore add eager bytes, unmeasured. Native
+> narrow drawer state lives outside the stores, requiring a pending-only marker/removal observer
+> in addition to three store subscriptions. One ref, zero state, four callbacks/one layout effect
+> and at most one cancellable focus-return frame retain no document resources. Actual capture counts
+> are recorded in ADR0068. Catalog pin/memo/parity/focus readers, drawer coupling, native accessibility
+> and emitted budgets remain acceptance debt. Existing consumers were preserved.
