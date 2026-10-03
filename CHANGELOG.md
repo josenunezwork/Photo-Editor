@@ -25,8 +25,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Search and filter captured batch targets, navigate original target numbers and download matching reports.
 - Recover a previous Ask boundary when replacing or canceling a drawn area, keeping numeric drafts explicit.
 
-This round is local and source-reviewed in packages. Testing, emitted measurements and publication
-remain deferred until the owner authorizes the combined closeout.
+This round is local and independently source-reviewed in packages and as a combined tree. Testing,
+emitted measurements and publication remain deferred until the owner authorizes the combined closeout.
 
 ### Broader editing and recovery workflows (2026-10-03, UX259)
 

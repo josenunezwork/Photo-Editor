@@ -7915,8 +7915,11 @@ a detached Gradient Map ramp editor, Cloud source recovery, encoded export compa
 History treatment review, captured batch-result filtering and recoverable Ask boundary replacement.
 All writers returned ownership; serial product integration ends at `c0a733e79`. Independent source
 reviews and bounded readbacks addressed initial modal focus, native publication/Undo, actual export
-format, comparison geometry, delayed-control focus and numeric-boundary restoration. Root is
-freezing the combined source, optional routing and consolidated records for independent review.
-Approved byte budgets remain unchanged. Tests, checks, builds, browser work, test material, formal
+format, comparison geometry, delayed-control focus and numeric-boundary restoration. Root
+finished the combined source, optional routing and consolidated records at frozen `95617d150`.
+Independent Astra integration/routing and Sol UX/manual source reviews found no remaining blockers
+in their assigned scopes; all reviewers returned ownership. Approved byte budgets remain unchanged.
+Tests, checks, builds, browser work, test material, formal
 measurements and publication remain deferred. Qualified main stays `94eb32eaf`; these packages
-are not runtime-qualified. Preserve UX255–UX260 for one authorized combined closeout.
+are not runtime-qualified. Preserve UX255–UX260 for one authorized combined closeout. The
+normal/default Sol/Astra improvement loop remains active.

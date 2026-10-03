@@ -59,8 +59,9 @@ No runtime qualification or publication is claimed during this round.
 ## Current disposition
 
 All eight packages are implemented, independently source-reviewed and integrated locally through
-`c0a733e79`. All writers have returned ownership. Root is freezing the combined source, routing and
-records for independent integration and UX review. Executable acceptance remains entirely deferred.
+`c0a733e79`. All writers and reviewers have returned ownership. Independent Astra integration and
+Sol UX/documentation reviews of frozen `95617d150` found no remaining blockers in their assigned
+combined scopes. Executable acceptance remains entirely deferred; published main is unchanged.
 
 ## Accepted B — Reuse Mask Coverage
 
@@ -462,5 +463,30 @@ A, D and F had no blocking package findings. B's retire capture is3, correcting 
 Root routing adds five explicit optional families (mask-reuse, gradient-ramp, library-source-recovery,
 export-comparison and target-review) to the existing non-Agent accounting. Four exact History
 satellite pins replace the initially proposed broader prefix. Approved budgets are unchanged.
-Consumer integration and combined source review remain pending; emitted graphs, installed bytes,
-first-use/offline behavior and every runtime acceptance claim remain unqualified.
+Combined source review confirms the actual first-use consumers, consistent family registrations
+and four exact History satellite pins. Emitted graphs, installed bytes, first-use/offline behavior
+and every runtime acceptance claim remain unqualified.
+## Frozen combined source receipt (2026-10-03)
+
+- Product integration ends at `c0a733e797d2705731d33907fe834b726af4b1fb`; routing is
+  `4426e37c7`; consolidated source and documentation froze at
+  `95617d150061fc0b50179caae865c47f597ec926`.
+- Independent GPT-6 Astra architecture/correctness/routing and GPT-6.1 Sol UX/manual reviewers used
+  explicit `service_tier="default"` leaf CLI processes. Both returned ownership with no remaining
+  material blockers in their assigned combined source scopes. They traced actual consumers,
+  native publication and retirement, storage attachment, focus corrections and factual manuals.
+- All eight isolated package checkouts and the frozen integration checkout were clean at receipt.
+  Primary main and its existing local origin/main reference remain
+  `94eb32eaf2e58707d911c5d3901d878ed872cf7e`; no network publication was performed or claimed.
+- Reports are retained under `/private/tmp/photo-editor-ux260/` for this session, including
+  `combined-correctness.txt`, `combined-ux.txt` and package review/correction/readback reports.
+  The durable conclusions, costs, deviations and remaining work are recorded above.
+- No tests, new or edited test material, type/lint/docs/whitespace checks, scanners, builds,
+  browser/smoke work, dependency installs, gates or emitted measurements ran. Git hooks were
+  disabled for this round's mutations. Source inspection and Git metadata are the only evidence.
+
+Preserve UX255–UX260 and their existing-reader reconciliation for the next owner-authorized combined
+closeout. That includes native Undo/text/IME/focus/speech, exact publication/reentry/trimming,
+Cloud attachment and storage failure, recipe cross-window uncertainty, Stop/cancellation, transient
+resource release, provider/privacy boundaries, all emitted graphs/byte limits and offline behavior.
+Approved budgets remain unchanged. The normal/default Sol/Astra improvement loop remains active.
