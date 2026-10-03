@@ -1,7 +1,10 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 import type {
   AutomationJobControlCommand,
   AutomationJobSavedControlState,
 } from './automationJobControlOutcomes';
+import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsCopy';
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   latestHeading: 'Latest Job Control Result',
@@ -30,6 +33,7 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
 
 export function automationJobControlPendingText(command: AutomationJobControlCommand): string {
   if (command.kind === 'pause') return 'Saving the Pause request.';
+  if (command.kind === 'resume') return 'Saving the Resume request.';
   if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
   return command.requested ? 'Saving the pinned state.' : 'Saving the unpinned state.';
 }
@@ -38,6 +42,7 @@ export function automationJobControlReturnedText(
   command: AutomationJobControlCommand,
   state: AutomationJobSavedControlState,
 ): string {
+  if (command.kind === 'resume') return AUTOMATION_JOBS_RESUME_SAVED_COPY;
   if (command.kind === 'pin') return state.pinned
     ? 'The returned record is pinned; local retention protects it.'
     : 'The returned record is unpinned; normal local retention applies.';
@@ -63,4 +68,8 @@ export function automationJobSavedStateTime(value: number): string {
 
 export function automationJobControlAnnouncement(jobName: string, text: string): string {
   return `“${jobName}”: ${text}`;
+}
+
+export function automationJobResumeSavedAnnouncement(count: number): string {
+  return count === 1 ? AUTOMATION_JOBS_RESUME_SAVED_COPY : `${countNoun(count, 'Resume request')} saved.`;
 }

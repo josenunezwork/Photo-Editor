@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 
 import {
   AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT,
@@ -29,6 +30,12 @@ interface ControlRequest {
   readonly outcome: AutomationJobControlOutcomeRecord;
 }
 
+interface ResumePresentation {
+  /** Focus is replaceable; the exact control request owns its acknowledgement. */
+  readonly handoff: (job: Pick<AutomationJobRecord, 'id' | 'status'>) => void;
+  readonly settle: () => void;
+}
+
 /**
  * Jobs controls keep their exact identity until native settlement, including
  * across section moves and closed visits. Presentation requires the admitting
@@ -39,7 +46,7 @@ export function useAutomationJobControlOutcomes(
   open: boolean,
   getVisit: () => object | null,
   onGesture: () => void,
-  announce: (text: string) => void,
+  announce: (text: string, resumeSaved?: boolean) => void,
 ) {
   const { requestJobControl, setJobNotBefore, setJobPinned } = useAutomationJobCoordinator();
   const mountedRef = useRef(false);
@@ -104,6 +111,8 @@ export function useAutomationJobControlOutcomes(
   }, [getVisit, onGesture, update]);
 
   const settle = useCallback((request: ControlRequest, outcome: AutomationJobControlOutcomeRecord) => {
+    let announcement: string | null = null;
+    let resumeSaved = false;
     if (isCurrent(request)) {
       completedRef.current.delete(request.jobId);
       completedRef.current.set(request.jobId, outcome);
@@ -116,30 +125,62 @@ export function useAutomationJobControlOutcomes(
         latestRef.current = outcome;
         setLatest(outcome);
       }
-      if (intentRef.current === request.intent) {
+      resumeSaved = request.kind === 'resume' && outcome.acknowledgement?.phase === 'acknowledged';
+      if (intentRef.current === request.intent || resumeSaved) {
         const text = request.kind === 'check' ? outcome.inspection?.text : outcome.acknowledgement?.text;
-        if (text) announce(automationJobControlAnnouncement(request.jobName, text));
+        if (text) announcement = resumeSaved ? text : automationJobControlAnnouncement(request.jobName, text);
       }
     }
     if (requestsRef.current.get(request.jobId) === request) requestsRef.current.delete(request.jobId);
     update();
+    if (announcement) {
+      try {
+        if (resumeSaved) announce(announcement, true);
+        else announce(announcement);
+      } catch {
+        // Optional speech cannot retain pending ownership or change the saved result.
+      }
+    }
   }, [announce, isCurrent, update]);
 
-  const runControl = useCallback(async (jobId: string, jobName: string, input: AutomationJobControlCommand) => {
+  const runControl = useCallback(async (
+    jobId: string,
+    jobName: string,
+    input: AutomationJobControlCommand,
+    captureResumePresentation?: () => ResumePresentation,
+  ) => {
     const command: AutomationJobControlCommand = Object.freeze({ ...input });
     const request = begin(jobId, jobName, command);
     if (!request) return;
+    let presentation: ResumePresentation | null = null;
+    if (command.kind === 'resume' && captureResumePresentation) {
+      try { presentation = captureResumePresentation(); } catch {
+        // Focus capture follows gesture retirement and never gates the native request.
+      }
+    }
     let acknowledgement: AutomationJobControlAcknowledgement;
+    let resumedJob: Pick<AutomationJobRecord, 'id' | 'status'> | null = null;
     try {
-      const result = command.kind === 'pause' ? await requestJobControl(jobId, 'pause')
+      const result = command.kind === 'pause' || command.kind === 'resume' ? await requestJobControl(jobId, command.kind)
         : command.kind === 'start-now' ? await setJobNotBefore(jobId, null)
           : await setJobPinned(jobId, command.requested);
       acknowledgement = automationJobReturnedControl(command, jobId, result);
+      if (command.kind === 'resume' && result.status === 'updated' && acknowledgement.phase === 'acknowledged') {
+        resumedJob = { id: result.job.id, status: result.job.status };
+      }
     } catch {
       acknowledgement = { command, phase: 'unconfirmed' as const, text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed };
     }
+    if (resumedJob && presentation && isCurrent(request)) {
+      try { presentation.handoff(resumedJob); } catch {
+        // The retained result still records the confirmed native return.
+      }
+    }
     settle(request, { ...request.outcome, acknowledgement });
-  }, [begin, requestJobControl, setJobNotBefore, setJobPinned, settle]);
+    try { presentation?.settle(); } catch {
+      // Presentation cleanup has no authority over the settled control result.
+    }
+  }, [begin, isCurrent, requestJobControl, setJobNotBefore, setJobPinned, settle]);
 
   const checkSavedState = useCallback(async (jobId: string, jobName: string) => {
     const request = begin(jobId, jobName, null);

@@ -78,7 +78,7 @@ import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/
 
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
-import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY } from './automationJobControlOutcomeCopy';
+import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
 import {
@@ -947,11 +947,9 @@ function JobRow({
   targetResultsFeedback,
   onBeginReview,
   onContinueInteractiveAgentRun,
-  onBeginResume,
+  onResumeJob,
   onRetireRowGesturePresentation,
   onRequestCancel,
-  onResumed,
-  onResumeSettled,
   onReviewed,
   onReviewSettled,
   queuePosition,
@@ -988,14 +986,9 @@ function JobRow({
   targetResultsFeedback: string | null;
   onBeginReview: (trigger: HTMLElement) => JobPresentationRequest | null;
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
-  onBeginResume: (trigger: HTMLElement) => JobPresentationRequest | null;
+  onResumeJob: (jobId: string, jobName: string, trigger: HTMLElement) => Promise<void>;
   onRetireRowGesturePresentation: () => void;
   onRequestCancel: (jobId: string, copy: AutomationJobCancelCopy) => void;
-  onResumed: (
-    job: AutomationJobRecord,
-    request: JobPresentationRequest | null,
-  ) => void;
-  onResumeSettled: (request: JobPresentationRequest | null) => void;
   onReviewed: (job: AutomationJobRecord, request: JobPresentationRequest | null) => void;
   onReviewSettled: (request: JobPresentationRequest | null) => void;
   queuePosition?: number;
@@ -1034,8 +1027,7 @@ function JobRow({
     await Promise.all([useLibraryStore.getState().hydrateLibrary(), useAutomationJobsStore.getState().refresh()]);
     return result;
   }, [job.id]);
-  const { markJobReviewed, requestJobControl } =
-    useAutomationJobCoordinator();
+  const { markJobReviewed } = useAutomationJobCoordinator();
   const [localFeedback, setLocalFeedback] = useState<string | null>(null);
   const setFeedback = (text: string | null) => {
     onRetireCopyResult(job.id, copyResult);
@@ -1134,23 +1126,9 @@ function JobRow({
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
   const criticSummary = useAutomationJobTerminalCriticSummary(job, displayName);
-  const resume = async (trigger: HTMLElement) => {
-    const resumeRequest = onBeginResume(trigger);
-    setPending('resume');
+  const resume = (trigger: HTMLElement) => {
     setFeedback(null);
-    try {
-      const result = await requestJobControl(job.id, 'resume');
-      if (result.status === 'updated') {
-        onResumed(result.job, resumeRequest);
-        return;
-      }
-      setFeedback(automationJobControlError(result.status));
-    } catch {
-      setFeedback(AUTOMATION_JOB_CONTROL_SAVE_FAILED);
-    } finally {
-      onResumeSettled(resumeRequest);
-      setPending(null);
-    }
+    void onResumeJob(job.id, displayName, trigger);
   };
   const runJobControl = (command: AutomationJobControlCommand) => {
     setFeedback(null);
@@ -1504,6 +1482,7 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
           <>
             <button
+              aria-busy={controlPending === 'resume'}
               aria-describedby={
                 resumeAvailability.disabled
                   ? resumeUnavailableDescriptionId
@@ -2034,13 +2013,16 @@ export function AutomationJobsDialog({
   const [dialogAnnouncement, setDialogAnnouncement] = useState<Readonly<{
     id: number;
     text: string;
+    resumeSavedCount: number;
   }> | null>(null);
-  const announceDialog = useCallback((text: string) => {
-    const announcement: Readonly<{ id: number; text: string }> = {
-      id: ++dialogAnnouncementSequence.current,
-      text,
-    };
-    setDialogAnnouncement(announcement);
+  const announceDialog = useCallback((text: string, resumeSaved = false) => {
+    const id = ++dialogAnnouncementSequence.current;
+    setDialogAnnouncement((current) => {
+      // Batch Resume receipts in the existing channel without retaining request identities.
+      const resumeSavedCount = resumeSaved ? (current?.resumeSavedCount ?? 0) + 1 : 0;
+      return { id, text: resumeSaved ? automationJobResumeSavedAnnouncement(resumeSavedCount) : text,
+        resumeSavedCount };
+    });
   }, []);
   const [healthRefreshFeedback, setHealthRefreshFeedback] =
     useState<AutomationJobsRefreshFeedback | null>(null);
@@ -2749,10 +2731,6 @@ export function AutomationJobsDialog({
       !request.root.isConnected
     )
       return;
-    if (!request.acknowledged) {
-      request.acknowledged = true;
-      announceDialog(handoff.announcement);
-    }
     if (
       presentationOwnerRef.current !== request ||
       request.phase !== 'ready' ||
@@ -2816,7 +2794,7 @@ export function AutomationJobsDialog({
       destination.focus({ preventScroll: true });
     };
     window.requestAnimationFrame(focusResumedJob);
-  }, [announceDialog, loading, resumeHandoff, sections]);
+  }, [loading, resumeHandoff, sections]);
 
   useEffect(() => {
     const focus = artifactPagerFocus.current;
@@ -2968,7 +2946,7 @@ export function AutomationJobsDialog({
   };
   /** Keep a newly settled History row visible for the existing focus handoff. */
   const handleResumedJob = (
-    resumedJob: AutomationJobRecord,
+    resumedJob: Pick<AutomationJobRecord, 'id' | 'status'>,
     request: JobPresentationRequest | null,
   ) => {
     if (
@@ -2998,13 +2976,22 @@ export function AutomationJobsDialog({
       setFocusAfterHealthRecovery(false);
       setHealthRefreshFeedback(null);
       request.phase = 'ready';
+      setResumeHandoff({ handoff, request });
     } else {
       request.phase = 'retired';
       if (presentationOwnerRef.current === request)
         presentationOwnerRef.current = null;
     }
-    setResumeHandoff({ handoff, request });
   };
+  const runJobControl = controlOutcomes.runControl;
+  const resumeJob = (jobId: string, jobName: string, trigger: HTMLElement) =>
+    runJobControl(jobId, jobName, { kind: 'resume', requested: 'resume' }, () => {
+      const request = beginResumePresentation(trigger);
+      return {
+        handoff: (resumedJob) => handleResumedJob(resumedJob, request),
+        settle: () => settlePresentation(request),
+      };
+    });
   const handleReviewedJob = (
     reviewedJob: AutomationJobRecord,
     request: JobPresentationRequest | null,
@@ -3331,7 +3318,7 @@ export function AutomationJobsDialog({
                                   continueInteractiveAgentRun
                                 }
                                 onBeginReview={beginReviewPresentation}
-                                onBeginResume={beginResumePresentation}
+                                onResumeJob={resumeJob}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
                                 onOpenTargetResults={openTargetResults}
                                 onOpenCheckpointReview={openCheckpointReview}
@@ -3342,8 +3329,6 @@ export function AutomationJobsDialog({
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
-                                onResumed={handleResumedJob}
-                                onResumeSettled={settlePresentation}
                                 onReviewed={handleReviewedJob}
                                 onReviewSettled={settlePresentation}
                                 queuePosition={
@@ -3587,7 +3572,7 @@ export function AutomationJobsDialog({
                                   continueInteractiveAgentRun
                                 }
                                 onBeginReview={beginReviewPresentation}
-                                onBeginResume={beginResumePresentation}
+                                onResumeJob={resumeJob}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
                                 onOpenTargetResults={openTargetResults}
                                 onOpenCheckpointReview={openCheckpointReview}
@@ -3598,8 +3583,6 @@ export function AutomationJobsDialog({
                                 narrationState={narrationStateForJob(job.id)}
                                 onNarrationStateChange={(state) => setNarrationStateForJob(job.id, state)}
                                 onRequestCancel={requestCancel}
-                                onResumed={handleResumedJob}
-                                onResumeSettled={settlePresentation}
                                 onReviewed={() => undefined}
                                 onReviewSettled={settlePresentation}
                                 scopeProjects={scopeProjects}

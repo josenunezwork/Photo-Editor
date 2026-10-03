@@ -10,6 +10,7 @@ import {
 
 export type AutomationJobControlCommand =
   | { readonly kind: 'pause'; readonly requested: 'pause' }
+  | { readonly kind: 'resume'; readonly requested: 'resume' }
   | { readonly kind: 'start-now'; readonly requested: null }
   | { readonly kind: 'pin'; readonly requested: boolean };
 
