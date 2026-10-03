@@ -336,6 +336,21 @@ the review rather than only the obscured parent; and reveal the exact saved Look
 scroll/focus and no audition/application. Existing native apply/draft/History code remains unchanged.
 Actual retention and capture prices above are preliminary until the writer returns these repairs.
 
+D correction writer returned all eight products and whole checkout. The root's staged Git receipt
+is +469/-161, superseding the writer's textual-diff estimate +470/-162. Focused native review is
+SOURCE CLEAR: public ingress and receipt each deep-copy portable node parameters, and success
+requires the exact attempted list plus matching contents. The source capture, stored selected-node
+copy and detached receipt coexist; candidate/result share that receipt. Retry temporarily adds new
+ingress/receipt copies. Whole-list persistence and selected-content identity comparison serialize
+their respective data. No document/pixel/LUT/Command/GPU retention is introduced. Native save6,
+legacy7, delete3 and detach1 are manual outer-binding counts excluding intrinsic globals. Hook now
+has one state/six refs/two layouts and one scoped observer; Workspace two refs/one ID; parent adds
+one layout to consume the exact-ID reveal on its first commit. No timer or additional subscription.
+IME, modal refusal, no-audition exact result reveal and footer-wrap closure awaits independent UX
+review. Alias mutation, retry identity, reentry, native focus/IME and all existing reader/emitted
+qualification remain unrun. Presets-and-Looks manual now distinguishes these Look outcomes from
+unchanged Layer Styles/Type Styles storage-error suppression; those families remain follow-up work.
+
 ### G — Saved-selection metadata, architecture follow-up only
 
 Discovery confirmed Save/Replace/Delete changes only the session-global savedSelections map, without

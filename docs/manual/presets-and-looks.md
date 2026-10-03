@@ -388,7 +388,7 @@ confirmation dialog rather than deleting immediately:
 
 | Family | Dialog title | Body |
 | --- | --- | --- |
-| Looks | **Delete Custom Look** | `Delete the custom look preset "Warm Look"? This removes it from local storage.` |
+| Looks | **Delete Custom Look** | `Delete “Warm Look” from this browser’s saved Looks?` |
 | Layer Styles | **Delete Layer Styles Preset** | `Delete the custom layer styles preset "Card FX"? This removes it from local storage.` |
 | Type Styles | **Delete Type Style** | `Delete the custom type style "Caption Alt"? This removes it from local storage.` |
 
@@ -421,9 +421,10 @@ Consequences to be clear about:
   or syncing a project carries the *applied* nodes and styles, never the preset list.
 - Clearing site data, or a browser that clears storage on exit, removes them. There is no
   backup, no export-presets command, and no import-presets command.
-- Storage failures are swallowed. If the browser refuses the write (quota, private mode,
-  storage disabled), the preset still appears in this session's chip row but will be gone after
-  a reload, with no error message.
+- Look Save and Delete report storage refusals. The list changes only after the storage write
+  succeeds; an unconfirmed outcome asks for review instead of claiming success.
+- Layer Styles and Type Styles still suppress storage errors. If their write is refused, a preset
+  can appear in this session's row without surviving a reload, and no error message is shown.
 - A stored entry that no longer parses is dropped on load rather than breaking the row. For look
   presets, individual nodes whose operation type is unknown to this build are filtered out; the
   rest of the preset still loads.

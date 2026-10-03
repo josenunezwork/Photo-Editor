@@ -659,14 +659,19 @@ zero props) to follow.
 
 > **Addendum (2026-10-03, UX253 reviewed Looks).** Save Look becomes a detached portable-subset
 > review with typed storage outcomes. Parent removes two states, one ref, one passive effect and
-> its save-action selector. New hook has four semantic arguments, one state/five refs/two layouts
-> and one capture-scoped store observer; Workspace has seven props and one ref/ID. Module bindings
+> its save-action selector, and adds one event-owned reveal layout. New hook has four semantic
+> arguments, one state/six refs/two layouts and one capture-scoped store observer; Workspace has
+> seven props and two refs/one ID, including a visit-owned composition latch. Module bindings
 > are11 for the hook and15 for Workspace, explicitly exceeding the small-seam guidance. Manual
-> outer counts: open9/save9/refresh8, observation setup7/callback6, close3/current3/show5, render
-> guard4/cleanup3, slice save6/legacy6/delete3, parent apply10/native2/owner4/reveal4/delete4, row map8.
+> preliminary outer counts: open9, save10, observation callback7, first-commit reveal consumer5;
+> slice save6/legacy7/delete3 and portable detach1. Unchanged parent apply10/native2/owner4,
+> list-reveal4/delete4 and row map8 remain manual estimates. Formal inventories remain deferred.
 > EditorStore adds only a typed snapshot-save action and delete result; native apply/History stay.
-> Retention is proportional detached portable parameters, metadata/selection and candidate subset
-> references; Refresh can overlap old/new captures. Weak Document witness retains no source pixels,
+> Retention is proportional detached portable parameters, metadata/selection, stored selected-node
+> copy and separate selected-node receipt. Candidate/result share the receipt; Retry temporarily
+> adds ingress/receipt copies, while Refresh can overlap old/new captures. Persistence serializes
+> the whole preset list; identity comparisons serialize selected-node definitions. Reveal keeps a
+> short-lived focus-source element until the first commit; weak Document witness retains no source pixels,
 > LUT binaries, Command or GPU snapshot. No new timer, schema or generic authority. Existing lazy
 > panel residency remains. Source review, manual capture inventories and successful storage calls
 > do not establish native durability, focus, typing, formal counts or fixed emitted-budget fit;

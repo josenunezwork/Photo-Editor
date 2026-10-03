@@ -588,10 +588,11 @@ restores"*.
 - **Save outcome.** A browser-storage refusal keeps the reviewed capture for **Retry Save**. Retry
   uses the same reserved Look identity; uncertainty means the earlier save may already be stored.
   Refresh after uncertainty starts a new reviewed save. Successful saving shows the actual name
-  even when the current Looks search hides it. **Show Saved Look** clears that search and opens
-  Looks without auditioning or applying anything.
+  even when the current Looks search hides it. **Show Saved Look** clears that search, opens Looks,
+  and reaches the saved item without auditioning or applying anything. Focus follows only while
+  the closing action still owns it.
 - **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
-  *"Delete the custom look preset "{Name}"? This removes it from local storage."* and the button
+  *Delete “{Name}” from this browser’s saved Looks?* and the button
   **Delete Preset**. If browser storage refuses deletion, the confirmation stays open for retry or
   Cancel. An unconfirmed publication asks you to review the list. Deleting a saved Look leaves
   already-applied document effects intact.
