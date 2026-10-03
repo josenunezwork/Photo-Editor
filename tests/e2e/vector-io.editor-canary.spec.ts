@@ -20,6 +20,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 
 import { expect, test } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
+import { exportPresetSaved } from '@/ui/dialogs/exportWorkspaceCopy';
 
 import {
   canvasArtifact,
@@ -382,8 +383,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(exportScale).toBeFocused();
 
   await exportDialog.getByRole('radio', { name: 'Layer', exact: true }).click();
-  const scopedWidth = exportDialog.getByRole('spinbutton', { name: 'Width' });
-  const scopedHeight = exportDialog.getByRole('spinbutton', { name: 'Height' });
+  // Scoped dimensions publish native inputs only after the selected layer capture resolves.
+  const scopedWidth = exportDialog.getByRole('spinbutton', { exact: true, name: 'Width' }).and(exportDialog.locator('input'));
+  const scopedHeight = exportDialog.getByRole('spinbutton', { exact: true, name: 'Height' }).and(exportDialog.locator('input'));
   await expect(scopedWidth).toHaveValue('2');
   await expect(scopedHeight).toHaveValue('1');
   await scopedWidth.fill('4');
@@ -422,7 +424,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await chooseExportFormat('PNG');
   await exportDialog.getByRole('textbox', { name: 'Export preset name' }).fill('PSD layer delivery');
   await exportDialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(exportDialog).toContainText('Saved PSD layer delivery locally.');
+  await expect(exportDialog).toContainText(exportPresetSaved('PSD layer delivery', true));
   const savedExportPresets: unknown = await page.evaluate(() => {
     const raw = localStorage.getItem('gimpshop:export-workspace-presets');
     return raw ? JSON.parse(raw) : null;
@@ -457,8 +459,8 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   const reopenedExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
   await expect(reopenedExportDialog.getByRole('radio', { name: 'Layer', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(reopenedExportDialog.getByRole('radio', { name: 'Black', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Width' })).toHaveValue('4');
-  await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Height' })).toHaveValue('2');
+  await expect(reopenedExportDialog.getByRole('spinbutton', { exact: true, name: 'Width' }).and(reopenedExportDialog.locator('input'))).toHaveValue('4');
+  await expect(reopenedExportDialog.getByRole('spinbutton', { exact: true, name: 'Height' }).and(reopenedExportDialog.locator('input'))).toHaveValue('2');
   await expect(reopenedExportDialog.getByRole('combobox', { name: 'Saved export preset' })).toContainText('PSD layer delivery');
   await expect(reopenedExportDialog.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('José Núñez');
   await expect(reopenedExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('© 2026 A&B');
@@ -485,12 +487,12 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const sampleExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
-  const sampleMetadataDisclosure = sampleExportDialog.getByRole('button', { name: /Metadata.*Optional/i });
-  await expect(sampleMetadataDisclosure).toHaveAttribute('aria-expanded', 'false');
-  await sampleMetadataDisclosure.click();
-  await expect(sampleExportDialog.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('');
-  await expect(sampleExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('');
-  await expect(sampleExportDialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('');
+  const sampleMetadataDisclosure = sampleExportDialog.getByRole('button', { name: /^Metadata/u });
+  await expect(sampleMetadataDisclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(sampleExportDialog.getByRole('region', { name: 'Reviewed source', exact: true })).toContainText('“' + sampleName + '”');
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Author', exact: true })).toHaveValue('José Núñez');
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Copyright', exact: true })).toHaveValue('© 2026 A&B');
+  await expect(sampleExportDialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Layered delivery\nLocal metadata only');
   await sampleExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   browserErrors.assertClean();
 });
