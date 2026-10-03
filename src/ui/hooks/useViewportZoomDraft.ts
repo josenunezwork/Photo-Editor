@@ -1,0 +1,205 @@
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
+
+import { parseZoomPercentInput } from '@/lib/shell/viewportZoom';
+import { useEditorStore } from '@/state/editorStore';
+
+import { viewportZoomDraftCopy } from './viewportZoomDraftCopy';
+
+type ZoomParser = 'finite-percent' | 'whole-percent';
+
+interface ZoomDraftOptions {
+  disabled: boolean;
+  currentValue: string;
+  parser: ZoomParser;
+  applyPercent: (percent: number) => void;
+  onConfirmed?: (zoom: number) => void;
+}
+
+interface ZoomDraft {
+  readonly input: HTMLInputElement;
+  readonly documentId: string;
+  readonly replacementEpoch: number;
+  readonly zoom: number;
+  readonly parser: ZoomParser;
+  readonly applyPercent: (percent: number) => void;
+  text: string;
+  phase: 'editing' | 'settling';
+  expectedZoom: number | null;
+  observedZoom: number;
+  interrupted: boolean;
+}
+
+function ownsDocument(draft: ZoomDraft): boolean {
+  const state = useEditorStore.getState();
+  return state.document?.id === draft.documentId
+    && state.documentReplacementEpoch === draft.replacementEpoch;
+}
+
+function parseDraft(draft: ZoomDraft): number | null {
+  if (draft.parser === 'whole-percent') {
+    return parseZoomPercentInput(draft.text);
+  }
+  const percent = draft.input.valueAsNumber;
+  return draft.input.value.trim() !== '' && !draft.input.validity.badInput && Number.isFinite(percent)
+    ? percent
+    : null;
+}
+
+/** An edited field owns only its initiating document and numeric zoom; pan remains live. */
+export function useViewportZoomDraft(options: ZoomDraftOptions) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<ZoomDraft | null>(null);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const mountedRef = useRef(false);
+  const composingRef = useRef(false);
+  const [text, setText] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeId = useId();
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      const draft = draftRef.current;
+      if (!draft) return;
+      const sameDocument = state.document?.id === draft.documentId
+        && state.documentReplacementEpoch === draft.replacementEpoch;
+      if (draft.phase === 'settling') {
+        if (!sameDocument || optionsRef.current.disabled) draft.interrupted = true;
+        if (state.viewport.zoom !== draft.observedZoom) {
+          if (state.viewport.zoom !== draft.expectedZoom) draft.interrupted = true;
+          draft.observedZoom = state.viewport.zoom;
+        }
+        return;
+      }
+      if (!sameDocument || state.viewport.zoom !== draft.zoom || optionsRef.current.disabled) {
+        draftRef.current = null;
+        setText(null);
+        setNotice(viewportZoomDraftCopy.retired);
+      }
+    });
+    return () => {
+      mountedRef.current = false;
+      composingRef.current = false;
+      draftRef.current = null;
+      unsubscribe();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!options.disabled || !draftRef.current) return;
+    draftRef.current = null;
+    composingRef.current = false;
+    setText(null);
+    setNotice(viewportZoomDraftCopy.retired);
+  }, [options.disabled]);
+
+  const settle = (input: HTMLInputElement) => {
+    const draft = draftRef.current;
+    if (!draft || draft.phase !== 'editing' || draft.input !== input) return;
+    if (!mountedRef.current || optionsRef.current.disabled || input.disabled || !input.isConnected
+      || inputRef.current !== input || !ownsDocument(draft) || useEditorStore.getState().viewport.zoom !== draft.zoom) {
+      draftRef.current = null;
+      setText(null);
+      setNotice(viewportZoomDraftCopy.retired);
+      return;
+    }
+    const nextPercent = composingRef.current ? null : parseDraft(draft);
+    if (nextPercent === null) {
+      draftRef.current = null;
+      setText(null);
+      setNotice(viewportZoomDraftCopy.invalid);
+      return;
+    }
+
+    const nextZoom = Math.min(64, Math.max(0.02, nextPercent / 100));
+    const viewportBeforeApply = useEditorStore.getState().viewport;
+    let applyThrew = false;
+    draft.phase = 'settling';
+    draft.expectedZoom = nextZoom;
+    // The native action can publish before a subscriber throws; its return is void.
+    try {
+      draft.applyPercent(nextPercent);
+    } catch {
+      applyThrew = true;
+    }
+    const stateAfterApply = useEditorStore.getState();
+    // zoomTo publishes a new viewport even for an equal zoom; a fence refusal does not.
+    const publicationConfirmed = !applyThrew || stateAfterApply.viewport !== viewportBeforeApply;
+    const confirmed = mountedRef.current && !optionsRef.current.disabled && !draft.interrupted
+      && inputRef.current === input && input.isConnected && ownsDocument(draft)
+      && publicationConfirmed && stateAfterApply.viewport.zoom === nextZoom;
+    if (draftRef.current === draft) draftRef.current = null;
+    if (!mountedRef.current) return;
+    setText(null);
+    setNotice(confirmed ? null : viewportZoomDraftCopy.refused);
+    if (confirmed) optionsRef.current.onConfirmed?.(nextZoom);
+  };
+
+  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const currentOptions = optionsRef.current;
+    if (!mountedRef.current || currentOptions.disabled || input.disabled || inputRef.current !== input) return;
+    let draft = draftRef.current;
+    if (draft?.phase === 'settling') return;
+    if (!draft) {
+      const state = useEditorStore.getState();
+      if (!state.document) return;
+      draft = {
+        input,
+        documentId: state.document.id,
+        replacementEpoch: state.documentReplacementEpoch,
+        zoom: state.viewport.zoom,
+        parser: currentOptions.parser,
+        applyPercent: currentOptions.applyPercent,
+        text: input.value,
+        phase: 'editing',
+        expectedZoom: null,
+        observedZoom: state.viewport.zoom,
+        interrupted: false,
+      };
+      draftRef.current = draft;
+    }
+    if (draft.input !== input) return;
+    draft.text = input.value;
+    setText(input.value);
+    setNotice(null);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || composingRef.current || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (event.key === 'Escape') {
+      draftRef.current = null;
+      setText(null);
+      setNotice(null);
+      event.currentTarget.blur();
+      return;
+    }
+    try {
+      settle(event.currentTarget);
+    } finally {
+      event.currentTarget.blur();
+    }
+  };
+
+  return {
+    inputRef,
+    value: text ?? options.currentValue,
+    notice,
+    noticeId,
+    onChange,
+    onKeyDown,
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      settle(event.currentTarget);
+      composingRef.current = false;
+    },
+    onFocus: (event: FocusEvent<HTMLInputElement>) => event.currentTarget.select(),
+    onCompositionStart: () => { composingRef.current = true; },
+    onCompositionEnd: () => { composingRef.current = false; },
+  };
+}

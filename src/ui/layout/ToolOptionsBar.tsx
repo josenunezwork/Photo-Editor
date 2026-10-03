@@ -18,6 +18,7 @@ import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToT
 import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { nextZoomPercent, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
+import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
@@ -1671,6 +1672,12 @@ function ViewportZoomControls({
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
   };
   const zoomInputMeta = viewportZoomInputMeta(hasDocument);
+  const zoomDraft = useViewportZoomDraft({
+    disabled,
+    currentValue: Math.round(zoom * 100).toString(),
+    parser: 'finite-percent',
+    applyPercent: onZoomChange,
+  });
 
   return (
     <div className="flex items-center gap-2">
@@ -1680,13 +1687,20 @@ function ViewportZoomControls({
       <div className="w-[86px]">
         <NumberInput
           aria-label={zoomInputMeta.ariaLabel}
+          aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
           disabled={disabled}
+          inputRef={zoomDraft.inputRef}
           label="Zoom"
           min={2}
-          onChange={(event) => onZoomChange(event.currentTarget.valueAsNumber)}
+          onBlur={zoomDraft.onBlur}
+          onChange={zoomDraft.onChange}
+          onCompositionEnd={zoomDraft.onCompositionEnd}
+          onCompositionStart={zoomDraft.onCompositionStart}
+          onFocus={zoomDraft.onFocus}
+          onKeyDown={zoomDraft.onKeyDown}
           step={1}
           tooltip={zoomInputMeta.tooltip}
-          value={Math.round(zoom * 100)}
+          value={zoomDraft.value}
         />
       </div>
       <ViewportIconButton disabled={disabled} label={zoomInMeta.label} onClick={() => onZoomChange(nextZoomPercent(zoom, 'in'))} tooltip={zoomInMeta.tooltip}>
@@ -1698,6 +1712,7 @@ function ViewportZoomControls({
       <ViewportTextButton disabled={disabled} label={actualSizeMeta.label} onClick={onActualSize} tooltip={actualSizeMeta.tooltip}>
         100%
       </ViewportTextButton>
+      {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback } from 'react';
 
 import { Columns2, Grid3X3, Maximize2, Ruler, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -11,9 +11,10 @@ import {
   canvasHudZoomInputMeta,
 } from '@/lib/shell/canvasHud';
 import { SHORTCUTS } from '@/lib/shell/keymap';
-import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, nextZoomPercent, viewportActualSizeButtonLabel, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
 import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';
 
@@ -21,13 +22,10 @@ import { VIEW_BAR_BOTTOM_INSET_STYLE } from './canvasCornerSeats';
  * The canvas's bottom-right view bar: zoom out, the zoom field, zoom in, Fit,
  * 100 %, Compare, Rulers and Pixel grid.
  *
- * It lived inside `CanvasView.tsx` until 2026-09-15, where four lanes of one
- * round had to edit the same 11,000-line file to touch nine controls. Every
- * value it reads is a store selector (ADR 0068 §4.4: only the bar's own draft
- * state, its ref and its two callbacks moved with it), so it subscribes for
- * itself rather than taking props; the single exception is the zoom readout,
- * which is CanvasView-local state rendered a few lines above the bar and is
- * shown by nothing else.
+ * View values arrive through store selectors. `useViewportZoomDraft` owns
+ * edited input lifetimes without capturing pan or replaying an older zoom.
+ * The single prop shows CanvasView's transient zoom readout after a confirmed
+ * input settlement or one of the bar's direct view actions.
  *
  * `React.memo` is deliberately absent: the bar re-rendered with CanvasView
  * before the move and re-renders on its own selectors now, which is strictly
@@ -56,42 +54,20 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
-  const skipZoomCommitRef = useRef(false);
-  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const hasDocument = Boolean(document);
-  const currentZoomPercent = formatZoomPercent(zoom);
-  const zoomInputValue = zoomDraft ?? currentZoomPercent;
+  const zoomDraft = useViewportZoomDraft({
+    disabled: !document,
+    currentValue: formatZoomPercent(zoom),
+    parser: 'whole-percent',
+    applyPercent: (percent) => zoomTo(percent / 100),
+    onConfirmed: onZoomReadout,
+  });
 
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
     const nextZoom = nextZoomPercent(zoom, direction) / 100;
     zoomTo(nextZoom);
     onZoomReadout(nextZoom);
   }, [onZoomReadout, zoom, zoomTo]);
-
-  const commitZoomDraft = useCallback(() => {
-    if (skipZoomCommitRef.current) {
-      skipZoomCommitRef.current = false;
-      setZoomDraft(null);
-      return;
-    }
-
-    if (!document) {
-      setZoomDraft(null);
-      return;
-    }
-
-    const nextPercent = parseZoomPercentInput(zoomDraft ?? currentZoomPercent);
-
-    setZoomDraft(null);
-
-    if (nextPercent === null) {
-      return;
-    }
-
-    const nextZoom = nextPercent / 100;
-    zoomTo(nextZoom);
-    onZoomReadout(nextZoom);
-  }, [currentZoomPercent, document, onZoomReadout, zoomDraft, zoomTo]);
 
   const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
@@ -164,32 +140,20 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
         >
           <input
             aria-label={zoomInputMeta.ariaLabel}
+            aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
             className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             disabled={!document}
             inputMode="decimal"
-            onBlur={commitZoomDraft}
-            onChange={(event) => setZoomDraft(event.currentTarget.value)}
-            onFocus={(event) => {
-              setZoomDraft(currentZoomPercent);
-              event.currentTarget.select();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.currentTarget.blur();
-              }
-
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                skipZoomCommitRef.current = true;
-                setZoomDraft(null);
-                event.currentTarget.blur();
-              }
-            }}
+            onBlur={zoomDraft.onBlur}
+            onChange={zoomDraft.onChange}
+            onCompositionEnd={zoomDraft.onCompositionEnd}
+            onCompositionStart={zoomDraft.onCompositionStart}
+            onFocus={zoomDraft.onFocus}
+            onKeyDown={zoomDraft.onKeyDown}
             placeholder="--"
             type="text"
-            value={document ? zoomInputValue : ''}
+            ref={zoomDraft.inputRef}
+            value={document ? zoomDraft.value : ''}
           />
           <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted">
             %
@@ -253,6 +217,7 @@ export function CanvasViewBar({ onZoomReadout }: CanvasViewBarProps) {
       <TooltipIconButton active={showPixelGrid} className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
         <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
+      {zoomDraft.notice ? <p className="max-w-[220px] shrink-0 truncate text-[11px] text-secondary" id={zoomDraft.noticeId} role="status" title={zoomDraft.notice}>{zoomDraft.notice}</p> : null}
     </div>
   );
 }
