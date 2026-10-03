@@ -1,27 +1,16 @@
-// The File ▸ Open Recent dialog, extracted verbatim from MenuBar.tsx (IMP5 had
-// deferred this extraction) and then enriched for the IMP6 Home & Library layer.
-// MenuBar keeps only the open-state + the picker/open/clear wiring; everything
-// visual (search, overview, empty state, rows) lives here.
-//
-// Two enrichments over the original inline version:
-//   1. Rows now show a thumbnail and, when a re-grantable FileSystemFileHandle
-//      was captured for that recent (Chromium open/drop), a one-click "Reopen"
-//      that re-requests read permission and hands the File straight to the
-//      editor — no picker round-trip. Entries without a handle keep the original
-//      "Pick again" fallback with its recentFilePickAgainMeta copy intact.
-//   2. The "browsers require you to re-pick…" banner is now conditional on
-//      supportsFileSystemAccess(): it only applies to fallback browsers, where
-//      no handle is ever captured, so it is hidden where Reopen is available.
-//
-// Thumbnails/handles come from useLibraryStore.recentAssets (the IndexedDB
-// side-table keyed by recentAssetId); the localStorage MRU stays the ordered
-// source of truth for the entries prop.
+/**
+ * Searchable File → Open Recent review with explicit access recovery.
+ * The local MRU orders entries; the Library side-table supplies thumbnails and
+ * captured handles. A retained attempt pins its original row/control through
+ * search and MRU changes without replacing its exact handle by filename.
+ * useRecentFileReopenWorkflow owns retirement and truthful native-open outcomes.
+ */
 
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import { Box, FileUp, RotateCcw, Search } from 'lucide-react';
 
-import { ensureReadPermission, supportsFileSystemAccess } from '@/lib/platform/fsAccess';
+import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   filterRecentFiles,
@@ -33,8 +22,12 @@ import {
   type RecentFilesEmptyState,
 } from '@/lib/recent/recent';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+import { recentFilePickAgainLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
 
 export function RecentFilesDialog({
   entries,
@@ -48,12 +41,14 @@ export function RecentFilesDialog({
   onClear: () => void;
   onOpenChange: (open: boolean) => void;
   /** Reopen a losslessly re-read File (from a re-grantable handle) in a tab. */
-  onOpenFile: (file: File) => void | Promise<void>;
+  onOpenFile: (file: File, handle: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Fallback: reopen the generic picker so the user re-selects the file. */
   onPickFile: () => void;
   open: boolean;
 }) {
   const [recentSearch, setRecentSearch] = useState('');
+  const reopenWorkflow = useRecentFileReopenWorkflow({ open, onOpenChange, onOpenFile, onPickFile });
+  const { attempt, busy } = reopenWorkflow;
   // Whichever of the two the dialog is actually offering: with recents it is
   // the search field, and with none it is the empty state's "Open File". Radix
   // otherwise autofocuses the header's close button — the one control that
@@ -64,9 +59,17 @@ export function RecentFilesDialog({
   const hydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const filteredEntries = useMemo(() => filterRecentFiles(entries, recentSearch), [entries, recentSearch]);
+  const reviewEntries = useMemo(() => {
+    if (!attempt) return filteredEntries;
+    const hasRetainedEntry = filteredEntries.some((entry) => entry.id === attempt.entry.id);
+    const rows = filteredEntries.map((entry) => entry.id === attempt.entry.id ? attempt.entry : entry);
+    return hasRetainedEntry ? rows : [attempt.entry, ...rows];
+  }, [attempt, filteredEntries]);
+  const retainedOutsideSearch = attempt !== null
+    && filterRecentFiles([attempt.entry], recentSearch).length === 0;
   const overview = useMemo(() => recentFilesOverviewMeta(entries), [entries]);
   const fsAccess = useMemo(() => supportsFileSystemAccess(), []);
-  const emptyState = entries.length === 0 || filteredEntries.length === 0
+  const emptyState = reviewEntries.length === 0
     ? recentFilesEmptyState({ hasEntries: entries.length > 0, query: recentSearch })
     : null;
 
@@ -85,27 +88,8 @@ export function RecentFilesDialog({
     }
   }, [open]);
 
-  // Re-request read permission for a persisted handle and, when granted, hand
-  // the freshly-read File to the editor. Any failure (denied permission, moved
-  // file) degrades gracefully to the picker so the user is never stuck.
-  const reopenFromHandle = async (handle: FileSystemFileHandle): Promise<void> => {
-    try {
-      const granted = await ensureReadPermission(handle);
-
-      if (!granted) {
-        onPickFile();
-        return;
-      }
-
-      const file = await handle.getFile();
-      await onOpenFile(file);
-    } catch {
-      onPickFile();
-    }
-  };
-
   return (
-    <Dialog initialFocusRef={entries.length > 0 ? searchRef : emptyActionRef} open={open} onOpenChange={onOpenChange} title="Open Recent">
+    <Dialog initialFocusRef={entries.length > 0 ? searchRef : emptyActionRef} open={open} onOpenChange={reopenWorkflow.changeOpen} title="Open Recent">
       <div className="space-y-4">
         {fsAccess ? null : (
           <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
@@ -131,7 +115,7 @@ export function RecentFilesDialog({
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
             field that fills the frame, the named clear button and the
             coarse-pointer floor, so no height is passed through `className`. */}
-        {entries.length > 0 ? (
+        {entries.length > 0 || attempt ? (
           <SearchInput
             clearLabel="Clear recent search"
             countLabel={filteredEntries.length.toString() + '/' + entries.length.toString()}
@@ -153,19 +137,22 @@ export function RecentFilesDialog({
                 return;
               }
 
-              onPickFile();
+              reopenWorkflow.pickAgain();
             }}
             state={emptyState}
           />
         ) : (
           <div className="max-h-[260px] overflow-y-auto rounded border border-border bg-input" data-recent-files-list="true">
-            {filteredEntries.map((entry) => {
+            {reviewEntries.map((entry) => {
               const pickMeta = recentFilePickAgainMeta(entry);
               const asset = recentAssets[recentAssetId(entry.name, entry.kind)];
               const thumbnail = asset?.thumbnail;
               // Reopen is only offered when a handle was captured AND this
               // browser can re-grant permission on it; otherwise fall back.
               const handle = fsAccess ? asset?.handle : undefined;
+              const retained = attempt?.entry.id === entry.id && attempt.entry.timestamp === entry.timestamp;
+              const retry = retained && !busy;
+              const reopenMeta = recentFileReopenAction(entry.name, retry);
 
               return (
                 <div
@@ -185,26 +172,31 @@ export function RecentFilesDialog({
                     <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentFileKindLabel(entry.kind)}</div>
                   </div>
                   <div className="numeric col-start-2 row-start-2 min-w-0 truncate text-[11px] text-muted sm:col-auto sm:row-auto sm:text-right">{formatRecentTime(entry.timestamp)}</div>
-                  {handle ? (
-                    <Tooltip content={`Reopen ${entry.name} without re-picking it.`} side="left">
+                  {handle || retained ? (
+                    <Tooltip content={reopenMeta.tooltip} side="left">
                       <button
-                        aria-label={`Reopen ${entry.name}`}
-                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:col-auto sm:row-auto sm:row-span-1"
+                        aria-disabled={busy}
+                        aria-label={reopenMeta.ariaLabel}
+                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:col-auto sm:row-auto sm:row-span-1 [@media(pointer:coarse)]:h-11"
                         data-recent-action="reopen"
-                        onClick={() => void reopenFromHandle(handle)}
+                        onClick={() => {
+                          if (retained) reopenWorkflow.retry();
+                          else if (handle) void reopenWorkflow.reopen(entry, handle);
+                        }}
                         type="button"
                       >
                         <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                        Reopen
+                        {retry ? recentFileReopenCopy.retry : recentFileReopenCopy.reopen}
                       </button>
                     </Tooltip>
                   ) : (
                     <Tooltip content={pickMeta.tooltip} side="left">
                       <button
+                        aria-disabled={busy}
                         aria-label={pickMeta.ariaLabel}
-                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:col-auto sm:row-auto sm:row-span-1"
+                        className="focus-ring col-start-3 row-span-2 row-start-1 inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:col-auto sm:row-auto sm:row-span-1"
                         data-recent-action="pick"
-                        onClick={onPickFile}
+                        onClick={reopenWorkflow.pickAgain}
                         type="button"
                       >
                         <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
@@ -212,6 +204,26 @@ export function RecentFilesDialog({
                       </button>
                     </Tooltip>
                   )}
+                  <div className={retained && attempt ? 'col-span-full min-w-0 space-y-2 rounded border border-border bg-panel px-3 py-2 text-[11px] leading-4 text-secondary' : 'sr-only'}>
+                    <div aria-atomic="true" role="status" className="break-words">{retained && attempt ? recentFileReopenMessage(entry.name, attempt.phase) : null}</div>
+                    {retained && attempt ? (
+                      <>
+                        {retainedOutsideSearch ? <p>{recentFileReopenCopy.retainedOutsideSearch}</p> : null}
+                        {busy ? <p>{recentFileReopenCopy.pendingLifetime}</p> : (
+                          <button
+                            aria-label={recentFilePickAgainLabel(entry.name)}
+                            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex items-center gap-1 rounded border border-border bg-input px-3 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary`}
+                            data-recent-action="pick-again"
+                            onClick={reopenWorkflow.pickAgain}
+                            type="button"
+                          >
+                            <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
+                            {recentFileReopenCopy.pickAgain}
+                          </button>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
@@ -219,9 +231,14 @@ export function RecentFilesDialog({
         )}
         <div className={DIALOG_SPLIT_FOOTER_CLASS}>
           <button
-            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
+            aria-disabled={busy}
+            className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-60 disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={entries.length === 0}
-            onClick={onClear}
+            onClick={() => {
+              if (reopenWorkflow.isPending()) return;
+              reopenWorkflow.clearPresentation();
+              onClear();
+            }}
             type="button"
           >
             Clear Recent
@@ -229,14 +246,15 @@ export function RecentFilesDialog({
           <div className="flex gap-2">
             <button
               className={DIALOG_CANCEL_BUTTON_CLASS}
-              onClick={() => onOpenChange(false)}
+              onClick={() => reopenWorkflow.changeOpen(false)}
               type="button"
             >
               Close
             </button>
             <button
-              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white`}
-              onClick={onPickFile}
+              aria-disabled={busy}
+              className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}
+              onClick={reopenWorkflow.pickAgain}
               type="button"
             >
               Open…

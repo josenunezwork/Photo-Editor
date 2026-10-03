@@ -111,7 +111,7 @@ import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect 
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
-import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
 import {
@@ -4244,19 +4244,17 @@ export function MenuBar() {
             entries={recentFiles}
             onClear={openClearRecentDialog}
             onOpenChange={setRecentDialogOpen}
-            onOpenFile={async (file) => {
-              setRecentDialogOpen(false);
-
+            onOpenFile={async (file, handle) => {
               if (!actions) {
-                return;
+                return createOpenFileResult(false);
               }
 
               if (!actions.canAddDocumentTab) {
                 actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
-                return;
+                return createOpenFileResult(false);
               }
 
-              await actions.openFileByMode(file, 'open');
+              return actions.openFileByMode(file, 'open', undefined, handle);
             }}
             onPickFile={() => {
               setRecentDialogOpen(false);
