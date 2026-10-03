@@ -288,3 +288,22 @@ chunk-policy's exact family, service-worker enumeration/exclusion, and the budge
 root inventories. It remains a human-triggered non-Agent optional family; no cap changes.
 First cold offline use may be unavailable until cached. Existing Library organization routing
 already covers the new collection dialog/planner. Routing/source-reader acceptance remains unrun.
+
+## Returned implementation accounting
+
+### F — Recovery batch control
+
+Five owned product files returned frozen and uncommitted for independent source review.
+Native false means unconfirmed, without a refusal/rollback distinction. Selected-deletion
+presentation preserves prior scalar recovery results; its operation stays unchanged. Closing
+retires progress and aggregate completion feedback, while native failure/cleanup notifications
+retain existing behavior. Unexpected throws stop further scheduling.
+
+Existing hook1state/1ref/1layout/1effect remains; callbacks9→10. One run/stop field and scalar
+results field are added. Dialog4refs/1layout stays. No new observer/listener/frame/timer/native
+resource. Admitted session references remain until settlement; O(N) scalar projections per
+progress step can total O(N²) work. Native decoding/tab capture/GPU/cleanup costs remain.
+Canvas restore callback captures15 external bindings (previous14); adapter12, hookrun12,
+Stop2/progress10/continuation4/presentation4. Eager emitted bytes unmeasured.
+Deferred reader debt includes new controls/unattempted result fixtures and exact recovery callback/
+catch source slices; no tests or new test material ran.

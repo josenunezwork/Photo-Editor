@@ -1371,3 +1371,18 @@ and settlement briefly aliases one marker. Any committed render can re-admit ret
 completion may read admission twice before deferred dispatch, inheriting its bounded journal scan.
 Failed/refused/unconfirmed exact requests terminate; a distinct queued request can proceed. Park
 continues to require exact coverage and can return unavailable while a fresh owner's autosave starts.
+
+## UX265 source prices (2026-10-03)
+
+These are manually inspected source costs, recorded before serial import. All runtime qualification,
+automated closure accounting and emitted-size measurement remain owner-deferred. Approved caps stay.
+
+- **Recovery batch control:** Canvas's existing restore callback reads15 external bindings
+  (previous14); its one-checkpoint adapter12 and platform File. Recovery hook stays1state/1ref/
+  1layout/1effect, with callbacks9→10 and one run/Stop field plus scalar results. Dialog4refs/
+  1layout remains. Run captures12, Stop2, progress10, continuation4 and presentation4. No new
+  observer/subscription/listener/frame/timer/worker/pixel/archivecopy/URL/storage operation.
+  Admitted session references survive until settlement; O(N) scalar rows and temporary maps,
+  O(N) projection per progress publication and potentially O(N²) aggregate presentation work.
+  Native decoding/tab capture/tile/GPU allocation/asynchronous cleanup remain real inherited
+  costs. Coordinator/copy are eager Canvas additions with unmeasured emitted cost.
