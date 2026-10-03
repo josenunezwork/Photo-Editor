@@ -4,9 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type MutableRefObject,
-  type SetStateAction,
 } from 'react';
 
 import { proposalStrengthFixedEligibleV1 } from '@/automationRuntime/proposalPreviewCoordinator';
@@ -395,7 +393,7 @@ export interface AgentRunDecisionRegionProps {
     projectId: string | null,
   ) => Promise<void | false>;
   readonly openProcedureSetup: () => void;
-  readonly pendingPlanSharePreviewsRef: MutableRefObject<boolean>;
+  readonly changePlanPreviewSharing: (expected: PendingPlanReview, checked: boolean) => void;
   readonly planUnservedClausesRef: MutableRefObject<
     readonly { text: string; reason: string }[] | null
   >;
@@ -454,6 +452,7 @@ export interface AgentRunDecisionRegionProps {
   readonly repairShortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly resolvePendingPlanReview: (
     decision: 'approve' | 'decline',
+    expected?: PendingPlanReview | null,
   ) => void;
   readonly resolvePendingProposalReview: (
     decision: ProposalDecision,
@@ -487,9 +486,6 @@ export interface AgentRunDecisionRegionProps {
     values: readonly { name: string; value: string }[];
     percentText: string;
   }> | null;
-  readonly setPendingPlanReview: Dispatch<
-    SetStateAction<PendingPlanReview | null>
-  >;
   readonly setRememberKeptResult: (remember: boolean) => void;
   readonly stopOrClear: () => void;
   readonly submitOperatorFeedback: (text: string) => void;
@@ -560,7 +556,7 @@ export function AgentRunDecisionRegion({
   onRollback,
   openAutomateProjectForMintedRecipe,
   openProcedureSetup,
-  pendingPlanSharePreviewsRef,
+  changePlanPreviewSharing,
   planReleasedStrength,
   planStrengthBinding,
   planUnservedClausesRef,
@@ -588,7 +584,6 @@ export function AgentRunDecisionRegion({
   rollbackPlan,
   selectStrengthVariant,
   strengthBinding,
-  setPendingPlanReview,
   setRememberKeptResult,
   stopOrClear,
   submitOperatorFeedback,
@@ -710,17 +705,13 @@ export function AgentRunDecisionRegion({
       {pendingPlanReview ? (
         <>
         <PlanReviewCard
+          candidate={pendingPlanReview.candidate}
+          edit={pendingPlanReview.candidate?.edit}
           headingRef={focus.bind('planReviewHeading')}
-          onApprove={() => resolvePendingPlanReview('approve')}
+          onEditChange={pendingPlanReview.onEditChange}
+          onApprove={() => resolvePendingPlanReview('approve', pendingPlanReview)}
           onDecline={() => resolvePendingPlanReview('decline')}
-          onSharePreviewsChange={(checked) => {
-            pendingPlanSharePreviewsRef.current = checked;
-            setPendingPlanReview((pending) =>
-              pending
-                ? Object.freeze({ ...pending, sharePreviews: checked })
-                : null,
-            );
-          }}
+          onSharePreviewsChange={(checked) => changePlanPreviewSharing(pendingPlanReview, checked)}
           releasedStrength={planReleasedStrength}
           runSource={activeRunSource}
           sharePreviews={pendingPlanReview.sharePreviews}

@@ -25,6 +25,32 @@
  */
 import type { AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
 import type { AgentRunPlanEvaluationV1, AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import type { AgentApprovedPlanReviewV1 } from './agentPlanReviewCandidate';
+
+/** The exact-review choice vetoes every composed relief source for this matched act. */
+export function exactAgentPlanReviewRequiredV1(
+  reviewed: AgentApprovedPlanReviewV1 | null,
+  livePlan: AgentRunPlanStateV1 | null,
+  evaluation: AgentRunPlanEvaluationV1,
+  runId: string | null,
+  actionId: string | null,
+): boolean {
+  return reviewed !== null && livePlan !== null &&
+    reviewed.state === livePlan && livePlan.runId === runId && reviewed.actionId === actionId &&
+    livePlan.status === 'approved' && evaluation.teardownCode === null &&
+    (evaluation.outcome === 'plan-step-matched' || evaluation.outcome === 'plan-completed') &&
+    reviewed.edit.postures[livePlan.cursor] === 'review-now';
+}
+
+/** Keep postures beside the exact native successor; drift retires their ownership. */
+export function advanceAgentPlanReviewV1(
+  reviewed: AgentApprovedPlanReviewV1 | null,
+  livePlan: AgentRunPlanStateV1 | null,
+  evaluation: AgentRunPlanEvaluationV1,
+): AgentApprovedPlanReviewV1 | null {
+  if (!reviewed || reviewed.state !== livePlan || evaluation.teardownCode !== null || !evaluation.state) return null;
+  return Object.freeze({ ...reviewed, state: evaluation.state });
+}
 
 /**
  * Rewrites a `'defer-to-milestone'` evaluation to `'review-now'` when the

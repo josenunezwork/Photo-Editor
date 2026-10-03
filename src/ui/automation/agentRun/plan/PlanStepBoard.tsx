@@ -5,6 +5,7 @@ import {
   type AgentPlanEditV1,
 } from '@/lib/automation/agent/plan/agentPlanEdit';
 import { AGENT_PLAN_DROPPED_STEP_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { AGENT_PLAN_APPROVE_THROUGH_COPY, AGENT_PLAN_EXACT_REVIEW_COPY } from './agentPlanReviewCandidateCopy';
 
 /**
  * AX26 — the per-step plan-editing controls.
@@ -18,17 +19,14 @@ import { AGENT_PLAN_DROPPED_STEP_COPY } from '@/ui/automation/agentRun/workspace
  *   already reviews every proposal exactly (`evaluateAgentRunPlanProposalV1`
  *   always returns `'review-now'` timing for it), so a control here would
  *   claim to do something it cannot.
- * - **"Stop the plan after this step"** — one shared boundary choice, offered
+ * - **"Approve through this step"** — one shared boundary choice, offered
  *   on every step from `AGENT_PLAN_MIN_STEPS_V1 - 1` to the last step. This
  *   is a native radio group spanning every mounted `PlanStepBoard` sibling
  *   that shares the group's `name`, so exactly one boundary can be selected
  *   across the whole storyboard at a time.
  *
- * A step past the chosen boundary is not decorated with either control — it
- * is not part of the approval — and instead renders the words "not part of
- * this approval — reviewed one at a time if the agent proposes it" (words,
- * not colour alone, matching this surface's own convention at
- * `PlanReviewCard.tsx:155-161`).
+ * Excluded steps retain their boundary control so the operator can extend
+ * the prefix back toward the original proposal. Copy identifies exclusion.
  *
  * Pure presentation: every edit derives from `agentPlanEdit.ts`'s builders,
  * which are the only place a posture or a boundary is ever assembled, and
@@ -41,12 +39,14 @@ export function PlanStepBoard({
   mutates,
   onEditChange,
   stepCount,
+  stepId,
 }: {
   readonly edit: AgentPlanEditV1;
   readonly index: number;
   readonly mutates: boolean;
   readonly onEditChange: (edit: AgentPlanEditV1) => void;
   readonly stepCount: number;
+  readonly stepId: string;
 }) {
   const kept = index < edit.keptStepCount;
   const showPosture = mutates && kept;
@@ -63,6 +63,8 @@ export function PlanStepBoard({
       {showPosture ? (
         <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent motion-reduce:transition-none">
           <input
+            aria-labelledby={`${stepId}-exact ${stepId}-heading`}
+            aria-describedby={`${stepId}-target`}
             checked={edit.postures[index] === 'review-now'}
             className="focus-ring h-4 w-4 shrink-0 accent-accent"
             data-testid="agent-run-plan-step-posture"
@@ -77,12 +79,14 @@ export function PlanStepBoard({
             }
             type="checkbox"
           />
-          <span>Review this step exactly</span>
+          <span id={`${stepId}-exact`}>{AGENT_PLAN_EXACT_REVIEW_COPY}</span>
         </label>
       ) : null}
       {offersBoundary ? (
         <label className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-primary transition-colors duration-150 ease-pro hover:bg-hover has-[:checked]:border-action-border has-[:checked]:bg-accent-surface has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent motion-reduce:transition-none">
           <input
+            aria-labelledby={`${stepId}-through ${stepId}-heading`}
+            aria-describedby={`${stepId}-target`}
             checked={edit.keptStepCount === index + 1}
             className="focus-ring h-4 w-4 shrink-0 accent-accent"
             data-testid="agent-run-plan-step-stop-after"
@@ -93,7 +97,7 @@ export function PlanStepBoard({
             }}
             type="radio"
           />
-          <span>Stop the plan after this step</span>
+          <span id={`${stepId}-through`}>{AGENT_PLAN_APPROVE_THROUGH_COPY}</span>
         </label>
       ) : null}
       {!kept ? (

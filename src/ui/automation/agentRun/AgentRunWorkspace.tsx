@@ -215,7 +215,6 @@ import {
   tearDownAgentRunPlanV1,
   type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
-  type AgentRunPlanViewV1,
 } from '@/lib/automation/agent/run/agentRunPlan';
 import {
   agentProviderTurnPlanDeclarationFitsV1,
@@ -498,7 +497,6 @@ import {
 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
 import {
   agentPlanCanvasStagingV1,
-  type PendingPlanCanvasStagingV1,
 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
@@ -721,6 +719,9 @@ import { useAgentRunHistoryRetention } from '@/ui/automation/agentRun/run/useAge
 import { AGENT_RUN_HISTORY_RETENTION_FAILURE_COPY } from '@/ui/automation/agentRun/run/agentRunHistoryRetentionCopy';
 import { AgentRunAuxiliaryRegions } from '@/ui/automation/agentRun/run/AgentRunAuxiliaryRegions';
 import { AGENT_INSTANT_READ_TOOLS_V1 } from '@/ui/automation/agentRun/run/agentInstantReadTools';
+import { useAgentPlanReviewCandidate } from '@/ui/automation/agentRun/plan/useAgentPlanReviewCandidate';
+import type { AgentApprovedPlanReviewV1 } from '@/ui/automation/agentRun/plan/agentPlanReviewCandidate';
+import { exactAgentPlanReviewRequiredV1, advanceAgentPlanReviewV1, tightenAgentRunPlanEvaluationV1 } from '@/ui/automation/agentRun/plan/planPostureFilter';
 import { restoreAgentRepairPlanCursorV1 } from '@/ui/automation/agentRun/run/agentRepairPlanCursor';
 import {
   AGENT_AUTOPILOT_OPERATIONAL_BUDGET,
@@ -1611,6 +1612,7 @@ export function AgentRunWorkspace({
   /** The trust dial position last confirmed through its host boundary. */
   const trustDialModeRef = useRef<AgentTrustModeV1>('review-every-change');
   const planStateRef = useRef<AgentRunPlanStateV1 | null>(null);
+  const approvedPlanReviewRef = useRef<AgentApprovedPlanReviewV1 | null>(null);
   /** The current segment budget: flat by default, replaced once on plan approval. */
   const activeRunBudgetRef = useRef(AGENT_RUN_OPERATIONAL_BUDGET);
   const [activeRunBudget, setActiveRunBudget] = useState(AGENT_RUN_OPERATIONAL_BUDGET);
@@ -2592,6 +2594,10 @@ export function AgentRunWorkspace({
       });
       if (restored === null) return false;
       if (restored === undefined) return true;
+      const reviewed = approvedPlanReviewRef.current;
+      approvedPlanReviewRef.current = reviewed && checkpoint && reviewed.state === checkpoint.after
+        ? Object.freeze({ ...reviewed, state: restored })
+        : null;
       planStateRef.current = restored;
       activeRunBudgetRef.current = restored.budget!;
       setActiveRunBudget(restored.budget!);
@@ -2963,6 +2969,7 @@ export function AgentRunWorkspace({
       runIdRef.current = null;
       runGoalRef.current = null;
       runDocumentRef.current = options.runDocument;
+      approvedPlanReviewRef.current = null;
       runBindingsRef.current = null;
       hydratedCheckpointRef.current = null;
       interactiveCheckpointRef.current = null;
@@ -3037,56 +3044,14 @@ export function AgentRunWorkspace({
    */
   const clearCanvasReplyFrameRef = useRef<() => void>(() => {});
 
-  const resolvePendingPlanReview = useCallback(
-    (decision: 'approve' | 'decline') => {
-      const pending = pendingPlanReviewRef.current;
-      if (!pending) return;
-      pendingPlanReviewRef.current = null;
-      // CR2b — the plan's speculative frame goes first, synchronously, exactly
-      // as it does for a proposal: the run never resumes, and no checked
-      // executor ever starts, while uncommitted pixels are on the canvas.
-      clearCanvasReplyFrameRef.current();
-      setPendingPlanReview(null);
-      pending.resolve(decision);
-    },
-    [],
-  );
-
-  const awaitPlanReview = useCallback(
-    (
-      view: AgentRunPlanViewV1,
-      // CR2b — the staged canvas frame for this plan, or null. It is data the
-      // card carries, never a second approval path: `resolve` below is still
-      // the one way a plan is answered.
-      canvas: PendingPlanCanvasStagingV1 | null,
-      signal: AbortSignal,
-    ): Promise<'approve' | 'decline'> =>
-      new Promise((resolve) => {
-        let settled = false;
-        const finish = (decision: 'approve' | 'decline') => {
-          if (settled) return;
-          settled = true;
-          signal.removeEventListener('abort', abort);
-          resolve(decision);
-        };
-        const abort = () => finish('decline');
-        // Installed before the actionable card renders: Stop wins even if a
-        // click and a late abort land in the same tick.
-        signal.addEventListener('abort', abort, { once: true });
-        if (signal.aborted) return abort();
-        const pending = Object.freeze({ view, resolve: finish });
-        pendingPlanSharePreviewsRef.current = false;
-        const review = Object.freeze({
-          ...pending,
-          canvas,
-          sharePreviews: false,
-          unservedClauses: planUnservedClausesRef.current,
-        });
-        pendingPlanReviewRef.current = review;
-        setPendingPlanReview(review);
-      }),
-    [],
-  );
+  const { resolvePendingPlanReview, awaitPlanReview, changePlanPreviewSharing } = useAgentPlanReviewCandidate({
+    pendingRef: pendingPlanReviewRef,
+    setPending: setPendingPlanReview,
+    sharePreviewsRef: pendingPlanSharePreviewsRef,
+    unservedClausesRef: planUnservedClausesRef,
+    clearCanvasRef: clearCanvasReplyFrameRef,
+    discardStrength: discardPlanStrengthRelease,
+  });
 
   // ── CR1: the canvas is the reply ────────────────────────────────────────
   //
@@ -3309,6 +3274,7 @@ export function AgentRunWorkspace({
 
   const resolvePendingProposalReview = useCallback(
     (decision: ProposalDecision) => {
+      if (decision === 'stop') approvedPlanReviewRef.current = null;
       // A pending plan card is a review surface too, and the two are never
       // pending at once, so this runs before the early return below.
       resolvePendingPlanReview('decline');
@@ -3467,6 +3433,7 @@ export function AgentRunWorkspace({
     cumulativeRawJournalRef.current = [];
     setRunUnservedClauses(null);
     planPresetResolutionsRef.current = [];
+    approvedPlanReviewRef.current = null;
     // CR3c: and so is any strength released on that run's plan card. The token
     // would refuse at consume anyway — it is sealed to the exact document
     // object, revision and generation — but a dead row must not outlive the
@@ -3679,6 +3646,7 @@ export function AgentRunWorkspace({
         if (staged) revokeAgentProposalStrengthReleaseV1(staged.release);
       }
       approvedPlanActionIdRef.current = null;
+      approvedPlanReviewRef.current = null;
       discardPlanStrengthRelease();
       // Unmount teardown: the coordinator cancels its live branch
       // cooperatively and proves restore before resolving.
@@ -5122,6 +5090,7 @@ export function AgentRunWorkspace({
         // The redacted counters/checkpoint link were hydrated earlier. A new
         // run ID is local coordination only; no proposal or authority is reused.
         runIdRef.current = nowRunId();
+        approvedPlanReviewRef.current = null;
         runGoalRef.current = runGoal;
         hydratedCheckpointRef.current = null;
       }
@@ -5129,6 +5098,7 @@ export function AgentRunWorkspace({
         runDocumentRef.current = reviewedPreview.document;
         if (!resumingHydrated) {
           runIdRef.current = autopilotTask?.runId ?? nowRunId();
+          approvedPlanReviewRef.current = null;
           runGoalRef.current = runGoal;
         }
         if (!autopilotTask && runIdRef.current !== null)
@@ -5180,6 +5150,7 @@ export function AgentRunWorkspace({
           cumulativeRawJournalRef.current = [];
           setRunUnservedClauses(null);
           planPresetResolutionsRef.current = [];
+          approvedPlanReviewRef.current = null;
           persistedCheckpointJournalRef.current = [];
           setContinuationSeed(null);
           setSegmentHandoff(null);
@@ -6289,7 +6260,7 @@ export function AgentRunWorkspace({
             continue;
           }
           planPresetResolutionsRef.current = presetAdmission.resolutions;
-          const admission = admitAgentRunPlanV1({
+          const planAdmissionInput = {
             steps: presetAdmission.steps,
             // ADR 0013 amendment (2026-08-12): the local planner now OFFERS a plan for a matched
             // composite regardless of the Plan Mode checkbox — the offer is inert by protocol
@@ -6317,7 +6288,8 @@ export function AgentRunWorkspace({
             documentId: planDocumentId,
             runId: planRunId,
             now: Date.now,
-          });
+          };
+          const admission = admitAgentRunPlanV1(planAdmissionInput);
           planProposedRef.current = Object.freeze({
             documentId: planDocumentId,
             runId: planRunId,
@@ -6388,10 +6360,9 @@ export function AgentRunWorkspace({
             );
           const planDecision = await awaitPlanReview(
             planView,
-            // CR2b — the keyless plan card's own canvas frame. The provider
-            // seat is gated out here as well as at the workspace's keyless
-            // fork, so a provider plan card is byte-identical to today's.
-            runSourceRef.current === 'local-planner'
+            // Instant keeps its original staging; ordinary review stages the
+            // admitted candidate in useAgentPlanReviewCandidate.
+            runSourceRef.current === 'local-planner' && instantGrantRef.current !== null
               ? agentPlanCanvasStagingV1(
                   response.actionId,
                   planView,
@@ -6401,17 +6372,34 @@ export function AgentRunWorkspace({
                 )
               : null,
             controller.signal,
+            instantGrantRef.current === null && !autopilotActive
+              ? Object.freeze({
+                  input: planAdmissionInput,
+                  proposed: admission.state,
+                  view: planView,
+                  resolutions: presetAdmission.resolutions,
+                  actionId: response.actionId,
+                  document: observedDocument,
+                  stageCanvas: runSourceRef.current === 'local-planner',
+                })
+              : null,
           );
           if (controller.signal.aborted || stopRequestedRef.current) return;
-          const approved = planDecision === 'approve';
+          const approved = planDecision.kind === 'approve';
+          const candidate = planDecision.kind === 'approve' ? planDecision.candidate : null;
+          const reviewedPlan = candidate?.state ?? admission.state;
+          planPresetResolutionsRef.current = candidate?.resolutions ?? presetAdmission.resolutions;
           // CR3c — the loop's own record of which plan card it approved, and
           // the point a declined card drops any strength released on it. A
           // Decline ends the frame, the row, and the token together.
           approvedPlanActionIdRef.current = approved ? response.actionId : null;
           if (!approved) discardPlanStrengthRelease();
           planStateRef.current = approved
-            ? approveAgentRunPlanV1(admission.state, Date.now)
-            : declineAgentRunPlanV1(admission.state);
+            ? approveAgentRunPlanV1(reviewedPlan, Date.now)
+            : declineAgentRunPlanV1(reviewedPlan);
+          approvedPlanReviewRef.current = approved && candidate
+            ? Object.freeze({ actionId: response.actionId, state: planStateRef.current, edit: candidate.edit })
+            : null;
           if (approved && planStateRef.current.budget !== null) {
             activeRunBudgetRef.current = planStateRef.current.budget;
             setActiveRunBudget(planStateRef.current.budget);
@@ -6521,6 +6509,7 @@ export function AgentRunWorkspace({
           )
             return;
           planStateRef.current = budgetPlanEvaluation.state;
+          approvedPlanReviewRef.current = null;
           if (!autopilotActive) {
             activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
             setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
@@ -6882,6 +6871,21 @@ export function AgentRunWorkspace({
             teardownCode: 'plan-drift' as const,
           });
         }
+        const exactPlanReviewRequired = exactAgentPlanReviewRequiredV1(
+          approvedPlanReviewRef.current,
+          livePlan,
+          planEvaluation,
+          runIdRef.current,
+          approvedPlanActionIdRef.current,
+        );
+        if (exactPlanReviewRequired) {
+          planEvaluation = tightenAgentRunPlanEvaluationV1(
+            planEvaluation, livePlan, approvedPlanReviewRef.current?.edit ?? null,
+          );
+        }
+        approvedPlanReviewRef.current = advanceAgentPlanReviewV1(
+          approvedPlanReviewRef.current, livePlan, planEvaluation,
+        );
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
           if (!planPreviewConsentIsLive()) revokePreviewConsentGrants();
@@ -6990,6 +6994,7 @@ export function AgentRunWorkspace({
           // wins over an approved plan. Add relief sources inside it, never
           // beside it.
           policyDecision === 'no-policy-opinion' &&
+          !exactPlanReviewRequired &&
           proposalConsumesMutation &&
           // CR4 — the Instant relief source, placed INSIDE the ADR 0014 policy
           // guard exactly as the comment above requires, so a Block or an Ask
@@ -7122,6 +7127,7 @@ export function AgentRunWorkspace({
           revokeAgentProposalStrengthReleaseV1(strengthHandoff.release);
           const planForBreach = planStateRef.current ?? livePlan;
           if (planForBreach) planStateRef.current = tearDownAgentRunPlanV1(planForBreach, 'plan-drift');
+          approvedPlanReviewRef.current = null;
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
           revokePreviewConsentGrants();
@@ -7175,6 +7181,7 @@ export function AgentRunWorkspace({
             cumulativeRawJournalRef.current = [];
             setRunUnservedClauses(null);
             planPresetResolutionsRef.current = [];
+            approvedPlanReviewRef.current = null;
             readResultsRef.current = Object.freeze([]);
             clearModelFeedbackState();
             checkpointDiffResultsRef.current = Object.freeze([]);
@@ -7258,6 +7265,7 @@ export function AgentRunWorkspace({
             ) {
               const planForRefusal = planStateRef.current ?? livePlan;
               if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
+              approvedPlanReviewRef.current = null;
               activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
               setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
               revokePreviewConsentGrants();
@@ -7308,6 +7316,7 @@ export function AgentRunWorkspace({
             ) {
               const planForRefusal = planStateRef.current ?? livePlan;
               if (planForRefusal) planStateRef.current = tearDownAgentRunPlanV1(planForRefusal, 'plan-drift');
+              approvedPlanReviewRef.current = null;
               activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
               setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
               revokePreviewConsentGrants();
@@ -7380,6 +7389,7 @@ export function AgentRunWorkspace({
               planForTeardown,
               'plan-drift',
             );
+          approvedPlanReviewRef.current = null;
           approvedPlanStep = undefined;
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
@@ -9701,6 +9711,7 @@ export function AgentRunWorkspace({
     addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = (cleanupIntent: 'retire-history' | 'autopilot-stop' = 'retire-history') => {
+    approvedPlanReviewRef.current = null;
     retireCircleItReview();
     retireProposalOptionFocusIntent();
     retirePendingInstantAudition();
@@ -9752,6 +9763,7 @@ export function AgentRunWorkspace({
     cumulativeRawJournalRef.current = [];
     setRunUnservedClauses(null);
     planPresetResolutionsRef.current = [];
+    approvedPlanReviewRef.current = null;
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
     checkpointDiffResultsRef.current = Object.freeze([]);
@@ -9813,6 +9825,7 @@ export function AgentRunWorkspace({
       cumulativeRawJournalRef.current = [];
       setRunUnservedClauses(null);
       planPresetResolutionsRef.current = [];
+      approvedPlanReviewRef.current = null;
       readResultsRef.current = Object.freeze([]);
       clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
@@ -10497,6 +10510,7 @@ export function AgentRunWorkspace({
       cumulativeRawJournalRef.current = [];
       setRunUnservedClauses(null);
       planPresetResolutionsRef.current = [];
+      approvedPlanReviewRef.current = null;
       rejectedProposalRef.current = null;
       resultEligibilityRef.current = null;
       rendererRecoveryRequiredRef.current = false;
@@ -11617,7 +11631,7 @@ export function AgentRunWorkspace({
     if (!plan) return null;
     return Object.freeze({
       kind: 'plan' as const,
-      ownerToken: `canvas-reply-plan:${runIdRef.current ?? 'no-run'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}`,
+      ownerToken: `canvas-reply-plan:${runIdRef.current ?? 'no-run'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}${pendingPlanReview?.candidate ? `:candidate-${pendingPlanReview.candidateRevision}` : ''}`,
       pending: null,
       request: null,
       plan,
@@ -11682,11 +11696,11 @@ export function AgentRunWorkspace({
     // a plan frame to the plan card's own unchanged resolver — the same
     // gesture the card's `Approve Plan` button makes, never a second one.
     if (canvasReplyOfferKind === 'plan') {
-      resolvePendingPlanReview('approve');
+      resolvePendingPlanReview('approve', pendingPlanReview);
       return;
     }
     resolvePendingProposalReview('approve');
-  }, [canvasReplyOfferKind, resolvePendingPlanReview, resolvePendingProposalReview]);
+  }, [canvasReplyOfferKind, pendingPlanReview, resolvePendingPlanReview, resolvePendingProposalReview]);
 
   /**
    * The frame wants the canvas until the person releases it (Committed canvas,
@@ -13135,6 +13149,7 @@ export function AgentRunWorkspace({
           cumulativeRawJournalRef.current = [];
           setRunUnservedClauses(null);
           planPresetResolutionsRef.current = [];
+          approvedPlanReviewRef.current = null;
           // IMP15 lane F: hydration restores redacted counters only; the
           // accepted-mutation ledger stays empty so a resumed run can never
           // export a partial procedure.
@@ -14541,7 +14556,7 @@ export function AgentRunWorkspace({
                 openAutomateProjectForMintedRecipe
               }
               openProcedureSetup={openStepsFromIntake}
-              pendingPlanSharePreviewsRef={pendingPlanSharePreviewsRef}
+              changePlanPreviewSharing={changePlanPreviewSharing}
               planUnservedClausesRef={planUnservedClausesRef}
               preauthorizeRepairChecked={preauthorizeRepairChecked}
               preauthorizeRepairDeferredToMilestone={
@@ -14575,7 +14590,6 @@ export function AgentRunWorkspace({
               planReleasedStrength={planReleasedStrengthRow}
               planStrengthBinding={planStrengthBinding}
               strengthBinding={proposalStrengthBinding}
-              setPendingPlanReview={setPendingPlanReview}
               setRememberKeptResult={setRememberKeptResult}
               stopOrClear={stopOrClear}
               submitOperatorFeedback={submitOperatorFeedback}

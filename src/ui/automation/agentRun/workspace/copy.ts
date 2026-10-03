@@ -1024,7 +1024,7 @@ export function agentPlanReviewTimingSentenceV1(
       : mutationStepCount === 1
         ? 'One of these steps changes the document, and it is reversible.'
         : `${mutationStepCount.toString()} of these steps change the document, and each is reversible.`;
-  return `${mutationSummary} If the agent departs from this order, the plan is dropped and every remaining change is reviewed one at a time.`;
+  return `${mutationSummary} If the agent departs from this order, plan approval is dropped. Later proposals follow the run’s current permissions and remaining limits.`;
 }
 
 export function agentPlanEditedScopeSentenceV1({
@@ -1036,7 +1036,7 @@ export function agentPlanEditedScopeSentenceV1({
   readonly editedStepCount: number;
   readonly proposedStepCount: number;
 }): string {
-  return `This approval covers ${editedStepCount.toString()} of the agent’s ${countNoun(proposedStepCount, 'proposed step')}; ${droppedCount.toString()} ${droppedCount === 1 ? 'step is' : 'steps are'} not included and would be reviewed one at a time if the agent proposes them later.`;
+  return `This approval covers ${editedStepCount.toString()} of the agent’s ${countNoun(proposedStepCount, 'proposed step')}; ${countNoun(droppedCount, 'step')} ${droppedCount === 1 ? 'is' : 'are'} excluded. Later proposals follow the run’s permissions and remaining limits.`;
 }
 
 export const AGENT_PLAN_UNSERVED_SCOPE_COPY =
@@ -1449,7 +1449,7 @@ export const AGENT_MILESTONE_UNDO_RECOMMENDED_COPY =
 export const AGENT_GOAL_CHOICES_DISABLED_COPY =
   'Choices already in your goal are disabled.';
 export const AGENT_PLAN_DROPPED_STEP_COPY =
-  'Not part of this approval — reviewed one at a time if the agent proposes it.';
+  'Not part of this approval. Any later proposal follows the run’s permissions and remaining limits.';
 export const AGENT_RUN_UNSERVED_HEADING_COPY =
   'Not included in this run — these stayed yours:';
 export const AGENT_STEP_PREDICTION_ATTRIBUTION_COPY =

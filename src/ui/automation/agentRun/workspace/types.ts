@@ -17,6 +17,8 @@ import type {
 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { PendingPlanCanvasStagingV1 } from '@/ui/automation/agentRun/plan/agentPlanCanvasStaging';
 import type { AgentPresetPlanDisplayValueV1 } from '@/ui/automation/agentRun/plan/presetPlanAdmission';
+import type { AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
+import type { AgentPlanReviewCandidateV1, AgentPlanReviewResultV1 } from '@/ui/automation/agentRun/plan/agentPlanReviewCandidate';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { AgentDiffViewerParameterDelta } from '@/ui/automation/agentRun/AgentDiffViewer';
 
@@ -313,7 +315,10 @@ export interface PlanStrengthReleaseV1 {
 
 export interface PendingPlanReview {
   readonly view: AgentRunPlanViewV1;
-  readonly resolve: (decision: 'approve' | 'decline') => void;
+  readonly resolve: (decision: AgentPlanReviewResultV1) => void;
+  readonly candidate: AgentPlanReviewCandidateV1 | null;
+  readonly onEditChange?: (edit: AgentPlanEditV1) => void;
+  readonly candidateRevision: number;
   readonly sharePreviews: boolean;
   /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
   readonly unservedClauses: readonly { text: string; reason: string }[] | null;

@@ -25,6 +25,8 @@ import {
   agentPlanStepReleasedAtV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { PlanStepBoard } from './PlanStepBoard';
+import type { AgentPlanReviewCandidateV1 } from './agentPlanReviewCandidate';
+import { AGENT_PLAN_PREFIX_DETAIL_COPY, agentPlanCandidateRefusalV1, agentPlanExactReviewCountV1 } from './agentPlanReviewCandidateCopy';
 
 function predictionClause(
   prediction: AgentRunPlanViewV1['steps'][number]['predictions'][number],
@@ -58,6 +60,7 @@ function predictionClause(
  * surface. Nothing here animates or auto-advances.
  */
 export function PlanReviewCard({
+  candidate = null,
   edit,
   headingRef,
   onApprove,
@@ -70,14 +73,8 @@ export function PlanReviewCard({
   unservedClauses,
   view,
 }: {
-  /**
-   * AX26 — the operator's tighten-only plan edit, or undefined for today's
-   * unedited behaviour. Undefined renders byte-identically to before this
-   * lane: no per-step control mounts, and the summary sentence names the
-   * proposed plan exactly as it always has. Supplying one is the workspace's
-   * choice (`agentPlanEdit.ts` owns the algebra); this card only renders it
-   * and reports gestures back through {@link onEditChange}.
-   */
+  readonly candidate?: AgentPlanReviewCandidateV1 | null;
+  /** Tighten-only choices; omitted for Instant's unchanged plan presentation. */
   readonly edit?: AgentPlanEditV1;
   readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
   readonly onApprove: () => void;
@@ -111,9 +108,9 @@ export function PlanReviewCard({
   readonly view: AgentRunPlanViewV1;
 }) {
   const approvalDescriptionId = useId();
-  // Identity when `edit` is omitted: every figure below reduces to the
-  // unedited `view` numbers, so an unedited card is byte-identical to before
-  // this lane existed.
+  const candidateView = candidate?.ok ? candidate.view : view;
+  const candidateRefusal = candidate?.ok === false ? agentPlanCandidateRefusalV1(candidate.code) : null;
+  // Keep original rows inspectable while the candidate owns approval figures.
   const editSummary = edit ? agentPlanEditSummaryV1(edit) : null;
   const editedStepCount = edit ? edit.keptStepCount : view.stepCount;
   const editedMutationStepCount = edit
@@ -148,24 +145,33 @@ export function PlanReviewCard({
           <p
             className="mt-1 text-[12px] leading-4 text-secondary"
             id={approvalDescriptionId}
+            role={candidateRefusal ? 'alert' : undefined}
           >
-            {agentPlanApprovalAuthoritySentenceV1(view.stepCount)}
+            {candidateRefusal ?? agentPlanApprovalAuthoritySentenceV1(candidateView.stepCount)}
           </p>
         </div>
       </div>
-      {view.budget ? (
+      {candidateView.budget && !candidateRefusal ? (
         <div
           className="mt-3 rounded border border-accent-muted bg-accent-surface px-2 py-2 text-[12px] leading-4 text-primary"
-          data-agent-plan-authorized-edits={String(view.budget.mutationsRemaining)}
+          data-agent-plan-authorized-edits={String(candidateView.budget.mutationsRemaining)}
           data-testid="agent-run-plan-allowance"
         >
           <p className="font-medium">
-            {agentPlanAllowanceSentenceV1(view.budget)}
+            {agentPlanAllowanceSentenceV1(candidateView.budget)}
           </p>
           <p className="mt-1 text-[11px] text-secondary">
-            {agentPlanBudgetSentenceV1(view.budget)}
+            {agentPlanBudgetSentenceV1(candidateView.budget)}
           </p>
         </div>
+      ) : null}
+      {edit ? (
+        <p className="mt-2 text-[11px] leading-4 text-secondary" aria-live="polite">
+          {AGENT_PLAN_PREFIX_DETAIL_COPY}{' '}
+          {agentPlanExactReviewCountV1(view.steps.filter((step) =>
+            step.mutates && step.index < edit.keptStepCount && edit.postures[step.index] === 'review-now',
+          ).length)}
+        </p>
       ) : null}
       <h4
         className="mt-3 text-[12px] font-medium leading-4 text-primary"
@@ -193,10 +199,10 @@ export function PlanReviewCard({
             data-agent-plan-step-tool={step.tool}
             key={step.tool + ':' + step.targetKind + ':' + String(step.index)}
           >
-            <span className="block font-medium text-primary">
+            <span className="block font-medium text-primary" id={`${approvalDescriptionId}-step-${step.index}-heading`}>
               {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ''}
             </span>
-            <span className="mt-1 block text-[11px] leading-4 text-muted">
+            <span className="mt-1 block text-[11px] leading-4 text-muted" id={`${approvalDescriptionId}-step-${step.index}-target`}>
               {step.targetLabel} · {step.effectLabel}
               {/*
                 The operator approving the plan must see which steps change
@@ -292,6 +298,7 @@ export function PlanReviewCard({
                 mutates={step.mutates}
                 onEditChange={onEditChange}
                 stepCount={view.stepCount}
+                stepId={`${approvalDescriptionId}-step-${step.index}`}
               />
             ) : null}
           </li>
@@ -367,8 +374,9 @@ export function PlanReviewCard({
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           aria-describedby={approvalDescriptionId}
-          className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover motion-reduce:transition-none"
+          className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
           onClick={onApprove}
+          disabled={candidateRefusal !== null}
           type="button"
         >
           Approve Plan
