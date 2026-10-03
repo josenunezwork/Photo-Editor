@@ -625,7 +625,8 @@ to project revision.
 > Manual outer reads: launcher open9/close3/observer5, failure5/dismissal3, host activation4/owner3,
 > finder keyboard11. The launcher retains two visit states, four refs, one scoped subscription and
 > one cancellable focus-return frame. Each visit retains its opener; module-load failures stay in
-> a local boundary with dismissible feedback and genuine application faults still propagate. Finder state adds
+> a local boundary with dismissible feedback and genuine application faults still propagate. The notice
+> uses an existing react-dom body portal so Zen's hidden menu ancestry cannot hide it. Finder state adds
 > semantic selection/composition/announcements, list refs/ID and a cancellable350ms announcement
 > timer; at most24 existing summaries are reconciled in O(24), without extra document sessions.
 > Clear History replaces its Boolean/native selector with one workflow binding and one memo opener.

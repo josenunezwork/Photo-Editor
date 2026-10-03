@@ -275,7 +275,7 @@ Root found an additional missing local lazy-import boundary. The returned six-fi
 HistoryClearLoadBoundary to both hosts, contains only recognized module failures, retires the exact
 review and observers and shows a dismissible non-modal notice. Genuine app faults still propagate.
 No retry/reload or native clear occurs on load failure. Root read both corrected lifetimes and
-host bindings, then committed `ebce25d6` and integrated it locally. Combined review remains pending.
+host bindings, then committed `ebce25d6` and integrated it as `e7fc8ea2c`. Combined review is recorded below.
 
 Manual pricing: capture12/confirm8/admission5/pending-dismissal3; failure9/failure-focus6/dismissal4/
 failure-retirement2/shared-retirement5, excluding globals. Each host retains two states/four refs,
@@ -364,3 +364,46 @@ Manual handler captures approximately8–12; formal closure/emitted costs unmeas
 inventory publication conservatively invalidates staged review, including unchanged revisions.
 Races/reader failure/native acknowledgement/focus/speech, existing readers, typing and size/resource
 acceptance remain deferred. Source review is not executable qualification.
+
+## Combined source review and local handoff
+
+Independent Astra reviewed clean frozen `e592ccbca76aa8071b72f22d3d8de76d1a16144d` across all
+eight packages, their prior reviews/corrections, native callers and consolidated documentation.
+It found one P2: MenuBar remains mounted inside display:none in Zen, so the document finder's
+ordinary fixed-position failure notice was hidden there. Root confirmed the AppShell ancestry
+and changed only the notice to a document.body portal, matching the History failure notice.
+Root inspected that four-line mechanism change directly. It adds one existing react-dom runtime
+binding with no new state, listener, timer, retained payload or authority. No repeated broad review
+was run for this prescribed correction. No additional source blockers were reported.
+
+The combined review covered MenuBar A/E/F integration, eager/lazy presentation and focus,
+Layers previous/live retirement, New Project missing-record grid admission, Curves rejection/IME,
+History exact publication/presentation/import failures, Ask read receipts/Fresh/acknowledgement,
+job observation containment and shared primitive behavior. All reviewers returned ownership;
+all isolated implementation checkouts are committed and clean. Root retains the integration
+checkout, including the final portal correction. All leaf routes used explicit default service
+and GPT-6.1 Sol or GPT-6 Astra. No priority-only route or global configuration change was used.
+
+| Package | Isolated commit | Local integration commit |
+|---|---|---|
+| Navigation | `d6b6303e1` | `909aeab76` plus final portal correction |
+| Layers | `17437a84d` | `e119a7348` |
+| Curves | `3c6c53f5d` | `afd9ee8ab` |
+| New Project | `43e34ea1a` | `bfac99f4f` |
+| Export | `0afba6dd1` | `20420a040` |
+| Clear History | `ebce25d63` | `e7fc8ea2c` |
+| Jobs | `103b67304` | `fb74aa85a` |
+| Ask | `bbd5e82b3` | `b3779245c` |
+
+**Qualification is deferred.** No tests, checks, scanners, type/lint/docs tooling, builds, browser
+or smoke runs, installs, gates or new test material ran. Hook-free commits honor that deferral.
+Existing-reader migrations named per package remain required when testing is authorized. Native
+focus/IME/speech and fault/reentry/persistence/resource cases, formal typing/contracts and every
+approved emitted-size budget remain unmeasured/unrun. Source review is not a substitute for any
+of them. Published-main checkout remains clean at `94eb32eaf`; no main integration or push occurred.
+
+The continuing heartbeat remains active. Later work must start from this combined local branch,
+read this receipt, preserve its package commitments and keep all acceptance deferred until the
+owner authorizes the next closeout. The native controller/reader constraints documented under H,
+uncapped inherited creation-name/pending duration under D, and observational-only containment
+under G remain explicit limits, not claims of new bounds or cancellation support.

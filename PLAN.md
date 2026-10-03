@@ -7829,9 +7829,11 @@ owned layer dragging, continuous Curves edits, retained New Project outcomes, pe
 recovery, exact Clear History review, isolated optional job notifications and renewed Ask context.
 Sol/Astra discovery, isolated implementation and independent source review used explicitly default
 processing. All eight writers returned ownership; serial integration ends at `e7fc8ea2c` before
-consolidated documentation. Material source findings were corrected; one combined source review
-is pending on the frozen combined tree. Manuals, native boundaries, source costs and existing-reader
-migrations are recorded together in the spec. This is not runtime qualification.
+consolidated documentation. Independent combined source review of frozen `e592ccbca` found one
+remaining P2: Zen hid the document-finder loading-error notice. Root confirmed the hidden ancestor
+and portaled that notice outside it; the review reported no other source blockers. Manuals, native
+boundaries, source costs, package commits and existing-reader migrations are recorded together in
+the spec. Implementation is local and source-reviewed; this is not runtime qualification.
 
 Testing, checks, builds, browsers, new test material and publication remain owner-deferred. Native
 focus/IME/speech, failure/reentry/persistence/resource behavior, typing/contracts and emitted sizes
