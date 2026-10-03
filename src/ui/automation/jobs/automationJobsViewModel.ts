@@ -16,6 +16,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import {
   AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY,
   AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY,
+  AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY,
   AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY,
   automationJobsBatchOutcomeSummary,
 } from './automationJobsCopy';
@@ -697,11 +698,8 @@ export function automationJobResumeMessage(
   )
     return AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY;
   if (job.status !== 'paused' && job.status !== 'interrupted') return null;
-  if (job.status === 'interrupted' && canResumeAutomationJob(job)) {
-    return 'The runner stopped at a completed target boundary. Resume continues only the remaining targets.';
-  }
   if (canResumeAutomationJob(job))
-    return 'Paused at a completed target boundary. Resume continues only the remaining targets.';
+    return AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY;
   if (job.plan.kind === 'project-batch-v1' && !job.batchSummary)
     return AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY;
   if (job.batchSummary?.resumeSafety === 'uncertain')

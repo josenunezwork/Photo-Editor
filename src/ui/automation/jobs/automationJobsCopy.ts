@@ -17,6 +17,9 @@ export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
 export const AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY =
   'This batch has reached its attempt limit and cannot run again.';
 
+export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
+  'Resume continues only the remaining targets.';
+
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
   'Review the project before running again; this job cannot auto-resume.';
 

@@ -2313,6 +2313,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Freeze document replacement/mutation before taking the archive source
       // snapshot. This keeps an older encode from later overwriting newer
       // pixels and serializes the tab against ordinary editor commands.
+      saveStage = 'prepare';
       transitionToken = useEditorStore.getState().acquireDocumentTransition();
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;

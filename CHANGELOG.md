@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Jobs and Save recovery guidance (2026-10-02)
+
+- Jobs explains that Resume continues remaining targets, including batches paused before their first target.
+- Save reports document-preparation failures at the correct stage, preserving permission-specific guidance for actual permission failures.
+
 ### Curves endpoint guidance (2026-10-02)
 
 - Curves explains why endpoint control points cannot be deleted and how to select an interior point. The unavailable Delete control exposes this guidance on keyboard focus as well as hover.
