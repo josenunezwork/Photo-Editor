@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, FolderKanban, MoreHorizontal } from 'lucide-react';
@@ -36,6 +36,9 @@ interface ProjectCardProps {
   project: LibraryProject;
   /** Selects this project's detail view (`selectHubProject`). */
   onOpen: (id: string) => void;
+  /** An accepted parent visit owns focus after the overflow menu closes. */
+  onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
+  duplicateBusy?: boolean;
   /**
    * IMP9 drag-drop ingest — the drop logic (handle/directory resolution +
    * `bulkIngest`) is owned by `ProjectsSection`; the card stays presentational and
@@ -61,11 +64,13 @@ interface ProjectCardProps {
  * button (never nested — a button cannot contain a button), absolutely positioned
  * over the cover so it stays clickable without triggering card-open. The menu is a
  * Radix DropdownMenu for duplication and the mutually exclusive color labels.
- * Project mutations live in `useLibraryStore`; the parent passes `onOpen`.
+ * Color mutations use `useLibraryStore`; the parent owns duplication and detail navigation.
  */
 export function ProjectCard({
   project,
   onOpen,
+  onDuplicate,
+  duplicateBusy = false,
   dropActive = false,
   ingestProgress = null,
   ingestPhase = null,
@@ -75,22 +80,17 @@ export function ProjectCard({
   onCardDragLeave,
   onCardDrop,
 }: ProjectCardProps) {
-  const duplicateProject = useLibraryStore((state) => state.duplicateProject);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const actions = useCanvasActions();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const duplicateHandoff = useRef(false);
 
   const cover = pickCoverThumbnail(project);
   const documentLabel = countNoun(project.documents.length, 'document');
 
   const handleDuplicate = () => {
-    void duplicateProject(project.id).then((duplicate) => {
-      if (duplicate) {
-        actions?.showToast(`Duplicated “${project.name}” as “${duplicate.name}”.`, 'success');
-      }
-    }).catch((error: unknown) => {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not duplicate the project.', 'error');
-    });
+    if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
   };
 
   const handleColor = (colorTag: ProjectColorTag | null) => {
@@ -178,6 +178,7 @@ export function ProjectCard({
             }
             data-project-card-menu={project.id}
             onClick={(event) => event.stopPropagation()}
+            ref={menuTrigger}
             type="button"
           >
             <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
@@ -188,13 +189,17 @@ export function ProjectCard({
             align="end"
             className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
             sideOffset={4}
+            onCloseAutoFocus={event => {
+              if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
+            }}
           >
             <DropdownMenu.Item
               className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
               data-project-duplicate={project.id}
+              disabled={duplicateBusy}
               onSelect={handleDuplicate}
             >
-              Duplicate project
+              {PROJECT_CARD_COPY.duplicateAction}
             </DropdownMenu.Item>
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary">

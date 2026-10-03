@@ -1,4 +1,5 @@
 import type { ProjectColorTag } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_CARD_COPY = {
   colorLabel: 'Color Label',
@@ -10,6 +11,19 @@ export const PROJECT_CARD_COPY = {
   importUnsupported: 'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
   importFailed: 'Could not add the dropped files.',
   stopPreparingTooltip: 'Stop before adding files',
+  duplicateAction: 'Duplicate Project',
+  duplicateTitle: 'Duplicate Project',
+  duplicatePending: (name: string) => `Creating a local copy of “${name}”…`,
+  duplicateSemantics: 'The copy keeps project metadata and source references. Stored snapshot pixels and linked device files are shared; Cloud backup stays off.',
+  duplicateSourceTiming: 'The copy uses available project data when duplication runs; unfinished imports may be excluded.',
+  duplicateCreated: (source: string, name: string, count: number) => `Created “${name}” from “${source}” with ${countNoun(count, 'document')}.`,
+  duplicateUnavailable: (name: string) => `“${name}” is unavailable. This request did not create a copy.`,
+  duplicateUnconfirmed: 'The copy outcome could not be confirmed. A copy may already exist; review Projects before duplicating again.',
+  duplicateCopyUnavailable: 'The created copy is no longer available in the displayed project list. This result still identifies the copy that was created.',
+  duplicateOpen: 'Open Copy',
+  duplicateViewProjects: 'View Projects',
+  duplicateClose: 'Close',
+  duplicatePendingNotice: 'Closing is unavailable while this request finishes. Leaving this view does not cancel admitted duplication.',
 } as const;
 
 export function projectCardStopLabel(projectName: string, phase: 'preparing' | 'adding' | 'stopping'): string {

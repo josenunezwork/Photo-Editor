@@ -22,6 +22,8 @@ import { Dialog, DialogButtons, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { useProjectDuplicateWorkflow } from '@/ui/projects/useProjectDuplicateWorkflow';
+import { ProjectDuplicateDialog } from '@/ui/projects/ProjectDuplicateDialog';
 import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
 import { CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL } from '@/ui/projects/syncCopy';
@@ -141,6 +143,7 @@ export function ProjectsSection() {
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const actions = useCanvasActions();
+  const duplicate = useProjectDuplicateWorkflow();
 
   // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
   // is judge-rejected, so the sort order and color filter reset each hub visit.
@@ -783,6 +786,7 @@ export function ProjectsSection() {
                 >
                   {visibleProjects.map((project) => (
                     <ProjectCard
+                      duplicateBusy={duplicate.busy}
                       dropActive={dropTargetId === project.id}
                       ingestPhase={ingestState[project.id]?.phase ?? null}
                       ingestProgress={ingestState[project.id]?.progress ?? null}
@@ -792,6 +796,7 @@ export function ProjectsSection() {
                       onCardDragOver={(event) => handleCardDragOver(project.id, event)}
                       onCardDrop={(event) => handleCardDrop(project.id, event)}
                       onOpen={selectHubProject}
+                      onDuplicate={duplicate.begin}
                       onStopIngest={
                         ingestState[project.id]
                           ? () => stopIngest(project.id)
@@ -874,6 +879,8 @@ export function ProjectsSection() {
           </div>
         </>
       )}
+
+      {duplicate.view ? <ProjectDuplicateDialog view={duplicate.view} close={duplicate.close} openCopy={duplicate.openCopy} /> : null}
 
       <Dialog
         dismissable={!creatingProject}
