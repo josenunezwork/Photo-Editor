@@ -311,3 +311,17 @@ Each writer returns: outcome and actual file/symbol evidence, files changed, man
 costs and reader debt, factual deviations, remaining risks, commands run (source reads only), and
 explicit whole-checkout ownership return. Root records actual review/import commits, manual changes
 and all unrun acceptance; a local source-reviewed package is not a qualified or published release.
+
+## Source receipts (2026-10-03)
+
+- D: sole writer returned three products +76/-5. Independent UX/source review found one extra live
+  announcer competing with AppShell's existing Undo/Redo speech policy. Root removed its status/live/
+  atomic attributes exactly; remaining product reads were clear. Local `1139afee` imported as
+  `bc2e18520`. No native state or new hook/subscription; two bounded scans and one gesture-time DOM
+  query. Root aligns History, accessibility and transform History guidance. Three exact summary
+  payload readers plus inherited UX241 debt await authorized qualification.
+- F: independent actual source/UX review is clear for five products +189/-101; sole writer returned
+  checkout and root committed `2f2f74c3`. Raw Crop to Selection remains independent. Manual seam
+  prices are recorded in ADR0068 before import. Full field names, Boolean fixture results, completion
+  handle and exact Canvas wiring/source-copy reader migrations are deferred. Native input/focus/
+  speech/touch/layout, type/formal captures and emitted size remain unqualified.

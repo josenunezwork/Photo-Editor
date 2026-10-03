@@ -254,7 +254,7 @@ operable:
 | Move the Before/After divider | ← → | 1%, or 10% with Shift; Home and End send it to the ends |
 | Set the active layer's opacity | 1–9, 0 | 10%–90%, and 0 for 100% |
 | Preview and apply a look preset | focus, then Enter | Esc restores; the panel states this: *Hover or focus to preview · click or press Enter to apply · Esc restores* |
-| Preview a past history state | Tab onto a history row | Moving focus away restores the live canvas; nothing is committed |
+| Browse history states | Tab or arrows; ArrowDown from History Search enters results | Focus only browses; Enter or Space previews and jumps to the selected state |
 
 The canvas publishes its own guide instructions to screen readers as hidden text: *When rulers and
 guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical

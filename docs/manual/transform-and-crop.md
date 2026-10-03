@@ -468,10 +468,9 @@ Every command in this chapter is a single entry in the History panel with the la
 **Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
 **Rotate 90° CW**, **Crop layer to canvas**, **Reset layer transform**, and so on).
 
-History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — previews
-that past state on the canvas without committing anything; leaving the row restores the current state.
-This is the fastest way to compare "before the crop" against "after the crop" without stepping the
-timeline.
+History rows carry composite thumbnails. Hovering a row previews that past state without changing
+the document; leaving it restores the current canvas. Keyboard focus browses rows, while Enter or
+Space previews and jumps to the selected state.
 
 The **pixel provenance inspector** explains the stages that produced a single pixel: source sample,
 each adjustment node, each layer style, the layer mask, opacity, and the blend with the backdrop. It

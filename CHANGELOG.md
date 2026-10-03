@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Filtered History navigation (2026-10-03)
+
+- Copied summaries retain the timeline's state numbers, and the current state stays visible when filters hide its row.
+- ArrowDown from History Search moves directly to its result; full row tooltips identify the state and edit before activation.
+
 ### Export workspace and recovery (2026-10-02)
 
 - Responsive size rows keep their identity while invalid duplicates remain visible for repair. Scoped dimensions wait for the correct capture, and failed previews can be retried.

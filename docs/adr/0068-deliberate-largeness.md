@@ -119,6 +119,17 @@ none importing the store back.
 > commit port.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
+
+> **Addendum (2026-10-03, UX251 Crop preview).** The existing CropActionStrip owns all four-field
+> completion checks and a forwarded imperative preview handle. Canvas supplies one new completion
+> ref; its Apply and Cancel wrappers each read two closure identifiers. The interaction hook adds a
+> one-capture preview callback and routes only crop-preview Enter through it. Raw `commitCrop`, its
+> ref and Crop to Selection remain in their existing native transaction boundary. The strip exposes
+> nine props plus the forwarded ref (ten boundary identifiers); its Apply, Cancel, imperative factory
+> and keyboard callbacks manually read five, three, one and two outer values. No new listener, timer,
+> resource or dependency is added. These are manual source prices, not executed closure/emitted
+> measurements; owner-deferred qualification remains required.
+
 Regions: ref substrate + two rAF loops (:847–1180, :2028–3098) — triad refs read per-frame by a
 zero-dep loop; fence-adjacent transaction wrappers + spatial/red-eye family (:4879–5683);
 gateway assembly + pointer interception + JSX (:6412–7790). Six class-B/C scanners bind lazy

@@ -112,9 +112,13 @@ The scrolling list at the bottom of the panel is the timeline. Each row shows, l
 5. **A phase badge**: **Current** (with a check icon) for the state on canvas, **Undo** for states
    behind it, **Redo** for states ahead of it. Redo rows are dimmed.
 
-Rows behave as buttons. The tooltip and accessible name state what activating the row would do:
-*Undo to this state*, *Redo to this state*, or *Current state*. The current row is also marked
-`aria-current="step"` for screen readers.
+Rows behave as buttons. The tooltip includes the state number, complete edit label and action:
+*Undo to this state*, *Redo to this state*, or *Current state*. The accessible name includes the label
+and action, and the current row is marked `aria-current="step"` for screen readers.
+
+A readout above the timeline keeps the current state number and label visible. If search or kind
+filters hide that row, it says so without clearing your filters. State numbers describe the currently
+retained timeline; older-state trimming can change them.
 
 ### How do I jump to an earlier state?
 
@@ -138,10 +142,11 @@ This is the newest part of the panel. It lets you *look* at a past state without
 
 ### How do I preview a past state?
 
-**Hover** a history row, or **Tab** to it so it takes keyboard focus. If a thumbnail for that state
-is cached, its composite is drawn over the canvas as a preview overlay. Move the pointer away, or
-move focus elsewhere, and the live canvas comes back. Hover and keyboard focus use the exact same
-code path, so the keyboard experience is not a reduced version of the mouse one.
+**Hover** a history row. If a thumbnail for that state is cached, its composite appears over the
+canvas; moving the pointer away restores the live canvas. Keyboard focus and arrow navigation browse
+rows without previewing or changing the document. **Enter** or **Space** activates the focused row:
+it requests the thumbnail preview and jumps to that state. Releasing the key clears that keyboard
+preview; the document remains at the state you selected.
 
 While a preview is showing, a polite live-region announcement reads: *Previewing history state:
 Brush stroke. Release or move focus away to restore the current canvas.*
@@ -212,7 +217,9 @@ annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation*
 The **Search history or kind** box filters rows by command label *and* by kind. Searching `mask`
 matches rows labeled with "mask" and rows whose inferred kind is mask; searching `tone` or `filter`
 matches adjustment-kind rows through their kind synonyms. When a search or filter is active, the box
-shows a `matched/total` count.
+shows a `matched/total` count. Press plain **ArrowDown** while typing in Search to focus the
+current result seat directly, without traversing snapshot controls. This moves focus only; use
+**Enter** or **Space** to jump to the focused state.
 
 The box is disabled until there is something to search. With no document its tooltip is *Open or
 create a document to search history*; with a document but no commands yet it is *Make an edit to
@@ -322,18 +329,19 @@ Redo states: <n>
 Total commands: <n>
 Retained memory: <used> / <limit> limit (<percent>)
 Max depth: <n> states
-Current state: <label>
+Current state: State <n> · <label>
 Next undo: <label or None>
 Next redo: <label or None>
 
 Timeline
-1. [undo target] Earliest available state (file)
-2. [current] Brush stroke (brush)
-3. [redo target] Gaussian Blur (adjustment)
+State 1. [undo target] Earliest available state (file)
+State 2. [current] Brush stroke (brush)
+State 3. [redo target] Gaussian Blur (adjustment)
 ```
 
 If a search or kind filter is active when you use the **panel's** Copy button, only the visible rows
-are exported and an extra line records the scope, for example `Timeline scope: Filtered timeline
+are exported with their original retained state numbers. An extra line records the scope, for example
+`Timeline scope: Filtered timeline
 (4/23 rows)`. The success toast then reads *Copied filtered history summary (4 rows).* Unfiltered,
 it reads *Copied history summary (22 states).* The scope count is timeline rows, so it includes the
 *Earliest available state* row; the unfiltered state count is commands only, so it does not.
