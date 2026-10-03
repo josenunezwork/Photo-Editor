@@ -70,3 +70,13 @@ Source review does not qualify data execution, native UX, main or publication.
 > availability before source grant or reliance. Product scope/cost remain exact;
 > renewed indexed architecture/adversarial/UX approval is required. No source or
 > manual implementation used the false condition.**
+
+## Source checkpoint — 2026-10-02
+
+All three indexed roles renewed GO on corrected b88c4a3f before isolated Sol grant.
+Writer returns entire intake checkout; recent_fallback_design, small_batch_actual_review
+and export_workflow_design SOURCE CLEAR all three products +7/-4. Root commits81d0bf0e,
+serially imports asb11e99957 after UX244/245, and aligns Restore manual/Unreleased at
+c12dcd82. Exact awaited call stays; changed-result retry fixture remains unmade.
+No extra source deviation; inherited unmount/error limits remain. Larger combined
+architecture and records pending; database/native/type/emitted qualification unrun.

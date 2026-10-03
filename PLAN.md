@@ -7422,7 +7422,11 @@ and Layers focus discovery retain their stated limits and remain future-only.
 No main integration or publication. This bounded local checkpoint closes;
 the tasteful app-improvement loop continues.
 
-### 2026-10-02 — UX244–246 Jobs, Save and Library Restore Indexed 🔵
+### 2026-10-02 — UX244–246 Jobs, Save and Library Restore Indexed ⚠️
+
+*Status note,2026-10-02: Source reviewed and committed locally as654aaaf6 andb11e99957;
+manual/Unreleased c12dcd82. Testing/reader migrations and larger combined review remain
+deferred/pending; no qualification or main integration.*
 
 From clean engine 94cae021 and immutable prior products e35d93bf9, root indexes
 three prepared designs. Clean intake remains 6bc0bd0d; primary main clean b2ddd3c1.
@@ -7491,3 +7495,15 @@ deviation before grant: exact-empty Filters fallback permits retired list/null r
 survivor handoff still needs same connected list; document keydown adds sixth retirement
 subscription. Renewed GOs required. UX247 actual Strict reader located in adapter reader;
 no new material. UX249 independent indexed reviews active. Main and tests remain unchanged.
+
+### 2026-10-02 — Parallel Source Work and First Integrated Slices 🔵
+
+The six Jobs/Save/Restore products total+13/-8, independently SOURCE CLEAR before local
+commits and serial import. One existing Hub Restore bullet and Unreleased are aligned.
+Mandatory unmade readers: two Jobs messages and one Restore success result; older
+Curves/History/AppShell/layerCss/failure-summary/mock-blur debt remains. No test material.
+UX247 receives all three indexed GOs (architecture renewal after reader inventory) and
+the sole Sol writer grant at clean reference-lifecycle c12dcd82; root retains other
+checkouts. UX248 amended architecture GO, other renewals pending; UX249 reviews active.
+Export workflow architecture prepares substantial draft/readiness/preset/recovery work.
+All routes Astra/Sol Fast; published mainb2ddd3c1 remains clean and unchanged.

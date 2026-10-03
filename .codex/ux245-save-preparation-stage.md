@@ -41,3 +41,11 @@ automation:artifacts:check/docs:check plus native save acceptance. No tests/chec
 scanners/type/lint/docs/whitespace/build/browser/server/install/gate/new material now.
 Report exact source/cost/readers/receipts/ownership/commits and limits. Prior reader
 obligations remain unmade; source review does not qualify runtime or main. Loop ACTIVE.
+
+## Source checkpoint — 2026-10-02
+
+Indexed three-role GOs, sole Sol engine writer return and actual three-role SOURCE CLEAR
+(recent_fallback_design, small_batch_actual_review, export_workflow_design) precede
+654aaaf6. One assignment +1/-0 matches contract; no new reader migration or deviation.
+Permission and preparation exposure/native results remain untested. Larger combined
+architecture and final records follow; no qualification/main/publication claim.

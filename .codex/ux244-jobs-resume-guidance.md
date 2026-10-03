@@ -42,3 +42,12 @@ automation:artifacts:check/docs:check). No tests/checks/scanners/type/lint/docs/
 whitespace/build/browser/server/install/gate/new material now, including diff --check.
 Report source/cost/readers/ownership/receipts/commits and every unrun limit. Earlier
 UX242/UX241/UX226/UX236/UX229/UX213 reader work remains unmade. Loop ACTIVE.
+
+## Source checkpoint — 2026-10-02
+
+Indexed architecture/adversarial/UX GOs preceded sole Sol writer grant. Writer returned
+the entire engine checkout; recent_fallback_design, small_batch_actual_review and
+export_workflow_design independently SOURCE CLEAR the frozen products. Root commits
+UX244/245 as654aaaf6. UX244 is two products +5/-4; UX245 one product +1/-0. No deviation.
+Two Jobs reader migrations remain unmade; no tests/checks/new material. Combined review
+and final records follow the larger parallel round; no runtime/landing claim.
