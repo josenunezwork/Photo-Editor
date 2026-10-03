@@ -1363,3 +1363,11 @@ projection with collapsed groups expanded, reading original layers for metadata 
 selection traversal. This replaces a reversed array with a shallow document/layer projection, clones
 collapsed groups, and inherits traversal result/visited/child arrays and recursion. Cost is O(N×(G+1))
 work, O(N) temporary storage and O(depth) stack, plus existing ancestry work. Retained review cost stays.
+
+Checkpoint correction retains one physical writer and one pending marker through physical settlement
+and temporary source isolation. Existing document-driven Workspace commits wake retained idle work;
+no new observer/state/timer is added. Request captures increase6→7 with an owner-comparison helper,
+and settlement briefly aliases one marker. Any committed render can re-admit retained idle work;
+completion may read admission twice before deferred dispatch, inheriting its bounded journal scan.
+Failed/refused/unconfirmed exact requests terminate; a distinct queued request can proceed. Park
+continues to require exact coverage and can return unavailable while a fresh owner's autosave starts.

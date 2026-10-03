@@ -303,3 +303,15 @@ entry, before allocation/cancellation/capture. Touch retains native map/capture 
 handling. Product hints/manual disclose this boundary. Two pointer-type guards and copy add no new
 state/lifecycle/resource cost; root read both guarded paths. B's corrected package was imported
 as55f307fb4. A/B corrections remain included in the final frozen combined source review.
+
+D review found that reactivating an open Continue Editing trigger replaced its visit before Radix
+could close it. Root preserves that existing chooser visit on trigger reactivation, leaving Radix's
+exact-token close/focus path intact, and read back the handler. No new hook/resource is added.
+
+G correction preserves a distinct fresh request behind a physically occupied retired writer, and
+retains a still-owned pending marker across temporary source isolation. Existing document-driven
+Workspace renders wake only retained idle requests; no new observer/timer/state is added. Failed,
+refused or unconfirmed exact requests are removed, while a distinct explicitly queued request may
+continue. Park overlapping retired A may return unavailable while B autosaves. The request closure
+now reads seven external bindings; ADR0068 records the extra admission work. Focused Astra source
+readback is pending before import. The inherited48-entry journal capacity is unchanged.
