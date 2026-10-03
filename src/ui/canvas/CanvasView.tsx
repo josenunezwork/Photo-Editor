@@ -9854,6 +9854,7 @@ export function CanvasView() {
       ) : null}
       {recoveryReview.open ? <RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
         notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
+        onSelectionChange={recoveryReview.select} onRestoreSelected={recoveryReview.restoreSelected}
         onDiscard={recoveryReview.discard} /> : null}
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
