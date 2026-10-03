@@ -1250,6 +1250,10 @@ testing deferral. Source review does not qualify native behavior, emitted sizes 
   native Rename 2. The optional larger closures are accepted; no broad capture moves into the
   protected parents. Four-policy saved-selection-management routing keeps the body optional, while
   host and native metadata changes remain resident. Costs are source inventories, not measurements.
+  The absence of new pixel/timing machinery does not remove native History thumbnail work:
+  successful metadata publication schedules its existing frame/idle/timeout path and may snapshot
+  the composite into a retained data URL (112px maximum edge, 48KiB encoded bound; existing cache
+  defaults to 32MiB). Manager closure does not cancel that History-owned work.
 - **Ordered local request bridge:** the complete Workspace family reads42 existing bindings (25
   refs,15 values, writeGoal/setRunSourceChoice); these overlap nested counts and must not be summed.
   Capture owner26 locals+3 modules, retained currentness34+3, unavailable18, replacement3. Source

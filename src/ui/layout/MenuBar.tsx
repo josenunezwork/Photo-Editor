@@ -3263,8 +3263,16 @@ export function MenuBar() {
             disabledReason: 'Open or create a document before loading a stored selection',
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
           },
-          // Destroys the stored bytes with no undo entry (stored selections sit
-          // beside History, not inside it), so this one really is 'destructive'.
+          {
+            label: MENU_BAR_COPY.manageSavedSelections,
+            commandId: 'editor.select.manage-saved-selections',
+            sideEffect: 'view',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: MENU_BAR_COPY.manageSavedSelectionsUnavailable,
+            onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
+          },
+          // Deletion requires explicit review even though History can restore the stored record.
           {
             label: 'Delete Saved Selection…',
             commandId: 'editor.select.delete-saved-selection',

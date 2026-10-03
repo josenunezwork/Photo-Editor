@@ -334,7 +334,9 @@ reviews. No reset, duplicated writer, test or publication was introduced.
 - F: writer returned the nine owned files frozen. Root removed its unused duplicate menu-copy
   export because the committed launcher already uses MENU_BAR_COPY. Root's launcher is view/input,
   opening only human review; Delete retains its separate confirmation and native mutation guard.
-  Independent review includes the actual root store mapping and menu/catalog/parity wiring.
+  Independent Astra review of the actual root mapping and menu/catalog/parity wiring found no
+  correctness blocker and confirmed the view/input launcher classification. The review corrected
+  inherited History thumbnail cost accounting below; native behavior remains unchanged.
 
 ### Additional returned package costs
 
@@ -380,3 +382,8 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   releases its observation closures on admission/retirement. Refusals remain distinct even when
   continuation retires, and undispatched attempts preserve the previous mutation result. All native,
   input, focus, resource, persistence, emitted and offline acceptance remains deferred.
+  The zero-pixel/timer claim applies only to new manager machinery: successful native metadata
+  publication also schedules existing History thumbnail work through a frame and idle callback
+  with timeout fallback. It may snapshot the composite into a data URL (112px maximum edge,
+  48KiB encoded limit; existing cache defaults to 32MiB). Closing Manage does not cancel History's
+  work. This inherited cost remains active and is not a new manager-owned resource or peak bound.

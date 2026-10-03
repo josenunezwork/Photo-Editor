@@ -1683,9 +1683,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     request?: SavedSelectionDialogRequest,
   ): 'admitted' | 'refused' | 'stale' => {
     const state = get();
+    const requestMatchesKind = !request || (request.mode === 'manage'
+      ? kind === 'rename' || kind === 'delete'
+      : kind !== 'rename' && request.mode === (kind === 'delete' ? 'delete' : 'save'));
     if (state.document !== document || (state.savedSelections[document.id] ?? EMPTY_SAVED_SELECTIONS) !== entries
       || (request && (!savedSelectionRequestIsCurrent(request, state)
-        || request.mode !== (kind === 'delete' ? 'delete' : 'save')))) return 'stale';
+        || !requestMatchesKind))) return 'stale';
     try {
       assertHistoryTransactionIdle();
       assertSavedSelectionMetadataAllowed();
