@@ -7472,3 +7472,13 @@ focus continuity designs for independent review. All new source-only worktrees r
 root-owned until grant. Export and Inspector workflow packets continue in parallel.
 The ACTIVE heartbeat now explicitly carries the owner's substantial-work/many-writer-lanes
 direction, preserving all testing deferral and Astra/Sol Fast requirements. Main unchanged.
+
+### 2026-10-02 — UX249 Inspector Effect Workspace Indexed 🔵
+
+The Inspector package adds installed-stack search, compact rows, selected controls/editor,
+precise reset scope, aligned deletion selection/focus and publication-proved contextual
+Undo. Full-document live-draft recovery is explicitly excluded because current void
+APIs cannot prove safe restoration. Existing native gestures remain; new actions decline
+while an unsettled draft owns the document. Independent indexed reviews precede isolated
+source grant. UX244/245 engine and UX246 intake writers have returned whole checkouts;
+their products are frozen under actual source review. No testing/publication; main fixed.

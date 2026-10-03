@@ -1,0 +1,96 @@
+# UX249 — Inspector Effect Workspace
+
+Read first: AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, UX198/202/218/221/228/230/
+237/242 and ADR0068. Date 2026-10-02; baseline82fa45a5. Sole isolated Inspector writer;
+root owns records/manuals/Git. All executable acceptance/new test material deferred.
+Use only Astra/Sol Fast routes. Primary main b2ddd3c1 unchanged; no publication.
+
+## Evidence and goal
+
+PropertiesPanel's installed stack is unfiltered; Looks and the full stack precede the
+selected editor. EffectRow reserves about200px for seven columns in a288px dock. Add
+search searches catalog, not installed effects. Deleting the selected node can focus
+the next survivor while reconciliation selects the first node, splitting focus/editor.
+Source evidence motivates a coherent searchable stack and selected-effect workspace,
+not a renderer or saved-project redesign. Native layout/gesture results are unobserved.
+
+## Ownership
+
+Own src/ui/panels/PropertiesPanel.tsx plus new properties siblings:
+useEffectStackBrowser.ts, EffectStackSearch.tsx, effectStackBrowserModel.ts,
+SelectedEffectToolbar.tsx, effectWorkspaceCopy.ts, useInspectorEffectUndo.ts.
+Keep existing parent-local LUT dynamic import and native NodeEditor callbacks/key.
+No protected-source extraction merely for line count. Root updates existing adjustment
+and presets/Looks manual sections and Unreleased after return. No reader edits now.
+
+## Suggested product contract
+
+1. Search installed nodes by registered label/category/type/parameter labels; unknown
+   operations by raw type. Include LUTs, repeated nodes and canonical processing order.
+   Show real position and matching/total counts through copy helpers. Search is local
+   UI only; never changes selected effect or document on typing or ordinary Tab focus.
+   ArrowUp/Down updates local active result, Enter explicitly selects; composition and
+   keyCode229 decline first. Selected hidden node keeps its editor mounted; Reveal
+   selected effect clears query. Preserve UX228 full name and UX230 current marker.
+2. Compact rows keep selection and enable; selected toolbar holds Move Up/Down,
+   Duplicate, Delete and reset choices. Selected keyed editor moves directly beneath
+   card header ahead of stack and Looks. Explicit row selection enters editor through
+   guarded focus intent; Back to effect stack focuses exact row or search fallback.
+   Preserve Add/preset focus. Automatic revisions must never request focus.
+3. Explain first effect runs first. While query nonempty disable all reorder routes
+   with Clear search to reorder; canonical indexes/store reorder remain unchanged.
+   Selection/enable/duplicate/delete target exact nodes, independent of filtered index.
+4. Reset Strength uses existing setEffectOpacity(...,1), disabled and synchronously
+   rechecked when already1. It retains LUT references. Full Reset preserves existing
+   command, resets parameters/strength and explicitly explains LUT reference clearing.
+   Disabled nodes remain editable with factual saved-but-disabled guidance. Preserve
+   LUT admission and UX218 Solo refusal; no duplicate UX237/242 changes.
+5. Selected-node deletion picks next full-stack node, otherwise previous, otherwise
+   Add. After native return re-read current state: same document/layer owner, exact
+   deletion publication and absent target, surviving candidate. Only then update
+   workspace selection and use guarded focus intent to same survivor. Refusal/throw/
+   owner switch/intervening focus declines success/focus. Selection adds no history.
+6. After settled toolbar mutation, record an offer only with actual NEW exact current
+   commandPublishedForDocument proof and exact history head. Retain document/layer IDs,
+   presentation text and WeakRef<Command>, never strong command/document snapshots.
+   Show contextual Undo only while exact head/publication/context match and no effect/
+   opacity draft or automation isolation owns document. Click rechecks, retires first,
+   calls ordinary undo. Invalidation retires offer; never parse label as authority.
+   Reserve compact status space to avoid layout shifts.
+7. Current effectDraft stores a whole before-document and native draft APIs are void;
+   broad auto-cancel/revert cannot prove safe ownership. Keep live slider and typed
+   drafts exact. Toolbar mutations/effect switching recheck after normal blur settlement;
+   if draft persists, decline with factual finish-adjustment explanation. Search never
+   unmounts editor. No live numeric typing, generic revert or automatic teardown cancel.
+
+## Costs and preservation
+
+Search projection O(number of installed nodes); bounded local query/active-result/focus
+state and one weak Undo offer. New presentation/hook satellites stay in existing lazy
+panel graph with <=12 closure ports per new seam. Inventory actual hooks/captures/imports/
+listeners/retained resources; formal/emitted sizes unknown and fixed budgets unchanged.
+Preserve pixels/GEGL math, Undo/Redo, command IDs/parity, LUT assets/persistence/schema,
+Solo, consent/Stop/provider/Cloud boundaries. No new automation or export authority.
+Rollback removes local presentation; saved project representation stays exact.
+
+## Readers, manuals and acceptance
+
+Mandatory deferred migration: PropertiesPanel.effectStack.test.tsx expects move/delete/
+duplicate on multiple rows; select target first after toolbar move. Inventory exact
+additional locators and control names during implementation, preserve selected toolbar
+names where accurate. Inspect accessibleNames, admission/opacity/Histogram/Add-picker,
+ParamControl/ToneWidgets/Levels canary, Looks/Solo and lutImportBoundary readers.
+Root updates manual region order, row-control table, reset scope, quick reference and
+Looks position. All new sentences belong in copy leaf, conforming theme/copy standards.
+
+Independent indexed architecture/adversarial/UX GOs precede grant. Falsified premises
+get dated DEVIATION here before reliance. Explicit whole-checkout return precedes actual
+frozen3-role SOURCE CLEAR, hook-disabled coherent commit and serial integration, then
+combined architecture/final records. Root owns Git and records; no writer commits.
+At authorized end: long/empty/repeated stacks, hidden selected result, IME, LUTs,
+disabled state, canonical reorder/filter refusal, all deletion positions and focus
+supersession; contextual Undo after every action/newcommand/trim/disposal/draft/UndoRedo;
+native pixel/parameter/order/opacity/LUT identity restoration, keyboard/touch/speech/zoom;
+one combined frozen npm run gate (typecheck/build/vitest/bothPlaywright/automation:check/
+automation:artifacts:check/docs:check and bundle gates). No tests/checks/build/browser/
+install/new material now. Broad draft-token infrastructure remains explicit separate work.
