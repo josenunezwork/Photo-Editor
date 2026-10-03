@@ -88,6 +88,13 @@ architecture, Unreleased and a historical UX250 cross-reference without rewritin
 
 ### D — Duplicate Project Review and Result
 
+> **DEVIATION (root design, 2026-10-03):** Duplication is already an explicit, reversible menu
+> action and needs no additional input. Omit the proposed Create Copy approval step below. The
+> menu action immediately reserves and starts one request; its parent-owned pending/result surface
+> retains outcome, Open Copy and uncertainty recovery. Local-only/shared-source context is concise
+> supporting copy. This supersedes the review/Cancel phase and safe-initial-Cancel instructions;
+> pending dismissal refusal, foreground ownership and all native boundaries remain.
+
 Evidence: ProjectCard.handleDuplicate starts native duplication directly, has no synchronous pending
 latch, silently accepts null, and identifies a created project only by a transient toast/nonunique
 copy name. Native duplicateProjectWithTileIntegrity already atomically reads source and inserts a
@@ -159,3 +166,109 @@ polling, auto reads, durable receipts, resources, downloads or new authority. Re
 and captures. Existing UX125/126/164/166/169 focus contracts remain. Deferred Jobs focus/control/
 cancel/e2e readers must retain native assertions. Root updates Jobs manual and Unreleased. Native
 reentry, fast claim/section moves, saved-state reads, speech, fit and emitted acceptance remain unrun.
+
+### B — Captured FX and Type Presets
+
+Evidence: FX opening retains only IDs/count and recaptures at submit; Type has no source owner.
+Both persistence helpers swallow failures before slices publish and dialogs close. Both deletion
+dialogs retain old visit errors. Native family application/normalization/rendering/Undo stays.
+
+Writer: agent-inspector-ux, codex/ux254-presets. Own PropertiesPanel.tsx; engine/layerStylePresets.ts;
+lib/text/textStylePresets.ts; state/slices/presetSlices.ts; editorStore.ts public family types only;
+new lib/layer/layerStylePresetCapture.ts and lib/text/textStylePresetCapture.ts; new properties/
+useLayerStylePresetWorkflow.ts, LayerStylePresetWorkspace.tsx, useTextStylePresetWorkflow.ts,
+TextStylePresetWorkspace.tsx and stylePresetCopy.ts. Do not edit UX253 Look behavior or shared Dialog.
+
+Settle eligible section-local numeric controls through their existing blur/admission behavior and
+reread native state. Existing draft-active, effect/opacity/isolation/quarantine and Type content
+composition fences remain; never force or discard retained content. Capture detached whole FX
+stack or existing ten-field Type patch. Show ordered FX settings using existing descriptors/labels,
+and actual Type values/font stack; exclude text content, position and rich-text overrides honestly.
+Weak document/epoch/layer/visit ownership retires departure synchronously; same-owner drift marks
+stale. Refresh Capture explicitly updates definition. Preserve names, IME guard, stable action seats,
+inline refusal and footer wrapping. No effect subset expansion beyond the existing whole FX stack.
+
+Add typed family snapshot saves and delete outcomes. Reserve normalized label once with candidate
+ID on first attempt using existing naming rules (FX custom; Type built-ins plus custom). Native
+ingress and receipt are separately detached and validated using existing family semantics. Matching
+ID/content is idempotent; conflict refuses. Write existing storage list first, publish only while
+list ownership holds, inspect attempted list/content after notification throws, never roll back
+newer publication. Rejections remain unconfirmed. Retry retains exact candidate; Refresh/new visit
+permits changed input and warns that an uncertain earlier save may exist. Keep legacy void wrappers.
+
+Success stays visible with actual name and explicit exact-ID Show Saved FX/Type action. Reveal opens
+family disclosure/clears query and focuses/scrolls its exact seat on first owned commit, yielding to
+new focus and without applying. Keyed delete visits capture target ID/label, reread availability and
+keep refusal/uncertainty visible. Missing target is unavailable, not a claimed new deletion. Applied
+document effects stay. Preserve storage keys/loaders/formats, native apply/drafts/Undo and commands.
+
+Cost: proportional FX scalar parameters and metadata (no stack cap claim), ten-field Type strings,
+detached capture/stored subset/receipt and temporary retry/refresh overlap. Whole lists serialize;
+existing unbounded lists and cross-window last writer limitation remain. Weak source and scoped
+observers, brief focus refs, no pixel/font bytes or preview. UI-neutral native helpers, existing lazy
+panel residency, no budgets changed. Price actual Properties and native captures in ADR0068.
+Deferred readers: two public store actions, slices/storage/parser fidelity, family naming/delete/
+application/Undo, Properties style-history/dialog action seats, previous UX253 debt. Root manuals:
+presets-and-looks, layers, text-and-vector and Unreleased. Native storage/reentry, composition,
+source ownership, reveal/focus/speech, formal counts and fixed emitted qualification remain unrun.
+
+### F — Named Snapshot Creation and Confirmed Returns
+
+Evidence: History New stores only kind:create; submission names the then-current History after any
+Undo/new command/trim while typing. Snapshot Jump unconditionally reports success even when a live
+effect draft blocks native redo and jump stops unchanged. Preserve ordinary timeline/native History.
+
+Writer: agent-crop-workflow, codex/ux254-history. Own HistoryPanel.tsx, historyPanelCopy.ts and new
+useHistorySnapshotWorkflow.ts. No editorStore/history/bookmark persistence/resource changes.
+
+New captures exact weak Document/History witnesses, document ID/epoch, index and bounded State N/
+label at activation. Show the reviewed state in existing name dialog. One synchronous observer
+invalidates on source/history drift; preserve name and offer Use Current State. Departure/replacement
+retires permanently; refresh is same active document and grants no native mutation. Submit rechecks
+exact live visit before existing create/persist. Do not use a temporary unmaintained baseline anchor
+that could alias a later empty History. Preserve normalization/caps/runtime-only storage feedback.
+
+Snapshot Return resolves live context/History before invoking native jump once. Existing active
+adjustment guidance refuses before dispatch. Success requires normal return, same document/epoch
+and bookmark resolving to final current state. Missing anchor reconciles; partial/unchanged movement
+and throws report factual refusal/uncertainty without compensation or retry. Ordinary timeline
+rows, native Undo/Redo, thumbnails/comparison and rename/delete remain unchanged. Dialog actions
+retain stable seats, IME guards and wrapping with refresh; no new focus theft.
+
+Cost: one creation witness, weak Document/History refs and scalar metadata; one scoped observer and
+cleanup, no retained Commands/resources/thumbnail, timer, persistent schema or opening write. Jump
+holds native objects only synchronously. Price actual HistoryPanel/hook captures in ADR0068.
+Deferred readers: HistoryPanel snapshots, action-target/source/copy and QR1 lifecycle, inherited
+UX241/251 debt. Root updates history-and-undo, architecture and Unreleased. Native drift/trim/empty
+baseline/replacement, replay/subscriber failure, storagefallback, IME/focus and budgets remain unrun.
+
+### H — Unprepared Series Launch Recovery
+
+Evidence: Series caches controller before initial project/context load. Failed setup enters
+unavailable with only Return; reopening reuses that failed controller and cannot reread or rechoose.
+Launcher list read failure also has no retry. Existing load/dispose are metadata/subscription-only.
+
+Writer: an additional isolated Ask checkout from the same baseline. Own existing series/
+SeriesWorkspace.tsx, seriesReviewController.ts and seriesCopy.ts only. No app-owned native runtime,
+host, Jobs, prepared review/remaining workflow or persistence mutation.
+
+Retry Library Read reuses the existing launcher effect/cancellation guard with one revision scalar;
+choices stay explicit and retry creates no controller/preparation/runtime. A live recovery query
+admits only undisposed, nonloading unavailable initial setup with null project/context, original
+runtime, no pending remaining handoff/retained runtime choices, and empty observable native work,
+preparation/manifest/journal/review/inspection/Put Back/preview/remaining state. Rendering and handlers
+use this same query. Retry Project Read enters loading synchronously and reuses load generation;
+before publication recheck generation/disposal/original runtime and empty projection.
+
+Choose Another Project uses optional callback from mount. Recheck eligibility, exact cache entry
+and mounted binding; remove only that failed entry, dispose only controller metadata/subscriptions,
+clear matching binding functionally, reload chooser and require new explicit IDs. Never dispose,
+Stop, prepare, Keep, inspect or publish native runtime work. Successful prepared/remaining sessions
+keep current retention. Native prepare still revalidates context/source/graph/budgets; metadata
+retry grants no authority. Empty observable snapshot is not a claim of zero private allocations.
+
+Cost: three products, one retry scalar/optional callback/live predicate, existing generation and
+effect; no extra module/import/effect/subscription/timer/image/persisted record/runtime. Record
+actual captures. Existing real-controller workspace/controller/host/browser and native boundaries
+remain deferred; no mandatory migration identified yet. Root updates Ask manual/Unreleased. All
+read failure/retry/old completion/departure/prepared exclusion/focus/emitted acceptance stays unrun.
