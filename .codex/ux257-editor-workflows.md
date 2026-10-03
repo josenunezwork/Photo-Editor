@@ -50,6 +50,160 @@ within existing lazy/on-demand boundaries. Approved size budgets remain unchange
 
 ## Accepted packages
 
+### A — Retained Open Recent outcomes
+
+RecentFilesDialog requests access, forwards File only and silently opens a generic picker on
+failure; MenuBar closes before checking native availability/capacity and discards OpenFileResult.
+Native openFileByMode already accepts an exact optional fourth FileSystemFileHandle and binds it
+only after successful publication. UX240 explicitly excludes this separate dialog. Complete the
+retained searchable-row journey with pending, access/read refusal, native refusal and deliberate
+Retry Reopen/Pick Again; close only on owned opened:true. Void is not success. Portable project
+routing false is not proof of failed Library import. Keep native error reporting authoritative.
+
+Own RecentFilesDialog.tsx, new dialogs/useRecentFileReopenWorkflow.ts and recentFileReopenCopy.ts,
+and MenuBar Open Recent adapter only. Root serially exposes the existing optional fourth handle
+argument in CanvasActionsContext before A/E work, then E owns its separate presentation members.
+Capture entry identity/timestamp and exact handle; never pair by filename. One synchronous attempt
+reservation; keep its initiating control and Close mounted. Retire before each next async stage
+after close/unmount. An admitted native open retains native lifetime; no claim of cancellation.
+No native I/O, recent-capture/handle binding, Library, Hub Recents, Finder or recovery-storage edits.
+Existing editor.file.open-recent remains manual-only, external and pinned; no manifest change.
+
+Estimate one state/three refs/layout effect, one temporary entry/handle/File reference, no copied
+bytes, capture, subscription, global listener, polling or persistence. Native file size/duration
+uncapped; ordinary MRU load cap12 does not bound arbitrary props/names. Runner9–12, ownership5–8,
+MenuBar adapter2–3 manual captures; report actual ADR0068 price. Estimate lazy2–4 kB/eager<0.5 kB
+unmeasured. Deferred: permission/read/native false/throw, capacity/duplicates, retirement, handle
+pairing, query/picker/focus/IME/speech/layout and exact native resources. Reader migrations include
+dialog name/action readers, MenuBar/open-file/gateway/handle readers and UX7 recent canary. Root
+manuals: documents/files, accessibility, architecture.
+
+### B — Collect and inspect exact layer matches
+
+filterLayerTreeTopDown already separates matchingLayerIds from contextual displayed ancestors and
+descendants. Range selection intentionally includes displayed context, while native structural
+normalization gives a selected ancestor authority over descendants. Add Select Matches/Add Matches
+and an inspectable complete selection, then explicit Clear Filters to Organize before existing
+Move/Group. Preserve current range and filtered-move refusal behavior.
+
+Own LayersPanel selection/search mounting/callbacks only; new LayerSelectionWorkspace.tsx,
+layerSelectionWorkspaceModel.ts and layerSelectionWorkspaceCopy.ts. Collect exact matches only;
+zero matches refuses without clearing selection. Review numbered ancestry paths, active member,
+outside-filter membership and native group scope. Remove from Selection preserves nonempty native
+selection and deliberately nominates an active remaining member. No automatic group expansion,
+move, grouping, reselection for old decisions, or changes to UX255 drag/UX256 mask review.
+
+Use native setLayerSelection once, with exact rendered document/epoch/selection admission and
+actual post-state correspondence after return/throw. Native active-layer change can replace the
+Document without revision change and clear mask/effect/Solo targeting; preserve it. No false
+unchanged claim, automatic retry, store/History/resource/algorithm or authority edits. Estimate two
+states/one focus ref with layout reconciliation; O(layers/depth) metadata, worst-case quadratic path
+work, no fixed layer/name byte cap or pixel/command retention. No subscription/observer/timer or
+persistence. Parent6–10/dispatch8–12/focus7–11 captures; lazy3–6 kB unmeasured, not a protected parent.
+Deferred: contextual rows, filters/nesting/ancestors, active removal, native refusal/reentry,
+mask/Solo, focus/IME/speech and existing Move/Group Undo. Existing Layers/tree/rowwidth/store and
+layer canaries retain assertions; scope new review selectors separately from treegrid rows. Root
+manuals: layers, accessibility, architecture.
+
+### C — Format a selected text range
+
+CS3a ships run-aware rendering/import but leaves run authoring unfinished. Properties updates
+layer defaults and has a native text-selection textarea, while editorStore has no range-style
+action. Complete deliberate selection formatting for font, size, weight/bold, italic, width and
+tracking using existing render/raster and command paths. Color/decorations are preserved, not edited.
+
+**DEVIATION (design, 2026-10-03):** CS3a-2 proposed shared canvas selection and a dual-target Inspector
+while keeping Properties content-only. This package instead captures a settled Properties textarea
+range and opens explicit formatting review. No cross-surface selection registry or canvas editing
+transaction change is introduced; inline selection/handoff work remains outside this scope.
+
+Own PropertiesPanel TextEditorSection capture/launcher/default-scope labels only; new properties/
+useSelectedTextFormatting.ts and selectedTextFormattingCopy.ts; new panels/text-format-lazy/ UI,
+local model/copy; new lib/text/textRunFormatting.ts; editorStore declarations and one exact native
+commitTextRunStyle action/checked command integration only. FontBrowser may receive a small scoped
+label/result prop if necessary; permission/catalog behavior unchanged. Root owns chunk-policy
+registration and all docs/Git. Do not change text model normalization/rendering, CanvasView,
+automation manifest or native resource algorithms.
+
+Capture exact document/epoch/text owner, nonempty grapheme-safe UTF-16 range/direction against
+settled content. Composition, unfinished splice and retained refusal draft cannot be silently
+consumed. Show phrase/owner; each field starts Leave unchanged with uniform/mixed effective values.
+Patch only explicit fields; Use Layer Defaults removes only supported overrides. Preserve content,
+paragraphs, geometry, box/overflow and all unrelated styles. Build disjoint spans/merge equals,
+preflight the final <=256 run cap and refuse atomically instead of parser truncation. One accepted
+native command uses checked text installation on Do/Undo; exact stale refusal, no-op and publication
+uncertainty stay distinct. No automatic recapture/retry. Existing main controls say Layer Defaults;
+Tool Options remains new-text configuration.
+
+Estimate one review/selection, weak witnesses and small preview/patch metadata, two states/four
+refs/scoped store listener; no UI pixels/commands/timers/registry. Native raster cost remains
+source-sized; partition may transiently reach 2R+3 spans and grapheme work scales with content.
+Family strings lack universal byte cap. Properties launch8–11, hook8–12, native5–8/build4–6/DoUndo2
+captures estimated; actual protected Properties/editorStore ADR0068 prices required before landing.
+Estimated eager1–3 kB/Properties1–2 kB/optional UI3–6 kB are unmeasured. Deferred: mixed/gaps/reset,
+graphemes/IME/drafts, stale/locked/cap/no-op, checked install/publication exceptions, exact Undo/Redo,
+round-trip/splice parity, focus/speech/layout and byte budgets. Public-store pin and text/Properties/
+FontBrowser/RF2/resource/source-shape readers remain unchanged until authorized testing. Root manuals:
+text, Properties, accessibility and architecture; this does not finish every CS3a-2 feature.
+
+### E — Ordinary Save details and recovery
+
+Menu/keyboard ordinary Save omit observers; destination and retained handles are private while
+StatusBar describes the prior savepoint. Expose current native destination separately from a
+historical attempt, retain pending/refusal/delivery/incomplete-publication evidence, and allow
+deliberate Save again or existing Save Project As recovery. Save As unlink semantics remain visible.
+
+Own useDocumentIO destination descriptor/returned binding only, CanvasActionsContext scalar
+presentation types/members only (preserve root's optional open handle signature), CanvasView one
+feedback satellite/Save adapter, StatusBar entry/lazy host, new canvas/hooks/useProjectSaveFeedback.ts,
+lib/project/projectSavePresentation.ts, dialogs/ProjectSaveDetailsDialog.tsx and copy. Existing
+SaveProjectAsDialog is a dependency; report a concrete need before editing it. No MenuBar/keymap,
+native transaction/store/history, codec/fsAccess/Recents, command manifest or document navigation edit.
+
+Descriptor reads current tab/handle-document/published-lineage correspondence without exposing a
+handle, permission query, disk read or lineage mutation. Shared adapter invokes native Save
+synchronously in the original gesture, forwards observers, preserves Boolean/rejection and Save-and-
+Close authority. Preserve cleanup/receipt ordering and document/selection fences. Historical receipt
+does not certify current revision or disk arrival; failed write/close cannot promise disk unchanged.
+No async modal/focus opening, silent retry or compensated state. Document departure/replacement
+retires presentation; late settlement cannot replace a newer attempt. Explicit recovery preserves
+existing Save As drafts/terminal receipts/pending dismissal/unlink disclosure.
+
+Estimate one metadata record/weak witness,2–4 refs/1–2 states; no new archive/Blob/File/handle/pixels,
+commands/URL/timer/persistence. Text bytes and native duration remain inherited unless explicitly
+capped. Descriptor6–8/feedback8–12/actions6–10 captures; CanvasView hook/adapter2–4 priced in ADR0068
+before integration. Estimate total3–6 kB, eager0.5–1.5 kB unmeasured. Deferred: native permission/
+write/close/publication/cleanup/observer failures, duplicate/order/retirement, unlink/recovery,
+uncertain delivery, focus/IME/speech/Zen/narrow, exact archive/selection/save-and-close and budgets.
+Existing I/O/refusal/SaveAs/Status/MenuBar/keymap/status/action readers remain for closeout. Root
+manuals: saving/export, documents/files, accessibility, architecture.
+
+### F — Compare captured colors without replacing working colors
+
+ColorPanel contrast uses current foreground/background; retained samples expose Copy/Palette but
+no direct comparison. Add Compare Captured Colors with two explicitly copied latest/pinned samples,
+their context, text/background preview and existing contrast calculation. Opening/selecting does
+no sampling. Captures stay frozen through later picks, pin updates/rename/deletion and document
+changes; replace explicitly. Swap roles, clear, Copy Comparison and individual Use as Foreground/
+Background complete the workflow. No atomic Use Pair, live-image/alpha/perceptual-distance claim.
+
+Own ColorPanel import/launcher mount only; new color/CapturedColorComparisonLauncher.tsx and copy;
+new panels/color-comparison-lazy/ surface/model/copy. Root owns narrow new-root registration in
+vite.config.ts, scripts/chunk-policy.ts, sw-build.ts and check-bundle-budget.ts inventories, shared
+with C; no cap or audit weakening. Native normalized setters retain admission/Recent semantics;
+refusal or thrown publication is unconfirmed, never automatic retry. Existing palette consent,
+pinned lifetimes/limits, selection/History/pixels, provider/Cloud and agent vocabulary unchanged.
+
+Two scalar capture records with existing sampler field caps; max25 transient option descriptors.
+Estimate <3 KiB string payload,4 states/2–3 refs/3 open selectors/clipboard generation; report actual.
+No new timers/observers/polling/global listeners/images/Blob/URL/GPU allocation. Capture5–8/reuse6–9/
+copy6–9/launcher4–7 captures; no protected parent. Estimated launcher0.4–0.8 kB/optional2–4 kB gzip
+unmeasured; current non-Agent headroom is unknown and closeout must prove approved limits. Deferred:
+frozen captures, exact reuse/refusal/reentry, copy failures/late completion, lifecycle/focus/IME/
+speech/layout, lazy/offline first use and emitted routing. Existing ColorPanel/rowwidth/sampler/
+palette/workspace and chunk readers retain their assertions. Root manuals: color, accessibility,
+architecture. Radius-zero Border guidance is a separately recorded small copy issue, not this grant.
+
 ### D — Project photo discovery and review sets
 
 Source evidence: ProjectDetail keeps one mutually exclusive DocumentCullFilter; its visible set is
@@ -125,6 +279,39 @@ region/consent/source-shape readers stay unchanged until testing is authorized. 
 Run, architecture, accessibility; record AX26 integration scope without rewriting historical claims.
 
 ## Deferred closeout
+
+### H — Choose the property for Ask comparison
+
+The start-taste event contains context only and runTaste prefers eligible warmth over exposure,
+so mixed drafts cannot explicitly compare exposure. Existing experiment/refinement already binds
+one exact instance coordinate. Add a small chooser: one property retains direct named comparison;
+two offer Exposure/Warmth and current values. Merely opening/dismissing does no native work.
+
+Own taste/tasteExperiment.ts small shared eligibility projection, assignmentEvents.ts optional
+start-taste instanceId, assignmentValidation.ts exact field validation, assignmentLifecycle.ts
+eligibility expression, assignmentCoordinator.ts startTaste/runTaste/dispatch selection regions;
+new UI taste/TasteComparisonLauncher.tsx, tasteCopy.ts and CreativePartnerWorkspaceHost comparison
+launcher region only. Exclude UX255 context, UX256 Activity/Series, region/demonstration/provider/
+Library/native proof/capture/publication/resource paths. Reuse existing comparison renderer and
+Keep/Stop, with no new pixel algorithm or allocation.
+
+Validate an explicit selector against the exact retained whole-photo exposure or zero-tint warmth
+base with no protection graph before interruption.begin/status/native work. Invalid/missing/regional/
+unsupported explicit selector refuses; never fallback to the default. Omitted selector preserves
+existing callers. Bind UI context/session/branch to what was shown, never substitute newer context.
+Share eligibility across UI/lifecycle/runtime. Existing A/B/Neither/Too Similar/Done/Stop semantics
+and partial-clause accounting remain. A second property requires another explicit activity; Keep
+stays separate. This narrows human choice within already admitted comparison, not new authority.
+
+Estimate chooser state/optional focus ref and at most two scalar descriptors under existing unique
+kind/scope parser constraints; no new subscription/timer/observer/pixels/History/persistence. Native
+favorite/two probes, three-iteration bound and 3 MP/caller-byte/scratch accounting unchanged. Launcher
+4–7/host3–5/startTaste12–15 captures estimated; runTaste adds selected parameter/helper only, no broad
+lifecycle extraction. Existing Agent on-demand graph; emitted growth unmeasured. Deferred: mixed and
+single property, invalid/stale/region/protection, Stop/context/source change, clause/Keep/Undo/native
+RGBA16F/RGBA8, refusal/capacity/Neither/Done, chooser focus/speech/layout, zero work on opening, exact
+resource/byte limits. Event/coordinator/experiment/refinement/host/decision/CP continuity readers stay
+unchanged until authorized testing. Root manuals: Ask, architecture, accessibility.
 
 When the owner authorizes testing, reconcile the specifically identified existing readers without
 weakening assertions, freeze the combined UX255 onward tree and run the shared repository gate and
