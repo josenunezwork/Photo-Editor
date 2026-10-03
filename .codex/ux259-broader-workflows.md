@@ -397,8 +397,12 @@ Save Version exclusion, flattened-confirmation focus and long-name wrapping. Iso
 adds an exact-symbol pending lease outside the disposable dock and replacement-panel action checks.
 The original attempt captures its release callback; presentation still retires on departure. An
 owned flattened-confirmation focus claim may recover only unclaimed focus after rendered settlement
-and reservation release. Subset result text wraps arbitrary permitted names. Independent bounded
-readback is pending. Native persistence has no new schema, migration or backfill.
+and reservation release. Subset result text wraps arbitrary permitted names. Independent Astra
+readback found focus, ordinary remount exclusion and wrapping resolved but found a P2 in throwing
+lease subscribers: claim could strand its symbol before returning it and release could skip local
+cleanup. Root isolates each snapshot listener, verifies claimed identity after reentry, and uses
+finally for exact-owner local cleanup. A final two-file source readback is pending. Native
+persistence has no new schema, migration or backfill.
 
 > **DEVIATION (implementation, 2026-10-03):** Initial source-incarnation acquisition adds an optional
 > creation-timestamp expectation; insertion still compares durable incarnation transactionally.
@@ -425,4 +429,8 @@ a settled Boolean, disposal callbacks, five document listeners and one window-bl
 most one cancellable focus frame. No additional document or image resource enters the global lease.
 The ordinary-path helper joins existing panel residency, without moving organization-lazy consumers.
 The owner-specific release contract and notice result-ref consumers add reader debt. Actual native
-focus and remount behavior remain unqualified.
+focus and remount behavior remain unqualified. Shared rememberDialogOpener also owns its existing
+strong DOM slot and expiry timer; the focus receipt does not claim an entirely weak DOM lifetime.
+Notification iteration copies the mounted subscriber list; exceptions no longer transfer lease
+authority, and reentry must not return a superseded symbol. Eventual acceptance includes these
+notification and exact-owner cleanup cases.
