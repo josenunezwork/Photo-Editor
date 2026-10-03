@@ -45,13 +45,27 @@ export const EXPORT_WORKSPACE_COPY = {
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
-  unconfirmed: 'Completion not confirmed',
+  unconfirmed: 'Download request unconfirmed',
   notAttempted: 'Not attempted',
   notRequested: 'Not requested',
   waiting: 'Waiting',
-  uncertainHint: 'Check browser downloads before retrying a file whose completion is not confirmed. It may already have been requested.',
-  remainingHint: 'Export Remaining uses the reviewed source, chosen settings, and remaining file list.',
+  uncertainHint: 'Check browser downloads before choosing a retry. This file may already have been requested; retrying can download a duplicate.',
+  retryFile: 'Retry This File',
+  omitFile: 'Continue Without This File',
+  retryChosen: 'Selected for retry',
+  omitChosen: 'Omitted by you · delivery remains unconfirmed',
+  earlierUnconfirmed: 'An earlier download request remains unconfirmed.',
+  latestAttempt: 'Latest attempt',
+  chooseRecovery: 'Choose whether to retry or omit each file with an unconfirmed request.',
+  decisionHint: 'These choices prepare the remaining list. Use Export Remaining to request those files.',
+  nothingRemaining: 'No files remain selected. You can close these details or use Restart All.',
+  remainingHint: 'Export Remaining uses the reviewed source and settings. Requested and omitted files are excluded.',
   changedHint: 'Export settings changed. Restart All uses the current settings and reviewed source.',
+  restart: 'Restart All',
+  remaining: 'Export Remaining',
+  restartHint: 'Restart All requests the whole current queue again. Previously requested files listed above, including unconfirmed requests, may download again.',
+  publicationHint: 'A download was requested, but editor notifications could not finish. Review Export details.',
+  retainedHint: 'Review the per-file outcomes in Export details before closing.',
   noMetadata: 'No metadata included',
   planned: 'Planned dimensions',
   scale: 'Scale %',
@@ -82,3 +96,8 @@ export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;
 
 export const exportActionLabel = (label: string, reason: string | null) => reason ? label + ' — ' + reason : label;
+
+export const exportRecoveryChoiceLabel = (label: string, fileName: string) => label + ' · “' + fileName + '”';
+export const exportRecoveryAnnouncement = (fileName: string, decision: 'retry' | 'omit') => decision === 'retry'
+  ? '“' + fileName + '” is selected for retry. Use Export Remaining to request it; a duplicate may download.'
+  : '“' + fileName + '” is omitted. Its delivery remains unconfirmed. Other selected files wait for Export Remaining.';

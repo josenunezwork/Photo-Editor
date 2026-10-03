@@ -3,6 +3,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';
 import type { ExportSourceExpectation, ExportSourceSummary } from '@/lib/export/exportSource';
+import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import {
   clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
@@ -34,13 +35,40 @@ export interface ExportRunRecord {
   fingerprint: string;
   format: ExportFormat;
   metadata: ExportMetadata | undefined;
-  outcome: 'running' | 'stopped' | 'failed' | 'source-changed';
+  outcome: 'running' | 'stopped' | 'failed' | 'source-changed' | 'finished';
+  files: ExportRunFile[];
+  activeIndex: number | null;
+  announcement: string;
   quality: number;
   scope: ExportScope;
   targets: ExportDownloadTarget[];
   total: number;
   source: Readonly<ExportSourceSummary>;
   sourceGeneration: number;
+}
+
+export interface ExportRunFile extends ExportDeliveryOutcome {
+  decision: 'retry' | 'omit' | null;
+  /** Retain earlier uncertain requests even when a later attempt fails before handoff. */
+  hadUnconfirmedRequest: boolean;
+}
+
+export function exportRemainingIndices(run: ExportRunRecord): number[] {
+  return run.files.flatMap((file, index) => file.status !== 'download-requested' && file.decision !== 'omit' ? [index] : []);
+}
+
+export function exportNeedsDecision(run: ExportRunRecord): boolean {
+  return run.files.some((file) => file.hadUnconfirmedRequest && file.status !== 'download-requested' && file.decision === null);
+}
+
+/** Replace one compact receipt without losing another file's request or omission. */
+export function recordExportDelivery(run: ExportRunRecord, index: number, delivery: ExportDeliveryOutcome): ExportRunRecord {
+  const files = run.files.map((file, fileIndex) => fileIndex === index ? {
+    ...delivery,
+    decision: delivery.status === 'not-requested' ? file.decision : null,
+    hadUnconfirmedRequest: file.hadUnconfirmedRequest || delivery.status === 'request-unconfirmed',
+  } : file);
+  return { ...run, files, completed: files.filter((file) => file.status === 'download-requested').length };
 }
 
 export interface ExportSubmission {

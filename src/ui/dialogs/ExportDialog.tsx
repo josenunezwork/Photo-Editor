@@ -7,6 +7,7 @@ import { clsx } from 'clsx';
 
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
+import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
 import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat } from '@/lib/export/encode';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
@@ -47,10 +48,10 @@ import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
 import {
-  editExportQueue, projectExportQueue, seedExportQueue,
+  editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
   type ExportPresetReplacement, type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportPresetSaved } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportPresetSaved, exportRecoveryAnnouncement } from './exportWorkspaceCopy';
 import { useExportSourceReview, type ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 
@@ -227,7 +228,7 @@ export function ExportDialog({
   // may have edited since — and so a stopped batch keeps counting the files it
   // actually started with. Stop request feedback shares this record while the
   // current file finishes; it does not advance the completed count.
-  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; singleFileName: string | null; stopRequested: boolean } | null>(null);
+  const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; activeIndex: number | null; singleFileName: string | null; stopRequested: boolean } | null>(null);
   const [runRecord, setRunRecord] = useState<ExportRunRecord | null>(null);
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
   const [presetReplacement, setPresetReplacement] = useState<ExportPresetReplacement | null>(null);
@@ -244,10 +245,6 @@ export function ExportDialog({
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const scaleInputRef = useRef<HTMLInputElement>(null);
-  // The count is read back synchronously the moment a run ends, before the
-  // `exportProgress` state update has been applied, so the ref is the source of
-  // truth for the partial-run request count, and the state is only what renders.
-  const exportCompletedRef = useRef(0);
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
@@ -428,11 +425,13 @@ export function ExportDialog({
     scope: exportScope,
     targets: downloadTargets,
   });
-  const partialBatch = runRecord && runRecord.completed < runRecord.total
-    && (runRecord.outcome === 'stopped' || runRecord.outcome === 'source-changed' || (runRecord.outcome === 'failed' && runRecord.total > 1 && runRecord.completed > 0))
-    ? runRecord : null;
+  const partialBatch = runRecord && runRecord.outcome !== 'running' ? runRecord : null;
   const partialSourceInvalid = partialBatch !== null && (!sourceCurrent || partialBatch.sourceGeneration !== review?.generation);
   const partialBatchInvalid = partialBatch !== null && (partialSourceInvalid || partialBatch.fingerprint !== exportConfigurationFingerprint);
+  const recoveryReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending : partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining
+    : partialBatchInvalid ? EXPORT_WORKSPACE_COPY.changedHint : null;
+  const remainingReason = recoveryReason ?? (partialBatch && exportNeedsDecision(partialBatch) ? EXPORT_WORKSPACE_COPY.chooseRecovery
+    : partialBatch && exportRemainingIndices(partialBatch).length === 0 ? EXPORT_WORKSPACE_COPY.nothingRemaining : null);
 
   const replacePreviewObjectUrl = (blob: Blob | null): string | null => {
     const previous = previewObjectUrlRef.current;
@@ -845,10 +844,11 @@ export function ExportDialog({
       || queueError || downloadTargets.length === 0 || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
       return;
     }
-    if (mode === 'remaining' && (!partialBatch || partialBatchInvalid)) return;
+    if (mode === 'fresh' && partialBatch) return;
+    if (mode === 'remaining' && (!partialBatch || remainingReason)) return;
 
     const resuming = mode === 'remaining' && partialBatch !== null && !partialBatchInvalid;
-    const admitted: ExportRunRecord = resuming ? { ...partialBatch, outcome: 'running' } : {
+    let admitted: ExportRunRecord = resuming ? { ...partialBatch, outcome: 'running', announcement: '' } : {
       background: backgroundForFormat,
       bitDepth: deepColor ? 16 : 8,
       completed: 0,
@@ -858,6 +858,9 @@ export function ExportDialog({
       format: exportFormat,
       metadata: metadataForFormat ? { ...metadataForFormat } : undefined,
       outcome: 'running',
+      files: downloadTargets.map((target) => ({ status: 'not-requested', fileName: target.fileName, decision: null, hadUnconfirmedRequest: false })),
+      activeIndex: null,
+      announcement: '',
       quality: exportQuality,
       scope: exportScope,
       targets: downloadTargets.map((target) => ({ ...target })),
@@ -865,7 +868,8 @@ export function ExportDialog({
       source: review.summary,
       sourceGeneration: review.generation,
     };
-    const runTargets = admitted.targets.slice(admitted.completed).map((target) => ({ ...target }));
+    const runIndices = exportRemainingIndices(admitted);
+    const runTargets = runIndices.map((index) => ({ ...admitted.targets[index]! }));
     const completedBeforeRun = admitted.completed;
     const total = admitted.total;
     const singleFileName = total === 1 ? (admitted.targets[0]?.fileName ?? null) : null;
@@ -874,10 +878,9 @@ export function ExportDialog({
     const controller = new AbortController();
     exportAbortRef.current = controller;
     const ownsRun = () => mountedRef.current && visit.active && exportAbortRef.current === controller;
-    exportCompletedRef.current = completedBeforeRun;
     setExporting(true);
     setExportError(null);
-    setExportProgress({ completed: completedBeforeRun, total, singleFileName, stopRequested: false });
+    setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
     setRunRecord(admitted);
 
     try {
@@ -891,35 +894,61 @@ export function ExportDialog({
         sourceExpectation: review.expectation,
         targets: runTargets,
       }, {
-        onProgress: (completed) => {
+        onProgress: (_completed, _total, currentIndex) => {
           if (!ownsRun()) {
             controller.abort();
             return;
           }
-          const allCompleted = Math.max(exportCompletedRef.current, Math.min(total, completedBeforeRun + completed));
-          exportCompletedRef.current = allCompleted;
-          setExportProgress({ completed: allCompleted, total, singleFileName, stopRequested: controller.signal.aborted });
-          setRunRecord({ ...admitted, completed: allCompleted });
+          admitted = { ...admitted, activeIndex: currentIndex === null ? admitted.activeIndex : runIndices[currentIndex] ?? null };
+          setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
+          setRunRecord(admitted);
+        },
+        onDelivery: (index, delivery) => {
+          // Capture evidence before any React publication can reenter the host.
+          const targetIndex = runIndices[index];
+          if (targetIndex === undefined) return;
+          admitted = recordExportDelivery(admitted, targetIndex, delivery);
+          if (!ownsRun()) {
+            controller.abort();
+            return;
+          }
+          setExportProgress({ completed: admitted.completed, total, activeIndex: admitted.activeIndex, singleFileName, stopRequested: controller.signal.aborted });
+          setRunRecord(admitted);
         },
         signal: controller.signal,
       });
       if (!ownsRun()) return;
 
-      // A Stop at the final file boundary leaves no remaining target to resume.
-      if (controller.signal.aborted && exportCompletedRef.current < total) {
-        setExportError(exportBatchOutcomeMessage(exportCompletedRef.current, total));
-        setRunRecord({ ...admitted, completed: exportCompletedRef.current, outcome: 'stopped' });
+      const sourceChanged = admitted.files.some((file) => file.sourceChanged);
+      const outstanding = exportRemainingIndices(admitted).length > 0;
+      const warning = admitted.files.some((file) => file.reason || file.hadUnconfirmedRequest || file.decision === 'omit');
+      if (outstanding || warning) {
+        const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped
+          : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
+            : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
+              : EXPORT_WORKSPACE_COPY.retainedHint;
+        setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
+        setRunRecord({ ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
+          : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished' });
         return;
       }
       onOpenChange(false);
     } catch (error) {
       if (!ownsRun()) return;
       const sourceChanged = error instanceof ExportSourceChangedError;
-      const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : errorMessage(error, 'Export could not start.');
-      setExportError(total > 1 && exportCompletedRef.current > 0
-        ? exportBatchOutcomeMessage(exportCompletedRef.current, total, reason)
-        : reason);
-      setRunRecord({ ...admitted, completed: exportCompletedRef.current, outcome: sourceChanged ? 'source-changed' : 'failed' });
+      // A throw outside the typed native adapter cannot establish browser delivery.
+      const index = admitted.activeIndex;
+      if (index !== null && admitted.files[index]?.status !== 'download-requested') {
+        admitted = recordExportDelivery(admitted, index, {
+          status: sourceChanged ? 'not-requested' : 'request-unconfirmed',
+          fileName: admitted.targets[index]!.fileName,
+          reason: exportDeliveryReason(error),
+          ...(sourceChanged ? { sourceChanged: true as const } : {}),
+        });
+      }
+      const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : exportDeliveryReason(error);
+      setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
+      setRunRecord({ ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed' : 'failed' });
     } finally {
       if (ownsRun()) {
         exportAbortRef.current = null;
@@ -927,6 +956,16 @@ export function ExportDialog({
         setExportProgress(null);
       }
     }
+  };
+  const chooseRecovery = (index: number, decision: 'retry' | 'omit') => {
+    if (!partialBatch || recoveryReason || exportAbortRef.current || !mountedRef.current || !sourceIsCurrent(review)) return;
+    const file = partialBatch.files[index];
+    if (!file?.hadUnconfirmedRequest || file.status === 'download-requested') return;
+    setRunRecord((current) => current === partialBatch ? { ...current,
+      files: current.files.map((entry, fileIndex) => fileIndex === index ? { ...entry, decision } : entry),
+      announcement: exportRecoveryAnnouncement(file.fileName, decision),
+    } : current);
+    setExportError(null);
   };
   // Only a queue can be stopped: a single file is one uninterruptible encode, so
   // offering Stop there would name a boundary that does not exist.
@@ -942,11 +981,11 @@ export function ExportDialog({
    */
   const exportBatchTotal = exportProgress?.total ?? downloadTargets.length;
   const exportBatchCompleted = exportProgress?.completed ?? 0;
-  const exportEncodingLabel = exportBatchEncodingLabel(exportBatchCompleted, exportBatchTotal);
+  const exportEncodingLabel = exportBatchEncodingLabel(exportProgress?.activeIndex ?? exportBatchCompleted, exportBatchTotal);
   const exportPrimaryLabel = exporting
     ? exportEncodingLabel
-    : partialBatch && !partialBatchInvalid
-      ? 'Export Remaining'
+    : partialBatch
+      ? EXPORT_WORKSPACE_COPY.remaining
       : effectiveSizeTargets.length > 1
         ? 'Export ' + countNoun(effectiveSizeTargets.length, 'file')
         : 'Export file';
@@ -954,6 +993,7 @@ export function ExportDialog({
     : sourceReason ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
       : displayedQueueError ?? scopedDimensionsReason ?? queueError
         ?? (downloadTargets.length === 0 ? EXPORT_WORKSPACE_COPY.queueEmpty : null));
+  const primaryDisabledReason = exportDisabledReason ?? (partialBatch ? remainingReason : null);
   const exportBatchProgress = exporting && exportBatchTotal > 1
     ? {
         completed: exportBatchCompleted,
@@ -1045,7 +1085,7 @@ export function ExportDialog({
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
-              void submit(partialBatch && !partialBatchInvalid ? 'remaining' : 'fresh');
+              void submit(partialBatch ? 'remaining' : 'fresh');
             }}
           >
             <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
@@ -1150,7 +1190,8 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
-                {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false} /> : null}
+                {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
+                  recoveryDisabledReason={recoveryReason} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
@@ -1476,7 +1517,8 @@ export function ExportDialog({
                   <div className="mt-1 text-[10px] leading-4 text-secondary" role="status">
                     {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : partialBatchInvalid
                       ? EXPORT_WORKSPACE_COPY.changedHint
-                      : EXPORT_WORKSPACE_COPY.remainingHint}
+                      : remainingReason ?? EXPORT_WORKSPACE_COPY.remainingHint}
+                    <p className="mt-1">{EXPORT_WORKSPACE_COPY.restartHint}</p>
                   </div>
                 ) : null}
               </div>
@@ -1485,15 +1527,14 @@ export function ExportDialog({
                     running. A live region created together with its text is
                     announced by nothing, so this one is present and empty at rest
                     and the arrival of a count is the change a screen reader reads.
-                    It is silent outside a run, which is what keeps it from talking
-                    over the `role="alert"` that carries a refusal. `aria-busy` on
-                    the form is the machine-readable half of the same fact.
+                    Recovery choices use the same channel after the run settles.
+                    `aria-busy` on the form is the machine-readable half.
 
                     The `data-export-progress` hook exists because this dialog
                     already renders a conditional `role="status"` for the scope
                     fallback, so a role query alone is ambiguous. */}
                 <span aria-atomic="true" aria-live="polite" className="sr-only" data-export-progress role="status">
-                  {exporting ? exportProgress?.stopRequested ? EXPORT_BATCH_STOP_REQUESTED_STATUS : exportEncodingLabel : ''}
+                  {exporting ? exportProgress?.stopRequested ? EXPORT_BATCH_STOP_REQUESTED_STATUS : exportEncodingLabel : runRecord?.announcement ?? ''}
                 </span>
                 {/* Stop aborts the current controller once and marks its existing
                     progress record while the current file finishes. The header
@@ -1525,23 +1566,23 @@ export function ExportDialog({
                   </button>
                 </Tooltip>
                 {partialBatch ? (
-                  <Tooltip content={exportDisabledReason ?? 'Restart All'} side="top">
+                  <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
                     <button
-                      aria-label={exportActionLabel('Restart All', exportDisabledReason)}
+                      aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
                       className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
-                      disabled={exporting || !sourceCurrent || Boolean(queueError) || avifExportBlocked}
+                      disabled={exportDisabledReason !== null}
                       onClick={() => { void submit('restart'); }}
                       type="button"
                     >
-                      Restart All
+                      {EXPORT_WORKSPACE_COPY.restart}
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={exportDisabledReason ?? exportPrimaryLabel} side="top">
+                <Tooltip content={primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
-                    aria-label={exportActionLabel(exportPrimaryLabel, exportDisabledReason)}
+                    aria-label={exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
-                    disabled={exporting || !sourceCurrent || Boolean(queueError) || downloadTargets.length === 0 || avifExportBlocked}
+                    disabled={primaryDisabledReason !== null}
                     type="submit"
                   >
                     {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}

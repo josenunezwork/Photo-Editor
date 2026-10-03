@@ -3751,7 +3751,7 @@ export function MenuBar() {
 
     let completed = 0;
 
-    for (const target of targets) {
+    for (const [index, target] of targets.entries()) {
       // Stopping is checked here and nowhere deeper. A single composite render
       // plus its encode is not interruptible, and `exportCompositeWithMetadata`
       // is deliberately NOT given the signal: a Stop that could orphan a
@@ -3760,9 +3760,9 @@ export function MenuBar() {
         break;
       }
 
-      controls.onProgress(completed, targets.length);
+      controls.onProgress(completed, targets.length, index);
       if (controls.signal.aborted) break;
-      await actions.exportCompositeWithMetadata({
+      const delivery = await actions.exportCompositeWithMetadata({
         background,
         bitDepth,
         fileName: target.fileName,
@@ -3773,11 +3773,13 @@ export function MenuBar() {
         scope,
         sourceExpectation,
       });
+      controls.onDelivery(index, delivery);
+      if (delivery.status !== 'download-requested') return;
       completed += 1;
-      controls.onProgress(completed, targets.length);
+      controls.onProgress(completed, targets.length, null);
     }
 
-    controls.onProgress(completed, targets.length);
+    controls.onProgress(completed, targets.length, null);
   };
 
   const changeExportFormat = (format: ExportFormat) => {

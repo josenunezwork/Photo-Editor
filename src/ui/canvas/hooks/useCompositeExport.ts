@@ -32,6 +32,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
+import { EXPORT_DELIVERY_COPY, exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { RecentFileKind } from '@/lib/recent/recent';
@@ -78,7 +79,7 @@ export interface CompositeExportPorts {
 export interface CompositeExportActions {
   readonly runCompositeExport: (request: InteractiveExportRequest) => Promise<void>;
   readonly exportComposite: (request: ExportRequest) => Promise<void>;
-  readonly exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<void>;
+  readonly exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;
   readonly deepColorExportAvailable: () => boolean;
   readonly prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
   readonly downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
@@ -169,7 +170,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   } = ports;
 
   const runCompositeExport = useCallback(
-    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation }: InteractiveExportRequest) => {
+    async ({ fileName: requestedFileName, format, metadata, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -179,7 +180,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
 
       if (!compositor || !currentDocument) {
         const failure = new Error('The canvas export engine is still starting. Try again in a moment.');
-        showToast(failure.message, 'error');
+        if (!delivery) showToast(failure.message, 'error');
         throw failure;
       }
 
@@ -216,7 +217,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             ? normalizeExportFileName(requestedFileName, format)
             : normalizeExportFileName(currentDocument.name, format);
           await beforeDownload?.();
+          if (delivery) delivery.current = { status: 'request-unconfirmed', fileName: deepFileName };
           downloadBlob(deepBlob, deepFileName);
+          if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName };
           rememberRecentFile(deepFileName, 'export');
           showToast(`Exported ${deepFileName}`, 'success');
           return;
@@ -241,10 +244,14 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         // automation lease to expire. Re-establish its durable fence before
         // the irrevocable browser download/recent/toast side effects.
         await beforeDownload?.();
+        if (delivery) delivery.current = { status: 'request-unconfirmed', fileName };
         downloadBlob(blob, fileName);
+        if (delivery) delivery.current = { status: 'download-requested', fileName };
         rememberRecentFile(fileName, 'export');
         showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
+        // The human adapter publishes its classified receipt in the dialog.
+        if (delivery) throw error;
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
         const failure = error instanceof Error && !(error instanceof ExportSourceChangedError) ? error : new Error('Export failed.');
         showToast(failure.message, 'error');
@@ -260,7 +267,25 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
   );
 
   const exportCompositeWithMetadata = useCallback(
-    (request: InteractiveExportRequest) => runCompositeExport(request),
+    async (request: InteractiveExportRequest): Promise<ExportDeliveryOutcome> => {
+      const delivery: { current: ExportDeliveryOutcome } = {
+        current: {
+          status: 'not-requested',
+          fileName: normalizeExportFileName(request.fileName || useEditorStore.getState().document?.name || '', request.format),
+        },
+      };
+      try {
+        await runCompositeExport(request, delivery);
+        return delivery.current;
+      } catch (error) {
+        return {
+          ...delivery.current,
+          reason: delivery.current.status === 'download-requested'
+            ? EXPORT_DELIVERY_COPY.publicationWarning : exportDeliveryReason(error),
+          ...(delivery.current.status === 'not-requested' && error instanceof ExportSourceChangedError ? { sourceChanged: true as const } : {}),
+        };
+      }
+    },
     [runCompositeExport],
   );
 

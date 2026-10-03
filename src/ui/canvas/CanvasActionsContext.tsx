@@ -1,6 +1,7 @@
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import type { ExportSourceExpectation } from '@/lib/export/exportSource';
+import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { CreativeWorkspaceSessionControllerV1 } from '@/automationRuntime/creativeSessionCoordinator';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -324,7 +325,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportFlattenedOpenRaster: LayeredExportAction;
   exportPhotoshop: LayeredExportAction;
   exportComposite: (request: ExportRequest) => Promise<void>;
-  exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<void>;
+  exportCompositeWithMetadata: (request: InteractiveExportRequest) => Promise<ExportDeliveryOutcome>;
   /** True when the engine can produce the 16-bit deep-color export (ADR 0017). */
   deepColorExportAvailable: () => boolean;
   prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;

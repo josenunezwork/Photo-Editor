@@ -1,12 +1,20 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
-import { EXPORT_WORKSPACE_COPY as COPY, exportManifestCount, exportSettingSummary } from './exportWorkspaceCopy';
+import { exportBatchSavedSummary } from './exportBatchCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportManifestCount, exportRecoveryChoiceLabel, exportSettingSummary } from './exportWorkspaceCopy';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 
-export function ExportRunManifest({ run, stopRequested }: { run: ExportRunRecord; stopRequested: boolean }) {
+export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, onDecision }: {
+  run: ExportRunRecord;
+  stopRequested: boolean;
+  recoveryDisabledReason: string | null;
+  onDecision: (index: number, decision: 'retry' | 'omit') => void;
+}) {
   return (
     <section aria-label={COPY.manifestTitle} className="space-y-2 rounded border border-accent-muted bg-panel p-3">
       <h3 className="text-[12px] font-semibold text-primary">{COPY.manifestTitle} · {exportManifestCount(run.total)}</h3>
+      <p className="text-[11px] text-primary">{exportBatchSavedSummary(run.completed, run.total)}</p>
       <p className="text-[10px] leading-4 text-muted">{COPY.manifestHint}</p>
       <p className="break-words text-[10px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
       <p className="text-[10px] leading-4 text-secondary">{exportSettingSummary(run.scope, run.format, run.background, run.quality, run.bitDepth)}</p>
@@ -15,18 +23,38 @@ export function ExportRunManifest({ run, stopRequested }: { run: ExportRunRecord
       </dl> : <p className="text-[10px] text-muted">{COPY.noMetadata}</p>}
       <ol className="space-y-1">
         {run.targets.map((target, index) => {
-          const status = index < run.completed ? COPY.downloadRequested
-            : run.outcome === 'running' ? index === run.completed ? stopRequested ? COPY.stopping : COPY.encoding : COPY.waiting
-              : run.outcome === 'failed' ? index === run.completed ? COPY.unconfirmed : COPY.notAttempted
-                : COPY.notRequested;
+          const file = run.files[index]!;
+          const uncertain = file.hadUnconfirmedRequest && file.status !== 'download-requested';
+          const status = file.status === 'download-requested' ? COPY.downloadRequested
+            : run.outcome === 'running' && index === run.activeIndex ? stopRequested ? COPY.stopping : COPY.encoding
+              : file.status === 'request-unconfirmed' ? COPY.unconfirmed
+                : run.outcome === 'running' && file.decision !== 'omit' ? COPY.waiting : COPY.notRequested;
           return <li className="rounded border border-border bg-input p-2 text-[10px] leading-4" key={index}>
-            <p className="break-all text-primary">{target.fileName}</p>
+            <p className="break-all text-primary">{file.fileName}</p>
             <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
-            <p className="text-secondary">{status}</p>
+            <p className="text-secondary">{file.hadUnconfirmedRequest && file.status === 'not-requested' ? COPY.latestAttempt + ': ' : ''}{status}</p>
+            {file.reason ? <p className="break-words text-primary">{file.sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : file.reason}</p> : null}
+            {file.hadUnconfirmedRequest ? <p className="text-secondary">{COPY.earlierUnconfirmed}</p> : null}
+            {uncertain ? <div className="mt-2 space-y-2">
+              <p className="text-primary">{COPY.uncertainHint}</p>
+              <div className="flex flex-wrap gap-2">
+                {(['retry', 'omit'] as const).map((decision) => {
+                  const label = decision === 'retry' ? COPY.retryFile : COPY.omitFile;
+                  return <button
+                    key={decision} type="button" aria-pressed={file.decision === decision}
+                    aria-label={exportActionLabel(exportRecoveryChoiceLabel(label, file.fileName), recoveryDisabledReason)}
+                    disabled={recoveryDisabledReason !== null}
+                    className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-panel px-2 text-[11px] text-primary transition-colors hover:bg-hover aria-pressed:border-accent aria-pressed:bg-accent-surface disabled:cursor-not-allowed disabled:opacity-40`}
+                    onClick={() => onDecision(index, decision)}
+                  >{label}</button>;
+                })}
+              </div>
+              {file.decision ? <p className="text-primary">{file.decision === 'retry' ? COPY.retryChosen : COPY.omitChosen}</p> : null}
+              <p className="text-secondary">{COPY.decisionHint}</p>
+            </div> : null}
           </li>;
         })}
       </ol>
-      {run.outcome === 'failed' ? <p className="text-[10px] leading-4 text-primary">{COPY.uncertainHint}</p> : null}
       {run.outcome === 'source-changed' ? <p className="text-[10px] leading-4 text-primary">{EXPORT_SOURCE_REVIEW_COPY.stopped}</p> : null}
     </section>
   );

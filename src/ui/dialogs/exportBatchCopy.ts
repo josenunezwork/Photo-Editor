@@ -21,11 +21,14 @@
  */
 
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 
 /** Handed to `onSubmit` so the queue can report where it is and be stopped between files. */
 export interface ExportBatchControls {
-  /** Called with the number of completed download requests, before each file and once at the end. */
-  onProgress: (completed: number, total: number) => void;
+  /** Observed request count and subset-local active index; null marks a file boundary. */
+  onProgress: (completed: number, total: number, currentIndex: number | null) => void;
+  /** Publish the native handoff evidence before advancing to another target. */
+  onDelivery: (index: number, delivery: ExportDeliveryOutcome) => void;
   /** Aborted by Stop. Checked at the file boundary only — an encode in flight always finishes. */
   signal: AbortSignal;
 }
@@ -59,14 +62,13 @@ export const EXPORT_BATCH_SINGLE_FILE_REFUSAL = 'A single file cannot be stopped
  * The submit button while a run is in flight. A queue names the file it is on,
  * counting from one; a single file keeps `Encoding…`.
  */
-export function exportBatchEncodingLabel(completed: number, total: number): string {
+export function exportBatchEncodingLabel(currentIndex: number, total: number): string {
   if (total <= 1) {
     return EXPORT_BATCH_ENCODING_LABEL;
   }
 
-  // `completed` is download requests already completed, so the file in flight is the next one
-  // — clamped, because the final report arrives with the whole queue complete.
-  const current = Math.min(Math.max(completed, 0) + 1, total);
+  // Original queue position stays independent of request counts when a file is omitted.
+  const current = Math.min(Math.max(currentIndex, 0) + 1, total);
 
   return 'Encoding ' + current.toString() + ' of ' + total.toString() + '…';
 }
