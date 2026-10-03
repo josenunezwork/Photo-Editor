@@ -426,12 +426,15 @@ export function loadCustomPresets(): OpPreset[] {
   }
 }
 
-export function persistCustomPresets(presets: OpPreset[]): void {
+export type CustomPresetStorageResult = Readonly<{ code: 'stored' }>
+  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
+
+export function persistCustomPresets(presets: OpPreset[]): CustomPresetStorageResult {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
-    }
+    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
+    return { code: 'stored' };
   } catch {
-    // ignore storage quota / availability errors
+    return { code: 'refused', reason: 'storage-write-failed' };
   }
 }

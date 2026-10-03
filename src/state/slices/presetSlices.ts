@@ -1,8 +1,9 @@
 import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { getPreset, isSupportedOpPresetNode, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import { captureLookPreset, detachPortableLookPreset, includedLookNodes } from '@/lib/effect/lookPresetCapture';
 
 type SetState<State> = (partial: Partial<PresetSliceState> | ((state: State) => Partial<PresetSliceState>)) => void;
 
@@ -43,7 +44,19 @@ export interface OperationPresetSlice {
   customPresets: OpPreset[];
   applyPreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentLayerAsPreset(label?: string): void;
-  deleteCustomPreset(presetId: string): void;
+  saveLookPreset(candidate: OpPreset): LookPresetSaveResult;
+  deleteCustomPreset(presetId: string): LookPresetDeleteResult;
+}
+
+export type LookPresetWriteReason = 'storage-unavailable' | 'storage-write-failed' | 'invalid-candidate' | 'identity-conflict' | 'publication-changed' | 'save-unconfirmed';
+export type LookPresetSaveResult = Readonly<{ code: 'stored'; preset: OpPreset }>
+  | Readonly<{ code: 'refused' | 'uncertain'; preset: OpPreset; reason: LookPresetWriteReason }>;
+export type LookPresetDeleteResult = Readonly<{ code: 'deleted' }>
+  | Readonly<{ code: 'refused' | 'uncertain'; reason: LookPresetWriteReason }>;
+
+function sameLookPreset(a: OpPreset, b: OpPreset): boolean {
+  try { return a.id === b.id && a.label === b.label && JSON.stringify(a.nodes) === JSON.stringify(b.nodes); }
+  catch { return false; }
 }
 
 export interface LayerStylePresetSlice {
@@ -62,6 +75,26 @@ export interface TextStylePresetSlice {
 
 export function createOperationPresetSlice<State extends PresetSliceState>(ports: OperationPresetPorts<State>): OperationPresetSlice {
   const { set, get, createId, customPresetLabel, applyPreset } = ports;
+  const saveLookPreset = (candidate: OpPreset): LookPresetSaveResult => {
+    const input = detachPortableLookPreset(candidate);
+    if (!input || !input.id || !input.label.trim() || !input.nodes.length) {
+      return { code: 'refused', preset: input ?? { id: candidate.id, label: candidate.label, nodes: [] }, reason: 'invalid-candidate' };
+    }
+    const current = get().customPresets;
+    const existing = current.find(preset => preset.id === input.id);
+    if (existing && !sameLookPreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
+    const preset = existing ?? { ...input, label: customPresetLabel(input.label, current) };
+    const receipt = detachPortableLookPreset(preset);
+    if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
+    const next = existing ? current : [...current, preset];
+    const storage = persistCustomPresets(next);
+    if (storage.code === 'refused') return { code: 'refused', preset: receipt, reason: storage.reason };
+    // A reentrant writer owns its newer list; a successful storage call cannot authorize rollback.
+    if (get().customPresets !== current) return { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+    try { set({ customPresets: next }); } catch { /* The exact attempted list proves publication after notification failure. */ }
+    return get().customPresets === next && sameLookPreset(preset, receipt) ? { code: 'stored', preset: receipt }
+      : { code: 'uncertain', preset: receipt, reason: 'publication-changed' };
+  };
   return {
     customPresets: loadCustomPresets(),
     applyPreset: (presetId, options) => {
@@ -71,21 +104,21 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
     saveCurrentLayerAsPreset: (label) => {
       const layer = activeLayerOf(get().document);
       if (!layer || layer.type === 'group' || !layer.effects.length) return;
-      // A 3D LUT refers to local binary data and cannot be faithfully embedded
-      // in a reusable Look. Keep the remaining procedural effects portable.
-      const nodes = layer.effects
-        .map((effect) => ({ type: effect.type, enabled: effect.enabled, opacity: effect.opacity, params: JSON.parse(JSON.stringify(effect.params)) as typeof effect.params }))
-        .filter(isSupportedOpPresetNode);
+      const rows = captureLookPreset(layer.effects);
+      const nodes = includedLookNodes(rows, new Set(rows.filter(row => row.node).map(row => row.id)));
       if (nodes.length === 0) return;
       const currentPresets = get().customPresets;
-      const customPresets = [...currentPresets, { id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes }];
-      persistCustomPresets(customPresets);
-      set({ customPresets });
+      saveLookPreset({ id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes });
     },
+    saveLookPreset,
     deleteCustomPreset: (presetId) => {
-      const customPresets = get().customPresets.filter((preset) => preset.id !== presetId);
-      persistCustomPresets(customPresets);
-      set({ customPresets });
+      const current = get().customPresets;
+      const customPresets = current.filter((preset) => preset.id !== presetId);
+      const storage = persistCustomPresets(customPresets);
+      if (storage.code === 'refused') return storage;
+      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
+      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
+      return get().customPresets === customPresets ? { code: 'deleted' } : { code: 'uncertain', reason: 'publication-changed' };
     },
   };
 }
