@@ -7448,7 +7448,10 @@ integration, combined architecture and final records precede source checkpoint c
 Broader Layers/engine design lanes continue independently. Astra/Sol only with Fast;
 all acceptance/landing/publication deferred, main fixed, broader loop ACTIVE.
 
-### 2026-10-02 — UX246 Recovery Condition and Broader Implementation Plan 🔵
+### 2026-10-02 — UX246 Recovery Condition and Broader Implementation Plan ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 UX244/245 indexed roles return GO. UX246 architecture catches an overly broad recovery
 condition: a document can survive with a non-snapshot source while Versions is absent.
@@ -7467,7 +7470,10 @@ agent-reference-lifecycle and agent-inspector-ux, each initially at e4e95946 und
 remain the first two writer lanes. Root owns all until explicit grants. Main unchanged;
 Astra/Sol Fast only, testing/new material deferred and broader implementation loop ACTIVE.
 
-### 2026-10-02 — UX247/248 Larger Parallel Implementation Packets Indexed 🔵
+### 2026-10-02 — UX247/248 Larger Parallel Implementation Packets Indexed ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 UX246 corrected contract at b88c4a3f receives renewed architecture (recent_fallback_design),
 adversarial/readers (native_controls_review) and UX (handoff_actual_ux) GOs; UX244/245 GOs
@@ -7477,7 +7483,10 @@ root-owned until grant. Export and Inspector workflow packets continue in parall
 The ACTIVE heartbeat now explicitly carries the owner's substantial-work/many-writer-lanes
 direction, preserving all testing deferral and Astra/Sol Fast requirements. Main unchanged.
 
-### 2026-10-02 — UX249 Inspector Effect Workspace Indexed 🔵
+### 2026-10-02 — UX249 Inspector Effect Workspace Indexed ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 The Inspector package adds installed-stack search, compact rows, selected controls/editor,
 precise reset scope, aligned deletion selection/focus and publication-proved contextual
@@ -7487,7 +7496,10 @@ while an unsettled draft owns the document. Independent indexed reviews precede 
 source grant. UX244/245 engine and UX246 intake writers have returned whole checkouts;
 their products are frozen under actual source review. No testing/publication; main fixed.
 
-### 2026-10-02 — UX248 Pre-Grant Ownership Corrections 🔵
+### 2026-10-02 — UX248 Pre-Grant Ownership Corrections ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 Independent reviewers identify the empty Layers branch unmounting the captured list and
 keyboard input not covered by the proposed five subscriptions. Root records dated
@@ -7496,7 +7508,10 @@ survivor handoff still needs same connected list; document keydown adds sixth re
 subscription. Renewed GOs required. UX247 actual Strict reader located in adapter reader;
 no new material. UX249 independent indexed reviews active. Main and tests remain unchanged.
 
-### 2026-10-02 — Parallel Source Work and First Integrated Slices 🔵
+### 2026-10-02 — Parallel Source Work and First Integrated Slices ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 The six Jobs/Save/Restore products total+13/-8, independently SOURCE CLEAR before local
 commits and serial import. One existing Hub Restore bullet and Unreleased are aligned.
@@ -7508,7 +7523,10 @@ checkouts. UX248 amended architecture GO, other renewals pending; UX249 reviews 
 Export workflow architecture prepares substantial draft/readiness/preset/recovery work.
 All routes Astra/Sol Fast; published mainb2ddd3c1 remains clean and unchanged.
 
-### 2026-10-02 — Broader Packages with Consolidated Review 🔵
+### 2026-10-02 — Broader Packages with Consolidated Review ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 The owner asks whether the loop limits breadth/speed. Root identifies excessive repeated
 approval/documentation rounds and narrow assignments as avoidable coordination overhead.
@@ -7526,7 +7544,10 @@ retry, explicit preset replacement/capacity and admitted per-file recovery manif
 Native effect-draft ownership is under separate Astra architecture discovery, with
 PropertiesPanel overlap explicitly reserved behind UX249. No two writers share checkout.
 
-### 2026-10-02 — Four Workflow Lanes and Reference Review Correction 🔵
+### 2026-10-02 — Four Workflow Lanes and Reference Review Correction ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 UX249 all indexed roles renew GO at344cebcf; sole Sol Inspector writer starts isolated
 9a5c3ba2. UX250 sole Astra Export writer starts separate9a5c3ba2 after independent UX
@@ -7539,7 +7560,10 @@ Native draft-token architecture is ready as future serial work after UX249, beca
 gesture callback identity requires its PropertiesPanel adapters and transition/save
 recovery integration. An unused core API would not complete that boundary.
 
-### 2026-10-02 — Ask and Layers Integrated; Inspector and Export in Parallel 🔵
+### 2026-10-02 — Ask and Layers Integrated; Inspector and Export in Parallel ⚠️
+
+*Status note, 2026-10-02: Historical coordination entry; source integration is recorded
+in the UX244–250 frozen checkpoint below. Executable acceptance remains deferred.*
 
 Ask's repaired ownership lifecycle receives all three renewed actual SOURCE CLEAR
 receipts and imports as 152b75ee7, with manual/Unreleased d8b3866f. Layers' focus
@@ -7554,3 +7578,42 @@ eligibility, unavailable/format-aware copy, deliberate removal focus and touch s
 The root dated the material deviations before repair. Larger packages continue in
 parallel with one writer per checkout, followed by serial integration and a consolidated
 source/records closeout. Published main b2ddd3c1 remains fixed and the loop stays ACTIVE.
+
+### 2026-10-02 — UX244–250 Combined Source Freeze ⚠️
+
+The broader round now integrates seven coherent packages: Jobs remaining-target guidance,
+Save preparation classification, Library restore outcome, Ask reference lifecycle,
+Layers row-action focus continuity, Inspector effect workspace and Export workspace.
+All product writers explicitly returned their files and whole isolated checkouts before
+review and hook-disabled local commits. Integration was serial. Final product import is
+e47cdba68; no source changes follow that import while combined review runs.
+
+Local product ancestry:
+- Jobs/Save 654aaaf6.
+- Library 81d0bf0e imported as b11e99957; manual c12dcd82.
+- Ask 22bab8f7 imported as 152b75ee7; manual d8b3866f.
+- Layers 1b5fe908 imported as 2e3c4cb9f; manual/records e7064eac.
+- Inspector 2999ff93 imported as 7092dd79c.
+- Export 2ed26b6a imported as e47cdba68.
+
+Specs record final architecture/adversarial/UX SOURCE CLEAR for each package, actual
+costs and every deviation. Root aligns existing manuals, architecture and Unreleased.
+Independent combined architecture and final records are next; these are source review,
+not executable qualification. Main remains clean b2ddd3c18 and publication stays fixed.
+
+Required reader changes remain unmade: UX244 two Jobs expectations; UX246 changed-result
+restore fixture; UX249 selected-toolbar sequencing and ambiguous unknown-operation text;
+UX250 raw count, five Edit labels, preset/deep copy, preview store fixtures and exact
+expectedDocument request, QR1 Export hook document fixture, and vector-io quoted preset
+feedback. Earlier Curves six renders/three rerenders, four History files, two AppShell
+adaptations, three layerCss success and three batch failure expectations, and mocked-blur
+feedback remain owed. No tests, quick/type/lint/docs/whitespace checks, build, browser,
+server, install, new test material or gate ran. Formal/emitted/native costs remain open.
+
+Fast/priority settings remain configured, with only GPT-6.1 Sol and GPT-6 Astra routes;
+configuration is not per-request telemetry. Observed build/browser processes belong to
+Stock Market Watcher and were left untouched. Primary main and unrelated worktrees are
+unchanged. The ACTIVE loop continues with larger independently owned workflow packages
+and consolidated review. Native effect-draft token/settlement architecture is reserved
+for a later complete packet spanning native state, Inspector gestures and save/transition
+recovery; the design is not an implemented fix or a reason to add an unused core API.

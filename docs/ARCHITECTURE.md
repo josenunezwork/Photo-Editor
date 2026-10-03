@@ -1251,8 +1251,12 @@ integer outputs rather than relabeling a document-sized capture.
 
 The workspace keeps a live encoded preview and byte measurement, alpha/matte controls, PNG/JPEG/WebP quality,
 checker/white/black inspection backdrops, and locally persisted named presets. A responsive queue holds at most eight
-unique scale targets, gives each an exact filename suffix and dimensions, and exports every queued result from the
-same immutable scoped capture without resizing the document or entering history.
+raw draft rows with stable local identities; invalid duplicates remain editable until admission. Canonical export
+targets have unique scales and resolved filenames. A run copies its settings and target list, while each native target
+captures the current scoped compositor image separately. The transient details distinguish requested downloads from
+an uncertain failed file; they do not prove arrival on disk or freeze pixel content. Export neither resizes the document
+nor enters history. Preview dimensions retain their captured scope, document ID and revision until another capture
+publishes. Preset replacement is explicit, and new presets refuse capacity rather than evict an existing preset.
 
 ### Contextual command center
 

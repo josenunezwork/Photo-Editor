@@ -14,6 +14,18 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Export workspace and recovery (2026-10-02)
+
+- Responsive size rows keep their identity while invalid duplicates remain visible for repair. Scoped dimensions wait for the correct capture, and failed previews can be retried.
+- Replacing a saved preset requires an explicit choice. Full preset storage refuses new names without evicting another preset, and deep TIFF exposes the retained 8-bit preset queue.
+- Export details keep the chosen settings and file list visible, distinguish requested downloads from uncertain or untouched files, and separate the current run from next-export settings.
+
+### Inspector effect workspace (2026-10-02)
+
+- Search installed effects while keeping the selected editor available. Compact stack rows retain their original order, with move, duplicate and delete actions beside the selected effect.
+- Reset Strength preserves parameters and LUT references; Full Reset explains its wider scope. A contextual Undo stays tied to the exact latest stack action, and unavailable operations remain inspectable and removable.
+- Clear, Reveal and Undo retain keyboard focus when their availability changes.
+
 ### Layers keyboard continuity (2026-10-02)
 
 - When a visibility or mask action removes the focused layer from filtered results, keyboard focus follows the nearest surviving row or Filters when the original action still owns focus. Layer selection stays unchanged.

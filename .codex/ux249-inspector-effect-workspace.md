@@ -43,7 +43,7 @@ and presets/Looks manual sections and Unreleased after return. No reader edits n
 4. Reset Strength uses existing setEffectOpacity(...,1), disabled and synchronously
    rechecked when already1. It retains LUT references. Full Reset preserves existing
    command, resets parameters/strength and explicitly explains LUT reference clearing.
-   Disabled nodes remain editable with factual saved-but-disabled guidance. Preserve
+   Disabled nodes remain editable with factual retained-but-disabled guidance. Preserve
    LUT admission and UX218 Solo refusal; no duplicate UX237/242 changes. Unknown stored
    operations remain searchable/selectable/removable by raw type with no NodeEditor;
    disable Full Reset and Duplicate with factual unavailable-operation guidance and
@@ -57,7 +57,7 @@ and presets/Looks manual sections and Unreleased after return. No reader edits n
 6. After settled toolbar mutation, record an offer only with actual NEW exact current
    commandPublishedForDocument proof and exact history head. Retain document/layer IDs,
    presentation text and WeakRef<Command>, never strong command/document snapshots.
-   Show contextual Undo only while exact head/publication/context match and no effect/
+   Enable contextual Undo only while exact head/publication/context match and no effect/
    opacity draft or automation isolation owns document. A store subscription retires
    invalid offers synchronously, including Undo→Redo back to the same head. Click rechecks, retires first,
    calls ordinary undo. Invalidation retires offer; never parse label as authority.
@@ -121,3 +121,34 @@ install/new material now. Broad draft-token infrastructure remains explicit sepa
 > save. These bounded corrections remain inside the seven-product grant. Architecture
 > and adversarial initial source clearances remain historical; renew actual review
 > after the repaired checkout returns. No native execution is claimed.**
+
+## Source checkpoint, 2026-10-02
+
+All three indexed roles approved the amended unknown-operation, draft and Undo
+contract before sole Sol inspector_workspace_implementation received the isolated
+checkout. The writer returned seven frozen products. Actual architecture and
+adversarial review cleared the implementation; UX found the action-focus/copy issues
+above. The repair keeps all three action seats focusable with aria-disabled and guarded
+no-op activation. It adds no automatic focus call or listener. All three actual roles
+then returned SOURCE CLEAR: recent_fallback_design, small_batch_actual_review and
+handoff_actual_ux. Root committed 2999ff93 and imported serially as 7092dd79c.
+
+Seven products +753/-258; six new satellites total 586 lines. Parent-facing semantic
+inputs: Browser 6, Undo 4, Search 7, Toolbar 12. Actual Browser mutate reads seven
+hook-local and seven module bindings; its lifecycle effect reads eight local bindings
+plus the store import. Undo observation reads four hook-local and three module bindings.
+Imports/module helpers are separately priced, not concealed closure dependencies.
+Five state cells, seven refs, one memo, four layout effects and twelve callbacks;
+two persistent store subscriptions, seven DOM/window listeners, one MutationObserver
+and one temporary call-window store subscription. Cleanup removes these resources.
+Weak Undo offers retain no document snapshot. Search scans the installed stack and
+command membership scans retained History. No timer, pixel buffer or new authority.
+
+Persistent unavailable Clear/Reveal/Undo add tab stops and reserve control space;
+native speech/narrow layout remain unqualified. Exact native gestures and LUT import
+boundary remain unchanged. Mandatory deferred readers: effectStack selected-toolbar
+sequencing/all-row action inventory and admission's now-ambiguous getByText(type).
+Review the existing screenshot's last Brightness-Contrast text locator at authorized
+end. Existing adjustment/Looks manuals and Unreleased are aligned by root. Formal
+captures, emitted size, native focus/drafts/Undo/resource restoration and all executable
+acceptance remain deferred. Combined source and final records follow final integration.

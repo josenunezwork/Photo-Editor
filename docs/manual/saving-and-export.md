@@ -169,7 +169,9 @@ Encoded size is skipped in two honest cases:
   declines.
 
 When measurement fails for another reason the note becomes *"Preview ready, but encoded size could
-not be measured: …"* and the preview still works.
+not be measured: …"* and the preview still works. **Retry Preview** requests a fresh capture
+after a capture or measurement failure; it also retires an older pending preview so that result
+cannot replace the retry.
 
 ### Export scope
 
@@ -188,6 +190,10 @@ size are measured from it. Three choices, with a plain-language explanation unde
 If a remembered scope is no longer possible, the dialog falls back to Document and says so:
 *"Selection export was remembered, but this document has no active selection. Using Document
 instead."* (and the equivalent for Layer).
+
+While a Layer or Selection capture is unavailable, Width and Height show **Unavailable** and
+explain why. Scale remains editable, but export and preset saving wait for actual dimensions.
+Changing scope or the document does not reuse dimensions from a different capture.
 
 ### Output
 
@@ -225,6 +231,10 @@ Choosing it changes three things:
 - The 16-bit choice is deliberately **not** stored in export presets and resets to 8-bit every time
   you open the dialog.
 
+The preset area shows the retained **8-bit queue** and its suffixes. Saving a preset uses that
+queue, while the current deep TIFF export remains one native-size file. If the retained queue is
+invalid, switch to 8-bit to repair it before saving the preset. Applying a preset uses 8-bit output.
+
 Per [ADR 0017](../adr/0017-color-managed-output.md), the working pipeline is float16, so a 16-bit
 container captures everything the pipeline holds — roughly 11–12 effective bits after sRGB
 encoding. It is strictly better than 8-bit and immune to 8-bit readback quantisation. It is not
@@ -257,7 +267,9 @@ You can queue up to **8** output sizes, each producing its own file in one actio
 
 Two queue rules are enforced before you can export: *"Each queued export must use a different
 scale."* and *"Each queued export must resolve to a unique file name."* An impossible target size
-reports the underlying limit instead (see "What can go wrong").
+reports the underlying limit instead (see "What can go wrong"). Invalid rows remain visible and
+editable, including duplicate scales or names. Removing or editing one row keeps the other rows
+and their suffixes intact; a duplicate is not silently folded into another row.
 
 Scaling happens through a high-quality smoothed canvas resample of the exported pixels. Scaling does
 **not** change the document's authoring density: a 2550×3300 px document at 300 dpi exported at 50%
@@ -293,25 +305,43 @@ Points worth knowing:
 
 **Saved preset** stores a named setup — export scope, format, output matte, quality, preview
 backdrop, and the whole size queue — in this browser, up to 12 presets, names up to 40 characters.
-Type a name in **Name this setup** and press **Save** (or Enter). Applying one reports *"Applied
-<name>."*, and adds *"Export scope fell back to Document."* when the stored scope is unavailable.
-The trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
-you save it again or apply another preset.
+Type a name in **Name this setup** and press **Save** (or Enter). If that name already exists,
+review the proposed settings and choose **Replace Preset** or **Cancel**. Changing the candidate
+settings retires that replacement review. At capacity, delete a preset or choose an existing name;
+saving a new name never silently evicts another preset.
 
-If browser storage is unavailable the app is explicit: *"Saved <name> for this session, but browser
-storage is unavailable."* Bit depth is intentionally not part of a preset.
+Applying one reports its name and explains when its stored scope falls back to Document. The
+trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
+you save it again or apply another preset. File names, metadata and bit depth are excluded;
+applying a preset uses 8-bit output.
+
+If browser storage is unavailable, feedback says the preset is saved for this session. This does
+not promise it will survive closing the browser.
 
 ### Running the export
 
 The footer summarises the outcome — either `1 file · <name>` or `N files with responsive suffixes` —
-and the action button reads **Export file** or **Export N files**. While encoding it reads
-**Encoding…** and the dialog cannot be closed. Files are encoded and downloaded one at a time, each
-producing an **Exported <file name>** confirmation, and each remembered in **Open Recent**. The
-dialog closes when the whole queue completes. If a batch stops or fails, completed files remain
-settled and the dialog offers **Export Remaining** to continue only the unfinished targets, or
-**Restart All** to begin the full queue again. If it cannot start, the footer shows an error and the
-dialog stays open. A refusal states its reason over up to three lines, so the whole sentence is
-readable.
+and the action button reads **Export file** or **Export N files**. Invalid rows still count toward
+the draft queue, and export stays unavailable until they are repaired. While encoding, the button
+reads **Encoding…** and the dialog cannot be closed.
+
+**Export details** shows the settings, metadata, file names and planned dimensions chosen when the
+run started. Each file separately captures the current scoped image; these details do not freeze
+the document pixels. Controls remain editable under **Next export settings**, so those changes
+apply to a later run without altering the current file list or settings.
+
+Files run one at a time. **Download requested** means the browser was asked to download that file,
+not that it reached disk. A failure marks the current file **Completion not confirmed** and later
+files **Not attempted**. Check browser downloads before retrying the uncertain file, since its
+request may already have happened. A stopped run marks its untouched remainder **Not requested**.
+The dialog closes after the whole queue completes.
+
+A stopped run with remaining targets, or a failed multi-file run with a completed prefix, offers
+**Export Remaining** and **Restart All**. Remaining uses the original settings and unfinished file
+list while the document and settings still match; changing either makes that route unavailable.
+Restart All uses the current settings. A single-file or zero-completed failure retains its details
+and the ordinary Export action. If export cannot start, the footer explains the refusal over up
+to three lines and the dialog stays open.
 
 ## What each format preserves and loses
 

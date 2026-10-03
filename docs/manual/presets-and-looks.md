@@ -55,7 +55,8 @@ applying, there is no "preset" attached to the layer, only the nodes.
 
 ### Opening the Looks row
 
-The Inspector's **Adjustments & Filters** card has a **Looks** disclosure just under its header.
+The Inspector's **Adjustments & Filters** card has a **Looks** disclosure below the selected
+effect editor and installed-effect stack.
 It is **collapsed by default**, and its summary shows the total count (for example `24 looks`,
 rising as you save your own). Click the row to expand it. The open/closed state is remembered
 per browser; **Window ▸ Reset Workspace** collapses it again but does not touch your saved
@@ -166,8 +167,9 @@ every look preset.` and a **Clear search** button.
 
 The applied nodes are ordinary effect nodes. Everything in the effects chapter applies: drag to
 re-order, toggle the eye to bypass one, use **Solo** to isolate one, drag the
-**Adjustment/filter opacity** readout to fade a single node, use the header **Reset** button to
-return one node to the operation defaults, or delete nodes you did not want. Stacking two looks
+**Adjustment/filter opacity** readout to fade a single node, use the selected-effect toolbar’s
+**Full Reset** to return a node to operation defaults, or delete nodes you did not want.
+**Reset Strength** restores only the fade amount and keeps the parameters. Stacking two looks
 appends both; nothing is de-duplicated.
 
 ---

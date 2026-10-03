@@ -86,20 +86,23 @@ showing the active layer's name and kind (`Raster layer`, `Adjustment layer`, `G
 `Text`, or `Group` and its tooltip spells out the live count, for example *"Raster layer Background;
 3 live effects and 1 layer style"*.
 
-The card has four regions, top to bottom — three of them at rest, because the second appears only
-while Solo is on:
+The card keeps the selected effect close to its controls:
 
 1. **Header controls** — the stack bypass eye, the **Solo** button, and **Add**.
-2. **Solo help line** — *"Solo previews the selected effect without changing the document · tap again
-   or press Esc to restore"*. It appears while Solo is on; the rest of the time the Solo button's own
-   tooltip carries the same facts, and screen readers still read the line as the button's
-   description.
-3. **Looks** — a collapsible disclosure of one-click preset stacks.
-4. **The stack** — one row per node, or the empty state. A layer with no effects shows one empty
-   state, not two.
+2. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
+3. **Selected effect** — its position, move/duplicate/delete controls, **Reset Strength**,
+   **Full Reset**, and the parameter editor. **Back to effect stack** returns to its row or search.
+4. **Search and stack** — search the effects already installed on this layer. Rows keep their
+   original stack positions, with a selection button and an eye for each effect.
+5. **Looks** — a collapsible disclosure of preset stacks.
 
-Selecting a row opens the **node editor** card below the stack, which holds the Reset button, the
-Adjustment/filter opacity control, and every parameter control for that operation.
+Typing in **Search installed effects** narrows the rows without changing the selected effect.
+Use **Up/Down** to browse results and **Enter** to select one. If the search hides the selected
+row, its editor remains available; **Reveal selected effect** clears the search. Clear search
+before reordering. A layer with no effects shows one empty state.
+
+An unavailable stored operation keeps its name and row. You can select, reorder, disable or delete
+it; parameter editing, duplication and Full Reset require an available operation.
 
 Under the stack the Inspector also offers collapsible **Position & transform**, **Histogram**, and
 (for raster layers) **Layer Styles** sections; a raster layer's **Source file** disclosure sits above
@@ -365,8 +368,9 @@ the creative version with normalized −1..1 controls. Lens Correction is a fait
 
 ## Editing parameters
 
-Select a node row to open its editor. The header repeats the operation label and category and offers
-a reset button (tooltip *"Reset to defaults"*, accessible name *"Reset {Operation} to defaults"*).
+Select a node row to open its editor above the stack. The selected-effect toolbar shows the
+operation label, category and stack position, with separate **Reset Strength** and **Full Reset**
+actions. Finish an active adjustment before switching effects or changing the stack.
 
 ### Control types
 
@@ -450,32 +454,40 @@ Dragging the slider stages preview values without pushing history; releasing com
 
 ### Reset
 
-The node header's reset button returns **every parameter and the effect opacity** to the operation's
-defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it
-does nothing. On a 3D LUT node, those defaults are empty asset references: **Reset to defaults**
-removes the imported grade from that node and restores Fade to 100%. Undo the reset to restore the
-same reference, or use **Import 3D LUT…** to create a new LUT node.
+**Reset Strength** returns effect opacity to 100%, keeping every parameter and LUT reference.
+It is unavailable when strength is already 100%.
+
+**Full Reset** returns **every parameter and the effect opacity** to the operation's defaults,
+as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it does
+nothing. On a 3D LUT node, those defaults are empty asset references: Full Reset removes the
+imported grade from that node and restores Fade to 100%. Undo the reset to restore the same
+reference, or use **Import 3D LUT…** to create a new LUT node.
 
 ---
 
 ## Ordering, toggling, and bypassing
 
-Each row in the stack shows the operation label plus a meta line of `Category · N%`, with `· Disabled`
-appended when the node is off and `· Solo preview` appended while it is soloed. Every control on the
-row names its own effect rather than its category, so a stack of five never offers five identical
-buttons; the row's own selection button announces *Select {Operation} effect* while still showing
-only the operation label and its meta line on screen.
+Each row shows its original stack position, operation label and a meta line of category,
+strength, and enabled state. Select the row to open its controls above the stack. The row's eye
+bypasses only that effect and keeps its parameters.
 
-| Control | Tooltip / label | Effect |
-| --- | --- | --- |
-| Up arrow | *Move {Operation} up* | Moves the node one position earlier. Disabled on the first row. |
-| Down arrow | *Move {Operation} down* | Moves the node one position later. Disabled on the last row. |
-| Eye | *Disable {Operation} effect* / *Enable {Operation} effect* | Bypasses just this node, keeping its parameters. |
-| Copy | *Duplicate {Operation} effect* | Inserts a copy directly below, with the same parameters and seed. |
-| Trash | *Delete {Operation} effect* | Removes the node immediately; Undo brings it back. |
+| Selected-effect control | Effect |
+| --- | --- |
+| Up arrow | Moves the effect one position earlier; unavailable for the first effect. |
+| Down arrow | Moves it one position later; unavailable for the last effect. |
+| Copy | Inserts a copy immediately after the effect, with the same parameters and seed. |
+| Trash | Deletes the effect. Selection follows the next effect, then the previous one; deleting the last returns to Add. |
+| Reset Strength | Restores 100% strength while retaining parameters and LUT references. |
+| Full Reset | Restores operation defaults, including clearing a LUT reference. |
 
-Rows are also **draggable**. Drag a row over another and a thin accent line shows whether the drop
-lands above or below that row. One drop is one `Reorder effect` history command.
+Rows are also **draggable**. A thin accent line shows the drop position; one drop is one
+`Reorder effect` History command. Search disables both drag and arrow reordering so the visible
+subset cannot conceal where an effect moves.
+
+After a completed stack action, a contextual **Undo** is available while that exact action is
+still the current History step and no adjustment is pending. It becomes unavailable when another
+edit or owner change makes that shortcut stale. The regular History panel remains the place to review
+and undo older actions.
 
 ### Bypassing the whole stack
 
@@ -811,10 +823,11 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
 | Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
 | Fade one node | Node editor → **Adjustment/filter opacity** |
-| Reset one node | Node editor header → reset button |
+| Reset one node | Selected-effect toolbar → **Full Reset** |
+| Reset only effect strength | Selected-effect toolbar → **Reset Strength** |
 | Bypass one node | The eye on its row |
 | Bypass every node on the layer | The eye in the Adjustments & Filters header |
-| Reorder | Row up/down arrows, or drag the row |
+| Reorder | Selected-effect up/down arrows, or drag the row; clear search first |
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y**, or hold **`\`** to peek |
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |

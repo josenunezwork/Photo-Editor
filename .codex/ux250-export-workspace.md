@@ -141,3 +141,59 @@ Actual UX review also requires the new settings summary to describe lossless for
 accurately rather than append Quality: 92% to PNG/TIFF/BMP/transparent PDF. The same
 consolidated repair aligns new Retry and Replace/Cancel controls with the existing
 coarse-pointer 44px floor. These are presentation corrections; encoders stay unchanged.
+
+Final capture-boundary inspection finds that the existing snapshot API accepts documentId
+and expectedRevision, but the preview call does not pass them. Bind that request to the
+same ID/revision used by its preview cache and provenance. The native helper already
+fences its actual captured document; these existing request fields also reject a
+store/React interleaving that would otherwise tag a different capture with the render's
+identity. This is defensive source hardening, not an executed timing failure. Native API,
+pixel capture and its existing byte limits remain unchanged; the exact snapshot-call
+reader requires deferred migration with these request fields.
+
+> **DEVIATION (implementation, 2026-10-02): Adversarial inspection falsifies the
+> two-field request binding premise. The native helper's resident-tab fallback can
+> accept current document B for requested ID A when revisions match. Capture the current
+> editor document in the caller, require its ID/revision to match the preview request,
+> and pass it through the existing expectedDocument field as well. No native change.
+> Price one lazy UI-to-store import and a transient existing-document reference across
+> capture; no document or pixel copy. Existing ExportDialog preview fixtures must supply
+> matching native store state at authorized end, and exact request expectations must
+> include that object. No fixture/new test material is written now. Renew actual source
+> reviews on the corrected fence; earlier two-field receipts do not prove this boundary.**
+
+## Source checkpoint, 2026-10-02
+
+Independent UX discovery and architecture established the indexed package; root granted
+sole Astra export_workspace_implementation the isolated Export checkout. Whole-checkout
+returns preceded each frozen actual review. One consolidated repair addressed the initial
+capture/recovery/copy/focus findings. Final native tracing found the scalar-only document
+request insufficient; the exact-object correction above received final SOURCE CLEAR from
+export_save_discovery, native_controls_review and export_workflow_design. Earlier scalar
+receipts are superseded for that boundary. Root committed 2ed26b6a and imported serially
+as e47cdba68. Seven products +691/-350; five new satellites total 488 lines.
+
+Actual dialog inventory: 20 states, 8 refs, 8 effects and 2 memos. Queue has 2 refs and
+2 layout effects. A removal intent temporarily owns five listeners, one MutationObserver
+and exact DOM references, all retired on supersession/consumption/unmount. The observer
+watches body subtree only while pending; native cost is unmeasured. Manual layout-effect
+outer reads: 7. Draft projection is O(N squared) under the eight-row cap. Presets stay at
+12. Preview gains two scalar provenance fields; the exact-document preflight adds one
+lazy store import and a transient existing-document reference, no snapshot/pixel copy.
+Format-aware copy reuses the existing export summary graph. No native API, encoder,
+worker, timer, provider, permission or schema change. Formal/emitted costs remain unknown.
+
+Mandatory deferred readers: ExportDialog raw duplicate primary count (retain refused
+submission), five exact Edit labels (427/447/462/576/614), preset/deep-queue copy, and
+preview fixture native-state alignment across defaults, variants and rerenders. Its
+exact request assertion (404) must include the exact seeded document object, ID and
+revision; cleanup must restore native state. qr1ExportHookFiring.behavior.test.tsx must
+seed its qr1-export-hook-pin revision 1 document. The scope-only objectContaining reader
+remains compatible. vector-io.editor-canary.spec.ts:425 must use quoted preset feedback;
+idle five-section layout remains, with run/partial locators reviewed separately at end.
+No reader/test material changed. Existing manual and architecture paragraphs align
+fixed settings/file list with per-target native capture and uncertain download accounting.
+
+All actual native timing, focus/speech/touch, preview encoding, downloads, GPU/deep TIFF,
+types, emitted budgets and shared gate remain unrun. Combined source and final records
+follow integration. Published main stays unchanged; no release qualification is claimed.
