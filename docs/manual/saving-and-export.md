@@ -397,8 +397,8 @@ saving a new name never silently evicts another preset.
 
 Applying one reports its name and explains when its stored scope falls back to Document. The
 trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
-you save it again or apply another preset. File names, metadata and bit depth are excluded;
-applying a preset uses 8-bit output.
+you save it again or apply another preset. File names, metadata, bit depth and file inclusion are
+excluded; applying a preset uses 8-bit output with the complete saved queue included.
 
 If browser storage is unavailable, feedback says the preset is saved for this session. This does
 not promise it will survive closing the browser.
