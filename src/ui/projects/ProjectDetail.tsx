@@ -86,9 +86,12 @@ import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDi
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
+import { useProjectDocumentSelection } from './useProjectDocumentSelection';
+import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
+import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
 import { removeRejectedDocumentsSequentially, type RejectRemovalResult } from './rejectRemovalResultModel';
 import { getProjectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
-import { PROJECT_DETAIL_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
   discardProjectNotesDraft,
   editProjectNotesDraft,
@@ -347,7 +350,13 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
   // Single in-flight flag: snapshotting, reopening, and export read the compositor
   // / IndexedDB and must not overlap. Disables every document action while any runs.
-  const [working, setWorking] = useState(false);
+  const [working, setWorkingState] = useState(false);
+  const documentWorkRef = useRef(false);
+  const selectionTriggerRef = useRef<HTMLButtonElement>(null);
+  const setWorking = useCallback((value: boolean) => {
+    documentWorkRef.current = value;
+    setWorkingState(value);
+  }, []);
   const documentOpenWorkflow = useProjectDocumentOpenWorkflow(project.id);
   // Reserve Add Current before its asynchronous capacity check; the phase keeps
   // an already-started capture busy while a stale preflight can be discarded.
@@ -412,6 +421,15 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
     [project.documents, cullFilter, docSort],
   );
+  const selection = useProjectDocumentSelection(project.id, project.documents, {
+    claim: () => {
+      if (documentWorkRef.current) return false;
+      setWorking(true);
+      return true;
+    },
+    release: () => setWorking(false),
+  });
+  const visibleSelectedCount = visibleDocuments.filter(ref => selection.ids.has(ref.id)).length;
   // Scroll the search-jumped tile into view while its flash is active (the hub
   // sets hubSearchHitRefId on a document search hit and clears it after a beat).
   //
@@ -538,8 +556,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -677,7 +695,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const target = removeTarget;
     const projectId = project.id;
     if (!target) return;
-    await removeDocumentFromProject(projectId, target.id);
+    if (documentWorkRef.current) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    setWorking(true);
+    try { await removeDocumentFromProject(projectId, target.id); }
+    finally { setWorking(false); }
   };
 
   const captureCurrentSnapshot = async (
@@ -692,7 +713,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   };
 
   const saveCurrentSnapshot = async (fidelity: 'editable' | 'flattened') => {
-    if (!actions || !activeDocument || working) return;
+    if (!actions || !activeDocument || documentWorkRef.current) return;
     setWorking(true);
     try {
       await captureCurrentSnapshot(fidelity, activeDocument, project.id, project.name, actions);
@@ -706,7 +727,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const activeDocumentName = activeTabTitle?.trim() || activeDocument?.name.trim() || 'Untitled';
 
   const handleAddCurrent = async () => {
-    if (!activeDocument || !actions || working || addCurrentRequestRef.current) return;
+    if (!activeDocument || !actions || documentWorkRef.current || addCurrentRequestRef.current) return;
     const request: AddCurrentRequest = {
       document: activeDocument,
       phase: 'assessing',
@@ -758,7 +779,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   };
 
   const handleOpenDocument = async (ref: LibraryDocumentRef, requestedProject = project) => {
-    if (!actions || working || ref.source.kind === 'placeholder') {
+    if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
       return;
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref);
@@ -819,7 +840,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     description: string,
     requestedProject = project,
   ) => {
-    if (!actions || working) {
+    if (!actions || documentWorkRef.current) {
       return;
     }
     const attempt = documentOpenWorkflow.begin(requestedProject, ref, version, description);
@@ -850,7 +871,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   };
 
   const retryOpenDocument = () => {
-    if (working || !actions) return;
+    if (documentWorkRef.current || !actions) return;
     const target = documentOpenWorkflow.resolveRetry();
     if (!target) return;
     if (target.version) {
@@ -867,12 +888,16 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     const target = restoreTarget;
     const projectId = project.id;
     if (!target) return;
-    const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
-    if (result.status !== 'changed') throw new Error(PROJECT_DETAIL_COPY.restoreVersionNotRestored);
+    if (documentWorkRef.current) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    setWorking(true);
+    try {
+      const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);
+      if (result.status !== 'changed') throw new Error(PROJECT_DETAIL_COPY.restoreVersionNotRestored);
+    } finally { setWorking(false); }
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
-    if (!actions || working || ref.source.kind === 'placeholder') {
+    if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
       return;
     }
     setWorking(true);
@@ -892,30 +917,31 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   };
 
-  // Rating / flag mutators for a tile's compact culling controls. Fire-and-forget
-  // (the store persists + re-renders); guarded on `working` like the other actions.
+  // Tile metadata joins the document-work reservation used by selected batches.
   const handleSetRating = (ref: LibraryDocumentRef, star: number) => {
-    if (working) {
+    if (documentWorkRef.current) {
       return;
     }
+    setWorking(true);
     void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star)).catch((error) => {
       actions?.showToast(error instanceof Error ? error.message : 'Could not update the rating.', 'error');
-    });
+    }).finally(() => setWorking(false));
   };
 
   const handleCycleFlag = (ref: LibraryDocumentRef) => {
-    if (working) {
+    if (documentWorkRef.current) {
       return;
     }
+    setWorking(true);
     void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref))).catch((error) => {
       actions?.showToast(error instanceof Error ? error.message : 'Could not update the flag.', 'error');
-    });
+    }).finally(() => setWorking(false));
   };
 
   // Batch export of the currently-filtered set — `runProjectExport` verbatim with
   // the same handle-aware resolver + download deps as the per-document export.
   const handleBatchExport = async () => {
-    if (!actions || working || visibleDocuments.length === 0) {
+    if (!actions || documentWorkRef.current || visibleDocuments.length === 0) {
       return;
     }
     setWorking(true);
@@ -936,12 +962,33 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   // per ref. The confirmation remains open while this runs; failures are
   // aggregated so a partial result can be reviewed and retried safely.
   const confirmRemoveRejects = async () => {
-    const result = await removeRejectedDocumentsSequentially(
-      rejectDocuments,
-      (documentId) => removeDocumentFromProject(project.id, documentId),
-    );
-    setRejectRemovalResult(result);
+    const request = selection.reserveWork();
+    if (!request) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.busy);
+    const projectId = project.id;
+    const targets = [...rejectDocuments];
+    let projectMissing = false;
+    try {
+      const result = await removeRejectedDocumentsSequentially(targets, async documentId => {
+        if (projectMissing || !request.current()) throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.stopped);
+        const outcome = await removeDocumentFromProject(projectId, documentId);
+        if (outcome.status === 'missing') projectMissing = true;
+        if (outcome.status !== 'changed') throw new Error(PROJECT_DOCUMENT_SELECTION_COPY.removalUnconfirmed);
+      });
+      if (request.current()) setRejectRemovalResult(result);
+    } finally { request.finish(); }
   };
+
+  const captureSelectedDocuments = () => {
+    const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
+    return selection.capture(sortDocuments(currentProject?.documents ?? [], docSort));
+  };
+  const selectedExportDeps = {
+    resolveFile: resolveDocumentFile,
+    download: (file: File, fileName: string) => downloadBlob(file, fileName),
+  };
+  const retrySelectedAvailable = (selection.result?.operation.kind !== 'export' || actions !== null)
+    && (selection.result?.outcomes.some(outcome => outcome.status === 'unconfirmed'
+      && project.documents.some(ref => ref.id === outcome.target.id)) ?? false);
 
   // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
   const isCurrentIngest = useCallback((owner: DetailIngestOwner) => (
@@ -1636,6 +1683,26 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         </div>
       ) : null}
 
+      <ProjectDocumentSelectionToolbar
+        enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount}
+        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+        onToggle={selection.toggleMode} onSelectShown={() => selection.selectShown(visibleDocuments)} onClear={selection.clear}
+        onReveal={() => setCullFilter('all')}
+        onCull={() => {
+          if (documentWorkRef.current) return;
+          const refs = captureSelectedDocuments();
+          if (refs.length) openCull(project.id, 0, refs.map(ref => ref.id));
+        }}
+        onExport={() => { if (actions) selection.run({ kind: 'export' }, captureSelectedDocuments(), selectedExportDeps); }}
+        onRemove={() => selection.run({ kind: 'remove' }, captureSelectedDocuments())}
+        onRating={value => selection.run({ kind: 'rating', value }, captureSelectedDocuments())}
+        onFlag={value => selection.run({ kind: 'flag', value }, captureSelectedDocuments())}
+      />
+      <ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} progress={selection.progress}
+        busy={working} retryAvailable={retrySelectedAvailable} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+        onRetry={() => { if (selection.result?.operation.kind !== 'export' || actions) selection.retry(selectedExportDeps); }}
+        onDismiss={selection.dismiss} onConfirm={selection.confirmRemoval} onClose={selection.closeRemoval} />
+
       <ProjectDocumentOpenStatus
         busy={working}
         onDismiss={documentOpenWorkflow.dismiss}
@@ -1691,6 +1758,12 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
                 data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
+                {selection.enabled ? <label className="flex min-h-7 cursor-pointer items-center gap-2 border-b border-border px-2 py-1 text-[11px] text-secondary [@media(pointer:coarse)]:min-h-11">
+                  <input aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selection.ids.has(ref.id)}
+                    className="focus-ring h-4 w-4 shrink-0 accent-accent" disabled={working}
+                    onChange={() => selection.toggle(ref.id)} type="checkbox" />
+                  <span className="min-w-0 break-words">{PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)}</span>
+                </label> : null}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
                   {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
                     <img

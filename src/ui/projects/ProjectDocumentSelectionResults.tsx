@@ -1,0 +1,93 @@
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Dialog } from '@/ui/primitives';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import type { ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
+
+function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
+  const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
+  const pages = Math.max(1, Math.ceil(items.length / 50));
+  const page = navigation?.items === items ? Math.min(navigation.page, pages - 1) : 0;
+  return <>
+    <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded border border-border bg-input p-3 text-[11px] text-secondary">
+      {items.slice(page * 50, (page + 1) * 50).map(target => <li key={target.id}>{render(target)}</li>)}
+    </ul>
+    {pages > 1 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page === 0} onClick={() => setNavigation({ items, page: page - 1 })} type="button">{COPY.previous}</button>
+      <span className="text-[11px] text-secondary">{COPY.page(page + 1, pages)}</span>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page + 1 === pages} onClick={() => setNavigation({ items, page: page + 1 })} type="button">{COPY.next}</button>
+    </div> : null}
+  </>;
+}
+
+export function ProjectDocumentSelectionResults({ result, removal, progress, busy, retryAvailable, triggerRef, isCurrentView, onRetry, onDismiss, onConfirm, onClose }: {
+  result: ProjectDocumentBatchResult | null;
+  removal: { targets: readonly ProjectDocumentTarget[] } | null;
+  progress: { done: number; total: number } | null;
+  busy: boolean; retryAvailable: boolean;
+  triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
+  onRetry: () => void; onDismiss: () => void; onConfirm: () => Promise<boolean>; onClose: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const confirmedFocus = useRef<{ source: HTMLButtonElement; focused: Element | null; targets: readonly ProjectDocumentTarget[] } | null>(null);
+  useLayoutEffect(() => {
+    const handoff = confirmedFocus.current;
+    if (!handoff) return;
+    if (!isCurrentView()) { confirmedFocus.current = null; return; }
+    if (removal?.targets === handoff.targets) return;
+    confirmedFocus.current = null;
+    if (result?.operation.kind !== 'remove' || result.outcomes.length !== handoff.targets.length
+      || !result.outcomes.every((outcome, index) => outcome.target === handoff.targets[index])) return;
+    const document = handoff.source.ownerDocument;
+    if (document.activeElement !== handoff.focused && document.activeElement !== handoff.source
+      && document.activeElement !== document.body) return;
+    (heading.current ?? triggerRef.current)?.focus();
+  }, [result, removal, isCurrentView, triggerRef]);
+  const projection = useMemo(() => {
+    const outcomes = new Map<string, ProjectDocumentOutcome>(result?.outcomes.map(outcome => [outcome.target.id, outcome]) ?? []);
+    const targets = result?.outcomes.map(outcome => outcome.target) ?? [];
+    const count = (status: ProjectDocumentOutcome['status']) => result?.outcomes.filter(outcome => outcome.status === status).length ?? 0;
+    return { outcomes, targets, summary: COPY.summary(count('changed'), count('no-op') + count('absent'), count('unconfirmed'), count('missing'), count('not-attempted'), count('download-requested')) };
+  }, [result]);
+  return <>
+    <p aria-live="polite" aria-atomic="true" className="mt-2 text-[12px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : result ? projection.summary : null}</p>
+    {result ? <section aria-label={COPY.results} className="mt-2 rounded border border-border bg-panel p-3">
+      <h3 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h3>
+      <p className="mt-1 text-[11px] text-secondary">{COPY.resultKinds[result.operation.kind]}
+        {result.operation.kind === 'rating' ? ' · ' + (result.operation.value === null ? COPY.unrated : COPY.ratingValue(result.operation.value)) : null}
+        {result.operation.kind === 'flag' ? ' · ' + (result.operation.value === 'pick' ? COPY.pick : result.operation.value === 'reject' ? COPY.reject : COPY.clearFlag) : null}</p>
+      {result.operation.kind === 'export' ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.exportNotice}</p> : null}
+      <TargetPages items={projection.targets} render={target => {
+        const outcome = projection.outcomes.get(target.id);
+        return <><span className="font-medium text-primary">“{target.title}”</span>: {outcome ? COPY[outcome.status] : COPY.unconfirmed}
+          {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
+      }} />
+      <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy || !retryAvailable} onClick={onRetry} type="button">{COPY.retry}</button>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={event => {
+          if (isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
+          onDismiss();
+        }} type="button">{COPY.dismiss}</button>
+      </div>
+    </section> : null}
+    <Dialog description={COPY.removeBody(removal?.targets.length ?? 0)} dismissable={!busy} initialFocusRef={cancel}
+      onOpenChange={open => { if (!open) onClose(); }} open={removal !== null} role="alertdialog" showCloseButton={!busy} title={COPY.removeTitle}>
+      {removal ? <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind]}</>} /> : null}
+      <p aria-live="polite" className="mt-2 text-[11px] text-secondary">{progress ? COPY.progress(progress.done, progress.total) : null}</p>
+      <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onClose} ref={cancel} type="button">{COPY.cancel}</button>
+        <button className={'focus-ring-danger rounded border border-danger bg-danger-action px-3 text-[12px] text-white hover:bg-danger-action-hover disabled:opacity-50 ' + DIALOG_ACTION_HEIGHT_CLASS}
+          disabled={busy || removal?.targets.length === 0} onClick={event => {
+            if (!removal || !isCurrentView()) return;
+            const handoff = { source: event.currentTarget, focused: event.currentTarget.ownerDocument.activeElement, targets: removal.targets };
+            confirmedFocus.current = handoff;
+            void onConfirm().then(published => {
+              if (!published && confirmedFocus.current === handoff) confirmedFocus.current = null;
+            }, () => { if (confirmedFocus.current === handoff) confirmedFocus.current = null; });
+          }} type="button">{COPY.removeConfirm}</button>
+      </div>
+    </Dialog>
+  </>;
+}

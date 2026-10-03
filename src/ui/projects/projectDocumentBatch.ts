@@ -1,0 +1,65 @@
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+
+export interface ProjectDocumentTarget {
+  id: string;
+  title: string;
+  sourceKind: LibraryDocumentRef['source']['kind'];
+}
+export type ProjectDocumentBatchOperation =
+  | { kind: 'rating'; value: number | null }
+  | { kind: 'flag'; value: 'pick' | 'reject' | null }
+  | { kind: 'remove' }
+  | { kind: 'export' };
+export type ProjectDocumentOutcomeStatus = 'changed' | 'no-op' | 'absent' | 'missing' | 'unconfirmed' | 'not-attempted' | 'download-requested';
+export interface ProjectDocumentOutcome {
+  target: ProjectDocumentTarget;
+  status: ProjectDocumentOutcomeStatus;
+  reason?: string;
+}
+export interface ProjectDocumentBatchResult {
+  projectId: string;
+  operation: ProjectDocumentBatchOperation;
+  outcomes: ProjectDocumentOutcome[];
+}
+
+export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {
+  return documents.map(({ id, title, source }) => ({ id, title, sourceKind: source.kind }));
+}
+
+export function projectDocumentFailureMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : COPY.mutationFailed;
+  return message.slice(0, 1024) || COPY.mutationFailed;
+}
+
+/** Membership checks are best effort; the native transaction owns final commit evidence. */
+export async function runProjectDocumentBatch(projectId: string, targets: readonly ProjectDocumentTarget[], operation: Exclude<ProjectDocumentBatchOperation, { kind: 'export' }>, ports: {
+  current: () => boolean;
+  project: () => LibraryProject | undefined;
+  mutate: (id: string) => Promise<ProjectMutationResult>;
+  progress: (done: number) => void;
+}): Promise<ProjectDocumentBatchResult> {
+  const outcomes: ProjectDocumentOutcome[] = [];
+  for (const target of targets) {
+    if (!ports.current()) break;
+    const project = ports.project();
+    if (!project) { outcomes.push({ target, status: 'missing' }); break; }
+    const ref = project.documents.find(document => document.id === target.id);
+    if (!ref) outcomes.push({ target, status: 'absent' });
+    else if (operation.kind === 'remove' && ref.source.kind !== target.sourceKind) outcomes.push({ target, status: 'unconfirmed', reason: COPY.sourceChanged });
+    else {
+      try {
+        const result = await ports.mutate(target.id);
+        if (result.status === 'missing') { outcomes.push({ target, status: 'missing' }); break; }
+        const present = result.project.documents.some(document => document.id === target.id);
+        outcomes.push({ target, status: result.status === 'no-op' && !present ? 'absent' : result.status });
+      } catch (error) {
+        outcomes.push({ target, status: 'unconfirmed', reason: projectDocumentFailureMessage(error) });
+      }
+    }
+    ports.progress(outcomes.length);
+  }
+  for (const target of targets.slice(outcomes.length)) outcomes.push({ target, status: 'not-attempted' });
+  return { projectId, operation, outcomes };
+}

@@ -317,19 +317,19 @@ interface LibraryState {
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
-  /** Removes a document ref, cascading its snapshot deletion when snapshot-backed. */
-  removeDocumentFromProject: (projectId: string, documentId: string) => Promise<void>;
+  /** Removes a document ref and returns the native result after cache publication. */
+  removeDocumentFromProject: (projectId: string, documentId: string) => Promise<ProjectMutationResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
-   * integer 1–5), bumps `updatedAt`, and persists. No-op if the project or ref
-   * is missing.
+   * integer 1–5), bumps `updatedAt`, and persists. Returns the native result
+   * after cache publication; missing refs report no-op and missing projects report missing.
    */
-  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<void>;
+  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<ProjectMutationResult>;
   /**
    * Sets (or, with `null`, clears) a document ref's cull flag (`pick`/`reject`),
-   * bumps `updatedAt`, and persists. No-op if the project or ref is missing.
+   * bumps `updatedAt`, and persists. Returns the native result after cache publication.
    */
-  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<void>;
+  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<ProjectMutationResult>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
    * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
@@ -751,6 +751,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const now = Date.now();
     const result = await removeProjectDocument(projectId, documentId, now, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
   },
 
   setDocumentRating: async (projectId, refId, rating) => {
@@ -777,6 +778,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
@@ -803,6 +805,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       };
     });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
   },
 
   pushDocumentVersion: async (projectId, refId, next) => {

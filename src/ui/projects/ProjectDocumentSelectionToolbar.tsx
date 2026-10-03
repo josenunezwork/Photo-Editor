@@ -1,0 +1,42 @@
+import { useState, type RefObject } from 'react';
+import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+
+const BUTTON = 'focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, onToggle, onSelectShown, onClear, onReveal, onCull, onExport, onRemove, onRating, onFlag }: {
+  enabled: boolean; total: number; hidden: number; busy: boolean; canExport: boolean;
+  triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
+  onToggle: () => void; onSelectShown: () => void; onClear: () => void; onReveal: () => void;
+  onCull: () => void; onExport: () => void; onRemove: () => void;
+  onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
+}) {
+  const [rating, setRating] = useState('clear');
+  const unavailable = busy || total === 0;
+  return <section aria-label={COPY.select} className="mt-3 space-y-2 rounded border border-border bg-panel p-2">
+    <div className="flex flex-wrap items-center gap-2">
+      <button aria-pressed={enabled} className={BUTTON} disabled={busy} onClick={onToggle} ref={triggerRef} type="button">{enabled ? COPY.finish : COPY.select}</button>
+      {enabled || total > 0 ? <>
+        <span aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary">{COPY.selected(total, hidden)}</span>
+        <button className={BUTTON} disabled={busy || !enabled} onClick={onSelectShown} type="button">{COPY.selectShown}</button>
+        <button className={BUTTON} disabled={unavailable} onClick={event => {
+          if (!enabled && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
+          onClear();
+        }} type="button">{COPY.clearSelection}</button>
+        <button className={BUTTON} disabled={busy || hidden === 0} onClick={onReveal} type="button">{COPY.reveal}</button>
+      </> : null}
+    </div>
+    {enabled || total > 0 ? <div className="flex flex-wrap items-center gap-2">
+      <button className={BUTTON} disabled={unavailable} onClick={onCull} type="button">{COPY.cull}</button>
+      <button className={BUTTON} disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
+      <select aria-label={COPY.rating} className={BUTTON} disabled={unavailable} onChange={event => setRating(event.currentTarget.value)} value={rating}>
+        <option value="clear">{COPY.unrated}</option>
+        {[1, 2, 3, 4, 5].map(value => <option key={value} value={value}>{COPY.ratingValue(value)}</option>)}
+      </select>
+      <button className={BUTTON} disabled={unavailable} onClick={() => onRating(rating === 'clear' ? null : Number(rating))} type="button">{COPY.applyRating}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag('pick')} type="button">{COPY.pick}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag('reject')} type="button">{COPY.reject}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={() => onFlag(null)} type="button">{COPY.clearFlag}</button>
+      <button className={BUTTON + ' hover:border-danger'} disabled={unavailable} onClick={onRemove} type="button">{COPY.remove}</button>
+    </div> : null}
+  </section>;
+}

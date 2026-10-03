@@ -1,4 +1,5 @@
 import type { LibraryDocumentVersion } from '@/lib/library/types';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
@@ -39,6 +40,60 @@ export const PROJECT_DETAIL_COPY = {
   restoreVersionBody: (description: string, currentTitle: string): string =>
     `Restore ${description} for “${currentTitle}”? The current version will become a saved version.`,
   restoreVersionNotRestored: 'The selected version was not restored. Cancel to review the project, then reopen Versions if it is still available.',
+} as const;
+
+export const PROJECT_DOCUMENT_SELECTION_COPY = {
+  select: 'Select Documents',
+  finish: 'Finish Selecting',
+  selectShown: 'Select Shown',
+  clearSelection: 'Clear Selection',
+  reveal: 'Reveal Hidden',
+  selected: (total: number, hidden: number) => `${countNoun(total, 'selected document')} · ${countNoun(hidden, 'hidden document')}`,
+  checkbox: (title: string) => `Select “${title}”`,
+  cull: 'Cull Selected',
+  export: 'Export Selected',
+  remove: 'Remove Selected…',
+  removeTitle: 'Remove Selected Documents',
+  removeConfirm: 'Remove Selected',
+  removeBody: (count: number) => `Remove these ${countNoun(count, 'selected document')}? Unshared stored snapshot bytes are scheduled for deletion. Device files stay on your device; their project references are detached.`,
+  snapshot: 'Stored snapshot — stored bytes may be deleted',
+  handle: 'Device file — detach its project reference',
+  placeholder: 'Other-device reference — remove from this project',
+  rating: 'Rating for selected documents',
+  unrated: 'Clear Rating',
+  ratingValue: (rating: number) => `Set ${countNoun(rating, 'star')}`,
+  pick: 'Flag as Pick',
+  reject: 'Flag as Reject',
+  clearFlag: 'Clear Flag',
+  applyRating: 'Apply Rating',
+  cancel: 'Cancel',
+  dismiss: 'Dismiss Results',
+  retry: 'Retry Available Failed Targets',
+  progress: (done: number, total: number) => `Processed ${done.toString()} of ${countNoun(total, 'captured document')}…`,
+  results: 'Selected Document Results',
+  targets: 'Captured Documents',
+  resultKinds: { rating: 'Rating', flag: 'Flag', remove: 'Removal', export: 'Export' },
+  summary: (changed: number, unchanged: number, unconfirmed: number, missing: number, notAttempted: number, requested: number) =>
+    `${countNoun(changed, 'committed change')} · ${countNoun(unchanged, 'unchanged target')} · ${countNoun(unconfirmed, 'unconfirmed target')} · ${countNoun(missing, 'missing project')} · ${countNoun(notAttempted, 'unattempted target')} · ${countNoun(requested, 'browser download request')}`,
+  changed: 'Change committed',
+  'no-op': 'No change reported',
+  absent: 'No change: document already absent',
+  missing: 'Project missing; remaining targets were not attempted',
+  unconfirmed: 'Outcome unconfirmed; inspect the project before retrying',
+  'not-attempted': 'Not attempted',
+  'download-requested': 'Browser download requested',
+  mutationFailed: 'Could not confirm this document’s change.',
+  sourceChanged: 'This document’s source changed. Review its current source before confirming removal again.',
+  missingResult: 'The native action did not return a confirmed result.',
+  stopped: 'The remaining captured targets were not attempted.',
+  exportNotice: 'Check Downloads to confirm the files saved. Closing this view does not cancel an admitted export.',
+  retryNotice: 'Retry uses only failed targets from this result that are still in this project. It does not use the current selection.',
+  busy: 'Finish the current document work before starting another action.',
+  previous: 'Previous Targets',
+  next: 'Next Targets',
+  page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,
+  removalUnconfirmed: 'Removal was not confirmed as changed. Inspect this project before trying again.',
+  rejectFailureNotice: 'Could not confirm every removal. Inspect this project before retrying Remove rejects; a rejected call may already have changed it.',
 } as const;
 
 export function versionHistoryLabel(title: string): string {
