@@ -121,3 +121,16 @@ browser outcomes, typing, formal/emitted cost and shared end qualification stay
 unrun. Existing forced external close/unmount limits stay unchanged. Prior reader
 obligations remain unmade; combined architecture/final records follow serial UX238
 import. Main stays fixed and broader loop ACTIVE.
+
+## Local source commit and combined freeze (2026-10-02)
+
+Root commits the two source products, required manual and actual role receipts at
+ee9e72a9. Isolated UX238 ProjectPanel source 1fd727a8 is serially imported as
+f503b19c651ff233ef7f8d42b03f305a6cc82523, with an empty exact isolated/import
+comparison. The immutable combined tree against 6f772d47 contains exactly three
+products +158/−62 and this one manual paragraph +6/−4. Source-only aggregates
+are 46 files +1138/−319 against 9de9f76d and broader 42 +1112/−314 against
+9250a7e1. These are Git metadata, not fit/runtime qualification. Root owns both
+returned checkouts and fresh primary main is clean b2ddd3c1. Combined architecture
+then final records remain required; all owner-deferred evidence and prior readers
+stay outstanding. Broader loop ACTIVE.

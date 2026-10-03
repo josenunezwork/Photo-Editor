@@ -6905,3 +6905,77 @@ remain future only. Two AppShell adaptations, three layerCss success expectation
 three export failure expectations and mocked-blur repair remain unmade. Main fixed;
 native/type/formal/emitted/executable/new-material/end-gate/landing/publication
 qualification stays deferred. Broader app improvement loop ACTIVE.
+
+### 2026-10-02 — UX238–239 Local Combined Freeze ⚠️
+
+Root records all actual source GOs, both implementations and the required manual
+in engine ee9e72a9. Returned isolated ProjectPanel commits as
+1fd727a854916e5ef1e7c73e630503025eddbe56, then imports serially as
+f503b19c651ff233ef7f8d42b03f305a6cc82523. Exact isolated/import ProjectPanel
+comparison is empty. Immutable combined f503b19c6 against 6f772d47 has three
+products +158/−62 plus exactly one Export manual paragraph +6/−4. Source metadata
+aggregates are 46 files +1138/−319 against 9de9f76d and broader 42 +1112/−314
+against 9250a7e1. Both returned checkouts belong to root; fresh primary main is
+clean b2ddd3c1. Combined architecture then final independent records still cover
+this frozen tree before records closeout. No source/manual edits follow the freeze.
+Every native/type/formal/emitted/executable/new-material/end-gate/landing/publication
+obligation remains owner-deferred. Earlier Project/Export future/no-grant statuses
+are historical after current source completion; Jobs remains future. Loop ACTIVE.
+
+### 2026-10-02 — Gradient Focus Architecture READY, Future Only ⚠️
+
+Independent /root/combined_source_architecture returns READY for the one-product
+GradientRampWidget direction. The prior likely-cost note is refined before any
+index/grant: two refs, one stable root callback, one layout effect and one five-field
+request retain source/removed ID/destination ID/exact proposed ramp/normal-return
+flag. A focused enabled Remove may claim the next surviving stop, previous for last.
+On the first relevant commit, consume the claim before checking exact published
+ramp, removed/destination identities, disconnected source, available target and
+body focus; focus the enabled color input once without scrolling. Newer widget
+actions, root unmount, thrown/refused/mismatching publication and unavailable targets
+retire without retry. Existing store/helpers retain supplied ramp identity.
+Manual outer reads root/remove/commit/setStop/Add 2/4/4/3/3; formal/emitted/native
+unknown. No mandatory reader/manual migration found. READY unindexed/ungranted/
+unimplemented, no acceptance material; all current products stay frozen.
+
+### 2026-10-02 — Hub Recent Access Feedback READY, Future Only ⚠️
+
+New independent scout discovery and /root/recent_fallback_design confirm Hub Recent
+cards/search silently open the picker after remembered permission/read fails.
+File → Open Recent uses an independent dialog/Menu path, so this future design is
+explicitly Hub-scoped. One writer would own useDocumentIO and existing openImportCopy;
+root would align one Project Hub manual paragraph. A factual named info notice can
+describe unavailable remembered access before the unchanged fallback picker.
+No-handle, thrown AbortError and successfully read/refused import paths add no notice.
+Boolean permission false does not prove deletion, denial or dismissal. Keep the
+existing broad catch/fallback edge with a read-completed flag so a later unexpected
+import throw does not blame access. Existing picker errors/cancellation retain their
+feedback. Best-effort notice delivery cannot block the picker.
+
+One presentation-only request identity ref/cleanup effect allows only the latest
+Recent invocation's notice and retires on unmount; exact finally cannot clear a
+newer claim. It does not revoke an already admitted open or existing late picker.
+Existing callback outer reads 2→4, cleanup 1; one copy function and no new module,
+handle call, byte buffer, schema, data or authority. No mandatory reader migration
+found. Native picker visibility/speech and notification timing remain unqualified.
+READY future only, unindexed/ungranted/unimplemented; no product/test material edits.
+
+### 2026-10-02 — Document History Recovery Discovery, Future Only ⚠️
+
+New independent scout and /root/history_notice_design reject automatically clearing
+the truthful stale-snapshot notice: its own bookmark-state update immediately causes
+a clean reconciliation, so clearing there can erase loss feedback in the same effect
+chain. No evidence justifies that cleanup. A stronger source-backed candidate is
+the synthetic Opened document baseline after Clear History or front trimming. Clear
+preserves the edited canvas while discarding commands, so the row no longer names
+the original document. A future shared Earliest available state label would align
+historyTimelineEntries, baseline bookmark create/reconcile and copied summary fallback.
+
+One future writer would own history.ts, historyBookmarks.ts, historySummary.ts and
+a small UI-neutral copy leaf. Preserve state/schema/index/anchor/command/Undo/capture
+semantics; ordinary reconciliation updates existing baseline target labels without
+backfill. Four existing reader files require deferred literal-label migrations;
+five existing History manual references require alignment. Cost is one shared string
+and import edges, with native/formal/emitted unknown. READY for bounded indexing and
+independent review only, unindexed/ungranted/unimplemented. Current source remains
+f503b19c6; main fixed and all tests/new material/end qualification deferred. Loop ACTIVE.

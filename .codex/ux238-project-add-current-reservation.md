@@ -158,3 +158,16 @@ Strict/lifetime timing, persistence outcomes, typing, formal/emitted cost and th
 shared end gate remain unrun. Prior UX226/UX236/UX229/UX213 reader work stays unmade.
 Combined architecture and final records follow coherent source commit/import;
 source clearance does not qualify runtime, main or publication. Loop ACTIVE.
+
+## Local source import and combined freeze (2026-10-02)
+
+Root records both actual approvals in engine ee9e72a9, then commits isolated
+ProjectPanel 1fd727a854916e5ef1e7c73e630503025eddbe56 and serially imports
+f503b19c651ff233ef7f8d42b03f305a6cc82523. The exact isolated/import ProjectPanel
+comparison is empty. Combined immutable f503b19c6 against 6f772d47 has three
+products +158/−62 and the Export manual +6/−4. Source-only metadata aggregates
+are 46 files +1138/−319 against 9de9f76d and broader 42 +1112/−314 against
+9250a7e1; no executable measurement or qualification is implied. Root owns both
+returned checkouts; fresh primary main remains clean b2ddd3c1. Combined architecture
+and final independent records are still required. All native/type/formal/emitted/
+executable/new-material/end/landing/publication evidence remains deferred. Loop ACTIVE.
