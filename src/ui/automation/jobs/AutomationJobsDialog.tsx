@@ -129,6 +129,9 @@ import {
 import { AutomationJobTargetResults } from './AutomationJobTargetResults';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
+import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReview';
+import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
+import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
 import {
   automationJobsHealth,
   automationJobsHealthBody,
@@ -931,6 +934,7 @@ function JobRow({
   onRetireCopyResult,
   onOpenProject,
   onOpenTargetResults,
+  onOpenCheckpointReview,
   onDownloadTargetResults,
   targetResultsPending,
   targetResultsFeedback,
@@ -967,6 +971,7 @@ function JobRow({
   ) => void;
   onOpenProject?: (projectId: string) => void;
   onOpenTargetResults: (jobId: string, trigger: HTMLElement) => void;
+  onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
   onDownloadTargetResults: (jobId: string, trigger: HTMLElement) => Promise<void>;
   targetResultsPending: boolean;
   targetResultsFeedback: string | null;
@@ -1463,6 +1468,19 @@ function JobRow({
               <Play className="h-3.5 w-3.5" />
             )}
             Start Now
+          </button>
+        ) : null}
+        {interactiveRun.isInteractiveAgentRun ? (
+          <button
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            disabled={pending !== null}
+            onClick={(event) => {
+              onRetireRowGesturePresentation();
+              onOpenCheckpointReview(job.id, event.currentTarget);
+            }}
+            type="button"
+          >
+            {INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.review}
           </button>
         ) : null}
         {interactiveRun.canContinue ? (
@@ -1973,19 +1991,46 @@ export function AutomationJobsDialog({
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const retireTargetResults = targetResults.retire;
-  const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) retireTargetResults();
-    onOpenChange(nextOpen);
+  const checkpointDelivered = useCallback(() => {
+    retireTargetResults();
+    onOpenChange(false);
   }, [onOpenChange, retireTargetResults]);
+  const checkpointReview = useInteractiveRunCheckpointReview(
+    open, jobs, getTargetResultsVisit, openInteractiveAgentRunRecovery, checkpointDelivered,
+  );
+  const retireCheckpointReview = checkpointReview.retire;
+  const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) {
+      retireTargetResults();
+      retireCheckpointReview();
+    }
+    onOpenChange(nextOpen);
+  }, [onOpenChange, retireCheckpointReview, retireTargetResults]);
   const handleOpenProject = useCallback((projectId: string) => {
     retireTargetResults();
+    retireCheckpointReview();
     onOpenProject?.(projectId);
-  }, [onOpenProject, retireTargetResults]);
+  }, [onOpenProject, retireCheckpointReview, retireTargetResults]);
   const handleOpenProjects = useCallback(() => {
     retireTargetResults();
+    retireCheckpointReview();
     onOpenProjects?.();
-  }, [onOpenProjects, retireTargetResults]);
+  }, [onOpenProjects, retireCheckpointReview, retireTargetResults]);
   const recoveryRequestTokenRef = useRef<InteractiveAgentRunRecoveryRequestToken | null>(null);
+  const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
+    recoveryRequestTokenRef.current = null;
+    retireCheckpointReview();
+    targetResults.openReview(jobId, trigger);
+  }, [retireCheckpointReview, targetResults.openReview]);
+  const openCheckpointReview = useCallback((jobId: string, trigger: HTMLElement) => {
+    recoveryRequestTokenRef.current = null;
+    retireTargetResults();
+    checkpointReview.openReview(jobId, trigger);
+  }, [checkpointReview.openReview, retireTargetResults]);
+  const downloadTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
+    retireCheckpointReview();
+    return targetResults.downloadDirect(jobId, trigger);
+  }, [retireCheckpointReview, targetResults.downloadDirect]);
   const presentationOwnerRef = useRef<JobPresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   const ordinaryHealthRefreshOwnerRef = useRef<{
@@ -2186,6 +2231,7 @@ export function AutomationJobsDialog({
       const openVisit = recoveryOpenVisitRef.current;
       if (openVisit === null) return;
       retirePresentation();
+      retireCheckpointReview();
       const token = beginInteractiveAgentRunRecoveryRequest();
       recoveryRequestTokenRef.current = token;
       const isCurrent = () =>
@@ -2228,7 +2274,7 @@ export function AutomationJobsDialog({
       if (!isCurrent()) return;
       handleJobsOpenChange(false);
     },
-    [handleJobsOpenChange, retirePresentation],
+    [handleJobsOpenChange, retireCheckpointReview, retirePresentation],
   );
 
   useEffect(() => {
@@ -3274,8 +3320,9 @@ export function AutomationJobsDialog({
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
-                                onOpenTargetResults={targetResults.openReview}
-                                onDownloadTargetResults={targetResults.downloadDirect}
+                                onOpenTargetResults={openTargetResults}
+                                onOpenCheckpointReview={openCheckpointReview}
+                                onDownloadTargetResults={downloadTargetResults}
                                 targetResultsPending={targetResults.downloadJobId === job.id}
                                 targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
                                 onRetireRowGesturePresentation={retireRowGesturePresentation}
@@ -3524,8 +3571,9 @@ export function AutomationJobsDialog({
                                 onBeginReview={beginReviewPresentation}
                                 onBeginResume={beginResumePresentation}
                                 onOpenProject={onOpenProject ? handleOpenProject : undefined}
-                                onOpenTargetResults={targetResults.openReview}
-                                onDownloadTargetResults={targetResults.downloadDirect}
+                                onOpenTargetResults={openTargetResults}
+                                onOpenCheckpointReview={openCheckpointReview}
+                                onDownloadTargetResults={downloadTargetResults}
                                 targetResultsPending={targetResults.downloadJobId === job.id}
                                 targetResultsFeedback={targetResults.feedback?.jobId === job.id ? targetResults.feedback.text : null}
                                 onRetireRowGesturePresentation={retireRowGesturePresentation}
@@ -3569,6 +3617,14 @@ export function AutomationJobsDialog({
             onRefresh={targetResults.refreshReview}
             onDownload={targetResults.downloadCaptured}
             onRestoreFocus={() => targetResults.restoreReviewFocus(() => contentRef.current?.focus({ preventScroll: true }))}
+          />
+          <InteractiveRunCheckpointReview
+            review={open ? checkpointReview.review : null}
+            stale={checkpointReview.stale}
+            onClose={checkpointReview.closeReview}
+            onRefresh={checkpointReview.refresh}
+            onOpenRecovery={() => void checkpointReview.openRecovery()}
+            onRestoreFocus={() => checkpointReview.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
           />
           {cancelConfirmation ? (
             <ConfirmDialog
