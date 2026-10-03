@@ -7507,3 +7507,21 @@ the sole Sol writer grant at clean reference-lifecycle c12dcd82; root retains ot
 checkouts. UX248 amended architecture GO, other renewals pending; UX249 reviews active.
 Export workflow architecture prepares substantial draft/readiness/preset/recovery work.
 All routes Astra/Sol Fast; published mainb2ddd3c1 remains clean and unchanged.
+
+### 2026-10-02 — Broader Packages with Consolidated Review 🔵
+
+The owner asks whether the loop limits breadth/speed. Root identifies excessive repeated
+approval/documentation rounds and narrow assignments as avoidable coordination overhead.
+Larger independently owned workflow packages proceed in parallel; risk-based architecture
+and source review remain, with actual reviews/records consolidated per coherent package.
+Existing UX247–249 indexed commitments are honored; UX250 records the streamlined route
+from independent UX discovery/architecture to implementation then frozen3-role review.
+No test/visual/runtime evidence is inferred during owner deferral.
+
+UX248 all indexed renewals GO after eb7fa979; sole Sol Layers writer granted clean
+c12dcd82. UX247 reference writer active in its separate checkout. UX249 unknown-operation,
+typed-draft and Undo observation amendment344cebcf has architecture/adversarial GO,
+matching UX renewal pending. UX250 Export package indexed: stable draft IDs, preview
+retry, explicit preset replacement/capacity and admitted per-file recovery manifest.
+Native effect-draft ownership is under separate Astra architecture discovery, with
+PropertiesPanel overlap explicitly reserved behind UX249. No two writers share checkout.
