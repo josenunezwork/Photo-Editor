@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
+
 import { collectBrowserErrors, openFreshEditor, settleRender } from './helpers';
 
 interface LevelsProbe {
@@ -226,14 +228,15 @@ test.describe('Effect slider browser lifecycle', () => {
 
     const slider = page.getByRole('slider', { name: 'Input black' });
     const track = await sliderTrack(slider);
-    await track.hover();
-    const box = await track.boundingBox();
-    if (!box) throw new Error('The Input black track has no bounding box.');
-
     await slider.focus();
     await page.keyboard.down('ArrowRight');
     await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 0 });
+    await expect(page.getByRole('heading', { name: EFFECT_DRAFT_COPY.activeTitle })).toBeVisible();
     const afterKeyboard = await levelsProbe(page);
+    // The draft recovery card moves the Inspector controls; measure the active gesture's track.
+    await track.hover();
+    const box = await track.boundingBox();
+    if (!box) throw new Error('The Input black track has no bounding box.');
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
@@ -259,10 +262,12 @@ test.describe('Effect slider browser lifecycle', () => {
     const gamma = page.getByRole('slider', { exact: true, name: 'Gamma' });
     await gamma.focus();
     const numeric = page.getByRole('spinbutton', { name: 'Gamma value' });
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(() => levelsProbe(page)).toMatchObject({ draft: true, history: 0 });
+    await expect(page.getByRole('heading', { name: EFFECT_DRAFT_COPY.activeTitle })).toBeVisible();
+    await numeric.scrollIntoViewIfNeeded();
     const numericBox = await numeric.boundingBox();
     if (!numericBox) throw new Error('The Gamma number field has no bounding box.');
-
-    await page.keyboard.down('ArrowRight');
     // Focus the text side of the native number field. Its right edge contains browser spinner
     // buttons, which would be a separate numeric edit rather than a pure focus transfer.
     await page.mouse.click(numericBox.x + numericBox.width * 0.25, numericBox.y + numericBox.height / 2);
