@@ -301,7 +301,8 @@ export function requestLayerMaskReview(operation: Operation, layerId: string, or
   if (!claim || !current(claim, useEditorStore.getState())) return;
   const visit = {};
   const review: LayerMaskReview = { visit, documentId: document.id, layerId, operation, facts: factsFor(document, layer),
-    origin: origin ?? { opener: opener instanceof HTMLElement ? new WeakRef(opener) : null, panel: null, query: null, color: null },
+    origin: origin ?? { opener: opener instanceof HTMLElement && opener !== globalThis.document.body
+      && opener !== globalThis.document.documentElement ? new WeakRef(opener) : null, panel: null, query: null, color: null },
     phase: 'review', message: null };
   watch(claim, visit);
   watchOpening(visit, review.origin);

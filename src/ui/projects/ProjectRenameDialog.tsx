@@ -27,8 +27,10 @@ export function ProjectRenameOutcome({ workflow, id }: { workflow: ProjectRename
       {shown.requestedName && shown.phase !== 'saved' ? <p className="mt-2 break-words">{COPY.requested(shown.requestedName)}</p> : null}
       {shown.storedName !== null && shown.phase !== 'saved' ? <p className="break-words">{COPY.stored(shown.storedName)}</p> : null}
     </div>
-    {uncertain ? <div className="flex flex-wrap gap-2">
-      <button className={RECOVERY_BUTTON_CLASS} disabled={workflow.busy} onClick={workflow.checkStoredName} type="button">{COPY.checkStoredName}</button>
+    {uncertain || shown.phase === 'checking' ? <div className="flex flex-wrap gap-2">
+      <button aria-busy={workflow.busy || undefined} aria-disabled={workflow.busy || undefined}
+        className={RECOVERY_BUTTON_CLASS + ' aria-disabled:cursor-wait aria-disabled:opacity-60'}
+        onClick={workflow.checkStoredName} type="button">{COPY.checkStoredName}</button>
       {shown.phase === 'different' ? <button className={RECOVERY_BUTTON_CLASS} disabled={workflow.busy}
         onClick={workflow.renameAgain} type="button">{COPY.renameAgain}</button> : null}
       {shown.phase === 'matched' || shown.phase === 'different' ? <button className={RECOVERY_BUTTON_CLASS} disabled={workflow.busy}

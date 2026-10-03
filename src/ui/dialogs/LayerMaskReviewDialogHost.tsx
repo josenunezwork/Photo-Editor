@@ -77,7 +77,10 @@ export function LayerMaskReviewDialogHost() {
           || panel.getAttribute('data-layer-color-filter') !== origin.color)) return;
         const row = intent.inspect && panel ? [...panel.querySelectorAll<HTMLElement>('[data-layer-id]')]
           .find((entry) => entry.dataset.layerId === intent.review.layerId && visible(entry)) : null;
-        const target = row ?? (intent.inspect ? document.getElementById('canvas-workspace') : origin.opener?.deref());
+        const opener = origin.opener?.deref();
+        const target = row ?? (!intent.inspect && opener && opener !== document.body
+          && opener !== document.documentElement && !opener.matches(':disabled') && visible(opener)
+          ? opener : document.getElementById('canvas-workspace'));
         if (target && visible(target) && intent.current()) {
           target.focus({ preventScroll: true });
           if (target === row && document.activeElement === target && intent.current()
