@@ -149,6 +149,7 @@ import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
+import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
@@ -350,10 +351,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
   const setLayoutFrames = useEditorStore((state) => state.setLayoutFrames);
   const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
-  const [effectDropIndicator, setEffectDropIndicator] = useState<{ nodeId: string; position: EffectDropPosition } | null>(
-    null,
-  );
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
   const effectSectionRef = useRef<HTMLDivElement | null>(null);
@@ -367,6 +364,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     selectedNodeId: selectedNode?.id ?? null,
     sectionRef: effectSectionRef,
     addRef: effectAddButtonRef,
+  });
+  const effectDrag = useEffectStackDragWorkflow({
+    active, documentId: document?.id ?? null, layerId: activeLayer?.id ?? null,
+    selectedNodeId: selectedNode?.id ?? null, query: effectBrowser.query, sectionRef: effectSectionRef,
+    admit: effectBrowser.admit, reorder: effectBrowser.reorder, reportDrag: effectBrowser.reportDrag,
   });
   const saveLook = useSaveLookWorkflow(active, document?.id ?? null, activeLayer?.id ?? null, effectBrowser.admit);
   const hasSelection = Boolean(document?.selection?.bounds);
@@ -1140,7 +1142,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
           index={activeLayer.effects.findIndex((node) => node.id === selectedNode?.id)}
           known={Boolean(selectedNode && hasOp(selectedNode.type))}
-          message={effectBrowser.message}
+          message={effectDrag.message || effectBrowser.message}
           node={selectedNode}
           onAction={(action) => { if (selectedNode) effectBrowser.mutate(selectedNode.id, action); }}
           onBack={effectBrowser.backToStack}
@@ -1239,39 +1241,18 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               <EffectRow
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
-                dragging={draggingNodeId === node.id}
-                dropIndicator={!effectBrowser.filtering && effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
+                dragging={effectDrag.sourceId === node.id}
+                dropIndicator={effectDrag.destination?.nodeId === node.id ? effectDrag.destination.position : null}
                 index={index}
                 key={node.id}
                 label={label}
                 meta={meta}
                 node={node}
-                onDragEnd={() => {
-                  setDraggingNodeId(null);
-                  setEffectDropIndicator(null);
-                }}
-                onDragOver={(event) => {
-                  if (effectBrowser.filtering) return;
-                  event.preventDefault();
-                  setEffectDropIndicator({ nodeId: node.id, position: effectRowDropPosition(event) });
-                }}
-                onDragStart={(event) => {
-                  if (effectBrowser.filtering || !effectBrowser.admit()) {
-                    event.preventDefault();
-                    return;
-                  }
-                  setDraggingNodeId(node.id);
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', node.id);
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const sourceNodeId = event.dataTransfer.getData('text/plain') || draggingNodeId;
-                  const position = effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : effectRowDropPosition(event);
-                  if (sourceNodeId) effectBrowser.reorder(sourceNodeId, node.id, position);
-                  setDraggingNodeId(null);
-                  setEffectDropIndicator(null);
-                }}
+                onDragEnd={effectDrag.end}
+                onDragLeave={(event) => effectDrag.leave(event, node.id)}
+                onDragOver={(event) => effectDrag.over(event, node.id)}
+                onDragStart={(event) => effectDrag.start(event, node.id)}
+                onDrop={(event) => effectDrag.drop(event, node.id)}
                 onSelect={() => effectBrowser.select(node.id)}
                 onToggle={() => effectBrowser.mutate(node.id, 'toggle')}
                 reorderDisabled={effectBrowser.filtering}
@@ -3687,11 +3668,6 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
 // ── 7. Effect rows and node editor ───────────────────────────────────────────
 
-function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropPosition {
-  const rect = event.currentTarget.getBoundingClientRect();
-  return event.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
-}
-
 interface EffectRowProps {
   active: boolean;
   browsing: boolean;
@@ -3702,6 +3678,7 @@ interface EffectRowProps {
   meta: string;
   node: AdjustmentNode;
   onDragEnd: () => void;
+  onDragLeave: (event: React.DragEvent<HTMLElement>) => void;
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
   onDrop: (event: React.DragEvent<HTMLElement>) => void;
@@ -3712,7 +3689,7 @@ interface EffectRowProps {
   total: number;
 }
 
-function EffectRow({ active, browsing, dragging, dropIndicator, index, label, meta, node, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
+function EffectRow({ active, browsing, dragging, dropIndicator, index, label, meta, node, onDragEnd, onDragLeave, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
   const selectLabel = effectWorkspaceActionLabel('select', label);
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
   const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
@@ -3730,9 +3707,11 @@ function EffectRow({ active, browsing, dragging, dropIndicator, index, label, me
         dragging && 'opacity-50',
       )}
       data-effect-soloing={soloing ? 'true' : 'false'}
+      data-effect-drag-id={node.id}
       draggable={!reorderDisabled}
       onClick={onSelect}
       onDragEnd={onDragEnd}
+      onDragLeave={onDragLeave}
       onDragOver={onDragOver}
       onDragStart={onDragStart}
       onDrop={onDrop}

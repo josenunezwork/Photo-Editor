@@ -1,12 +1,14 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
 import { hasOp } from '@/engine/ops/registry';
+import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
-import type { EffectDropPosition } from '@/model/EditorValueTypes';
-import { useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { stackMoveTarget } from '@/ui/panels/stackReorder';
 import { effectStackResults } from './effectStackBrowserModel';
-import { EFFECT_WORKSPACE_COPY, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
+import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
+import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel } from './effectWorkspaceCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
 
 type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle' | 'selected-toggle';
@@ -26,6 +28,19 @@ interface FocusRequest {
   readonly source: Element | null;
   readonly epoch: number;
 }
+interface DragCompletion {
+  readonly document: WeakRef<Document>;
+  readonly command: WeakRef<Command>;
+  readonly layerId: string;
+  readonly replacementEpoch: number;
+}
+
+function dragCompletionAvailable(completion: DragCompletion, state: ReturnType<typeof useEditorStore.getState>): boolean {
+  const command = completion.command.deref();
+  return command !== undefined && completion.document.deref() === state.document
+    && completion.replacementEpoch === state.documentReplacementEpoch && completion.layerId === state.activeLayerId
+    && state.history.undoStack[state.history.undoStack.length - 1] === command;
+}
 
 export function useEffectStackBrowser(context: BrowserContext) {
   const contextRef = useRef(context);
@@ -34,7 +49,17 @@ export function useEffectStackBrowser(context: BrowserContext) {
   const queryRef = useRef(query);
   queryRef.current = query;
   const [activeResultId, setActiveResultId] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessageState] = useState('');
+  const dragCompletionRef = useRef<DragCompletion | null>(null);
+  const setMessage = useCallback((value: string) => {
+    dragCompletionRef.current = null;
+    setMessageState(value);
+  }, []);
+  const retireDragCompletion = useCallback(() => {
+    if (!dragCompletionRef.current) return;
+    dragCompletionRef.current = null;
+    setMessageState('');
+  }, []);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const focusEpoch = useRef(0);
   const pendingFocus = useRef<FocusRequest | null>(null);
@@ -61,8 +86,11 @@ export function useEffectStackBrowser(context: BrowserContext) {
     setMessage('');
     if (!context.active || !context.documentId || !context.layer?.id) return;
     const supersede = () => { focusEpoch.current += 1; pendingFocus.current = null; };
-    const unsubscribe = useEditorStore.subscribe(() => {
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
       if (!currentOwner()) supersede();
+      const completion = dragCompletionRef.current;
+      if (completion && (!dragCompletionAvailable(completion, previous) || !dragCompletionAvailable(completion, next)
+        || !dragCompletionAvailable(completion, useEditorStore.getState()))) retireDragCompletion();
     });
     globalThis.document.addEventListener('focusin', supersede, true);
     globalThis.document.addEventListener('pointerdown', supersede, true);
@@ -71,6 +99,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     window.addEventListener('blur', supersede);
     return () => {
       pendingFocus.current = null;
+      dragCompletionRef.current = null;
       unsubscribe();
       globalThis.document.removeEventListener('focusin', supersede, true);
       globalThis.document.removeEventListener('pointerdown', supersede, true);
@@ -78,7 +107,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
       globalThis.document.removeEventListener('visibilitychange', supersede);
       window.removeEventListener('blur', supersede);
     };
-  }, [context.active, context.documentId, context.layer?.id, currentOwner]);
+  }, [context.active, context.documentId, context.layer?.id, currentOwner, retireDragCompletion, setMessage]);
 
   useLayoutEffect(() => {
     const request = pendingFocus.current;
@@ -124,7 +153,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     if (!currentOwner()) return false;
     setMessage('');
     return true;
-  }, [currentOwner, undo]);
+  }, [currentOwner, setMessage, undo]);
 
   const select = useCallback((nodeId: string) => {
     if (!admit()) return;
@@ -280,20 +309,61 @@ export function useEffectStackBrowser(context: BrowserContext) {
       undo.retire();
       setMessage(selectedToggle ? EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed : EFFECT_WORKSPACE_COPY.actionFailed);
     }
-  }, [admit, currentOwner, requestFocus, undo]);
+  }, [admit, currentOwner, requestFocus, setMessage, undo]);
 
-  const reorder = useCallback((nodeId: string, targetNodeId: string, position: EffectDropPosition) => {
-    if (queryRef.current.length > 0 || !admit()) return;
-    const owner = currentOwner();
-    if (!owner || !owner.layer.effects.some((node) => node.id === nodeId)
-      || !owner.layer.effects.some((node) => node.id === targetNodeId)) return;
+  const reorder = useCallback((owner: EffectStackDragOwner, destination: EffectStackDragDestination, presented: () => boolean) => {
+    const before = useEditorStore.getState();
+    const target = effectStackDragDestination(owner, before, destination.nodeId, destination.position);
+    const layer = findLayerById(before.document?.layers, owner.layerId);
+    if (queryRef.current.length > 0 || !presented() || !target || target.index !== destination.index || !layer) {
+      setMessage(EFFECT_WORKSPACE_COPY.dragUnavailable);
+      return;
+    }
+    const expected = [...layer.effects];
+    const [source] = expected.splice(expected.findIndex((node) => node.id === owner.sourceId), 1);
+    if (!source) return;
+    expected.splice(target.index, 0, source);
+    const label = effectStackResults([source], '')[0]?.label ?? source.type;
+    let dispatched = false;
+    let interrupted = false;
+    const unsubscribe = useEditorStore.subscribe((next, previous) => {
+      if (!effectStackDragContextMatches(owner, previous) || !effectStackDragContextMatches(owner, next)
+        || !effectStackDragContextMatches(owner, useEditorStore.getState()) || !presented()) interrupted = true;
+    });
     try {
-      undo.observeMutation(() => useEditorStore.getState().reorderEffect(owner.layer.id, nodeId, targetNodeId, position), EFFECT_WORKSPACE_COPY.reorderAction);
+      const published = undo.observeMutation(() => {
+        const live = useEditorStore.getState();
+        if (interrupted || queryRef.current.length > 0 || !presented() || !effectStackDragOwnsState(owner, live)) return;
+        dispatched = true;
+        live.reorderEffect(owner.layerId, owner.sourceId, target.nodeId, target.position);
+      }, EFFECT_WORKSPACE_COPY.reorderAction);
+      const after = useEditorStore.getState();
+      const effects = findLayerById(after.document?.layers, owner.layerId)?.effects;
+      const command = commandPublishedForDocument(after.document);
+      const confirmed = dispatched && published && !interrupted && presented() && queryRef.current.length === 0
+        && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+        && effectStackDragContextMatches(owner, after) && effects?.length === expected.length
+        && expected.every((node, index) => effects[index] === node);
+      if (confirmed && after.document && command) {
+        // The positional message belongs only to this native publication; later messages discard its witnesses.
+        dragCompletionRef.current = {
+          document: new WeakRef(after.document), command: new WeakRef(command),
+          layerId: owner.layerId, replacementEpoch: after.documentReplacementEpoch,
+        };
+        setMessageState(effectDragCompletedText(label, target.index + 1, expected.length));
+      } else {
+        undo.retire();
+        setMessage(!dispatched ? EFFECT_WORKSPACE_COPY.dragUnavailable
+          : !interrupted && after.document === before.document && after.history === before.history
+            ? EFFECT_WORKSPACE_COPY.dragRefused : EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+      }
     } catch {
       undo.retire();
-      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+      setMessage(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+    } finally {
+      unsubscribe();
     }
-  }, [admit, currentOwner, undo]);
+  }, [setMessage, undo]);
 
   const changeQuery = useCallback((value: string) => {
     queryRef.current = value;
@@ -322,6 +392,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
   };
 
   const undoEffect = () => {
+    retireDragCompletion();
     try {
       undo.undo();
     } catch {
@@ -329,5 +400,5 @@ export function useEffectStackBrowser(context: BrowserContext) {
     }
   };
 
-  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, rows, searchRef, select, undo, undoEffect };
+  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, reportDrag: setMessage, rows, searchRef, select, undo, undoEffect };
 }

@@ -28,6 +28,11 @@ export const EFFECT_WORKSPACE_COPY = {
   unknownMeta: 'Operation unavailable',
   lutUnavailableTooltip: 'This LUT asset is unavailable',
   reorderAction: 'Reorder effects',
+  dragRetired: 'The effect drag ended because its stack or Inspector changed. Start a new drag from the current stack.',
+  dragCanceled: 'Effect drag canceled.',
+  dragUnavailable: 'This drop does not belong to the current effect stack. Start a new drag from this Inspector.',
+  dragRefused: 'The effect order did not change. Review the current stack before starting a new drag.',
+  dragUnconfirmed: 'The effect reorder could not be confirmed. Inspect the current stack and History before deciding what to do next.',
   unavailableHelp: 'This stored operation is unavailable. You can select, reorder, disable or delete it; duplication and Full Reset require a registered operation.',
   missingLutHelp: 'This 3D LUT is disabled because its local asset is missing or corrupt. Import the LUT again to create a new reversible effect.',
   finishAdjustment: 'Finish the current adjustment before changing the effect workspace.',
@@ -64,6 +69,14 @@ export function effectStackCountText(matching: number, total: number): string {
 
 export function effectStackPositionText(position: number, total: number): string {
   return 'Effect ' + position.toString() + ' of ' + total.toString();
+}
+
+export function effectDragDestinationText(label: string, position: number, total: number): string {
+  return 'Move “' + label + '” to position ' + position.toString() + ' of ' + total.toString() + '.';
+}
+
+export function effectDragCompletedText(label: string, position: number, total: number): string {
+  return 'Moved “' + label + '” to position ' + position.toString() + ' of ' + total.toString() + '.';
 }
 
 export function effectStackResultText(label: string, position: number, total: number): string {
