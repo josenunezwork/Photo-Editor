@@ -270,6 +270,23 @@ compact receipt until next keyed visit/unmount; no file bytes or resources are r
 refines the initial close-release expectation. Required reader migrations also include the visit
 predicate, stable-seat focus/disabled assertions and native tab-change copy. No checks were run.
 
+A imported from1b9e5299 as0b171fc98 after source clearance; eight products +154/-51.
+
+F actual independent review is SOURCE CLEAR, four products +45/-13. No mandatory reader migration
+identified. Selection startup now preserves unrelated general failure along with later local
+failures; this deliberate channel isolation refines the discovery packet's old startup-clear
+suggestion. Native lifetime remains unchanged. Two snapshot scalars/three optional props/one extra
+useId; bounded suffix-ID array per render. Disposal directly reads referenceOwner, so its manual
+outer count grows16→approximately17 (correcting writer's unchanged-count estimate). No new request,
+effect/subscription/timer/image/persistence. All native/typing/emitted acceptance remains unrun.
+
+C independent review cleared controller/native semantics and found the three-action footer needs
+wrapping. Root adds component-local flex-wrap after whole-checkout return; no shared style/native
+change. Actual lexical prices supersede the writer's narrower local-only count: whole seam18→19,
+inventory review10→11, select4, eligible4, runner10, settlement10; callback hooks4→6. State/ref and
+lifecycles unchanged, dialog props7→9/no hooks. Metadata O(n), no unconditional reader cap24, no
+new payload copies. Root's two Canvas callbacks integrate only after A has returned/imported.
+
 ### G — Saved-selection metadata, architecture follow-up only
 
 Discovery confirmed Save/Replace/Delete changes only the session-global savedSelections map, without

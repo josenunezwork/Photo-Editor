@@ -327,9 +327,12 @@ plainly:
 
 **Review Recovery Checkpoints** appears on load when no document is open and eligible checkpoints
 are found. You can reopen it from **Open Documents** or the Hub while documents are open. **Restore
-All** attempts the offered rows; **Discard** deletes them. Partial failures remain available in
+Selected** attempts only checked rows; **Restore All** attempts every offered row. **Discard All**
+deletes all offered checkpoints, regardless of selection. Partial failures remain checked in
 the review, with an inline result count. Closing leaves undecided checkpoints stored and does not
-stop an operation already admitted. Successful Restore and checkpoint cleanup are separate outcomes.
+stop an operation already admitted. Unchosen rows remain available and do not count as failed
+attempts. Closing releases their held review payloads while admitted restoration finishes.
+Successful Restore and checkpoint cleanup are separate outcomes.
 
 Checkpoints for currently open tabs are excluded. A checkpoint held by another live window is also
 excluded when the browser can establish that ownership. Without that capability, such as in an

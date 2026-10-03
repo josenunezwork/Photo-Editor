@@ -377,16 +377,19 @@ build one over the 50 MiB per-object cap. Analytics, sync bookkeeping, recents, 
 [adr/0002-hosted-project-backup.md](./adr/0002-hosted-project-backup.md); the server schema and RLS live in
 [DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
 
-`src/lib/document/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
+`src/lib/document/documentTabs.ts` enforces the product bounds: at most 24 tabs, a conservative 512 MiB retained-memory
 estimate per tab, and 1 GiB across live tabs. Estimates include float16 raster sources, masks, selection storage, and
 history's tracked GPU snapshots. Opening, switching, closing, and asynchronous save paths preserve tab-local dirty
 state; closing dirty work requires confirmation, and a save marks a tab clean only if its document id and revision
 still match the bytes that were written.
 
-Crash recovery is a deliberately different, lossy safety net. Each dirty tab receives its own best-effort IndexedDB
-`.gimpshop` archive; clean or closed tabs remove only their own record. On restart those archives can restore visible
-8-bit raster data, masks, selection, and model metadata, but they do not restore undo history and may reduce float
-precision. This must not be described as the transport behind live tab switching.
+Crash recovery is a lossy safety net. Dirty tabs receive best-effort tiled-v2 IndexedDB checkpoints;
+the loader also accepts legacy archive records. Clean or closed tabs remove their own checkpoint.
+Recovery restores visible 8-bit raster data, masks, selection and model metadata, without Undo history
+or full float precision. The review can restore an explicitly chosen subset while retaining unchosen
+offers; native results contain failed attempts only, so its controller merges them with untouched
+offers. Closing releases unchosen payloads immediately; admitted restoration may finish. This is
+separate from live tab switching and its full session state.
 
 `src/lib/history/historyBookmarks.ts` adds named, per-document bookmarks over retained command identity. They follow
 undo/redo and front trimming, but are deliberately not independent raster snapshots; divergent/coalesced/cleared

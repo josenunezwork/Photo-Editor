@@ -659,11 +659,14 @@ or the Project Hub, including while another document is open.
 Each row names its saved document state and age. The review states the boundary plainly: recovery
 preserves visible 8-bit pixels, masks and selection, but not undo history or full float precision.
 It also restores viewport and document metadata. Checkpoints belonging to currently open tabs are
-excluded. Choose **Restore All** or **Discard** for the offered rows. Closing leaves undecided
+excluded. Check the documents you need and choose **Restore Selected**, or use **Restore All**.
+Fresh review starts with none selected; Select All and Clear Selection help adjust the set.
+**Discard All** deletes every offered checkpoint regardless of selection. Closing leaves undecided
 checkpoints stored; it does not stop a Restore or Discard already started.
 
 The review keeps an inline count of actual restored or discarded checkpoints. Rows that could not
-be handled stay available to retry, including with a document open. Restoring also reports that
+be handled stay checked and available to retry, including with a document open. Unchosen checkpoints
+remain available and are not counted as failed attempts. Restoring also reports that
 Undo history is unavailable and float precision may have been reduced. A restored document is
 usable even if deleting its older checkpoint later fails; the cleanup warning describes that
 separate result. Recently handled identities stay suppressed during this editor session through

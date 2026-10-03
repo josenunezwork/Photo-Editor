@@ -138,6 +138,18 @@ none importing the store back.
 
 ### `src/ui/canvas/CanvasView.tsx` — better big
 
+> **Addendum (2026-10-03, UX253 chosen recovery).** The existing controller adds scalar selection
+> keys and exact visit correspondence; Canvas forwards two existing-controller callbacks after the
+> Save adapter integration. Dialog props7→9, no hooks. Hook callback count4→6; state/ref and existing
+> lifecycles remain. Manual lexical outer counts: whole seam18→19, inventory10→11, select4,
+> eligible4, runner10 and nested settlement10. Narrower local-only counts do not replace these.
+> The native admitted array contains only chosen payloads. Unchosen payloads remain in the
+> controller and release synchronously on Close; order/selection/pending rows retain metadata only.
+> Failed-only native results merge with untouched offers. O(n) offered inventory is not capped by
+> the current writers' normal24-record limit at load. No new module, dependency, subscription,
+> timer, pixel copy or authority. A wrapping three-action footer supports narrow layouts; native
+> fit, focus, retention, types and emitted limits remain deferred.
+
 > **Addendum (2026-10-03, UX251 recovery review).** Recovery presentation and its offered payload
 > lifetime move to `useRecoveryReview`; the native restore transaction stays in Canvas. The hook
 > takes one native callback but manually reads eighteen outer runtime symbols, above the twelve

@@ -25,8 +25,9 @@ already clicked a section yourself.
 
 If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
 checkpoints over the Hub. It warns that recovery preserves visible 8-bit pixels, masks and selection,
-but not Undo history or full float precision. **Restore All** opens the offered documents; **Discard**
-deletes their checkpoints. Partial failures remain available to retry. Closing the review leaves
+but not Undo history or full float precision. Select the documents you need and use **Restore Selected**,
+or choose **Restore All**. **Discard All** deletes all offered checkpoints regardless of selection.
+Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or Discard already started.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
@@ -534,8 +535,12 @@ saved version newest-first by relative age, stored size, and fidelity (**Editabl
   version."* Because the outgoing head is archived rather than deleted, a restore is
   reversible and discards nothing. If the selected version is no longer available,
   the confirmation reports that it was not restored and stays open while Project
-  Detail remains available. Cancel to review the project, then reopen **Versions**
-  if that control is still available.
+  Detail remains available. A rejected call is reported as unconfirmed because the project may
+  already have changed. **View Versions** opens that document's existing Versions list when it is
+  still available, revealing the tile if filtered out. This inspects the displayed list without
+  refreshing stored data. Choose a version there for a fresh confirmation, or **Close**. Each visit
+  starts without a previous attempt's error. If the document or Versions control is unavailable,
+  the result stays visible while Project Detail remains open.
 
 With no versions yet the popover reads *"No saved versions yet. Use 'Save version' in the
 Project panel while this document is open."* The popover's footer is the honest boundary:

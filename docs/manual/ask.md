@@ -511,6 +511,10 @@ A reference image you add for this session is held back on purpose: *This image 
 in this session. It is not included in editing instructions or model requests.*
 Choosing a replacement clears the previous session image while the new image is inspected.
 If the replacement is unavailable, use **Choose Local Reference** to select an image again.
+The chooser states this inspection-only purpose before selection and reports checking, readiness,
+or refusal beside the image, separately from Save-form feedback. Choose PNG, JPEG or WebP within
+8 MiB of encoded file data and 2,097,152 decoded pixels. A capacity refusal can concern either limit;
+choose a smaller image. Unreadable or unavailable images keep an explicit choose-again/another route.
 
 ### Forget
 
