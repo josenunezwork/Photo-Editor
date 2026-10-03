@@ -7855,3 +7855,12 @@ readback reported both resolved. Manuals, capture/resource costs and existing-re
 are consolidated in the spec. Tests, checks, builds, browsers, test material, native acceptance
 and publication remain deferred; qualified main stays at `94eb32eaf`. Preserve both UX255 and UX256
 in the next authorized acceptance scope; neither local batch is runtime-qualified.
+
+## UX257 — Broader editor workflows (2026-10-03)
+
+🔵 [UX257](.codex/ux257-editor-workflows.md) starts from local `437c32bbd`, preserving UX255/256.
+Eight normal/default Sol/Astra discovery lanes cover document recovery, layer organization, text
+and Properties, Library photo organization, native saving, selection/Color, Agent Run recovery
+and Ask creative workflows. Accepted packages require concrete source evidence and bounded isolated
+ownership. All executable qualification, test material and publication remain owner-deferred;
+qualified main remains `94eb32eaf`.
