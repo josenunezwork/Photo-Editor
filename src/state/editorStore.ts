@@ -1166,6 +1166,7 @@ const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocument
 
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
+  initialPublishedAfter: Document | null;
   undoDocument: Document | null;
   redoDocument: Document | null;
 }
@@ -1188,6 +1189,25 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 const publishedCommandsByDocument = new WeakMap<Document, Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
 const publishedDocumentLineage = new WeakMap<Document, object>();
+
+// Focus changes preserve one logical History checkpoint. Resource-only replay
+// restores the checkpoint belonging to its exact native target. Content edits
+// receive separate identities; opened-file lineage spans those edits and cannot
+// serve as this replay fence.
+const documentHistoryCheckpoints = new WeakMap<Document, object>();
+
+function linkDocumentHistoryCheckpoint(target: Document, wrapper: Document): void {
+  const checkpoint = documentHistoryCheckpoints.get(target) ?? Object.freeze({});
+  documentHistoryCheckpoints.set(target, checkpoint);
+  documentHistoryCheckpoints.set(wrapper, checkpoint);
+}
+
+function documentMatchesHistoryCheckpoint(document: Document | null, target: Document | null): boolean {
+  if (!document || !target) return false;
+  if (document === target) return true;
+  const checkpoint = documentHistoryCheckpoints.get(target);
+  return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
+}
 
 function linkPublishedDocuments(command: Command, published: Document): void {
   const documentWitness = completedDocumentCommandWitnesses.get(command);
@@ -1756,6 +1776,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const normalizedLayerState = document
       ? setDocumentForLayerMutation(document, session, session.selectedLayerIds)
       : null;
+    const publicationErrors: unknown[] = [];
     try {
       set({
         ...(savedSelections ? { savedSelections } : {}),
@@ -1796,28 +1817,30 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
       });
-    } finally {
-      if (restoreMetadata && transition && session.document
-        && (get().document !== document || get().history !== session.history
-          || (get().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
-        if (transition.phase === 'running') {
-          get().quarantineStudioPublicationTransition(transition.token, 'restoring', 'restore-integrity-failed');
-        }
-        throw new Error('The rollback session did not retain its exact stored selections.');
+    } catch (error) { publicationErrors.push(error); }
+    if (restoreMetadata && transition && session.document
+      && (get().document !== document || get().history !== session.history
+        || (get().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) !== transition.rollbackSavedSelectionEntries)) {
+      if (transition.phase === 'running') {
+        get().quarantineStudioPublicationTransition(transition.token, 'restoring', 'restore-integrity-failed');
       }
+      throw new Error('The rollback session did not retain its exact stored selections.');
     }
+    if (publicationErrors.length > 0) throw publicationErrors[0];
   };
 
   const setDocumentFromCommand = (
     document: Document,
     isolationToken?: DocumentIsolationToken,
     selectedLayerIds?: readonly string[],
+    activeEditTarget?: ActiveEditTarget | null,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        return setDocumentForLayerMutation(document, state, selectedLayerIds);
+        return setDocumentForLayerMutation(document,
+          activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds);
       });
     } finally {
       // Zustand applies state before notifying subscribers. Run this in finally
@@ -2310,6 +2333,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // above has completed, immediately before Zustand applies `nextState`.
         if (completedDocumentWitness && completedDocumentWitness.initialPublishedAfter === null) {
           completedDocumentWitness.initialPublishedAfter = document;
+          if (document) linkDocumentHistoryCheckpoint(completedDocumentWitness.after, document);
+        }
+        if (completedResourceWitness && completedResourceWitness.initialPublishedAfter === null) {
+          completedResourceWitness.initialPublishedAfter = document;
         }
         return nextState;
         });
@@ -2389,8 +2416,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const state = get();
       const replay = activeHistoryReplay;
       const expectedDocument = direction === 'undo'
-        ? state.document === nativeWitness.after || state.document === nativeWitness.initialPublishedAfter
-        : state.document === nativeWitness.before;
+        ? documentMatchesHistoryCheckpoint(state.document, nativeWitness.after)
+          || documentMatchesHistoryCheckpoint(state.document, nativeWitness.initialPublishedAfter)
+        : documentMatchesHistoryCheckpoint(state.document, nativeWitness.before);
       const cursor = direction === 'undo' ? state.history.undoStack : state.history.redoStack;
       if (activeHistoryTransaction !== command || replay?.command !== command || replay.direction !== direction
         || replay.sourceHistory !== sourceHistory || replay.phase !== 'replaying' || state.history !== sourceHistory
@@ -2648,17 +2676,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? beforeSelectedLayerIds
         : after.activeLayerId ? [after.activeLayerId] : []);
     const afterSelectedLayerIds = normalizeSelectedLayerIds(after, requestedAfterSelection);
+    const afterEditTarget = setDocumentForLayerMutation(after, beforeState, afterSelectedLayerIds).activeEditTarget;
+    const beforeEditTarget = beforeState.activeEditTarget;
 
     executeCommand(
       {
         label,
         do: () => {
           resourceDo?.(before, after);
-          setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds);
+          setDocumentFromCommand(after, options?.isolationToken, afterSelectedLayerIds, afterEditTarget);
         },
         undo: () => {
           resourceUndo?.(undoDocument, after);
-          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
+          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, beforeEditTarget);
         },
         memoryBytes,
         dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
@@ -3417,6 +3447,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (installedDocument && !savedSelectionHistory.plan(get().savedSelections, installedDocument.id,
         initialSavedSelections, savedSelectionRetentionSources())) throw new Error(SAVED_SELECTION_METADATA_COPY.openingCapacity);
       let metadataPrepared = false;
+      const publicationErrors: unknown[] = [];
       activeHistoryTransaction = historyTransactionSentinel;
       try {
       documentReplacementEpoch += 1;
@@ -3465,13 +3496,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           viewportFollowsCanvas: canFit,
         };
       });
-      } finally {
-        activeHistoryTransaction = null;
-        if (metadataPrepared && (get().document !== installedDocument
+      } catch (error) { publicationErrors.push(error); }
+      finally { activeHistoryTransaction = null; }
+      if (metadataPrepared && (get().document !== installedDocument
           || (installedDocument && (get().savedSelections[installedDocument.id] ?? EMPTY_SAVED_SELECTIONS) !== initialSavedSelections))) {
-          throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
-        }
+        throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
       }
+      if (publicationErrors.length > 0) throw publicationErrors[0];
     },
     previewDocument: (document) => {
       assertHistoryTransactionIdle();
@@ -3725,6 +3756,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
       const publication: CompletedResourceCommandWitness = {
         predecessor: get().document,
+        initialPublishedAfter: null,
         undoDocument: null,
         redoDocument: null,
       };
@@ -3733,18 +3765,26 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         do: () => {
           publication.redoDocument = null;
           const predecessor = get().document;
+          const restoresCheckpoint = documentMatchesHistoryCheckpoint(predecessor, publication.predecessor);
           redo();
           bumpCurrentDocument(options?.isolationToken, (document) => {
             publication.redoDocument = document;
+            if (restoresCheckpoint && publication.initialPublishedAfter && document) {
+              linkDocumentHistoryCheckpoint(publication.initialPublishedAfter, document);
+            }
             if (predecessor && document) linkPublishedDocumentPair(predecessor, document);
           });
         },
         undo: () => {
           publication.undoDocument = null;
           const predecessor = get().document;
+          const restoresCheckpoint = documentMatchesHistoryCheckpoint(predecessor, publication.initialPublishedAfter);
           undo();
           bumpCurrentDocument(options?.isolationToken, (document) => {
             publication.undoDocument = document;
+            if (restoresCheckpoint && publication.predecessor && document) {
+              linkDocumentHistoryCheckpoint(publication.predecessor, document);
+            }
             if (predecessor && document) linkPublishedDocumentPair(predecessor, document);
           });
         },
@@ -3856,6 +3896,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const document = setDocumentActiveLayer(state.document, layerId);
         const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
         recordIsolationDocument(state, undefined, document);
+        linkDocumentHistoryCheckpoint(state.document, document);
 
         return {
           document,
@@ -3890,6 +3931,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
         const selectedLayerIds = normalizeSelectedLayerIds(document, requestedIds, document.activeLayerId);
         recordIsolationDocument(state, undefined, document);
+        linkDocumentHistoryCheckpoint(state.document, document);
 
         return {
           document,
@@ -6337,13 +6379,35 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }, undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {
+      const before = get().document;
+      const group = before ? findLayerById(before.layers, layerId) : null;
+      if (!group || group.type !== 'group') return;
+      const maskBackup = group.hasMask ? createId('ungroup-mask-backup') : null;
+      let maskCaptured = false;
+      const resourceBridge = () => {
+        const bridge = get().resourceBridge;
+        if (!bridge) throw new Error('Ungroup mask resources are unavailable.');
+        return bridge;
+      };
       runDocumentCommand(
         'Ungroup layer',
         (document) => projectLayerUngroup(document, layerId),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
+        maskBackup ? () => {
+          const bridge = resourceBridge();
+          if (!maskCaptured) {
+            try { bridge.copyMask(group.id, maskBackup); }
+            catch (error) { bridge.disposeBackup(maskBackup); throw error; }
+            maskCaptured = true;
+          }
+          bridge.disposeLayer(group.id);
+        } : undefined,
+        maskBackup ? () => {
+          const bridge = resourceBridge();
+          bridge.createMask(group, 1);
+          bridge.replaceMask(maskBackup, group.id);
+        } : undefined,
+        maskBackup ? [maskBackup] : undefined,
+        maskBackup ? layerSourceSize(group).w * layerSourceSize(group).h * 8 : undefined,
         undefined,
         (_before, after, selectedLayerIds) => selectedLayerIds.filter((selectedId) => (
           after.layers.some((layer) => layer.id === selectedId)
@@ -6403,6 +6467,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const entries = records.length ? [...records] : EMPTY_SAVED_SELECTIONS;
         Object.freeze(entries);
         let metadataPrepared = false;
+        const publicationErrors: unknown[] = [];
         activeHistoryTransaction = historyTransactionSentinel;
         try {
           set((state) => {
@@ -6414,13 +6479,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             metadataPrepared = true;
             return { savedSelections };
           });
-        } finally {
-          activeHistoryTransaction = null;
-          if (metadataPrepared && (get().document !== document
+        } catch (error) { publicationErrors.push(error); }
+        finally { activeHistoryTransaction = null; }
+        if (metadataPrepared && (get().document !== document
             || (get().savedSelections[documentId] ?? EMPTY_SAVED_SELECTIONS) !== entries)) {
-            throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
-          }
+          throw new Error(SAVED_SELECTION_METADATA_COPY.unconfirmed);
         }
+        if (publicationErrors.length > 0) throw publicationErrors[0];
       },
     }), createAlphaSelectionSlice({
       get,

@@ -56,11 +56,10 @@ const DOCUMENT_ID = 'slot-document';
 
 function park(name: string, offset: number) {
   const store = useEditorStore.getState();
-  const document = store.document!;
   const data = new Float32Array(4 * 3);
   data[offset] = 1;
   data[offset + 1] = 1;
-  store.setDocument({ ...document, selection: createSelectionFromMask(4, 3, data) });
+  store.setSelectionDirect(createSelectionFromMask(4, 3, data));
   expect(useEditorStore.getState().saveActiveSelection(name)).toBe('saved');
 }
 
@@ -112,6 +111,7 @@ describe('SavedSelectionDialog slot ordinals', () => {
     const sky = agentEntryAtSlot(1)!;
 
     expect(useEditorStore.getState().deleteSavedSelection(sky.id)).toBe('deleted');
+    useEditorStore.getState().openSavedSelectionDialog('load');
     render(<SavedSelectionDialog />);
 
     // The user who remembers Face as “the second one I saved” is now told, on

@@ -104,7 +104,7 @@ afterEach(() => {
 });
 
 describe('QR1a SavedSelectionDialog hook firing discipline', () => {
-  it('preserves in-progress choices through same-mode store updates and reseeds on reopen', async () => {
+  it('preserves choices through unrelated updates and retires metadata drift until a new visit', async () => {
     const user = userEvent.setup();
     render(<SavedSelectionDialog />);
 
@@ -122,22 +122,16 @@ describe('QR1a SavedSelectionDialog hook firing discipline', () => {
     expect(screen.getByRole('button', { name: 'Add' }).getAttribute('aria-pressed')).toBe('true');
     expect(invert.checked).toBe(true);
 
-    act(() => {
-      useEditorStore.setState({
-        savedSelections: {
-          [DOCUMENT_ID]: [
-            first,
-            second,
-            savedSelection('selection-third', 'Third'),
-          ],
-        },
-      });
-    });
-
+    act(() => { useEditorStore.setState({ savedProjectName: 'updated.gimpshop' }); });
     expect(source.value).toBe(second.id);
     expect(screen.getByRole('button', { name: 'Add' }).getAttribute('aria-pressed')).toBe('true');
     expect(invert.checked).toBe(true);
 
+    act(() => {
+      useEditorStore.setState({ savedSelections: { [DOCUMENT_ID]: [first, second, savedSelection('selection-third', 'Third')] } });
+    });
+    expect(screen.queryByRole('combobox', { name: 'Stored selection' })).toBeNull();
+    expect(useEditorStore.getState().savedSelectionDialogRequest).toBeNull();
     // A direct truthy-mode transition keeps the component mounted; mode itself
     // must therefore be the reset trigger rather than an incidental remount.
     act(() => useEditorStore.getState().openSavedSelectionDialog('delete'));

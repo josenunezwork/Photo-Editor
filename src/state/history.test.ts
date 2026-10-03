@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import {
   type Command,
   type HistoryIcon,
@@ -131,7 +132,7 @@ describe('history timeline filtering', () => {
     h = pushCommand(h, cmd('Paint stroke'));
 
     expect(historyTimelineEntries(h).map((entry) => ({ index: entry.index, label: entry.label }))).toEqual([
-      { index: -1, label: 'Opened document' },
+      { index: -1, label: HISTORY_BASELINE_LABEL },
       { index: 0, label: 'Add layer' },
       { index: 1, label: 'Paint stroke' },
     ]);
@@ -168,7 +169,7 @@ describe('history timeline filtering', () => {
     ]);
     expect(filterHistoryTimelineEntries(entries, 'adjustment').map((entry) => entry.label)).toEqual(['Apply Gradient Map']);
     expect(filterHistoryTimelineEntries(entries, 'file').map((entry) => entry.label)).toEqual([
-      'Opened document',
+      HISTORY_BASELINE_LABEL,
       'Save Project',
     ]);
   });
@@ -190,7 +191,7 @@ describe('history timeline filtering', () => {
     ]);
     expect(filterHistoryTimelineEntries(entries, 'project', 'transform')).toEqual([]);
     expect(filterHistoryTimelineEntries(entries, '', 'file').map((entry) => entry.label)).toEqual([
-      'Opened document',
+      HISTORY_BASELINE_LABEL,
       'Save Project',
     ]);
     expect(historyKindFilterCount(entries, 'transform')).toBe(1);

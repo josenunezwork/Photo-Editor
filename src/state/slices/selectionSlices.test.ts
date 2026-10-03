@@ -12,10 +12,9 @@ import {
 
 import {
   createAlphaSelectionSlice,
-  createSavedSelectionSlice,
   writeTileAlphaCoverage,
-  type SavedSelectionSliceState,
 } from './selectionSlices';
+import { useEditorStore } from '@/state/editorStore';
 
 function blockSelection(width = 16, height = 16): Selection {
   const data = new Float32Array(width * height);
@@ -30,27 +29,27 @@ function blockSelection(width = 16, height = 16): Selection {
 }
 
 function harness(document: Document | null) {
-  let state = { document, savedSelections: {}, savedSelectionDialog: null } as SavedSelectionSliceState;
-  const set = (
-    partial: Partial<SavedSelectionSliceState> | ((current: SavedSelectionSliceState) => Partial<SavedSelectionSliceState>),
-  ) => {
-    state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) };
+  vi.restoreAllMocks();
+  useEditorStore.setState({ savedSelections: {} });
+  useEditorStore.getState().setDocument(document);
+  const applySelection = vi.spyOn(useEditorStore.getState(), 'applySelection');
+  const native = useEditorStore.getState();
+  const slice = {
+    ...native,
+    hydrateSavedSelections: (documentId: string, records: readonly SavedSelection[]) => {
+      const current = useEditorStore.getState().document;
+      if (!current) throw new Error('Expected an archive target.');
+      const transitionToken = native.acquireDocumentTransition();
+      try {
+        native.setDocument({ ...current, id: documentId }, { initialSavedSelections: records, transitionToken });
+      } finally { native.releaseDocumentTransition(transitionToken); }
+    },
   };
-  const applySelection = vi.fn<(selection: Selection, mode: SelectionCombineMode, label: string) => void>();
-  let counter = 0;
-  const slice = createSavedSelectionSlice({
-    set,
-    get: () => state,
-    createId: (prefix) => { counter += 1; return prefix + '-' + counter.toString(); },
-    applySelection,
-  });
-  state = { ...state, ...slice };
-
   return {
     applySelection,
-    entries: () => state.savedSelections[document?.id ?? ''] ?? [],
+    entries: () => native.savedSelectionsForDocument(),
     slice,
-    state: () => state,
+    state: () => useEditorStore.getState(),
   };
 }
 
@@ -158,7 +157,7 @@ describe('saved selection slice', () => {
     expect(test.state().savedSelections[document.id]).toBeUndefined();
   });
 
-  it('caps hydration from an archive at the per-document count', () => {
+  it('refuses an archive over the per-document count without installing a partial set', () => {
     const document = createBlankDocument(16, 16);
     const test = harness(document);
     const records: SavedSelection[] = [];
@@ -171,7 +170,11 @@ describe('saved selection slice', () => {
       })!);
     }
 
-    test.slice.hydrateSavedSelections(document.id, records);
+    const before = test.state().document;
+    expect(() => test.slice.hydrateSavedSelections(document.id, records)).toThrow();
+    expect(test.entries()).toHaveLength(0);
+    expect(test.state().document).toBe(before);
+    test.slice.hydrateSavedSelections(document.id, records.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT));
     expect(test.entries()).toHaveLength(MAX_SAVED_SELECTIONS_PER_DOCUMENT);
   });
 

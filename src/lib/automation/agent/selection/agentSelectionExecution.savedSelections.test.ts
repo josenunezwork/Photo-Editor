@@ -39,7 +39,10 @@ function parkOneSelection(document: ReturnType<typeof fixture>) {
   // Slot 1 occupied, slots 2…8 empty — the precondition every case below reads.
   expect(useEditorStore.getState().savedSelectionsForDocument(document.id)).toHaveLength(1);
   const parked = { ...useEditorStore.getState().document!, revision: 8, selection: null };
-  useEditorStore.getState().setDocument(parked);
+  const records = useEditorStore.getState().savedSelectionsForDocument(document.id);
+  const transitionToken = useEditorStore.getState().acquireDocumentTransition();
+  try { useEditorStore.getState().setDocument(parked, { initialSavedSelections: records, transitionToken }); }
+  finally { useEditorStore.getState().releaseDocumentTransition(transitionToken); }
   return parked;
 }
 
@@ -121,7 +124,10 @@ describe('agent load-saved-selection execution', () => {
   it('combines with the live selection only in the requested mode', async () => {
     const document = parkOneSelection(fixture());
     const withLive = { ...document, selection: mask(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
-    useEditorStore.getState().setDocument(withLive);
+    const records = useEditorStore.getState().savedSelectionsForDocument(document.id);
+    const transitionToken = useEditorStore.getState().acquireDocumentTransition();
+    try { useEditorStore.getState().setDocument(withLive, { initialSavedSelections: records, transitionToken }); }
+    finally { useEditorStore.getState().releaseDocumentTransition(transitionToken); }
 
     const outcome = await executeAgentManageSelectionV1(
       binding(withLive),

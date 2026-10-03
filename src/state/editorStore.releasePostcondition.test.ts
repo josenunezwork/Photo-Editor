@@ -22,19 +22,24 @@ describe('document isolation release postconditions', () => {
     expect(opacityPreview).not.toBeNull();
     expect(useEditorStore.getState().isolationOwnsDocument(token, opacityPreview!)).toBe(true);
 
+    useEditorStore.getState().commitLayerOpacityChange(layerId);
     useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
     const effect = useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.effects[0];
     if (!effect) throw new Error('Expected a permissive ownership effect.');
-    useEditorStore.getState().previewEffectOpacity(layerId, effect.id, 0.6);
+    const opacityDraft = useEditorStore.getState().beginEffectParamChange(layerId, effect.id, 'opacity');
+    if (opacityDraft.status !== 'started') throw new Error('Expected an opacity draft.');
+    useEditorStore.getState().previewEffectOpacity(opacityDraft.token, 0.6);
     const effectOpacityPreview = useEditorStore.getState().document;
     expect(effectOpacityPreview).not.toBeNull();
     expect(useEditorStore.getState().isolationOwnsDocument(token, effectOpacityPreview!)).toBe(true);
-    useEditorStore.getState().beginEffectParamChange(layerId, effect.id);
-    useEditorStore.getState().previewEffectParam(layerId, effect.id, 'brightness', 0.1);
+    expect(useEditorStore.getState().commitEffectParamChange(opacityDraft.token).status).toBe('committed');
+    const paramDraft = useEditorStore.getState().beginEffectParamChange(layerId, effect.id);
+    if (paramDraft.status !== 'started') throw new Error('Expected a parameter draft.');
+    useEditorStore.getState().previewEffectParam(paramDraft.token, 'brightness', 0.1);
     const effectParamPreview = useEditorStore.getState().document;
     expect(effectParamPreview).not.toBeNull();
     expect(useEditorStore.getState().isolationOwnsDocument(token, effectParamPreview!)).toBe(true);
-    useEditorStore.getState().commitEffectParamChange(layerId, effect.id);
+    useEditorStore.getState().commitEffectParamChange(paramDraft.token);
     const settledPreview = useEditorStore.getState().document;
     expect(settledPreview).not.toBeNull();
     expect(useEditorStore.getState().isolationOwnsDocument(token, settledPreview!)).toBe(true);

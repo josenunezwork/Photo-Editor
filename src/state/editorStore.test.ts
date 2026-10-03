@@ -33,6 +33,10 @@ const EDITOR_DOCUMENT_SESSION_KEYS = [
 ] as const satisfies readonly (keyof EditorDocumentSession)[];
 
 beforeEach(() => {
+  const store = useEditorStore.getState();
+  if (store.effectDraft?.phase === 'active') store.cancelEffectParamChange(store.effectDraft.token);
+  const remainingDraft = useEditorStore.getState().effectDraft;
+  if (remainingDraft?.phase === 'conflict') store.keepEffectDraftCurrentState(remainingDraft.token);
   useEditorStore.setState({
     customLayerStylePresets: [],
     customPresets: [],
@@ -2329,13 +2333,14 @@ describe('editorStore effect-param preview revisions', () => {
     expect(committedRevision).not.toBeNull();
     expect(isTransientRenderRevision(committedRevision as number)).toBe(false);
 
-    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.4);
     const firstTick = useEditorStore.getState().document?.revision ?? null;
     expect(firstTick).not.toBeNull();
     expect(isTransientRenderRevision(firstTick as number)).toBe(true);
 
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.6);
+    useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.6);
     const secondTick = useEditorStore.getState().document?.revision ?? null;
     // Unique per tick so the compositor re-renders each frame during the drag.
     expect(secondTick).not.toBe(firstTick);
@@ -2345,7 +2350,7 @@ describe('editorStore effect-param preview revisions', () => {
   it('does not stamp a transient revision when there is no active draft (keyboard/discrete edits)', () => {
     const { layerId, nodeId, firstParam } = setupEffectDraft();
 
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    useEditorStore.getState().setEffectParam(layerId, nodeId, firstParam, 0.4);
     const revision = useEditorStore.getState().document?.revision ?? null;
     expect(revision).not.toBeNull();
     expect(isTransientRenderRevision(revision as number)).toBe(false);
@@ -2356,10 +2361,11 @@ describe('editorStore effect-param preview revisions', () => {
     const before = useEditorStore.getState().document?.revision ?? 0;
     const undoBefore = useEditorStore.getState().history.undoStack.length;
 
-    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.7);
-    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+    const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.4);
+    useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.7);
+    useEditorStore.getState().commitEffectParamChange(draft.token);
 
     const after = useEditorStore.getState().document?.revision ?? null;
     expect(after).not.toBeNull();
@@ -2373,9 +2379,10 @@ describe('editorStore effect-param preview revisions', () => {
   it('labels a param-slider drag "Change effect parameter"', () => {
     const { layerId, nodeId, firstParam } = setupEffectDraft();
 
-    useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
-    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
-    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+    const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectParam(draft.token, firstParam, 0.4);
+    useEditorStore.getState().commitEffectParamChange(draft.token);
 
     expect(topUndoLabel()).toBe('Change effect parameter');
   });
@@ -2383,9 +2390,10 @@ describe('editorStore effect-param preview revisions', () => {
   it('labels an opacity-slider drag "Change effect opacity" regardless of input method', () => {
     const { layerId, nodeId } = setupEffectDraft();
 
-    useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'opacity');
-    useEditorStore.getState().previewEffectOpacity(layerId, nodeId, 0.5);
-    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+    const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'opacity');
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectOpacity(draft.token, 0.5);
+    useEditorStore.getState().commitEffectParamChange(draft.token);
 
     expect(activeLayer().effects[0]?.opacity).toBe(0.5);
     // Direct number entry (setEffectOpacity) and slider drag must share one label.
@@ -2395,11 +2403,12 @@ describe('editorStore effect-param preview revisions', () => {
   it('restores a real revision on the opacity preview/commit path too', () => {
     const { layerId, nodeId } = setupEffectDraft();
 
-    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
-    useEditorStore.getState().previewEffectOpacity(layerId, nodeId, 0.5);
+    const draft = useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'opacity');
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectOpacity(draft.token, 0.5);
     expect(isTransientRenderRevision(useEditorStore.getState().document?.revision as number)).toBe(true);
 
-    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+    useEditorStore.getState().commitEffectParamChange(draft.token);
     expect(isTransientRenderRevision(useEditorStore.getState().document?.revision as number)).toBe(false);
     expect(activeLayer().effects[0]?.opacity).toBe(0.5);
   });
@@ -4654,10 +4663,11 @@ describe('editorStore layer properties', () => {
     const withEffect = { ...layer, effects: [{ id: 'curve', type: 'brightness-contrast' as const, params: { brightness: 0, contrast: 0 }, enabled: true }] };
     const before = createDocument({ name: 'Curves', width: 2, height: 1, layers: [withEffect], activeLayerId: withEffect.id });
     useEditorStore.getState().setDocument(before);
-    useEditorStore.getState().beginEffectParamChange(withEffect.id, 'curve');
-    useEditorStore.getState().previewEffectParam(withEffect.id, 'curve', 'brightness', 0.4);
+    const draft = useEditorStore.getState().beginEffectParamChange(withEffect.id, 'curve');
+    if (draft.status !== 'started') throw new Error('Expected an effect draft.');
+    useEditorStore.getState().previewEffectParam(draft.token, 'brightness', 0.4);
     expect(useEditorStore.getState().document).not.toBe(before);
-    useEditorStore.getState().cancelEffectParamChange(withEffect.id, 'curve');
+    useEditorStore.getState().cancelEffectParamChange(draft.token);
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().effectDraft).toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
