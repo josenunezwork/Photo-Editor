@@ -244,6 +244,17 @@ export interface ActiveEditTarget {
   layerId: string;
 }
 
+export interface LayerBatchNamingMember {
+  readonly layerId: string;
+  readonly originalName: string;
+  readonly name: string;
+}
+
+export interface LayerBatchNamingRequest {
+  readonly expectedDocument: Document;
+  readonly members: readonly LayerBatchNamingMember[];
+}
+
 export interface TextSpliceCommitRequest {
   /** Exact source object captured when the local text transaction began. */
   readonly expectedDocument: Document;
@@ -1027,6 +1038,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   showAllLayers: () => void;
   setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
   setLayerName: (layerId: string, name: string) => void;
+  setLayerNames: (request: LayerBatchNamingRequest) => void;
   setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
   flipLayer: (layerId: string | undefined, axis: LayerFlipAxis) => void;
   cropLayerToBounds: (layerId?: string, target?: LayerFitTarget) => void;
@@ -4906,6 +4918,52 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       runDocumentCommand('Rename layer', (document) =>
         updateLayer(document, layerId, (layer) => ({ ...layer, name: trimmed })),
       );
+    },
+    setLayerNames: (request) => {
+      const state = get();
+      const document = state.document;
+      if (!document || document !== request.expectedDocument || request.members.length === 0
+        || request.members.length !== state.selectedLayerIds.length) return;
+      const layers = new Map(document.layers.map((layer) => [layer.id, layer]));
+      const selected = new Set(state.selectedLayerIds);
+      if (layers.size !== document.layers.length || selected.size !== state.selectedLayerIds.length) return;
+      const names = new Map<string, string>();
+      for (const member of request.members) {
+        if (typeof member.layerId !== 'string' || !member.layerId.trim() || names.has(member.layerId)
+          || !selected.has(member.layerId) || typeof member.originalName !== 'string'
+          || typeof member.name !== 'string' || !member.name.trim()) return;
+        const layer = layers.get(member.layerId);
+        if (!layer || layer.name !== member.originalName) return;
+        names.set(member.layerId, member.name === layer.name ? layer.name : member.name.trim());
+      }
+      if (![...names].some(([id, name]) => layers.get(id)?.name !== name)) return;
+      runDocumentCommand('Rename layers', (before) => {
+        if (before !== document || get().selectedLayerIds !== state.selectedLayerIds) return before;
+        const after = updateLayerSet(before, [...names.keys()], (layer) => {
+          const name = names.get(layer.id)!;
+          return layer.name === name ? layer : { ...layer, name };
+        });
+        // replaceLayers may normalize legacy metadata; naming must never publish that repair.
+        const sameFields = (a: object, b: object, except: readonly PropertyKey[]) => {
+          const keys = Reflect.ownKeys(a);
+          return keys.length === Reflect.ownKeys(b).length && keys.every((key) => Object.hasOwn(b, key)
+            && (except.includes(key) || Object.is(Reflect.get(a, key), Reflect.get(b, key))));
+        };
+        if (after === before || after.revision !== before.revision + 1
+          || !sameFields(before, after, ['layers', 'revision']) || after.layers.length !== before.layers.length
+          || !before.layers.every((layer, index) => {
+            const next = after.layers[index];
+            return next !== undefined && sameFields(layer, next, ['name'])
+              && next.name === (names.get(layer.id) ?? layer.name);
+          })) return before;
+        const context = setDocumentForLayerMutation(after, state, state.selectedLayerIds);
+        if (context.activeLayerId !== state.activeLayerId || !stringListsEqual(context.selectedLayerIds, state.selectedLayerIds)
+          || context.activeEditTarget?.kind !== state.activeEditTarget?.kind
+          || context.activeEditTarget?.layerId !== state.activeEditTarget?.layerId
+          || context.selectedEffectId !== state.selectedEffectId || context.effectSoloTarget !== state.effectSoloTarget
+          || context.compareEffectsEnabled !== state.compareEffectsEnabled || context.compareEffectsPeek !== state.compareEffectsPeek) return before;
+        return after;
+      });
     },
     setLayerColorLabel: (layerId, colorLabel, includeSelection = true) => {
       runDocumentCommand('Set layer color label', (document) => {

@@ -101,6 +101,8 @@ import { useLayerClippingWorkflow } from './useLayerClippingWorkflow';
 import { LAYER_CLIPPING_WORKFLOW_COPY } from './layerClippingWorkflowCopy';
 import { useLayerGroupingWorkflow } from './useLayerGroupingWorkflow';
 import { LAYER_GROUPING_WORKFLOW_COPY } from './layerGroupingWorkflowCopy';
+import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
+import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -1123,6 +1125,8 @@ export function LayersPanel() {
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
   const groupingWorkflow = useLayerGroupingWorkflow(panelRef, JSON.stringify([layerSearch, layerColorFilter]), layerFilterActive);
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
+  const namingWorkflow = useLayerNamingWorkflow(panelRef, JSON.stringify([layerSearch, layerColorFilter]));
+  const NamingWorkspace = namingWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
@@ -2176,6 +2180,25 @@ export function LayersPanel() {
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
         />
+      ) : null}
+
+      <Tooltip content={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          disabled={!document || selectedLayerIds.length === 0 || Boolean(namingWorkflow.presentation)} onClick={namingWorkflow.open}
+          ref={namingWorkflow.launcherRef} type="button">{LAYER_NAMING_WORKFLOW_COPY.launcher}</button>
+      </Tooltip>
+      {namingWorkflow.presentation && !NamingWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={namingWorkflow.bindContent}>
+          <p role="status">{namingWorkflow.presentation.loadFailed ? LAYER_NAMING_WORKFLOW_COPY.loadFailed
+            : namingWorkflow.presentation.message || LAYER_NAMING_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={namingWorkflow.close} type="button">{LAYER_NAMING_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {NamingWorkspace && namingWorkflow.presentation?.review ? (
+        <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
+          message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
+          onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
       ) : null}
 
       <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
