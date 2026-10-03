@@ -297,3 +297,9 @@ touch capture could be released while native pinch still retained the first fing
 is underway. G review identified lost fresh-owner requests behind retired writers and lost pending
 requests during temporary source isolation; its writer is correcting bounded wake-up handling without
 retrying failed/refused work. Runtime reproduction remains deferred for every finding.
+
+A correction restricts framing to mouse/pen at both interaction admission and the hook's first
+entry, before allocation/cancellation/capture. Touch retains native map/capture ownership and pinch
+handling. Product hints/manual disclose this boundary. Two pointer-type guards and copy add no new
+state/lifecycle/resource cost; root read both guarded paths. B's corrected package was imported
+as55f307fb4. A/B corrections remain included in the final frozen combined source review.
