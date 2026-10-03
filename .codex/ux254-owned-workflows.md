@@ -516,3 +516,20 @@ Source-only reviews above remain accurately scoped; none substitutes for executa
 Root owns serial integration and the shared frozen-tree landing gate. Sol/Luna routes are allowed;
 Fast is no longer requested. No new feature lanes, budget changes or authority expansions.
 Initial install completed; final acceptance, reader repairs and publication remain pending.
+
+### Initial executable triage
+
+Combined product baseline `186e049b3` includes all eight UX254 packages. The first complete unit
+corpus ran 20,006 cases: 19,535 passed, 439 failed and 32 skipped across 1,555 files (61 failed).
+Fifteen unhandled errors came from stale required callback fixtures. This is a failure inventory,
+not a landing receipt. App/scripts types, lint and UI contracts also found deferred readers and
+product issues. Documentation, command parity, generated automation artifacts and comment checks
+passed at that baseline. The diagnostic Vite build stopped on the Jobs case-insensitive import
+collision; no emitted-budget result is available yet.
+
+Isolated repair owners cover native state, Properties, Library, export/save, Jobs, Ask, History,
+Layers, Agent Run and structural readers. Shared safety assertions and fixed budgets are preserved.
+Root repaired navigation fixtures (129 focused cases passed), then imported Library `0ce7a5ee`
+(353 focused cases plus one persistence case) and Ask `18f298da` (390 focused cases).
+The saved-selection native replay boundary and masked-group Undo resource findings remain under
+repair; no final gate, main update or publication is claimed.

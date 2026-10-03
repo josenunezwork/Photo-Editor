@@ -199,6 +199,15 @@ the document model.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
 
+Stored selection Save, Replace and Delete use the same native History publisher. Their commands
+retain the exact before/after record arrays and compressed-buffer descriptors through
+`src/state/savedSelectionHistory.ts`; memory accounting deduplicates their backing buffers with
+selection masks. Admission reserves current, parked, rollback and replay owners under the existing
+per-allocation, per-document and session limits. Native project initialization installs decoded
+records atomically. Save captures the exact Document and record array and rechecks both before
+marking the document saved. Recovery and Library snapshot formats retain their existing coverage.
+
+
 #### What the undo budget can see
 
 `history.ts` trims the undo stack against a 512 MiB budget by summing each command's optional
