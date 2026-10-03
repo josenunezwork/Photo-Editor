@@ -85,7 +85,7 @@ export function AutomationJobTargetResults({
               <p className="text-[11px] leading-4 text-secondary">{copy.filterHelp}</p>
               <p aria-live="polite" className="text-secondary">{automationJobTargetResultsPageSummary(page.page, page.pageCount, page.rowCount)}</p>
               {page.rows.length === 0 ? <p className="rounded border border-dashed border-border p-3 text-secondary">{needsReview ? copy.noReview : copy.empty}</p>
-                : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" tabIndex={0}>
+                : <div aria-label={copy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
                   <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
                     <thead className="bg-panel-raised text-secondary"><tr>
                       {[copy.ordinal, copy.name, copy.status, copy.downloads, copy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}

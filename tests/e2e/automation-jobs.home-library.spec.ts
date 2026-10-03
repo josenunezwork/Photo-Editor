@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { automationJobBatchProgressLabel } from '@/ui/automation/jobs/automationJobsViewModel';
+import { automationJobControlReturnedText } from '@/ui/automation/jobs/automationJobControlOutcomeCopy';
 
 import {
   assertNoViewportOverflow,
@@ -1382,9 +1383,11 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     .getByRole('button', { name: 'Pause After Current Target' })
     .click();
   await expect(runningStatus).toHaveText('');
-  await expect(running).toContainText(
-    'Pausing after the current target reaches a safe checkpoint.',
-  );
+  await expect.poll(async () => (await readLocalJobInvariants(page, 'running-batch')).control).toMatchObject({ kind: 'pause' });
+  await expect(running).toContainText(automationJobControlReturnedText(
+    { kind: 'pause', requested: 'pause' },
+    { status: 'running', control: 'pause', pinned: false, notBeforeAt: null, updatedAt: 0 },
+  ));
 
   await running.getByRole('button', { name: 'Cancel' }).click();
   const cancelRunning = page.getByRole('alertdialog', {

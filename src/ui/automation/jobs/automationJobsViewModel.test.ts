@@ -6,6 +6,8 @@ import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMis
 import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectTargetCriteria';
 import type { LibraryProject } from '@/lib/library/types';
 
+import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsCopy';
+
 import {
   AUTOMATION_JOB_LATE_CANCEL_COPY,
   automationJobInterruptedMessage,
@@ -724,9 +726,7 @@ describe('automation jobs view model', () => {
     source.status = 'interrupted';
     source.batchSummary = { ...source.batchSummary, resumeSafety: 'safe' };
     expect(canResumeAutomationJob(source)).toBe(true);
-    expect(automationJobResumeMessage(source)).toContain(
-      'runner stopped at a completed target boundary',
-    );
+    expect(automationJobResumeMessage(source)).toBe(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY);
   });
 
   it('keeps running and queued work in execution order while retaining attention separately', () => {
@@ -908,9 +908,7 @@ describe('automation jobs view model', () => {
       },
     ];
     expect(canResumeAutomationJob(safelyInterrupted)).toBe(true);
-    expect(automationJobResumeMessage(safelyInterrupted)).toContain(
-      'completed target boundary',
-    );
+    expect(automationJobResumeMessage(safelyInterrupted)).toBe(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY);
     expect(automationJobInterruptedMessage(safelyInterrupted)).toBeNull();
     expect(automationJobRequiresReview(safelyInterrupted)).toBe(false);
 

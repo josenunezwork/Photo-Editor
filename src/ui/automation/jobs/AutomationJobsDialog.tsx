@@ -130,10 +130,10 @@ import {
 import {
   automationJobArtifactMetadataPage,
 } from './automationJobTargetResults';
-import { AutomationJobTargetResults } from './AutomationJobTargetResults';
+import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
-import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReview';
+import { InteractiveRunCheckpointReview } from './InteractiveRunCheckpointReviewPanel';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
 import {
@@ -1968,6 +1968,8 @@ export function AutomationJobsDialog({
   const getTargetResultsVisit = useCallback(() => recoveryOpenVisitRef.current, []);
   const targetResults = useAutomationJobTargetResults(open, jobs, getTargetResultsVisit);
   const retireTargetResults = targetResults.retire;
+  const openTargetResultsReview = targetResults.openReview;
+  const downloadTargetResultsDirect = targetResults.downloadDirect;
   const checkpointDelivered = useCallback(() => {
     recoveryOpenVisitRef.current = null;
     retireTargetResults();
@@ -1977,6 +1979,7 @@ export function AutomationJobsDialog({
     open, jobs, getTargetResultsVisit, openInteractiveAgentRunRecovery, checkpointDelivered,
   );
   const retireCheckpointReview = checkpointReview.retire;
+  const openInteractiveCheckpointReview = checkpointReview.openReview;
   const handleJobsOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) {
       recoveryOpenVisitRef.current = null;
@@ -1999,17 +2002,17 @@ export function AutomationJobsDialog({
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     recoveryRequestTokenRef.current = null;
     retireCheckpointReview();
-    targetResults.openReview(jobId, trigger);
-  }, [retireCheckpointReview, targetResults.openReview]);
+    openTargetResultsReview(jobId, trigger);
+  }, [retireCheckpointReview, openTargetResultsReview]);
   const openCheckpointReview = useCallback((jobId: string, trigger: HTMLElement) => {
     recoveryRequestTokenRef.current = null;
     retireTargetResults();
-    checkpointReview.openReview(jobId, trigger);
-  }, [checkpointReview.openReview, retireTargetResults]);
+    openInteractiveCheckpointReview(jobId, trigger);
+  }, [openInteractiveCheckpointReview, retireTargetResults]);
   const downloadTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     retireCheckpointReview();
-    return targetResults.downloadDirect(jobId, trigger);
-  }, [retireCheckpointReview, targetResults.downloadDirect]);
+    return downloadTargetResultsDirect(jobId, trigger);
+  }, [retireCheckpointReview, downloadTargetResultsDirect]);
   const presentationOwnerRef = useRef<JobPresentationRequest | null>(null);
   const retryExactTargetFocusAllowance = useRef<AutomationJobsRetryFocusAllowance | null>(null);
   const ordinaryHealthRefreshOwnerRef = useRef<{
@@ -2158,9 +2161,10 @@ export function AutomationJobsDialog({
   const controlOutcomes = useAutomationJobControlOutcomes(
     open, getTargetResultsVisit, retireControlGesturePresentation, announceDialog,
   );
+  const retireControlPresentation = controlOutcomes.retirePresentation;
   useLayoutEffect(() => {
-    controlOutcomes.retirePresentation();
-  }, [exactTargetRequestToken, controlOutcomes.retirePresentation]);
+    retireControlPresentation();
+  }, [exactTargetRequestToken, retireControlPresentation]);
   const [planningReceiptFeedback, setPlanningReceiptFeedback] = useState<{
     id: number;
     text: string;
