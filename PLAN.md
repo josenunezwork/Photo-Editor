@@ -7421,3 +7421,25 @@ work request; no per-request tier telemetry is claimed. Library/Jobs/Save design
 and Layers focus discovery retain their stated limits and remain future-only.
 No main integration or publication. This bounded local checkpoint closes;
 the tasteful app-improvement loop continues.
+
+### 2026-10-02 — UX244–246 Jobs, Save and Library Restore Indexed 🔵
+
+From clean engine 94cae021 and immutable prior products e35d93bf9, root indexes
+three prepared designs. Clean intake remains 6bc0bd0d; primary main clean b2ddd3c1.
+Ordinary process observation finds only its own shell/search. AGENTS and the spec
+playbook are unchanged from prior reads; live priority/fast_mode config is retained.
+
+UX244 owns two Jobs copy/view-model products: truthful remaining-target Resume guidance,
+without claiming completed work. UX245 owns one save-stage assignment, separating
+preparation refusals from actual permission recovery; native exposure remains unproven.
+One sole engine writer may own both after final GOs. UX246 uses three isolated Library
+store/Detail/copy products to propagate changed/no-op/missing outcomes after unchanged
+cache reconciliation. No-op must not close confirmation as success. Whole-project
+unmount and existing stale error on reopen remain explicit limits. Root owns one Hub
+Restore bullet. Mandatory new deferred work is two Jobs expectations and one Library
+success fixture; no new test material and earlier reader obligations remain unmade.
+
+Final indexed and actual independent roles, explicit whole-checkout returns, serial
+integration, combined architecture and final records precede source checkpoint closure.
+Broader Layers/engine design lanes continue independently. Astra/Sol only with Fast;
+all acceptance/landing/publication deferred, main fixed, broader loop ACTIVE.
