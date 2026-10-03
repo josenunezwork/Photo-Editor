@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
@@ -84,9 +84,10 @@ interface ExportQueuePanelProps {
   scaleInputRef: RefObject<HTMLInputElement>;
   documentId: string | null;
   open: boolean;
+  widthSetLauncher?: ReactNode;
 }
 
-export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open }: ExportQueuePanelProps) {
+export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit, scaleInputRef, documentId, open, widthSetLauncher }: ExportQueuePanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const removalFocusRef = useRef<RemovalFocusIntent | null>(null);
   const activeTarget = deepColor ? rows[0] : queue.items.find((item) => item.id === queue.activeId);
@@ -132,6 +133,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, error, onEdit
           </Tooltip>
         </div>
       </div>
+      {widthSetLauncher}
       <div className="space-y-1">
         <DraftNumberInput
           disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}

@@ -56,6 +56,8 @@ import { useExportSourceReview, type ExportDialogVisit } from './useExportSource
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { ExportEncodingComparisonOwner, type ExportComparisonOwner, type SettledExportEncoding } from './exportEncodingComparisonOwner';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY as EXPORT_COMPARISON_COPY } from './exportEncodingComparisonOwnerCopy';
+import { ExportWidthSetOwner, sameExportWidthSetContext, type ExportWidthSetApply, type ExportWidthSetContext } from './ExportWidthSetOwner';
+import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -256,6 +258,7 @@ export function ExportDialog({
   const mountedRef = useRef(false);
   const comparisonOwnerRef = useRef<ExportComparisonOwner>(null);
   const comparisonCommitRef = useRef<{ encodingKey: string; visit: ExportDialogVisit } | null>(null);
+  const widthSetCommitRef = useRef<ExportWidthSetContext | null>(null);
   const retirePreview = useCallback(() => {
     comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
@@ -344,6 +347,37 @@ export function ExportDialog({
     : previewOwnsScopedDimensions
       ? displayedPreview.sourceHeight
       : null;
+  const widthSetDimensionsSettled = exportScope === 'document' || displayedPreview.status === 'ready' && previewOwnsScopedDimensions;
+  const widthSetContext = useMemo<ExportWidthSetContext>(() => ({
+    visit, review, queue, scope: exportScope, width: scopedSourceWidth, height: scopedSourceHeight,
+    fileName: exportFileName, format: exportFormat,
+    unavailableReason: !sourceCurrent ? EXPORT_WIDTH_SET_OWNER_COPY.source
+      : exporting ? EXPORT_WIDTH_SET_OWNER_COPY.pending
+        : deepColor ? EXPORT_WIDTH_SET_OWNER_COPY.deep
+          : !widthSetDimensionsSettled || !scopedSourceWidth || !scopedSourceHeight ? EXPORT_WIDTH_SET_OWNER_COPY.dimensions : null,
+    isLive: () => open && visit.active && mountedRef.current && sourceIsCurrent(review)
+      && !exportAbortRef.current && !exporting && !deepColor && widthSetDimensionsSettled
+      && scopedSourceWidth !== null && scopedSourceHeight !== null,
+  }), [visit, review, queue, exportScope, scopedSourceWidth, scopedSourceHeight, exportFileName, exportFormat,
+    sourceCurrent, exporting, deepColor, widthSetDimensionsSettled, open, sourceIsCurrent]);
+  useLayoutEffect(() => {
+    widthSetCommitRef.current = widthSetContext;
+    return () => {
+      if (widthSetCommitRef.current === widthSetContext) widthSetCommitRef.current = null;
+    };
+  }, [widthSetContext]);
+  const applyWidthSet: ExportWidthSetApply = (expected, targets, verify) => {
+    const committed = widthSetCommitRef.current;
+    if (!committed || !committed.isLive() || !sameExportWidthSetContext(expected, committed)
+      || !verify(committed, targets)) return null;
+    const replacement = seedExportQueue(targets.map(({ scale, suffix }) => ({ scale, suffix })), committed.queue.nextId);
+    setQueue((current) => {
+      const latest = widthSetCommitRef.current;
+      return current === expected.queue && latest !== null && latest.isLive()
+        && sameExportWidthSetContext(expected, latest) && verify(latest, targets) ? replacement : current;
+    });
+    return replacement;
+  };
   const fileNamePreview = exportFileNamePreview(exportFileName, exportFormat);
   const summary = exportSummary({
     background: backgroundForFormat,
@@ -1449,13 +1483,16 @@ export function ExportDialog({
                   ) : null}
                 </section>
 
-                <ExportQueuePanel
-                  deepColor={deepColor} documentId={documentId} error={displayedQueueError} open={open}
-                  onEdit={(action) => { if (!deepColor) setQueue((current) => editExportQueue(current, action)); }}
-                  queue={queue} rows={queueRows} scaleInputRef={scaleInputRef}
-                  source={{ width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
-                    ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) }}
-                />
+                <ExportWidthSetOwner context={widthSetContext} getCurrent={() => widthSetCommitRef.current} onApply={applyWidthSet}>
+                  {(widthSetLauncher) => <ExportQueuePanel
+                    deepColor={deepColor} documentId={documentId} error={displayedQueueError} open={open}
+                    onEdit={(action) => { if (!deepColor) setQueue((current) => editExportQueue(current, action)); }}
+                    queue={queue} rows={queueRows} scaleInputRef={scaleInputRef}
+                    widthSetLauncher={widthSetLauncher}
+                    source={{ width: scopedSourceWidth, height: scopedSourceHeight, unavailableReason: scopedDimensionsReason ?? displayedPreview.error
+                      ?? (documentId ? EXPORT_WORKSPACE_COPY.dimensionsPending : EXPORT_WORKSPACE_COPY.dimensionsNoDocument) }}
+                  />}
+                </ExportWidthSetOwner>
 
                 <section
                   className="overflow-hidden rounded border border-border bg-input"
