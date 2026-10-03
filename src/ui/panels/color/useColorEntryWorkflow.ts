@@ -1,0 +1,284 @@
+import { useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { hsvToRgb, rgbaToHex, type HsvColor } from '@/lib/color/color';
+import { MAX_RECENT_COLORS } from '@/lib/recent/recentColors';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { COLOR_ENTRY_COPY as COPY } from './colorEntryCopy';
+import { COLOR_ENTRY_TEXT_LIMIT, colorEntryCandidate, colorEntryValue, effectiveColorEntryHsv, parseColorEntry,
+  type ColorEntryChannel, type ColorEntryHints, type ColorEntryTarget } from './colorEntryModel';
+
+type Editor = ReturnType<typeof useEditorStore.getState>;
+interface NumericOwner {
+  target: ColorEntryTarget; channel: ColorEntryChannel; text: string; composing: boolean;
+  startHex: string; startHsv: HsvColor; expectedHex: string; previewed: boolean;
+  input: WeakRef<HTMLInputElement>; setter: Editor['setForegroundColor']; recent: Editor['publishRecentColor'];
+}
+export interface ColorSpectrumEntry {
+  target: ColorEntryTarget; startHex: string; startHsv: HsvColor; expectedHex: string; previewed: boolean;
+  input: WeakRef<HTMLButtonElement>;
+  setter: Editor['setForegroundColor']; recent: Editor['publishRecentColor'];
+}
+interface EntrySnapshot { draft: { target: ColorEntryTarget; channel: ColorEntryChannel; text: string; composing: boolean } | null; message: string | null }
+interface Dispatch {
+  before: WeakRef<Editor>; after: WeakRef<Editor> | null; key: 'foregroundColor' | 'backgroundColor' | 'recentColors';
+  hex: string; recent: readonly string[] | null; failed: boolean;
+}
+interface Runtime {
+  mounted: boolean; numeric: NumericOwner | null; spectrum: ColorSpectrumEntry | null;
+  hints: ColorEntryHints; dispatch: Dispatch | null; cleanup: (() => void) | null; drawer: MutationObserver | null;
+}
+
+function colorKey(target: ColorEntryTarget): 'foregroundColor' | 'backgroundColor' {
+  return target === 'foreground' ? 'foregroundColor' : 'backgroundColor';
+}
+function colorSetter(state: Editor, target: ColorEntryTarget): Editor['setForegroundColor'] {
+  return target === 'foreground' ? state.setForegroundColor : state.setBackgroundColor;
+}
+function colorPanelPresented(state: Editor): boolean {
+  return !state.hubOpen && !state.zenMode && (state.experienceMode === 'essentials'
+    ? state.activeEssentialPanel === 'color' : !state.collapsedPanels.color);
+}
+function equalExcept(left: Editor, right: Editor, key?: keyof Editor, extraKey?: keyof Editor): boolean {
+  const keys = Object.keys(left) as (keyof Editor)[];
+  return keys.length === Object.keys(right).length && keys.every(field => field === key || field === extraKey || left[field] === right[field]);
+}
+function entryInputPresented(input: HTMLElement | undefined): input is HTMLElement {
+  return document.visibilityState !== 'hidden' && !!input?.isConnected
+    && !input.closest('[inert], [aria-hidden="true"], [data-essential-panel-content][data-state="inactive"]');
+}
+
+/** Owned setter calls admit exactly one synchronous notification; every reentrant publication retires the call. */
+export function useColorEntryWorkflow(intent: MutableRefObject<number>, selectedTarget: MutableRefObject<ColorEntryTarget>) {
+  const [snapshot, setSnapshot] = useState<EntrySnapshot>({ draft: null, message: null });
+  const [hints, setHints] = useState<ColorEntryHints>({ foreground: null, background: null });
+  const runtime = useRef<Runtime>({ mounted: false, numeric: null, spectrum: null,
+    hints: { foreground: null, background: null }, dispatch: null, cleanup: null, drawer: null });
+
+  const controller = useMemo(() => {
+    const live = runtime.current;
+    const updateHints = (next: ColorEntryHints) => {
+      if (next.foreground === live.hints.foreground && next.background === live.hints.background) return;
+      live.hints = next;
+      if (live.mounted) setHints(next);
+    };
+    const clearNumeric = (message: string | null = null) => {
+      live.numeric = null;
+      live.cleanup?.(); live.cleanup = null;
+      if (live.mounted) setSnapshot(previous => previous.draft === null && previous.message === message
+        ? previous : { draft: null, message });
+    };
+    const retire = (message: string | null = COPY.retired) => {
+      const hadNumeric = live.numeric !== null;
+      if (hadNumeric) clearNumeric(message);
+      else { live.cleanup?.(); live.cleanup = null; }
+      live.spectrum = null;
+      if (live.dispatch) live.dispatch.failed = true;
+    };
+    const current = (owner: NumericOwner | ColorSpectrumEntry) => {
+      if (live.drawer?.takeRecords().length) { retire(); return false; }
+      const state = useEditorStore.getState();
+      return live.mounted && colorPanelPresented(state) && entryInputPresented(owner.input.deref())
+        && state[colorKey(owner.target)] === owner.expectedHex
+        && colorSetter(state, owner.target) === owner.setter && state.publishRecentColor === owner.recent;
+    };
+    const hsvFor = (target: ColorEntryTarget, hex: string) => effectiveColorEntryHsv(hex, live.hints[target]);
+    const dispatch = (target: ColorEntryTarget, hex: string, mode: 'preview' | 'recent' | 'replace'): boolean => {
+      if (!live.mounted || live.dispatch || !colorPanelPresented(useEditorStore.getState())) return false;
+      const before = useEditorStore.getState();
+      const call: Dispatch = { before: new WeakRef(before), after: null, key: mode === 'recent' ? 'recentColors' : colorKey(target), hex,
+        recent: mode !== 'preview' ? [hex, ...before.recentColors.filter(color => color !== hex)].slice(0, MAX_RECENT_COLORS) : null, failed: false };
+      live.dispatch = call;
+      try {
+        if (mode === 'recent') before.publishRecentColor(hex);
+        else colorSetter(before, target)(hex, mode === 'replace');
+      } catch { call.failed = true; }
+      finally { live.dispatch = null; }
+      return !call.failed && call.after?.deref() === useEditorStore.getState();
+    };
+    const preview = (owner: NumericOwner | ColorSpectrumEntry, hex: string, hsv: HsvColor | null): boolean => {
+      if (!current(owner) || !dispatch(owner.target, hex, 'preview')) {
+        retire(COPY.unconfirmed);
+        updateHints({ ...live.hints, [owner.target]: null });
+        if (live.mounted) setSnapshot({ draft: null, message: COPY.unconfirmed });
+        return false;
+      }
+      owner.expectedHex = hex;
+      updateHints({ ...live.hints, [owner.target]: hsv ? { ...hsv, expectedHex: hex } : null });
+      return true;
+    };
+    const expose = (owner: NumericOwner, message: string | null = null) => {
+      if (live.mounted) setSnapshot({ draft: { target: owner.target, channel: owner.channel, text: owner.text, composing: owner.composing }, message });
+    };
+    const watchDrawer = (input: HTMLElement): (() => void) | null => {
+      const drawer = input.closest('[data-narrow-panel-sheet]');
+      if (!drawer) return null;
+      const observer = new MutationObserver(() => { intent.current++; retire(); });
+      live.drawer = observer;
+      observer.observe(drawer, { attributes: true, attributeFilter: ['data-narrow-panel-sheet'] });
+      return () => { observer.disconnect(); if (live.drawer === observer) live.drawer = null; };
+    };
+    const begin = (channel: ColorEntryChannel, input: HTMLInputElement): NumericOwner | null => {
+      const existing = live.numeric;
+      if (existing?.input.deref() === input && existing.channel === channel && existing.target === selectedTarget.current && current(existing)) return existing;
+      retire(null);
+      clearNumeric();
+      const state = useEditorStore.getState();
+      if (!live.mounted || !colorPanelPresented(state) || !entryInputPresented(input)) return null;
+      const target = selectedTarget.current, hex = state[colorKey(target)], hsv = hsvFor(target, hex);
+      const owner: NumericOwner = { target, channel, text: String(colorEntryValue(hex, hsv, channel)), composing: false,
+        startHex: hex, startHsv: hsv, expectedHex: hex, previewed: false, input: new WeakRef(input),
+        setter: colorSetter(state, target), recent: state.publishRecentColor };
+      live.numeric = owner;
+      intent.current++;
+      const depart = () => { intent.current++; retire(); };
+      const hidden = () => { if (document.visibilityState === 'hidden') depart(); };
+      const stopDrawer = watchDrawer(input);
+      window.addEventListener('blur', depart);
+      window.addEventListener('pagehide', depart);
+      document.addEventListener('visibilitychange', hidden);
+      live.cleanup = () => {
+        stopDrawer?.();
+        window.removeEventListener('blur', depart);
+        window.removeEventListener('pagehide', depart);
+        document.removeEventListener('visibilitychange', hidden);
+      };
+      expose(owner);
+      return owner;
+    };
+    const ownedInput = (input: HTMLInputElement) => {
+      const owner = live.numeric;
+      if (!owner || owner.input.deref() !== input) return null;
+      if (owner.target !== selectedTarget.current || !current(owner)) { retire(); return null; }
+      return owner;
+    };
+    const cancel = (input: HTMLInputElement) => {
+      const owner = ownedInput(input);
+      if (!owner) return;
+      intent.current++;
+      if (owner.previewed && !preview(owner, owner.startHex, owner.startHsv)) return;
+      clearNumeric();
+    };
+    const change = (channel: ColorEntryChannel, input: HTMLInputElement, composing?: boolean) => {
+      const owner = begin(channel, input);
+      if (!owner) return;
+      intent.current++;
+      owner.text = input.value.slice(0, COLOR_ENTRY_TEXT_LIMIT);
+      owner.composing = composing ?? owner.composing;
+      expose(owner);
+      const value = owner.composing ? null : parseColorEntry(owner.text, channel);
+      if (value === null) return;
+      const candidate = colorEntryCandidate(owner.expectedHex, hsvFor(owner.target, owner.expectedHex), channel, value);
+      if (preview(owner, candidate.hex, candidate.hsv)) owner.previewed = true;
+    };
+    const settle = (input: HTMLInputElement, blur: boolean): boolean => {
+      const owner = ownedInput(input);
+      if (!owner) return true;
+      if (owner.composing || parseColorEntry(owner.text, owner.channel) === null) {
+        if (blur) cancel(input); else expose(owner, COPY.invalid);
+        return false;
+      }
+      // Consume before Recent dispatch, so Enter's ensuing blur has no second settlement.
+      clearNumeric();
+      if (!dispatch(owner.target, owner.expectedHex, 'recent') && live.mounted) {
+        updateHints({ ...live.hints, [owner.target]: null });
+        setSnapshot({ draft: null, message: COPY.unconfirmed });
+      }
+      return true;
+    };
+    return {
+      connect() {
+        live.mounted = true;
+        return () => {
+          intent.current++; live.mounted = false; retire(null);
+          live.hints = { foreground: null, background: null };
+        };
+      },
+      observe(next: Editor, previous: Editor) {
+        const call = live.dispatch;
+        if (call) {
+          const recentMatches = call.recent === null || (next.recentColors.length === call.recent.length
+            && next.recentColors.every((color, index) => color === call.recent?.[index]));
+          if (!call.failed && !call.after && previous === call.before.deref() && next === useEditorStore.getState()
+            && equalExcept(previous, next, call.key, call.recent ? 'recentColors' : undefined) && recentMatches
+            && (call.key === 'recentColors' || next[call.key] === call.hex)) {
+            call.after = new WeakRef(next);
+            return;
+          }
+          call.failed = true;
+        }
+        const foregroundChanged = next.foregroundColor !== previous.foregroundColor;
+        const backgroundChanged = next.backgroundColor !== previous.backgroundColor;
+        const hasHints = live.hints.foreground !== null || live.hints.background !== null;
+        // Native Reset has no action marker; a foreign color change to its default pair clears both hints.
+        const possibleReset = hasHints && (foregroundChanged || backgroundChanged)
+          && next.foregroundColor === DEFAULT_FOREGROUND_COLOR && next.backgroundColor === DEFAULT_BACKGROUND_COLOR;
+        // A same-value setter has no target marker. Ambiguous no-op/Recent-only notifications fail closed.
+        const ambiguous = possibleReset || (hasHints && !foregroundChanged && !backgroundChanged && equalExcept(previous, next, 'recentColors'));
+        if (live.numeric || live.spectrum) intent.current++;
+        retire();
+        if (foregroundChanged || backgroundChanged || ambiguous) {
+          updateHints({ foreground: foregroundChanged || ambiguous ? null : live.hints.foreground,
+            background: backgroundChanged || ambiguous ? null : live.hints.background });
+        }
+      },
+      begin, change, cancel, settle,
+      compose(channel: ColorEntryChannel, input: HTMLInputElement) {
+        const owner = begin(channel, input);
+        if (owner) { intent.current++; owner.composing = true; expose(owner); }
+      },
+      selectTarget() { if (live.numeric) clearNumeric(COPY.retired); },
+      interrupt() { intent.current++; retire(null); clearNumeric(); },
+      replace() {
+        intent.current++; retire(null); clearNumeric();
+        updateHints({ foreground: null, background: null });
+      },
+      replaceColor(target: ColorEntryTarget, hex: string): boolean {
+        intent.current++; retire(null); clearNumeric();
+        updateHints({ ...live.hints, [target]: null });
+        const confirmed = dispatch(target, hex, 'replace');
+        if (!confirmed && live.mounted) setSnapshot({ draft: null, message: COPY.unconfirmed });
+        return confirmed;
+      },
+      beginSpectrum(target: ColorEntryTarget, input: HTMLButtonElement): ColorSpectrumEntry | null {
+        retire(null); clearNumeric(); intent.current++;
+        const state = useEditorStore.getState();
+        if (!live.mounted || !colorPanelPresented(state) || !entryInputPresented(input)) return null;
+        const hex = state[colorKey(target)];
+        const entry = { target, startHex: hex, startHsv: hsvFor(target, hex), expectedHex: hex, previewed: false,
+          input: new WeakRef(input),
+          setter: colorSetter(state, target), recent: state.publishRecentColor };
+        live.spectrum = entry;
+        live.cleanup = watchDrawer(input);
+        return entry;
+      },
+      changeSpectrum(entry: ColorSpectrumEntry, hsv: HsvColor) {
+        if (live.spectrum !== entry) return;
+        intent.current++;
+        if (preview(entry, rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v)), hsv)) entry.previewed = true;
+      },
+      commitSpectrum(entry: ColorSpectrumEntry) {
+        if (live.spectrum !== entry) return;
+        if (!current(entry)) { retire(); return; }
+        live.spectrum = null;
+        live.cleanup?.(); live.cleanup = null;
+        if (!dispatch(entry.target, entry.expectedHex, 'recent') && live.mounted) {
+          updateHints({ ...live.hints, [entry.target]: null });
+          setSnapshot({ draft: null, message: COPY.unconfirmed });
+        }
+      },
+      cancelSpectrum(entry: ColorSpectrumEntry) {
+        if (live.spectrum !== entry) return;
+        if (!current(entry)) { retire(); return; }
+        if (!entry.previewed) { retire(null); return; }
+        intent.current++;
+        if (preview(entry, entry.startHex, entry.startHsv)) {
+          live.spectrum = null; live.cleanup?.(); live.cleanup = null;
+        }
+      },
+    };
+  }, [intent, selectedTarget]);
+
+  useLayoutEffect(() => controller.connect(), [controller]);
+  return { controller, snapshot, hints };
+}
+
+export type ColorEntryController = ReturnType<typeof useColorEntryWorkflow>['controller'];
