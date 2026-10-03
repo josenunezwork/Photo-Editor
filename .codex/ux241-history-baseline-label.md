@@ -80,3 +80,15 @@ Prior UX226/UX236/UX229/UX213 reader work remains unmade. Broader loop ACTIVE.
 > row accounting and depth budget. Root corrects the bounded manual inventory before
 > source grant or reliance. Product design remains exact; renewed indexed GOs must
 > cover the amendment. No source or manual implementation used the false inventory.**
+
+## Final amended indexed receipts (2026-10-02)
+
+Architecture /root/engine_recovery_discovery, adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux return renewed
+final GO at 35cf3fd550e2fc1e3c4e870c7b3c8384bfe7c92f. The sole manual-inventory HOLD
+is resolved before source grant. No product correction or additional migration.
+Four existing reader files remain mandatory deferred work; root owns the corrected
+five manual references. Root records before one isolated source grant. Initial
+no-grant wording is historical after that grant; returned checkout ownership and
+frozen actual three-role SOURCE CLEAR precede commit/import. Native/type/formal/
+emitted/end qualification remains unrun; primary main fixed, broader loop ACTIVE.

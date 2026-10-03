@@ -7086,3 +7086,19 @@ indexed GOs precede reliance; no source/manual implementation used the false pre
 UX240 architecture returns indexed GO, with callback dependency entries 2→3 separate
 from manual outer reads 4→8 and cleanup 1. All execution/new material remains deferred;
 source f503b19c6/main unchanged, broader loop ACTIVE.
+
+### 2026-10-02 — UX240–241 Final Indexed Approval 🔵
+
+UX240 architecture returns GO at cfe7e680 for its unchanged contract; shared
+adversarial/readers and matching UX return final GO at 35cf3fd5. UX241 architecture
+and both other roles return renewed GO at 35cf3fd5 after the bounded manual-inventory
+deviation. No further correction or additional migration. Root records before sole
+engine Recent and sole isolated History grants, with no overlapping checkout writer.
+One Hub paragraph and five History references are root-owned after engine writer
+return. Four History reader migrations remain deferred alongside prior obligations.
+Source-only cost counts remain explicit: Recent outer reads 4→8, dependencies 2→3,
+layout cleanup 1; History one string/three imports/four added constant reads and
+nine code units per stored hint. Actual frozen three-role clearance precedes source
+commit and serial integration, then combined architecture/final records. All native/
+type/formal/emitted/executable/new-material/end qualification stays deferred. Fast
+configuration remains enabled, main fixed and broader app loop ACTIVE.

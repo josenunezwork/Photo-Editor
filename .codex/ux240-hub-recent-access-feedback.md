@@ -76,3 +76,15 @@ No test/check/scanner/type/lint/docs/whitespace/build/browser/server/install/gat
 material now, including diff --check. Report exact source/captures/cost/readers/manual/
 ownership/receipts/deviations/local commit/import and every unrun limit. Prior reader
 obligations remain unmade. Source review does not qualify runtime or main. Loop ACTIVE.
+
+## Final indexed receipts (2026-10-02)
+
+Architecture /root/recent_fallback_design returns GO at cfe7e680 for the unchanged
+contract. Adversarial/readers /root/native_controls_review and matching UX
+/root/handoff_actual_ux return final GO at amended records 35cf3fd5. No correction
+or mandatory reader migration; one existing Hub manual paragraph remains required.
+Manual outer reads 4→8 and layout cleanup 1 are distinct from callback dependency
+entries 2→3, adding showToast. Root records before one sole engine source grant.
+Initial no-grant wording is historical after that grant; returned ownership and
+all three actual-source clearances precede source commit. All qualification and
+new test material remain deferred; main fixed and broader loop ACTIVE.
