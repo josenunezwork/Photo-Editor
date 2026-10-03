@@ -188,6 +188,39 @@ none importing the store back.
 > round, and the silent fit without a document) now have direct unit tests driven through a fake
 > commit port.
 
+> **Addendum (2026-10-03, UX262 layer opacity).** Opaque opacity tokens and exact native witnesses
+> replace the tokenless whole-document rollback path. The store normalization closure manually
+> reads18 runtime bindings, seven added; Begin/Preview/Commit read12/12/19, Cancel/Keep/settlement
+> read9/7/9. The existing completed-command publication boundary reads36, five added, retaining its
+> effect-draft path while pricing the separate opacity predecessor check, atomic retirement and
+> weak receipt. These broad native seams intentionally stay beside their private authority.
+> Two WeakSets/two WeakMaps, one admission counter and two temporary publication slots hold an
+> active token, one strong before-document, two ID arrays and up to nine weak context witnesses.
+> Conflict keeps scalar identity/revision fields and releases rollback graphs. Positive preview
+> revisions preserve the preimage expectations of intervening commands. Native History/resource
+> accounting, trimming and opacity math remain unchanged; retained document resources still cost.
+> UI satellites add one state/four refs/layout/passive cleanup/two callbacks. Recovery adds selector
+> and explicit editor observations while Layers removes three action selectors. The existing scrub
+> listener and one settlement-only focusin observer are retained/disposed by their owners. Layers
+> forwards5; gesture/follow-up preview/settlement read6/8/5; recovery observer/action5/9. Tab preimage
+> capture reads5, one added; IO refusal closures gain one copy binding, without new retained state.
+> Full IO callbacks read23 for openImage,28 for withTransientDocumentLease,36 for closeDocumentTab,
+> 39 for saveProject and19/15 for prepareLayeredExport/its assertSource. Each gains one copy binding;
+> the small four-binding message helper does not represent the full coordination cost.
+> No pixel buffer, timer, frame, worker, URL or persistence is added. These manual source prices
+> precede integration; formal capture, native Undo/reentry/resource and emitted qualification remain
+> owner-deferred. The UX262 specification records independent review and correction evidence.
+>
+> **UI correction price (UX262).** The control's existing cleanup becomes a layout effect with one
+> mounted editor observer; overall subscription change is now zero after the three removed parent
+> selectors. One gesture generation scalar prevents a late failure from reviving settled local
+> refusal. State/ref/effect-hook totals are unchanged. Each handle also holds up to nine weak starting
+> witnesses. Before Begin, native target normalization and short-circuit opacity lookup distinguish
+> equal active values from mixed-target changes; the temporary target array is not retained. Recovery
+> follows the slider in DOM order. Native store/publication and shared primitives are unchanged.
+> Manual readback prices that target admission at O(N × K), including repeated no-op attempts,
+> because K target lookups can each scan N layers. Its temporary sets/arrays add no retained graph.
+
 ### `src/ui/canvas/CanvasView.tsx` — better big
 
 > **Addendum (2026-10-03, UX259 selection refinement).** One human-only launcher, satellite hook

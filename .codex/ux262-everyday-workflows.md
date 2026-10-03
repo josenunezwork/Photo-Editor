@@ -310,3 +310,132 @@ resources; repeated use does not reduce this cost. Price actual captures/lifetim
 Defer saved-selection/QR1/lazy-dialog/native replay/routing readers; eventual acceptance includes
 each combine mode/invert/empty, one Undo, reentry/trim/refusal/throw, competing requests, focus/IME/
 speech, cold load and native resource behavior. Root updates selections/architecture/shared records.
+
+## Source receipts and integration
+
+All receipts below are source-only. No executable acceptance or test material has been produced.
+
+### H — Ask preparation
+
+Three product files, +121/−16. Astra independent review found no actionable findings. One added
+scalar state, two refs, one cleanup effect and two memoized callbacks; zero listeners/subscriptions/
+frames/resources. One bounded request string and exact session reference remain captured until
+native admission settles, including after Cancel. Native admission can retain its source afterward.
+Manual draft/ingress/record/onInput/admission/cancel/legacy captures4/8/5/10/7/3/8; hook
+setup/begin/cancel/settle/retire/edit1/3/2/2/2/1. Context-only rebinding relies on the existing
+AskExperience adapter's context identity, independently inspected. No ownership expansion.
+Isolated1c50456c → integrated816bce38c. Host/composer/browser reader and runtime obligations stay.
+
+### D — Tile culling
+
+Five product files, +320/−30. Independent Sol review found no actionable source findings. One
+state/four refs/two layouts, zero new subscriptions and two removed setter selectors. Three
+attempt listeners: focusin is removed in the first committed layout observing settlement;
+visibility/pagehide persist with the terminal result until dismissal/replacement/retirement.
+This is an explicit lifetime extension over discovery's proposed settlement-only cleanup.
+The retained-owner layout recomputes the view key/global modal query on each detail commit.
+One ≤512-character title, scalar evidence/two neighbor IDs/weak DOM, no project graph. Native
+transactions allocate full metadata and lack atomic preimage/incarnation CAS. Admission14,
+settle5, retire3, lifecycle4, layout/focus9, dismiss6; forwarding10 and adapters3/2/2.
+Changed returns with mismatched values remain unconfirmed. Isolated781ef14e → integrated011a6853f.
+Native disabled/removal focus ordering, live-region coalescing and all acceptance remain deferred.
+
+### Initial correction findings
+
+- A independent Sol review found modified canvas keys still escaping direct tool buttons, an
+  external tool selection revealing the active stop while scrolling actual focus away, and local
+  reveal ignoring the pinned More block. The sole writer owns all three bounded corrections;
+  keeping actual focus visible until departure is an accepted refinement of reset behavior.
+- G independent Astra review found mixed concurrent acknowledgement and Resume successes could
+  replace each other's live-region counts. The sole writer preserves both categories within the
+  existing bounded announcement window. Native visual outcome evidence was unaffected.
+- B returned nine product files for independent Astra native and Sol UX review. Its actual protected
+  seam accounting and any corrections must be recorded before integration.
+
+### G — Job acknowledgement
+
+Five product files, +95/−87. Astra source review cleared native/outcome/focus paths and found one
+mixed-success speech loss. The sole writer corrected the two existing counters and added finite
+combined copy using countNoun. Root independently read the two corrected functions: functional
+updaters preserve both categories in either completion order and retain the existing timer/close/
+ordinary-message reset. No new state/resource. Actual retained hook remains two states/seven refs/
+two layouts/ten callbacks; one coordinator consumer is removed per mounted row. Existing32completed
+records plus latest remain, with inherited uncapped pending distinct jobs and full native read cost.
+Added captured marker/time, attention Boolean and speech-count scalar. Adapter/factory/handoff/
+cleanup/row/shared control/review capture/review handoff read6/6/4/2/5/9/8/11; corrected announcement
+reads5 and its updater7. Success speech follows native settlement separately from focus and no longer
+claims the next job was focused. Isolated71390d87 → integrated752e73960. All runtime speech and
+request/focus/storage acceptance and reader reconciliation remain deferred.
+
+### A — Tool exploration
+
+Three product files. Sol review's three keyboard/reveal findings were corrected and independently
+read back clear. Actual focused stop keeps visibility/Tab seat through external selection until
+departure; active pressed state is independent. Modified canvas keys are claimed at direct buttons
+while legitimate global shortcuts and native activation remain. Sticky More geometry is excluded
+from direct-stop reveal; immediate local scrolling requests cancellation of prior smooth motion.
+Hooks stay two states/three refs/three effects/twelve selectors, existing scroll/ResizeObserver only.
+Key/blur/focus/reveal/reconcile captures6/3/3/9/4; helpers0. Each reveal adds a scoped block lookup
+and one Essentials obstruction rectangle; O(26) focused-stop lookup, no timer/frame/resource.
+Unavailable direct buttons remain browsable with activation refused. Actual browser/key/IME/speech
+and smooth scrolling remain unqualified, including extremely short rails without sufficient space.
+
+### E — Export-preset inventory
+
+Seven product files. Astra independent data/UX source review found no actionable findings, including
+escaped duplicate JSON members, legacy missing scope, fresh reads and exact targets/session conflict.
+One controller state/two refs/two layouts/callback plus one panel ref replace four dialog states and
+one passive effect: net−3states/+3refs/−1passive/+2layouts. Save/Delete/Refresh/Choose/visit/announce/
+cancel/publication/layout/cleanup read11/8/6/4/4/3/3/2/8/1. Existing Apply reads16, down from19;
+Save/Replace forwarding2each, panel focus1. ExportDialog is outside ADR0068's seven protected files;
+its already-lazy MenuBar consumer is unchanged. This explicit price records actual cost without
+claiming a new on-demand exclusion: these modules retain assets/install eligibility.
+Twelve stored plus twelve session records, at most eight sizes each, previous selection/replacement
+candidate and transient64Ki raw JSON/parser bookkeeping remain. No listeners/resources/persistence
+mechanism added. Failed deletion keeps its stored witness; fresh read/setItem remains non-atomic
+across windows. All readers/runtime/encoded/emitted/offline acceptance stays deferred.
+
+### C discovery adjustment
+
+The Color writer found the narrow Inspector drawer remains mounted with presentation state outside
+the editor store. One numeric-edit-scoped MutationObserver of its open/closed attribute is admitted;
+action-time queued-record consumption must prevent close/open revival. Foreign same-value/Recent-only
+notifications cannot identify a target and conservatively invalidate both HSV hints. Own-panel
+replacement retains the other target's hint. No native algorithm or ownership expansion is granted.
+
+### B correction scope
+
+Astra native review cleared the nine-file implementation and verified the protected capture price.
+Sol UX review found a stale local refusal could keep swallowing Undo after successful recovery, and
+intervening controls made normal Tab commit before reaching recovery. The sole writer corrects
+those paths without changing the cleared native implementation. It also closes the inherited mixed
+endpoint keyboard gap within the same control, preserving genuine no-op admission. Each lightweight
+gesture handle retains its own up-to-nine-weak-reference starting witness; no strong rollback graph.
+
+### B — Opacity ownership
+
+Nine product files. Independent Astra native review and Sol UX review returned ownership; the
+three UI corrections received a clear independent Sol readback. Native publication remained
+unchanged by correction. Synchronous token retirement clears obsolete local refusal, while the
+original failed finish still consumes that Undo gesture. Recovery follows opacity in Tab order.
+Mixed endpoint keys use native normalized targets, including RTL direction, and genuine no-ops
+open no draft. One mounted control observer plus recovery's selector/observer replace three parent
+selectors. One generation scalar, no additional hook cells or external resources. Target admission
+can cost O(N × K) for K selected targets in N layers and uses temporary sets/arrays, even on repeated
+no-op attempts. The original scrub handle stays bound through physical release. Exact native/IO
+and original UI capture prices are recorded in ADR0068 before import; runtime notification order,
+Undo/resources, IME/focus/speech and emitted costs remain unqualified.
+
+### C and F correction scope
+
+C Sol review found foreign native Reset retained an unchanged target's authored HSV hint, and
+composing Escape reached the narrow drawer. The sole writer may conservatively invalidate both
+hints on a foreign default-pair publication and stop composing Escape propagation without preventing
+the IME default. Only the two existing owned satellites change; native setters remain untouched.
+
+F independent Astra native and Sol UX reviews found three distinct correction needs: retain the
+latest Apply settlement separately from current-source review feedback; freshly admit a competing
+Load request after dismissing the retired session; and require exact edit-target identity while
+latching the single native selected-array successor at Document publication. Equivalent foreign
+replacement during History publication must retire authority. The sole F writer owns these bounded
+corrections within its eight product files. No native/store changes or automatic Apply are admitted.
