@@ -1,0 +1,59 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const EFFECT_WORKSPACE_COPY = {
+  searchLabel: 'Search installed effects',
+  searchPlaceholder: 'Search this effect stack…',
+  clearSearch: 'Clear installed effect search',
+  orderHelp: 'The first effect runs first. Each effect processes the result above it.',
+  reorderHelp: 'Clear search to reorder',
+  revealSelected: 'Reveal selected effect',
+  backToStack: 'Back to effect stack',
+  resetStrength: 'Reset Strength',
+  fullReset: 'Full Reset',
+  strengthHelp: 'Restore effect strength to 100% and keep parameters and LUT references',
+  fullResetHelp: 'Restore parameters and strength to defaults; this also clears any LUT reference',
+  disabledHelp: 'Changes are retained while this effect is disabled. Enable it to see the result.',
+  unknownMeta: 'Operation unavailable',
+  lutUnavailableTooltip: 'This LUT asset is unavailable',
+  reorderAction: 'Reorder effects',
+  unavailableHelp: 'This stored operation is unavailable. You can select, reorder, disable or delete it; duplication and Full Reset require a registered operation.',
+  missingLutHelp: 'This 3D LUT is disabled because its local asset is missing or corrupt. Import the LUT again to create a new reversible effect.',
+  finishAdjustment: 'Finish the current adjustment before changing the effect workspace.',
+  actionFailed: 'The effect action could not finish. Review the current stack before trying again.',
+  undo: 'Undo',
+  enabled: 'Enabled',
+  disabled: 'Disabled',
+  solo: 'Solo preview',
+  noMatches: 'No installed effects match this search.',
+} as const;
+
+export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
+  if (action === 'up' || action === 'down') return 'Move ' + label + ' ' + action;
+  if (action === 'reset') return 'Reset ' + label + ' to defaults';
+  if (action === 'strength') return 'Reset ' + label + ' strength to 100%';
+  return action.charAt(0).toUpperCase() + action.slice(1) + ' ' + label + ' effect';
+}
+
+export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
+  return unavailable ? label + ' effect unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' effect';
+}
+
+export function effectStackCountText(matching: number, total: number): string {
+  return countNoun(matching, 'effect') + ' shown of ' + countNoun(total, 'effect');
+}
+
+export function effectStackPositionText(position: number, total: number): string {
+  return 'Effect ' + position.toString() + ' of ' + total.toString();
+}
+
+export function effectStackResultText(label: string, position: number, total: number): string {
+  return label + ' · ' + effectStackPositionText(position, total) + '. Press Enter to select.';
+}
+
+export function effectWorkspaceUndoLabel(label: string): string {
+  return 'Undo ' + label;
+}
+
+export function effectWorkspaceEditorLabel(label: string): string {
+  return label + ' effect editor';
+}

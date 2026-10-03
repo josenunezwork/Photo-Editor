@@ -1,0 +1,246 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+
+import { hasOp } from '@/engine/ops/registry';
+import { findLayerById, type Layer } from '@/model/Layer';
+import type { EffectDropPosition } from '@/model/EditorValueTypes';
+import { useEditorStore } from '@/state/editorStore';
+import { stackMoveTarget } from '@/ui/panels/stackReorder';
+import { effectStackResults } from './effectStackBrowserModel';
+import { EFFECT_WORKSPACE_COPY, effectStackResultText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
+import { useInspectorEffectUndo } from './useInspectorEffectUndo';
+
+type ToolbarAction = 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength' | 'toggle';
+interface BrowserContext {
+  readonly active: boolean;
+  readonly documentId: string | null;
+  readonly layer: Layer | null;
+  readonly selectedNodeId: string | null;
+  readonly sectionRef: RefObject<HTMLDivElement>;
+  readonly addRef: RefObject<HTMLButtonElement>;
+}
+interface FocusRequest {
+  readonly documentId: string;
+  readonly layerId: string;
+  readonly nodeId: string | null;
+  readonly destination: 'editor' | 'stack' | 'survivor' | 'add';
+  readonly source: Element | null;
+  readonly epoch: number;
+}
+
+export function useEffectStackBrowser(context: BrowserContext) {
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const [query, setQuery] = useState('');
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const [activeResultId, setActiveResultId] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const focusEpoch = useRef(0);
+  const pendingFocus = useRef<FocusRequest | null>(null);
+  const [focusRevision, setFocusRevision] = useState(0);
+  const undo = useInspectorEffectUndo({ active: context.active, documentId: context.documentId, layerId: context.layer?.id ?? null, rootRef: context.sectionRef });
+  const rows = useMemo(() => effectStackResults(context.layer?.effects ?? [], query), [context.layer?.effects, query]);
+  const activeResult = rows.find((row) => row.node.id === activeResultId) ?? rows[0] ?? null;
+  const filtering = query.length > 0;
+
+  const currentOwner = useCallback(() => {
+    const expected = contextRef.current;
+    const state = useEditorStore.getState();
+    if (!expected.active || !expected.documentId || state.document?.id !== expected.documentId
+      || state.activeLayerId !== expected.layer?.id) return null;
+    const layer = findLayerById(state.document.layers, state.activeLayerId);
+    return layer ? { state, layer } : null;
+  }, []);
+
+  useLayoutEffect(() => {
+    pendingFocus.current = null;
+    queryRef.current = '';
+    setQuery('');
+    setActiveResultId(null);
+    setMessage('');
+    if (!context.active || !context.documentId || !context.layer?.id) return;
+    const supersede = () => { focusEpoch.current += 1; pendingFocus.current = null; };
+    const unsubscribe = useEditorStore.subscribe(() => {
+      if (!currentOwner()) supersede();
+    });
+    globalThis.document.addEventListener('focusin', supersede, true);
+    globalThis.document.addEventListener('pointerdown', supersede, true);
+    globalThis.document.addEventListener('keydown', supersede, true);
+    globalThis.document.addEventListener('visibilitychange', supersede);
+    window.addEventListener('blur', supersede);
+    return () => {
+      pendingFocus.current = null;
+      unsubscribe();
+      globalThis.document.removeEventListener('focusin', supersede, true);
+      globalThis.document.removeEventListener('pointerdown', supersede, true);
+      globalThis.document.removeEventListener('keydown', supersede, true);
+      globalThis.document.removeEventListener('visibilitychange', supersede);
+      window.removeEventListener('blur', supersede);
+    };
+  }, [context.active, context.documentId, context.layer?.id, currentOwner]);
+
+  useLayoutEffect(() => {
+    const request = pendingFocus.current;
+    if (!request) return;
+    pendingFocus.current = null;
+    const owner = currentOwner();
+    const root = context.sectionRef.current;
+    if (!owner || !root?.isConnected || request.epoch !== focusEpoch.current
+      || owner.state.document?.id !== request.documentId || owner.layer.id !== request.layerId
+      || owner.state.selectedEffectId !== request.nodeId) return;
+    const focused = globalThis.document.activeElement;
+    if (focused !== request.source && !(focused === globalThis.document.body && !request.source?.isConnected)) return;
+    let target: HTMLElement | null = null;
+    if (request.destination === 'editor') {
+      target = root.querySelector<HTMLElement>('[data-effect-editor]');
+    } else if (request.destination === 'add') {
+      if (owner.layer.effects.length === 0) target = context.addRef.current;
+    } else {
+      target = [...root.querySelectorAll<HTMLButtonElement>('[data-effect-select-id]')]
+        .find((button) => button.dataset.effectSelectId === request.nodeId)
+        ?? (request.destination === 'survivor' ? root.querySelector<HTMLElement>('[data-effect-editor]') : searchRef.current);
+    }
+    target?.focus();
+  }, [context.addRef, context.sectionRef, context.selectedNodeId, currentOwner, focusRevision, rows]);
+
+  useLayoutEffect(() => {
+    if (!activeResultId || !currentOwner() || globalThis.document.activeElement !== searchRef.current) return;
+    const target = [...(context.sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-effect-select-id]') ?? [])]
+      .find((button) => button.dataset.effectSelectId === activeResultId);
+    target?.scrollIntoView({ block: 'nearest' });
+  }, [activeResultId, context.sectionRef, currentOwner]);
+
+  const requestFocus = useCallback((request: FocusRequest) => {
+    pendingFocus.current = request;
+    setFocusRevision((revision) => revision + 1);
+  }, []);
+  const admit = useCallback(() => {
+    if (!currentOwner()) return false;
+    if (!undo.settle()) {
+      setMessage(EFFECT_WORKSPACE_COPY.finishAdjustment);
+      return false;
+    }
+    if (!currentOwner()) return false;
+    setMessage('');
+    return true;
+  }, [currentOwner, undo]);
+
+  const select = useCallback((nodeId: string) => {
+    if (!admit()) return;
+    const owner = currentOwner();
+    if (!owner || !owner.layer.effects.some((node) => node.id === nodeId) || !owner.state.document) return;
+    const request: FocusRequest = { documentId: owner.state.document.id, layerId: owner.layer.id, nodeId, destination: 'editor', source: globalThis.document.activeElement, epoch: focusEpoch.current };
+    owner.state.selectEffect(nodeId);
+    requestFocus(request);
+  }, [admit, currentOwner, requestFocus]);
+
+  const mutate = useCallback((nodeId: string, action: ToolbarAction) => {
+    if (!admit()) return;
+    const owner = currentOwner();
+    if (!owner?.state.document) return;
+    const index = owner.layer.effects.findIndex((node) => node.id === nodeId);
+    const node = owner.layer.effects[index];
+    if (!node || (action !== 'toggle' && owner.state.selectedEffectId !== nodeId)) return;
+    if ((action === 'reset' || action === 'duplicate') && !hasOp(node.type)) {
+      setMessage(EFFECT_WORKSPACE_COPY.unavailableHelp);
+      return;
+    }
+    if (action === 'strength' && (node.opacity ?? 1) === 1) return;
+    if (action === 'toggle' && node.disabledReason === 'missing-lut-asset' && !node.enabled) return;
+    if ((action === 'up' || action === 'down') && queryRef.current.length > 0) {
+      setMessage(EFFECT_WORKSPACE_COPY.reorderHelp);
+      return;
+    }
+    const move = action === 'up' || action === 'down'
+      ? stackMoveTarget(owner.layer.effects.map((effect) => effect.id), index, action) : null;
+    if ((action === 'up' || action === 'down') && !move) return;
+    const nextId = (owner.layer.effects[index + 1] ?? owner.layer.effects[index - 1])?.id ?? null;
+    const expectedDocumentId = owner.state.document.id;
+    const expectedLayerId = owner.layer.id;
+    const source = globalThis.document.activeElement;
+    const epoch = focusEpoch.current;
+    const label = hasOp(node.type) ? effectStackResults([node], '')[0]?.label ?? node.type : node.type;
+    const presentation = action === 'toggle' ? (node.enabled ? 'Disable ' : 'Enable ') + label
+      : effectWorkspaceActionLabel(action, label);
+    try {
+      const published = undo.observeMutation(() => {
+        const live = useEditorStore.getState();
+        const liveNode = findLayerById(live.document?.layers, expectedLayerId)?.effects.find((effect) => effect.id === nodeId);
+        if (!liveNode || live.document?.id !== expectedDocumentId || live.activeLayerId !== expectedLayerId) return;
+        if (action === 'up' || action === 'down') {
+          if (move && queryRef.current.length === 0) live.reorderEffect(expectedLayerId, nodeId, move.targetId, move.position);
+        } else if (action === 'duplicate') {
+          if (hasOp(liveNode.type)) live.duplicateEffect(expectedLayerId, nodeId);
+        } else if (action === 'delete') live.deleteEffect(expectedLayerId, nodeId);
+        else if (action === 'reset') {
+          if (hasOp(liveNode.type)) live.resetEffectParams(expectedLayerId, nodeId);
+        } else if (action === 'strength') {
+          const current = findLayerById(live.document?.layers, expectedLayerId)?.effects.find((effect) => effect.id === nodeId);
+          if (current && (current.opacity ?? 1) !== 1) live.setEffectOpacity(expectedLayerId, nodeId, 1);
+        } else live.toggleEffect(expectedLayerId, nodeId);
+      }, presentation);
+      if (action !== 'delete' || !published) return;
+      const after = currentOwner();
+      if (!after || after.state.document?.id !== expectedDocumentId || after.layer.id !== expectedLayerId
+        || after.layer.effects.some((effect) => effect.id === nodeId)
+        || (nextId !== null ? !after.layer.effects.some((effect) => effect.id === nextId) : after.layer.effects.length !== 0)
+        || epoch !== focusEpoch.current
+        || (globalThis.document.activeElement !== source && !(globalThis.document.activeElement === globalThis.document.body && !source?.isConnected))) return;
+      after.state.selectEffect(nextId);
+      requestFocus({ documentId: expectedDocumentId, layerId: expectedLayerId, nodeId: nextId, destination: nextId ? 'survivor' : 'add', source, epoch });
+    } catch {
+      undo.retire();
+      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+    }
+  }, [admit, currentOwner, requestFocus, undo]);
+
+  const reorder = useCallback((nodeId: string, targetNodeId: string, position: EffectDropPosition) => {
+    if (queryRef.current.length > 0 || !admit()) return;
+    const owner = currentOwner();
+    if (!owner || !owner.layer.effects.some((node) => node.id === nodeId)
+      || !owner.layer.effects.some((node) => node.id === targetNodeId)) return;
+    try {
+      undo.observeMutation(() => useEditorStore.getState().reorderEffect(owner.layer.id, nodeId, targetNodeId, position), EFFECT_WORKSPACE_COPY.reorderAction);
+    } catch {
+      undo.retire();
+      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+    }
+  }, [admit, currentOwner, undo]);
+
+  const changeQuery = useCallback((value: string) => {
+    queryRef.current = value;
+    setQuery(value);
+    setActiveResultId(null);
+  }, []);
+  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      const currentIndex = rows.findIndex((row) => row.node.id === activeResult?.node.id);
+      const next = rows[Math.max(0, Math.min(rows.length - 1, currentIndex + (event.key === 'ArrowDown' ? 1 : -1)))];
+      setActiveResultId(next?.node.id ?? null);
+    } else if (event.key === 'Enter' && activeResult) {
+      event.preventDefault();
+      event.stopPropagation();
+      select(activeResult.node.id);
+    }
+  };
+  const backToStack = () => {
+    if (!admit()) return;
+    const owner = currentOwner();
+    if (!owner?.state.document || !contextRef.current.selectedNodeId) return;
+    requestFocus({ documentId: owner.state.document.id, layerId: owner.layer.id, nodeId: contextRef.current.selectedNodeId, destination: 'stack', source: globalThis.document.activeElement, epoch: focusEpoch.current });
+  };
+
+  const undoEffect = () => {
+    try {
+      undo.undo();
+    } catch {
+      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+    }
+  };
+
+  return { browsing: activeResultId !== null || filtering, activeResultId: activeResult?.node.id ?? null, activeAnnouncement: activeResult ? effectStackResultText(activeResult.label, activeResult.index + 1, context.layer?.effects.length ?? 0) : '', admit, backToStack, changeQuery, filtering, message, mutate, onSearchKeyDown, query, reorder, rows, searchRef, select, undo, undoEffect };
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -69,7 +69,6 @@ import {
   effectPresetSaveDescription,
   effectPresetSaveMeta,
   effectPresetSearchEmptyState,
-  effectRowMetaText,
   effectStackToggleMeta,
   emptyEffectQuickStartOptions,
   filterEffectPresets,
@@ -149,6 +148,10 @@ import { ParamControl } from './properties/ParamControl';
 import { HistogramStrip } from './properties/ToneWidgets';
 import { EffectDraftSlider, formatNumber } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
+import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
+import { EffectStackSearch } from './properties/EffectStackSearch';
+import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
+import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel } from './properties/effectWorkspaceCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
@@ -332,14 +335,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const deleteCustomPreset = useEditorStore((state) => state.deleteCustomPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const addLutEffect = useEditorStore((state) => state.addLutEffect);
-  const toggleEffect = useEditorStore((state) => state.toggleEffect);
-  const duplicateEffect = useEditorStore((state) => state.duplicateEffect);
   const setEffectStackEnabled = useEditorStore((state) => state.setEffectStackEnabled);
-  const deleteEffect = useEditorStore((state) => state.deleteEffect);
-  const reorderEffect = useEditorStore((state) => state.reorderEffect);
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
   const setLayoutFrames = useEditorStore((state) => state.setLayoutFrames);
-  const resetEffectParams = useEditorStore((state) => state.resetEffectParams);
   const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
   const previewEffectOpacity = useEditorStore((state) => state.previewEffectOpacity);
   const beginEffectParamChange = useEditorStore((state) => state.beginEffectParamChange);
@@ -354,32 +352,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
   const effectSectionRef = useRef<HTMLDivElement | null>(null);
   const effectAddButtonRef = useRef<HTMLButtonElement | null>(null);
-  const effectDeleteFocusRef = useRef<{
-    documentId: string;
-    layerId: string;
-    deletedNodeId: string;
-    nextNodeId: string | null;
-    sourceButton: HTMLButtonElement;
-  } | null>(null);
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
-  // A focused Delete button unmounts with its row; restore focus only if its owner and focus intent survive.
-  useLayoutEffect(() => {
-    const request = effectDeleteFocusRef.current;
-    if (!request) return;
-    effectDeleteFocusRef.current = null;
-    if (!active || request.documentId !== document?.id || request.layerId !== activeLayer?.id) return;
-    if (activeLayer.effects.some((effect) => effect.id === request.deletedNodeId)) return;
-    const focused = globalThis.document.activeElement;
-    if (focused !== globalThis.document.body && focused !== request.sourceButton) return;
-
-    const target = request.nextNodeId
-      ? [...(effectSectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-effect-select-id]') ?? [])]
-        .find((button) => button.dataset.effectSelectId === request.nextNodeId)
-      : activeLayer.effects.length === 0 ? effectAddButtonRef.current : null;
-    target?.focus();
-  }, [active, activeLayer, document]);
-  useEffect(() => () => { effectDeleteFocusRef.current = null; }, []);
+  const effectBrowser = useEffectStackBrowser({
+    active,
+    documentId: document?.id ?? null,
+    layer: activeLayer,
+    selectedNodeId: selectedNode?.id ?? null,
+    sectionRef: effectSectionRef,
+    addRef: effectAddButtonRef,
+  });
   const hasSelection = Boolean(document?.selection?.bounds);
   const categories = useMemo(
     () => opDefinitionsByCategory().map((category) => ({ ...category, ops: category.ops.filter((op) => op.type !== '3d-lut') })).filter((category) => category.ops.length > 0),
@@ -966,7 +948,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               active={effectStackToggle.active}
               disabled={effectCount === 0 || allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
-              onClick={() => setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled)}
+              onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
               size="sm"
               tooltip={allEffectsUnavailable ? 'Every LUT asset in this stack is unavailable' : effectStackToggle.tooltip}
@@ -1156,6 +1138,50 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </AddPopover>
           </div>
         </div>
+        <SelectedEffectToolbar
+          filtering={effectBrowser.filtering}
+          hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
+          index={activeLayer.effects.findIndex((node) => node.id === selectedNode?.id)}
+          known={Boolean(selectedNode && hasOp(selectedNode.type))}
+          message={effectBrowser.message}
+          node={selectedNode}
+          onAction={(action) => { if (selectedNode) effectBrowser.mutate(selectedNode.id, action); }}
+          onBack={effectBrowser.backToStack}
+          onReveal={() => effectBrowser.changeQuery('')}
+          onUndo={effectBrowser.undoEffect}
+          total={effectCount}
+          undoLabel={effectBrowser.undo.offerLabel}
+        />
+        {selectedNode ? (
+          <>
+            {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
+            <div
+              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
+              className="focus-ring border-b border-border p-2"
+              data-effect-editor={selectedNode.id}
+              role="region"
+              tabIndex={-1}
+            >
+              {selectedNode.disabledReason === 'missing-lut-asset' ? (
+                <div className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] text-primary">
+                  {EFFECT_WORKSPACE_COPY.missingLutHelp}
+                </div>
+              ) : <NodeEditor
+                beginEffectParamChange={beginEffectParamChange}
+                cancelEffectParamChange={cancelEffectParamChange}
+                commitEffectParamChange={commitEffectParamChange}
+                histogram={histogram}
+                key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                layerId={activeLayer.id}
+                node={selectedNode}
+                previewEffectOpacity={previewEffectOpacity}
+                previewEffectParam={previewEffectParam}
+                setEffectOpacity={setEffectOpacity}
+                setEffectParam={setEffectParam}
+              />}
+            </div>
+          </>
+        ) : null}
         {/*
           * The Solo button's own tooltip and accessible name already carry both facts per state,
           * so this line is a standing two-line paragraph at panel width for a control that is
@@ -1171,6 +1197,90 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         >
           Solo previews the selected effect without changing the document · tap again or press Esc to restore
         </p>
+        {effectCount > 0 ? <EffectStackSearch
+          activeAnnouncement={effectBrowser.activeAnnouncement}
+          inputRef={effectBrowser.searchRef}
+          matching={effectBrowser.rows.length}
+          onChange={effectBrowser.changeQuery}
+          onKeyDown={effectBrowser.onSearchKeyDown}
+          total={effectCount}
+          value={effectBrowser.query}
+        /> : null}
+        {activeLayer.effects.length === 0 ? (
+          <div className="px-3 py-5 text-center">
+            <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+            <div className="text-[12px] font-medium text-secondary">No adjustments or filters yet</div>
+            <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
+              Start with a common tone correction, or use Add for the full filter library.
+            </div>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
+                <button
+                  className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  key={option.type}
+                  onClick={() => {
+                    if (canAddToLayer) {
+                      addEffectToActiveLayer(option.type);
+                    } else {
+                      addAdjustmentLayer(option.type);
+                    }
+                  }}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div>
+            {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
+            {effectBrowser.rows.map(({ node, index, label, meta }) => (
+              <EffectRow
+                active={selectedNode?.id === node.id}
+                browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
+                dragging={draggingNodeId === node.id}
+                dropIndicator={!effectBrowser.filtering && effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
+                index={index}
+                key={node.id}
+                label={label}
+                meta={meta}
+                node={node}
+                onDragEnd={() => {
+                  setDraggingNodeId(null);
+                  setEffectDropIndicator(null);
+                }}
+                onDragOver={(event) => {
+                  if (effectBrowser.filtering) return;
+                  event.preventDefault();
+                  setEffectDropIndicator({ nodeId: node.id, position: effectRowDropPosition(event) });
+                }}
+                onDragStart={(event) => {
+                  if (effectBrowser.filtering || !effectBrowser.admit()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  setDraggingNodeId(node.id);
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', node.id);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const sourceNodeId = event.dataTransfer.getData('text/plain') || draggingNodeId;
+                  const position = effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : effectRowDropPosition(event);
+                  if (sourceNodeId) effectBrowser.reorder(sourceNodeId, node.id, position);
+                  setDraggingNodeId(null);
+                  setEffectDropIndicator(null);
+                }}
+                onSelect={() => effectBrowser.select(node.id)}
+                onToggle={() => effectBrowser.mutate(node.id, 'toggle')}
+                reorderDisabled={effectBrowser.filtering}
+                soloing={effectSoloActive && effectSoloTarget?.nodeId === node.id}
+                total={effectCount}
+              />
+            ))}
+          </div>
+        )}
         <InspectorInlineDisclosure
           id="looks"
           onOpenChange={(open) => {
@@ -1302,131 +1412,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           </div>
           </div>
         </InspectorInlineDisclosure>
-        {activeLayer.effects.length === 0 ? (
-          <div className="px-3 py-5 text-center">
-            <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-            <div className="text-[12px] font-medium text-secondary">No adjustments or filters yet</div>
-            <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-              Start with a common tone correction, or use Add for the full filter library.
-            </div>
-            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-              {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
-                <button
-                  className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  key={option.type}
-                  onClick={() => {
-                    if (canAddToLayer) {
-                      addEffectToActiveLayer(option.type);
-                    } else {
-                      addAdjustmentLayer(option.type);
-                    }
-                  }}
-                  type="button"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div>
-            {activeLayer.effects.map((node, index) => (
-              <EffectRow
-                active={selectedNode?.id === node.id}
-                canMoveDown={index < activeLayer.effects.length - 1}
-                canMoveUp={index > 0}
-                dragging={draggingNodeId === node.id}
-                dropIndicator={effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
-                key={node.id}
-                node={node}
-                onDelete={(button) => {
-                  if (document && globalThis.document.activeElement === button) {
-                    effectDeleteFocusRef.current = {
-                      documentId: document.id,
-                      layerId: activeLayer.id,
-                      deletedNodeId: node.id,
-                      nextNodeId: (activeLayer.effects[index + 1] ?? activeLayer.effects[index - 1])?.id ?? null,
-                      sourceButton: button,
-                    };
-                  }
-                  deleteEffect(activeLayer.id, node.id);
-                  if (effectDeleteFocusRef.current?.sourceButton === button) {
-                    const remainingLayer = findLayerById(useEditorStore.getState().document?.layers, activeLayer.id);
-                    if (remainingLayer?.effects.some((effect) => effect.id === node.id) !== false) {
-                      effectDeleteFocusRef.current = null;
-                    }
-                  }
-                }}
-                onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
-                onMoveDown={() => {
-                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'down');
-                  if (move) {
-                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
-                  }
-                }}
-                onMoveUp={() => {
-                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'up');
-                  if (move) {
-                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
-                  }
-                }}
-                onDragEnd={() => {
-                  setDraggingNodeId(null);
-                  setEffectDropIndicator(null);
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setEffectDropIndicator({ nodeId: node.id, position: effectRowDropPosition(event) });
-                }}
-                onDragStart={(event) => {
-                  setDraggingNodeId(node.id);
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', node.id);
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const sourceNodeId = event.dataTransfer.getData('text/plain') || draggingNodeId;
-                  const position =
-                    effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : effectRowDropPosition(event);
 
-                  if (sourceNodeId) {
-                    reorderEffect(activeLayer.id, sourceNodeId, node.id, position);
-                  }
-
-                  setDraggingNodeId(null);
-                  setEffectDropIndicator(null);
-                }}
-                onSelect={() => selectEffect(node.id)}
-                onToggle={() => toggleEffect(activeLayer.id, node.id)}
-                soloing={effectSoloActive && effectSoloTarget?.nodeId === node.id}
-              />
-            ))}
-          </div>
-        )}
       </div>
-
-      {/* A duplicated layer retains effect IDs, so the document and layer
-          identify which owner holds each editor-local numeric draft. */}
-      {selectedNode ? (
-        selectedNode.disabledReason === 'missing-lut-asset' ? (
-          <div className="rounded border border-warn-border bg-warn-surface px-3 py-3 text-[12px] text-primary">
-            This 3D LUT is disabled because its local asset is missing or corrupt. Import the LUT again to create a new reversible effect.
-          </div>
-        ) : <NodeEditor
-          beginEffectParamChange={beginEffectParamChange}
-          cancelEffectParamChange={cancelEffectParamChange}
-          commitEffectParamChange={commitEffectParamChange}
-          histogram={histogram}
-          key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
-          layerId={activeLayer.id}
-          node={selectedNode}
-          previewEffectOpacity={previewEffectOpacity}
-          previewEffectParam={previewEffectParam}
-          resetEffectParams={resetEffectParams}
-          setEffectOpacity={setEffectOpacity}
-          setEffectParam={setEffectParam}
-        />
-      ) : null}
 
       <InspectorDisclosure
         id="position"
@@ -3935,136 +3922,75 @@ function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropP
 
 interface EffectRowProps {
   active: boolean;
-  canMoveDown: boolean;
-  canMoveUp: boolean;
+  browsing: boolean;
   dragging: boolean;
   dropIndicator: EffectDropPosition | null;
+  index: number;
+  label: string;
+  meta: string;
   node: AdjustmentNode;
-  onDelete: (button: HTMLButtonElement) => void;
-  onDuplicate: () => void;
   onDragEnd: () => void;
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
   onDrop: (event: React.DragEvent<HTMLElement>) => void;
-  onMoveDown: () => void;
-  onMoveUp: () => void;
   onSelect: () => void;
   onToggle: () => void;
+  reorderDisabled: boolean;
   soloing: boolean;
+  total: number;
 }
 
-function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onMoveDown, onMoveUp, onSelect, onToggle, soloing }: EffectRowProps) {
-  // Older in-memory sessions may predate archive admission. Keep their rows
-  // removable without asking the registry or metadata formatter for an unknown op.
-  const known = hasOp(node.type);
-  const definition = known ? getOpDefinition(node.type) : { label: node.type };
-  const rowMeta = known ? effectRowMetaText(node) : '';
-  const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
-  // Both row actions run immediately, and Delete runs without a confirmation, so each one has to
-  // say which effect it acts on. Building the tooltip and the accessible name from one const is
-  // what keeps them from drifting — the same shape as `deleteStyleLabel` on the styles rows.
-  const selectLabel = 'Select ' + definition.label + ' effect';
-  const duplicateLabel = 'Duplicate ' + definition.label + ' effect';
-  const deleteLabel = 'Delete ' + definition.label + ' effect';
-  const VisibilityIcon = node.enabled ? Eye : EyeOff;
+function EffectRow({ active, browsing, dragging, dropIndicator, index, label, meta, node, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
+  const selectLabel = effectWorkspaceActionLabel('select', label);
   const unavailable = node.disabledReason === 'missing-lut-asset' && !node.enabled;
+  const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
+  const VisibilityIcon = node.enabled ? Eye : EyeOff;
+  const positionId = 'inspector-effect-position-' + node.id;
 
   return (
     <div
       className={clsx(
-        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
+        'relative grid min-h-[38px] grid-cols-[22px_minmax(0,1fr)_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0 [@media(pointer:coarse)]:grid-cols-[22px_minmax(0,1fr)_44px]',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
+        browsing && 'ring-1 ring-inset ring-border-control',
         soloing && 'bg-accent-muted ring-1 ring-inset ring-accent',
         dragging && 'opacity-50',
       )}
       data-effect-soloing={soloing ? 'true' : 'false'}
-      draggable
+      draggable={!reorderDisabled}
       onClick={onSelect}
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDragStart={onDragStart}
       onDrop={onDrop}
     >
-      {dropIndicator ? (
-        <span
-          className={clsx(
-            'pointer-events-none absolute left-1 right-1 h-px bg-accent',
-            dropIndicator === 'above' ? 'top-0' : 'bottom-0',
-          )}
-        />
-      ) : null}
-      <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
+      {dropIndicator ? <span className={clsx('pointer-events-none absolute left-1 right-1 h-px bg-accent', dropIndicator === 'above' ? 'top-0' : 'bottom-0')} /> : null}
+      <Tooltip content={effectStackPositionText(index + 1, total)} side="left">
+        <span className="numeric text-center text-[10px] text-muted">{index + 1}</span>
+      </Tooltip>
       <Tooltip content={selectLabel} side="left">
-        <button aria-current={active ? 'true' : undefined} aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left" data-effect-select-id={node.id} type="button">
-          <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
-          <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
+        <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className="focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11" data-effect-select-id={node.id} type="button">
+          <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
+          <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
+          <span className="block truncate text-[10px] text-muted">{meta}{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
         </button>
-      </Tooltip>
-      <Tooltip content={'Move ' + definition.label + ' up'} side="left">
-        <IconButton
-          disabled={!canMoveUp}
-          label={'Move ' + definition.label + ' up'}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMoveUp();
-          }}
-          size="sm"
-        >
-          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      </Tooltip>
-      <Tooltip content={'Move ' + definition.label + ' down'} side="left">
-        <IconButton
-          disabled={!canMoveDown}
-          label={'Move ' + definition.label + ' down'}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMoveDown();
-          }}
-          size="sm"
-        >
-          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
       </Tooltip>
       <TooltipIconButton
         active={!node.enabled}
+        className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
         disabled={unavailable}
-        label={unavailable ? definition.label + ' effect unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
+        label={toggleLabel}
         onClick={(event) => {
           event.stopPropagation();
           onToggle();
         }}
         side="left"
         size="sm"
-        tooltip={unavailable ? 'This LUT asset is unavailable' : (node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
+        tooltip={unavailable ? EFFECT_WORKSPACE_COPY.lutUnavailableTooltip : toggleLabel}
       >
         <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-      <Tooltip content={duplicateLabel} side="left">
-        <IconButton
-          label={duplicateLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDuplicate();
-          }}
-          size="sm"
-        >
-          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      </Tooltip>
-      <Tooltip content={deleteLabel} side="left">
-        <IconButton
-          label={deleteLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete(event.currentTarget);
-          }}
-          size="sm"
-        >
-          <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </IconButton>
-      </Tooltip>
     </div>
   );
 }
@@ -4078,7 +4004,6 @@ interface NodeEditorProps {
   node: AdjustmentNode;
   previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
-  resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
 }
@@ -4092,7 +4017,6 @@ function NodeEditor({
   node,
   previewEffectOpacity,
   previewEffectParam,
-  resetEffectParams,
   setEffectOpacity,
   setEffectParam,
 }: NodeEditorProps) {
@@ -4108,21 +4032,6 @@ function NodeEditor({
 
   return (
     <div className="min-h-0 rounded border border-border bg-input">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2">
-        <div className="min-w-0">
-          <div className="truncate text-[12px] font-medium text-primary">{definition.label}</div>
-          <div className="text-[10px] uppercase tracking-normal text-secondary">{definition.category}</div>
-        </div>
-        <TooltipIconButton
-          label={'Reset ' + definition.label + ' to defaults'}
-          onClick={() => resetEffectParams(layerId, node.id)}
-          side="left"
-          size="sm"
-          tooltip="Reset to defaults"
-        >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-      </div>
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-center justify-between text-[11px] text-muted">
           <span>Adjustment/filter opacity</span>
