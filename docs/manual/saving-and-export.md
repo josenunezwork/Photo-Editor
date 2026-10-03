@@ -47,11 +47,15 @@ with a **File name** field, a live preview line
 ("Downloads as …"), and the note: *"Project archives keep layers, masks, selections, and document
 state for offline editing."* — and a second line: *"Saving as a copy downloads the archive. If this
 document was opened from a file on this device, Save stops updating that file."* Its action button
-is **Save**.
+is **Download Copy**.
 
-After submission, **Saving project…** appears and the dialog waits for the save outcome. Its controls
-prevent duplicate submission and dismissal while saving. Success closes it; failure or refusal keeps
-your file name and shows an error for retry. Before submission, **Cancel** closes without saving.
+After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
+prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
+and explains how to retry. Once delivery is requested, the dialog shows the captured filename and
+the outcome, with **Done** and **Return to Editor**. Check browser downloads before making another
+copy. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
+its reason visible and asks you to review the editor. Starting another copy requires a new Save As
+visit. Before submission, **Cancel** closes without saving.
 
 Without a writable opened-project handle, saving the same document twice produces two download
 requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
@@ -68,8 +72,9 @@ After an in-place save the app shows **Saved to <file name> · on disk**. After 
 Either path marks the unchanged captured tab as saved and clears its automatic recovery snapshot. A
 download has no completion signal, so the app cannot tell a saved file from one you cancelled in the
 browser's own Save dialog — which is why the notice asks you to check. If the tab changed during
-encoding, the toast says **Saved** or **Downloaded** `<file name>, but the tab changed during save
-and remains unsaved.`
+encoding or save publication, feedback names the observed delivery and asks you to review the editor
+before saving again. A delivery receipt does not turn an incomplete save into permission to close
+the document; Save and Close retains its existing save-success requirements.
 
 ### What a `.gimpshop` file contains
 

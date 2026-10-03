@@ -306,10 +306,12 @@ Transient documents also refuse to start while other work owns the canvas, with 
   live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
   the note *"Project archives keep layers, masks, selections, and document state for offline
   editing."* — beside which the block also carries *"Saving as a copy downloads the archive. If this
-  document was opened from a file on this device, Save stops updating that file."* — and a **Save**
+  document was opened from a file on this device, Save stops updating that file."* — and a **Download Copy**
   button. While saving, the dialog shows progress and prevents duplicate
-  submission or dismissal. It closes after success; a failed or refused save keeps the typed name
-  visible with an error so you can retry. **Cancel** remains available before submission.
+  submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
+  After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
+  and any editor follow-up. Check browser downloads, then choose **Done** or **Return to Editor**;
+  a new copy requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Inspector**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does

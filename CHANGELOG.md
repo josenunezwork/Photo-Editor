@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Save outcome continuity (2026-10-03)
+
+- Save As retains a receipt after requesting a project download, including uncertain delivery and editor follow-up. Done returns to editing; a post-delivery failure no longer presents Download Copy as an ordinary retry.
+
 ### Job results, Ask requests and zoom entry (2026-10-03)
 
 - Review named per-photo job results and unavailable evidence in a consistent snapshot. Refresh explicitly or download the same captured results as CSV.

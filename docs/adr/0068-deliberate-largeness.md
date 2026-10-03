@@ -579,6 +579,19 @@ to project revision.
 
 ### `src/ui/layout/MenuBar.tsx` — mixed
 
+> **Addendum (2026-10-03, UX253 Save outcome continuity).** Save As adds one ref/state pair for
+> exact visit identity and a keyed existing lazy dialog. Manual outer bindings: open7, current-visit2,
+> close3 and submit2. CanvasView's native forwarding adapter still reads one binding. Native
+> useDocumentIO Save remains a broad coordination seam:22 hook dependency ports, approximately38
+> runtime outer bindings including module imports, with one added import-free native copy formatter.
+> Four scalar attempt fields track delivery independently from the conservative Boolean; one frozen
+> metadata receipt is observed only after native cleanup. The dialog grows to6refs/3states/1layout
+> from3refs/2states/1effect; submit14, ownership5, close4 and outside-focus3 are manual counts.
+> Stable action seats replace async focus effects. No new archive/Blob/document retention, timer,
+> listener, subscription, storage or codec edge. These are explicit source costs, not formal or
+> emitted measurements. Required reader, native outcome/focus and fixed-budget qualification remain
+> deferred; see `.codex/ux253-workflow-recovery.md` for review disposition.
+
 > **Addendum (2026-10-03, UX252 command search continuity).** After the layered-export import,
 > MenuBar adds one erased snapshot type import, one four-scalar ref and one callback reading that
 > ref, passed through two palette props. Ranking/navigation stays lazy. The palette owns semantic

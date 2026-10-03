@@ -251,6 +251,25 @@ browser readers remain deferred; no mandatory migration currently identified. Na
 capacity/decode/URL failures, open Save forms, reentry, retry/removal, focus/speech/fit and fixed emitted
 limits remain unqualified.
 
+## Implementation refinements and actual costs (2026-10-03)
+
+A adds an eighth granted product, src/ui/canvas/hooks/projectSaveCopy.ts, for native refusal copy.
+This avoids a native-to-dialog runtime edge; projectSaveOutcome stays type-only. Two post-delivery
+tab-change reasons now describe observed delivery and request editor review without asserting an
+unproven unsaved state. Boolean authority and refusal ordering stay. Actual candidate is eight
+products +154/-51. Native save keeps22 dependency ports and reads approximately38 runtime outer
+bindings, with one new copy formatter; four scalar attempt fields plus one immutable receipt after
+cleanup. Canvas adapter still reads1. Menu adds1ref/1state; manual open7, predicate2, close3, submit2.
+Dialog6refs/3states/1layout replace3refs/2states/1effect; manual submit14, ownership5, close4, outside
+focus3. Stable mounted readOnly/aria-disabled controls preserve focus instead of async focus movement.
+No new Blob/document/resource/timer/subscription. Candidate is returned for independent source review;
+formal counts, typing, native accessibility, observer/cleanup failures and emitted costs are unrun.
+
+A independent native/UX actual review is SOURCE CLEAR. Closed mounted Save As retains its last
+compact receipt until next keyed visit/unmount; no file bytes or resources are retained. This
+refines the initial close-release expectation. Required reader migrations also include the visit
+predicate, stable-seat focus/disabled assertions and native tab-change copy. No checks were run.
+
 ### G — Saved-selection metadata, architecture follow-up only
 
 Discovery confirmed Save/Replace/Delete changes only the session-global savedSelections map, without
