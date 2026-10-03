@@ -3729,7 +3729,7 @@ export function MenuBar() {
       throw new Error('The canvas export engine is still starting. Try again in a moment.');
     }
 
-    const { background, bitDepth, format, maxBytes, metadata, quality, scope, sourceExpectation, targets } = submission;
+    const { scope, sourceExpectation, targets } = submission;
 
     let completed = 0;
 
@@ -3745,13 +3745,13 @@ export function MenuBar() {
       controls.onProgress(completed, targets.length, index);
       if (controls.signal.aborted) break;
       const delivery = await actions.exportCompositeWithMetadata({
-        background,
-        bitDepth,
+        background: target.background,
+        bitDepth: target.bitDepth,
         fileName: target.fileName,
-        format,
-        ...(maxBytes !== undefined ? { maxBytes } : {}),
-        ...(metadata ? { metadata } : {}),
-        quality,
+        format: target.format,
+        ...(target.maxBytes !== undefined ? { maxBytes: target.maxBytes } : {}),
+        ...(target.metadata ? { metadata: target.metadata } : {}),
+        ...(target.quality !== undefined ? { quality: target.quality } : {}),
         scale: target.scale,
         scope,
         sourceExpectation,

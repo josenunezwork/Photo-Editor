@@ -17,7 +17,6 @@ import {
 } from '@/lib/export/metadata';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
-  buildExportDownloadTargets,
   createExportWorkspacePreset,
   exportEstimateEligibility,
   exportTargetValidationError,
@@ -42,6 +41,12 @@ import { ExportQueuePanel } from './ExportQueuePanel';
 import { ExportPresetPanel } from './ExportPresetPanel';
 import { ExportRunManifest } from './ExportRunManifest';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
+import { ExportFormatSetPanel } from './ExportFormatSetPanel';
+import {
+  buildExportFormatSetPlan, exportDeliveryFormats, exportFormatUsesQuality, freezeExportFileDescriptor,
+  supportsExportFormatSet, type ExportFormatSetChoice,
+} from './exportFormatSetModel';
+import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
   editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
@@ -187,6 +192,8 @@ export function ExportDialog({
 }: ExportDialogProps) {
   const actions = useCanvasActions();
   const [queue, setQueue] = useState(() => seedExportQueue());
+  const [formatSet, setFormatSet] = useState<ExportFormatSetChoice>(() => ({ primary: exportFormat, companions: [] }));
+  const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
   const sizeTargets = useMemo(() => queue.items.map(({ scale, suffix }) => ({ scale, suffix })), [queue.items]);
   const [previewBackdrop, setPreviewBackdrop] = useState<ExportPreviewBackdrop>('transparent');
   // Dialog-local by design (IMP19 owner call B-2): resets to 8-bit on every
@@ -260,6 +267,9 @@ export function ExportDialog({
   const opaqueMatteRequired = exportFormat === 'jpeg' || exportFormat === 'bmp';
   const backgroundForFormat: ExportBackground = opaqueMatteRequired && exportBackground === 'transparent' ? 'white' : exportBackground;
   const metadataSupported = formatCarriesExportMetadata(exportFormat);
+  const deliveryMetadataSupported = deliveryFormats.some(formatCarriesExportMetadata);
+  const deliveryQualitySupported = deliveryFormats.some((format) => exportFormatUsesQuality(format, exportBackground));
+  const companionTransparency = deliveryFormats.length > 1 && deliveryFormats.some((format) => format === 'png' || format === 'webp');
   const hasMetadata = exportMetadataHasValues(exportMetadata);
   const metadataFieldCount = (['author', 'copyright', 'description'] as const).filter((field) => (
     Boolean(exportMetadata[field]?.trim())
@@ -296,7 +306,7 @@ export function ExportDialog({
     return true;
   };
   const metadataFormatLabel = exportFormat === 'jpeg' ? 'JPEG' : exportFormat === 'webp' ? 'WebP' : exportFormat.toUpperCase();
-  const metadataSupportSummary = metadataFieldCount > 0
+  const metadataSupportSummary = deliveryFormats.length > 1 ? EXPORT_FORMAT_SET_COPY.metadata : metadataFieldCount > 0
     ? metadataFieldCount.toString()
       + (metadataFieldCount === 1 ? ' field ' : ' fields ')
       + (metadataSupported ? 'set · Included in ' : 'retained · Not included in ')
@@ -361,15 +371,15 @@ export function ExportDialog({
   const deepMeasurementNote = deepColor
     ? 'Encoded size is not measured for 16-bit TIFF: the live preview snapshot is 8-bit.'
     : null;
-  const downloadTargets = useMemo(() => (
-    scopedSourceWidth && scopedSourceHeight
-      ? buildExportDownloadTargets(exportFileName, exportFormat, effectiveSizeTargets, scopedSourceWidth, scopedSourceHeight)
-      : []
-  ), [exportFileName, exportFormat, scopedSourceHeight, scopedSourceWidth, effectiveSizeTargets]);
-  // Resolve the entire queue first: filtering sizes before naming changes responsive suffixes.
-  const selectedDownloadTargets = deepColor ? downloadTargets
-    : downloadTargets.filter((_target, index) => queue.items[index]?.included);
-  const selectedTargetCount = deepColor ? 1 : queue.items.filter((item) => item.included).length;
+  const formatPlan = buildExportFormatSetPlan({
+    background: exportBackground, bitDepth: deepColor ? 16 : 8, fileName: exportFileName,
+    formats: deliveryFormats, width: scopedSourceWidth, height: scopedSourceHeight,
+    maxBytes: byteLimit.maxBytes, metadata: exportMetadata, quality: exportQuality,
+    sizes: deepColor ? DEEP_SIZE_TARGETS.map((target) => ({ ...target, included: true })) : queue.items,
+  });
+  const downloadTargets = formatPlan.targets;
+  const selectedDownloadTargets = formatPlan.selected;
+  const selectedTargetCount = formatPlan.selectedCount;
   const targetValidationError = effectiveSizeTargets
     .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
     .find((error): error is string => error !== null) ?? null;
@@ -381,17 +391,8 @@ export function ExportDialog({
     && documentHeight !== null && Number.isFinite(documentHeight) && documentHeight > 0
     && ((exportScope === 'selection' && hasSelection) || (exportScope === 'active-layer' && activeLayerExportable))
     && (scopedSourceWidth === null || scopedSourceHeight === null);
-  const pendingValidationFileNames = (awaitingScopedDimensions || !sourceCurrent) && source
-    ? buildExportDownloadTargets(exportFileName, exportFormat, effectiveSizeTargets, source.documentWidth, source.documentHeight)
-      .map((target) => target.fileName.toLocaleLowerCase())
-    : null;
-  const duplicateFileName = pendingValidationFileNames !== null
-    ? pendingValidationFileNames.some((fileName, index) => pendingValidationFileNames.indexOf(fileName) !== index)
-    : downloadTargets.some((target, index) => (
-      downloadTargets.findIndex((candidate) => candidate.fileName.toLocaleLowerCase() === target.fileName.toLocaleLowerCase()) !== index
-    ));
   const duplicateConfigurationError = (duplicateScale ? EXPORT_WORKSPACE_COPY.duplicateScale : null)
-    ?? (duplicateFileName ? EXPORT_WORKSPACE_COPY.duplicateName : null);
+    ?? formatPlan.error;
   const queueError = targetValidationError ?? duplicateConfigurationError;
   const scopedDimensionsReason = sourceReason ?? (awaitingScopedDimensions
     ? displayedPreview.error ?? (avifSupportPending ? EXPORT_AVIF_PENDING_COPY.measurementNote : EXPORT_WORKSPACE_COPY.dimensionsPending)
@@ -471,6 +472,7 @@ export function ExportDialog({
     quality: exportQuality,
     scope: exportScope,
     targets: downloadTargets,
+    deliveryFormats,
     included: deepColor ? [true] : queue.items.map((item) => item.included),
   });
   const partialBatch = runRecord && runRecord.outcome !== 'running' ? runRecord : null;
@@ -528,6 +530,10 @@ export function ExportDialog({
       exportAbortRef.current = null;
     };
   }, [open, visit]);
+
+  useLayoutEffect(() => {
+    setFormatSet({ primary: exportFormat, companions: [] });
+  }, [exportFormat, open, visit]);
 
   useEffect(() => {
     const opening = open && !wasOpenRef.current;
@@ -832,6 +838,7 @@ export function ExportDialog({
     const preset = presetInventory.choose(id);
     if (!preset) return;
 
+    setFormatSet({ primary: preset.format, companions: [] });
     onFormatChange(preset.format);
     onBackgroundChange(preset.background);
     onQualityChange(preset.quality);
@@ -860,7 +867,8 @@ export function ExportDialog({
   const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
       || byteLimit.error || queueError || selectedDownloadTargets.length === 0
-      || downloadTargets.length !== effectiveSizeTargets.length || exporting || avifExportBlocked) {
+      || formatPlan.error
+      || downloadTargets.length !== formatPlan.queuedCount || exporting || avifExportBlocked) {
       return;
     }
     if (mode === 'fresh' && partialBatch) return;
@@ -876,21 +884,21 @@ export function ExportDialog({
       fingerprint: exportConfigurationFingerprint,
       format: exportFormat,
       ...(byteLimit.maxBytes !== undefined ? { maxBytes: byteLimit.maxBytes } : {}),
-      metadata: metadataForFormat ? { ...metadataForFormat } : undefined,
+      metadata: deliveryMetadataSupported && hasMetadata ? { ...exportMetadata } : undefined,
       outcome: 'running',
       files: selectedDownloadTargets.map((target) => ({ status: 'not-requested', fileName: target.fileName, decision: null, hadUnconfirmedRequest: false })),
       activeIndex: null,
       announcement: '',
       quality: exportQuality,
       scope: exportScope,
-      targets: selectedDownloadTargets.map((target) => ({ ...target })),
+      targets: selectedDownloadTargets.map(freezeExportFileDescriptor),
       total: selectedDownloadTargets.length,
-      queuedCount: effectiveSizeTargets.length,
+      queuedCount: formatPlan.queuedCount,
       source: review.summary,
       sourceGeneration: review.generation,
     };
     const runIndices = exportRemainingIndices(admitted);
-    const runTargets = runIndices.map((index) => ({ ...admitted.targets[index]! }));
+    const runTargets = runIndices.map((index) => admitted.targets[index]!);
     const completedBeforeRun = admitted.completed;
     const total = admitted.total;
     const singleFileName = total === 1 ? (admitted.targets[0]?.fileName ?? null) : null;
@@ -1328,9 +1336,9 @@ export function ExportDialog({
                         coarse="floor"
                         items={[
                           {
-                            disabled: opaqueMatteRequired,
+                            disabled: opaqueMatteRequired && !companionTransparency,
                             label: 'Alpha',
-                            tooltip: opaqueMatteRequired ? exportFormat.toUpperCase() + ' requires an opaque matte' : 'Keep transparency',
+                            tooltip: opaqueMatteRequired && !companionTransparency ? exportFormat.toUpperCase() + ' requires an opaque matte' : 'Keep transparency',
                             value: 'transparent',
                           },
                           { value: 'white', label: 'W', ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
@@ -1338,7 +1346,7 @@ export function ExportDialog({
                         ]}
                         label="Export output matte"
                         onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
-                        value={backgroundForFormat}
+                        value={companionTransparency ? exportBackground : backgroundForFormat}
                       />
                     </div>
                   </div>
@@ -1378,8 +1386,7 @@ export function ExportDialog({
                       />
                     </div>
                   ) : null}
-                  {exportFormat !== 'png' && exportFormat !== 'tiff' && exportFormat !== 'bmp'
-                    && !(exportFormat === 'pdf' && backgroundForFormat === 'transparent') ? (
+                  {deliveryQualitySupported ? (
                     <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
                       <span className="text-[10px] text-muted">Quality</span>
                       <Slider
@@ -1392,6 +1399,7 @@ export function ExportDialog({
                       <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
                     </div>
                   ) : null}
+                  {deliveryFormats.length > 1 && deliveryQualitySupported ? <p className="text-[10px] leading-4 text-secondary">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                 </section>
 
                 <ExportByteLimitPanel draft={byteLimitDraft} onDraftChange={setByteLimitDraft}
@@ -1408,9 +1416,25 @@ export function ExportDialog({
                   />}
                 </ExportWidthSetOwner>
 
+                {supportsExportFormatSet(exportFormat) ? <ExportFormatSetPanel
+                  primary={exportFormat} formats={deliveryFormats} files={selectedDownloadTargets}
+                  selectedCount={selectedTargetCount} queuedCount={formatPlan.queuedCount}
+                  dimensionsAvailable={scopedSourceWidth !== null && scopedSourceHeight !== null}
+                  scope={exportScope} error={formatPlan.error} disabled={exporting}
+                  onChange={(format, included) => {
+                    if (!open || !visit.active || !mountedRef.current || exporting || exportAbortRef.current) return;
+                    setFormatSet((current) => {
+                      const companions = current.primary === exportFormat ? current.companions : [];
+                      return { primary: exportFormat, companions: included
+                        ? [...companions.filter((entry) => entry !== format), format]
+                        : companions.filter((entry) => entry !== format) };
+                    });
+                  }}
+                /> : null}
+
                 <section
                   className="overflow-hidden rounded border border-border bg-input"
-                  data-export-metadata-supported={metadataSupported ? 'true' : 'false'}
+                  data-export-metadata-supported={deliveryMetadataSupported ? 'true' : 'false'}
                 >
                   <button
                     aria-controls="export-metadata-fields"
@@ -1426,7 +1450,7 @@ export function ExportDialog({
                       </span>
                       <span
                         aria-live="polite"
-                        className={clsx('mt-0.5 block text-[10px]', metadataSupported ? 'text-secondary' : 'text-muted')}
+                        className={clsx('mt-0.5 block text-[10px]', deliveryMetadataSupported ? 'text-secondary' : 'text-muted')}
                         id="export-metadata-support"
                       >
                         {metadataSupportSummary}
@@ -1457,11 +1481,11 @@ export function ExportDialog({
                       </div>
                       <span aria-live="polite" className="sr-only">{metadataStatusMessage}</span>
                       <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-secondary">
-                        {metadataSupported
+                        {deliveryMetadataSupported
                           ? EXPORT_WORKSPACE_COPY.selectedMetadata
                           : 'GIMPshop Web does not embed metadata in ' + metadataFormatLabel + ' exports. Entries stay available if you switch formats.'}
                       </div>
-                      <fieldset className="space-y-2" disabled={!metadataSupported}>
+                      <fieldset className="space-y-2" disabled={!deliveryMetadataSupported}>
                         <legend className="sr-only">Copyright and authorship metadata</legend>
                         <label className="block">
                           <span className="mb-1 block text-[10px] text-muted">Author</span>
@@ -1534,7 +1558,7 @@ export function ExportDialog({
                   <div className="truncate text-[11px] text-secondary">
                     {exporting && runRecord
                       ? exportSelectedFileSummary(runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
-                      : exportSelectedFileSummary(selectedTargetCount, effectiveSizeTargets.length, selectedDownloadTargets[0]?.fileName ?? null)}
+                      : exportSelectedFileSummary(selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
                   </div>
                   {!exporting && selectedTargetCount === 0 ? <p className="mt-1 text-[10px] leading-4 text-primary" role="status">{EXPORT_WORKSPACE_COPY.noneSelected}</p> : null}
                   {exportBatchProgress ? (

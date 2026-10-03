@@ -2,7 +2,8 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { exportBatchSavedSummary } from './exportBatchCopy';
-import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceLabel, exportSelectedCount, exportSettingSummary } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceLabel, exportSelectedCount } from './exportWorkspaceCopy';
+import { EXPORT_FORMAT_SET_COPY, exportFileSettingSummary } from './exportFormatSetCopy';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { exportByteLimitSummary } from './exportByteLimitCopy';
 
@@ -18,8 +19,6 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
       <p className="text-[11px] text-primary">{exportBatchSavedSummary(run.completed, run.total)}</p>
       <p className="text-[10px] leading-4 text-muted">{COPY.manifestHint}</p>
       <p className="break-words text-[10px] leading-4 text-secondary">{exportReviewedSourceLabel(run.source)}</p>
-      <p className="text-[10px] leading-4 text-secondary">{exportSettingSummary(run.scope, run.format, run.background, run.quality, run.bitDepth)}</p>
-      <p className="break-words text-[10px] leading-4 text-secondary">{exportByteLimitSummary(run.maxBytes)}</p>
       {run.metadata ? <dl className="space-y-1 break-words text-[10px] text-secondary">
         {Object.entries(run.metadata).map(([name, value]) => value ? <div key={name}><dt className="font-medium capitalize">{name}</dt><dd className="whitespace-pre-wrap">{value}</dd></div> : null)}
       </dl> : <p className="text-[10px] text-muted">{COPY.noMetadata}</p>}
@@ -34,6 +33,9 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
           return <li className="rounded border border-border bg-input p-2 text-[10px] leading-4" key={index}>
             <p className="break-all text-primary">{file.fileName}</p>
             <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
+            <p className="text-secondary">{exportFileSettingSummary(run.scope, target)}</p>
+            <p className="text-secondary">{target.metadata ? EXPORT_FORMAT_SET_COPY.metadataIncluded : COPY.noMetadata}</p>
+            <p className="text-secondary">{exportByteLimitSummary(target.maxBytes)}</p>
             <p className="text-secondary">{file.hadUnconfirmedRequest && file.status === 'not-requested' ? COPY.latestAttempt + ': ' : ''}{status}</p>
             {file.reason ? <p className="break-words text-primary">{file.sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : file.reason}</p> : null}
             {file.hadUnconfirmedRequest ? <p className="text-secondary">{COPY.earlierUnconfirmed}</p> : null}

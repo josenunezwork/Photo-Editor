@@ -8,8 +8,9 @@ import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import {
   clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
-  type ExportDownloadTarget, type ExportSizeTarget,
+  type ExportSizeTarget,
 } from '@/lib/export/workspace';
+import type { ExportFileDescriptor } from './exportFormatSetModel';
 import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
 
 export type ScopedExportWorkspacePreset = ScopedExportPreset;
@@ -47,7 +48,7 @@ export interface ExportRunRecord {
   announcement: string;
   quality: number;
   scope: ExportScope;
-  targets: ExportDownloadTarget[];
+  targets: ExportFileDescriptor[];
   total: number;
   queuedCount: number;
   source: Readonly<ExportSourceSummary>;
@@ -87,7 +88,7 @@ export interface ExportSubmission {
   readonly quality: number;
   readonly scope: ExportScope;
   readonly sourceExpectation: ExportSourceExpectation;
-  readonly targets: readonly ExportDownloadTarget[];
+  readonly targets: readonly ExportFileDescriptor[];
 }
 
 /** IDs and inclusion belong to the editable draft; presets and admitted targets contain only export settings. */
