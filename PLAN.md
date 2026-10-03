@@ -7728,3 +7728,12 @@ focus/speech/IME, Undo/publication evidence, persistence, large-ledger behavior,
 download outcomes, resource accounting, formal captures and fixed emitted budgets. No new test
 material, main integration or publication. UX244–251 and earlier debt remains open. The broader
 improvement loop remains ACTIVE until the owner says stop.
+
+## UX253 — Workflow recovery and reuse (2026-10-03)
+
+🔵 Parallel source discovery begins from clean `4de75e3b`. [UX253](.codex/ux253-workflow-recovery.md)
+covers independent packages across effects, Save, checkpoint recovery, Library versions, saved
+selections, durable jobs and Ask references. Seven isolated checkouts retain prior branches, with
+one writer each and root serial integration. All routes are Astra/Sol Fast. Concrete contracts
+precede grants; already repaired findings are declined. Every executable check and new test material
+remains owner-deferred, main b2ddd3c18 unchanged, with UX244–252 and earlier qualification debt intact.
