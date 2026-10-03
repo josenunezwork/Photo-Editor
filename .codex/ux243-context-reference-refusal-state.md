@@ -74,3 +74,14 @@ automation:artifacts:check/docs:check, plus native acceptance. No tests/checks/s
 type/lint/docs/whitespace/build/browser/server/install/gate/new material now.
 Report actual scope/cost/readers/receipts/deviations/ownership/commit/import and every
 unrun limit. Prior required reader work remains unmade; broader loop ACTIVE.
+
+## Indexed approvals (2026-10-02)
+
+Architecture /root/combined_source_architecture, adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux return GO at
+1d08494a7ece6d0afd58a9c6464375672360eccb. No falsified premise, correction or additional
+migration. Place the preselection fence inside the existing try so early false
+preserves the existing finally release. This follows the indexed preservation rule;
+the inherited success/finally limitations stay explicit. Root records before sole
+isolated grant to an explicitly routed GPT-6.1 Sol worker with Fast/priority configured.
+Initial no-grant wording is historical after grant; actual review remains required.

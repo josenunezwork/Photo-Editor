@@ -64,3 +64,14 @@ No tests/checks/scanners/type/lint/docs/whitespace/build/browser/server/install/
 or new test material now, including diff --check. Report actual scope/cost/readers,
 receipts/deviations/ownership/commit/import and every unknown. Prior UX241 four reader
 files and UX226/UX236/UX229/UX213 obligations remain unmade. Loop ACTIVE.
+
+## Indexed approvals (2026-10-02)
+
+Architecture /root/history_admission_design, adversarial/readers
+/root/native_controls_review and matching UX /root/handoff_actual_ux return GO at
+1d08494a7ece6d0afd58a9c6464375672360eccb. No falsified premise or required correction.
+Six initial Curves renders and three rerenders need deferred TooltipProvider alignment;
+no existing Delete-name locator adds a migration. Role-button Space handling is
+already excluded from canvas panning. Root records before sole engine grant to an
+explicitly routed GPT-6.1 Sol worker with Fast/priority configured. Initial no-grant
+wording becomes historical only after that grant. Actual review remains required.

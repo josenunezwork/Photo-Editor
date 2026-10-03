@@ -7261,3 +7261,22 @@ reader work remains unmade; no new test material. Indexed and actual independent
 roles, combined architecture and final records precede source checkpoint closure.
 All executable/native/type/formal/emitted/end qualification is deferred. Broader
 multi-agent app loop ACTIVE; no main integration or publication.
+
+### 2026-10-02 — UX242–243 Indexed Approval and Broader Agent Routing 🔵
+
+Both indexed contracts at 1d08494a receive final architecture, adversarial/readers and
+matching UX GOs. No required correction, falsified premise or additional migration.
+UX242 retains six initial and three rerender provider migrations in its existing
+reader; UX243 places preselection retirement inside the existing try/finally.
+Root records before separate sole-writer grants; actual frozen role reviews precede
+source commits and serial integration. Prior reader/end obligations remain deferred.
+
+The owner now explicitly requires only Astra and Sol agents, with no Luna, Fast mode
+retained and more portions of this project worked in parallel. The ACTIVE heartbeat
+is updated accordingly. Current named review roles route to GPT-6.1 Sol; new writers
+are explicitly routed Sol workers, avoiding fixed Luna/Terra role profiles. Additional
+Sol lanes inspect Layers focus, Library restore outcomes and export/save feedback;
+an explicitly routed GPT-6 Astra lane inspects durable agent-job recovery. Existing
+Sol navigation discovery finds no justified new change beyond recorded native focus
+uncertainties. Discovery is not an implementation grant or runtime qualification.
+All work remains local, one writer per checkout; main fixed and testing deferred.
