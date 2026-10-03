@@ -25,7 +25,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Compose an ordered local Agent Run request with exact numeric values and explicit goal replacement.
 - Stage the complete Ask context selection before applying it once.
 
-These packages are local and undergoing source integration. All tests, emitted measurements,
+These packages are integrated locally after independent source review. All tests, emitted measurements,
 runtime qualification and publication remain deferred until the owner authorizes closeout.
 
 ### Everyday workflow continuity (2026-10-03, UX262)

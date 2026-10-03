@@ -7968,7 +7968,11 @@ Eight normal/default Sol/Astra leaf discoveries admitted precise Crop entry, nam
 five-channel Levels review, saved-version comparison, per-file export size limits, stored-selection
 management, ordered local request composition and staged Ask context. Independent isolated owners
 preserve native operations and return frozen source for review; shared native/menu wiring belongs
-to root. Four packages are reviewed and integrated; remaining implementation/review is in progress.
-The request composer needs an explicitly admitted exact Workspace goal bridge. All testing and
-new test material remain owner-deferred; published main stays `94eb32eaf`. Costs, source limitations,
-reader obligations and the eventual combined source receipt live in the package spec.
+to root. All eight packages are independently source-reviewed and serially integrated through
+`cb4eee86b`. Composer numeric representation and silent admission refusal findings were corrected
+and received independent readback. The exact Workspace goal bridge and saved-selection native/menu
+mapping are integrated with their full source cost recorded. Root has completed four optional
+non-Agent routes, Agent composer routing, manuals and architecture. Combined frozen source review
+is pending. All testing and new test material remain owner-deferred; published main stays
+`94eb32eaf`. Costs, source limitations, reader obligations and the combined source receipt live in
+the package spec. No runtime or emitted-size qualification is claimed.

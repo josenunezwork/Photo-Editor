@@ -333,7 +333,8 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   feedback. The existing load-state aggregate now carries explicit busy/stale feedback, and numeric
   admission refuses canonical exponent spellings with a specific reason. No additional hook,
   observer, timer or lifetime; capture counts stay unchanged. Native grammar and execution policy
-  remain unchanged; corrected source needs readback.
+  remain unchanged. Independent Sol readback cleared both findings and found no material regression.
+  Product 7a55ff42 integrated as cb4eee86b.
 - F: writer returned the nine owned files frozen. Root removed its unused duplicate menu-copy
   export because the committed launcher already uses MENU_BAR_COPY. Root's launcher is view/input,
   opening only human review; Delete retains its separate confirmation and native mutation guard.
@@ -391,3 +392,32 @@ reviews. No reset, duplicated writer, test or publication was introduced.
   with timeout fallback. It may snapshot the composite into a data URL (112px maximum edge,
   48KiB encoded limit; existing cache defaults to 32MiB). Closing Manage does not cancel History's
   work. This inherited cost remains active and is not a new manager-owned resource or peak bound.
+
+## Combined source handoff
+
+All eight isolated writers and package reviewers have returned ownership. Serial product
+integration ends at `cb4eee86b2573fc6f7c03b4fe9026f5c2eed811c`. Root has completed native/menu
+bridges, command catalog/parity, four optional non-Agent routes and the specific Agent composer
+route, manuals, architecture and protected-capture accounting. The combined source review is
+pending on the next clean root snapshot; it does not run any executable qualification.
+
+| Package | Leaf product | Integrated product | Independent review |
+| --- | --- | --- | --- |
+| A Precise Crop | 444cb15c | 9e6893b12 | Astra, source clear with recorded observation limit |
+| B Named grouping | e67b1982 | 4636244eb | Sol, source clear |
+| C Five-channel Levels | ff2752c8 | 0fc1869b1 | Sol, source clear |
+| D Saved versions | 785b6512 | d6879b96f | Astra, source clear with inherited resource limits |
+| E Export size limit | 92adb548 | 508b0b525 | Astra, source clear |
+| F Saved-selection management | 35eab0fb | d78897077 | Astra, source clear; inherited thumbnail cost corrected |
+| G Local request composer | 7a55ff42 | cb4eee86b | Sol, two findings corrected and read back |
+| H Ask context selection | bdeed509 | 15d58bd1d | Astra, source clear |
+
+The previous UX255–UX262 acceptance debt remains. Reconcile existing command/catalog/parity,
+MenuBar lazy-dialog, saved-selection slice/session-budget/replay/memory/public-surface, effect
+review, crop copy, export lineage, ProjectDetail, Ask continuity and routing/service-worker/bundle
+readers during the authorized closeout. No reader was weakened or new test material created.
+The four non-Agent families remain excluded from boot and install precache and included in their
+approved aggregate. Composer stays in Agent-family accounting. All actual emitted sizes, first-use
+offline behavior, runtime state/input/focus/IME, Undo/persistence/resource behavior, consent/Stop,
+provider behavior and publication are unqualified. Approved byte caps and qualified main remain
+unchanged. Local Git commits use disabled hooks in accordance with the testing deferral.
