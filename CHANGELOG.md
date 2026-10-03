@@ -14,6 +14,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Job results, Ask requests and zoom entry (2026-10-03)
+
+- Review named per-photo job results and unavailable evidence in a consistent snapshot. Refresh explicitly or download the same captured results as CSV.
+- Reuse an earlier Ask request as editable words, clear unsent text, or jump to the latest request while preserving the current reading position during updates.
+- Finish zoom entries with Enter or blur in both editor surfaces. Changing zoom elsewhere retires unfinished input so it cannot overwrite the newer view.
+
 ### Adjustment ownership and recovery (2026-10-03)
 
 - Effect gestures keep exact ownership through preview, completion and cancellation. Unrelated edits become an explicit recovery decision instead of being lost or folded into the gesture's Undo.

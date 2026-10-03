@@ -331,3 +331,55 @@ material; native focus/speech/responsive behavior, runtime races and emitted cos
   navigation store permanently retires departure, including away/back; mount cleanup alone is
   insufficient. This replaces Section E's no-new-subscription assumption, without a new navigation
   epoch or durable state. Implementation must price this observer.
+
+## Imported source receipts (2026-10-03)
+
+### A — Target Results
+
+Seven products +643/-48 imported from 86a4314f as 8a6242f46. Independent Astra actual-source review
+closed three findings: missing required IndexedDB failureMessage; a disconnected row trigger wrongly
+retiring valid same-visit CSV after section reparenting; and thrown browser delivery wrongly claiming
+no request. Delivery now belongs to visit/session/request/job, with DOM connection only for focus.
+A local delivery latch distinguishes preparation failure from unconfirmed request; check downloads
+before retrying. Review is SOURCE CLEAR, not runtime/type/persistence/accessibility qualification.
+
+One readonly jobs/items transaction per explicit read, one job plus at most 10,000 serial exact-key
+item reads; abort observed between reads. One frozen metadata array (six fields per row), names capped
+at 256 and reasons at existing 1,000 CSV limit. Paging holds up to fifty row references; refresh may
+hold old and replacement snapshots together and CSV temporarily holds strings. Hook has 3 refs,
+4 states, 1 layout lifecycle, 10 callbacks. Region has 7 ports; parent adds 4 callbacks and a 3-input
+hook call. Largest manually counted lifecycle reads 8 outer bindings, async callbacks 4 local
+bindings excluding imports; DB callback reads 5. Formal/emitted measurements and large-ledger
+latency remain deferred. Home-Library browser getAll observation must migrate to coherent snapshot
+reads while retaining the no-hydration-read assertion. CSV six-column/evidence readers and all
+inherited CR8/UX120–129/244/251 obligations remain pending.
+
+### B — Ask request reuse
+
+Six products +132/-16 imported from b566368e as bf671f1f1. UX actual-source review closed the empty
+composer/stale occupation refusal with one Boolean selector subscription to the existing draft store.
+Existing exact submitted-word cleanup and live staging guards remain. SOURCE CLEAR; native focus,
+speech, textarea Undo/caret/IME, nested scrolling, keyboard and emitted acceptance are deferred.
+
+One added Boolean state, four refs and one existing-store selector subscription; no new effect,
+timer/global listener/store/schema/dependency. Composer props 10→13, Conversation 3→7, Experience
+22→24; message gains optional request ordinal. Rendering/counting/lookup remain linear. Manual
+closure prices: host refusal 6, reuse 4, changeDraft 3; Experience focus 1, clear 4, reuse 7, latest 3,
+composition 2; Composer clear 3/composition 2; Conversation map 10 and row action 2. Three required
+Composer factory adapters remain unedited: onClear, composing, onCompositionChange. Host/Experience
+and cp-host-context-actions readers remain pending. Ask manual updated by root.
+
+### C — zoom entry
+
+Four products +251/-61 imported from eb6ba180 as eccd5ef56. Independent actual review corrected
+equal-value native refusal: thrown recovery now needs changed viewport identity plus exact owner,
+post-zoom and reentry evidence. Normal returned equality remains accepted. SOURCE CLEAR; native
+subscriber ordering and input/IME/blur/focus/speech/layout acceptance remain deferred.
+
+Five hook options; Tool Options wiring manually reads 3 bindings and Canvas 4. Per mounted field:
+5 refs, 2 states, 2 layout effects, 1 ID, 1 synchronous subscription and at most one eleven-field
+record. At most two instances. Record holds compact identifiers/numbers/text/element/parser/callback,
+no document or pixels. Throw correction adds only call-local references/Boolean. Helper is eager
+through CanvasViewBar; optional subsystem imports absent. Existing Tool Options immediate-update
+reader must use explicit settlement; Canvas HTML/coarse/overflow/source and viewport/vector readers
+are unrun. Root updated canvas-and-view; no native math, resource or admission change.
