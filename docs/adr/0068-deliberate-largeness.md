@@ -1578,3 +1578,21 @@ Publication briefly forms a five-reference list before slicing to four; React/re
 overlap old/new snapshots. Report/review state rerenders existing Projects sorting/filtering/detail
 derivation. The row-text cap is neither a total-heap bound nor a render-cost bound. A focused
 loading-review eviction focus correction is pending and will be priced before import.
+
+- **Channel Mixer recipe:** protected mount7locals plus launcher import, preview callback2refs.
+  Resident1state/6refs/2layouts/8callbacks; visit1Editor observation/1MutationObserver/4temporary
+  departure listeners and≤1focus frame. Optional2states/3refs/layout/ID with9mounted inputs.
+  Apply owns1synchronous verification subscription,1begin/up to10previews/1commit, finally disposed.
+  Stop-observation/close/retire/presented/validate/present/open/dispatch outer reads1/6/4/7/5/5/13/7;
+  optional Apply13 and transaction observer9. Up to13weak refs,9original numbers+Boolean,9draft
+  strings≤64UTF16units and one focus-origin string≤64; DOM composition can temporarily exceed
+  maxlength but retained model refuses it. Validation visits layer/effect/selection/property
+  descriptors/DOM ancestry/focus surfaces. Native intermediate copies, normalization/LUT traversal,
+  rendering, rollback retention and History trimming/disposal remain. Failed exact evidence may
+  follow actual native previews and leaves native recovery in charge. No new shader/math/resource
+  owner; optional body has allfour routing consumers. All emitted/runtime acceptance is deferred.
+
+H's source review prices host layout observation after every commit, with possible subscription
+and layout validation of one publication; matching scans uncapped messages. The initial source
+also invokes draft observation twice on typing/submission cleanup. Focused correction may remove
+that duplication; final cost must supersede it. No extra execution authority is admitted.

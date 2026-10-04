@@ -87,6 +87,21 @@ one bounded lifecycle addition is admitted if existing focus machinery cannot se
 No native import or Stop/release finding was raised. Full-store notification/rerender and transient
 five-reference/old-new report overlap costs are accepted and must remain recorded.
 
+C passed independent Astra source review; its full actual cost is priced in ADR0068 before import.
+H review found stopped/stopping execution did not invalidate local replacement/restore reviews.
+A focused writer must refuse/retire those reviews while retaining the displaced draft. This adds
+no execution authority. Existing host callback dependencies and duplicate draft observation are
+also assigned for source reconciliation without checks.
+
+> **DEVIATION (A native activity port):** Tool Options has no complete private edit-state view.
+> Root admits one optional human-only CanvasActions.isCanvasEditActive read port, forwarding the
+> existing guideWorkflowEditIsActive predicate through the existing gateway to the host. Absence
+> fails closed. No AutomationCanvasActions/command/provider exposure or new generic authority.
+> The sampled predicate alone has no private transition stream; independent review must assess
+> concrete away-and-back paths before import. Additional root-owned files are CanvasActionsContext
+> and CanvasView plus the one Tool Options prop forwarding. Four optional routing consumers are
+> already prepared. No new root hook, callback body, listener or retained payload is proposed.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set
