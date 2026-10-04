@@ -1658,7 +1658,7 @@ remain owner-deferred; approved caps are unchanged.
 
 - **Human image palette capture:** Canvas adds1callback with11outer runtime bindings (compositor
   ref, Editor/Tabs stores, deferred-work ref, tab-transition ref, edit predicate, window, native
-  deferral, busy copy, shared readback helper and Object). Its currentness closure reads10bindings
+  deferral, busy copy, shared readback helper and Object). Its currentness closure reads11bindings
   including the request predicate and exact source/epoch/tab/compositor witnesses. The shared
   module-local helper reads4globals/imports and retains the original median-cut/readback/HEX math.
   Existing direct extraction uses that helper without changing its palette mutation or result.
@@ -1669,3 +1669,9 @@ remain owner-deferred; approved caps are unchanged.
   input copy, median-cut output and histogram costs remain; no UI pixel or native-owner retention.
   Queued work refuses when its visit or exact source/compositor changes; quantization itself is
   synchronous. Emitted, heap and runtime costs remain unmeasured.
+
+Independent Astra source review cleared the palette capture port and corrected the currentness
+count above. The caller predicate and currentness closure also live through native settlement.
+The two-frame/250ms fallback describes scheduling, not a guaranteed lifetime or wall-clock bound;
+revocation suppresses later work but does not cancel that inherited scheduler or release its
+native references immediately. Existing unmount cancellation rejects the pending promise.
