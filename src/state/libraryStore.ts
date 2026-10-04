@@ -23,6 +23,7 @@ import {
   deleteProjectWithTileIntegrity,
   duplicateProjectWithTileIntegrity,
   createProjectSubsetWithTileIntegrity,
+  appendProjectCollectionWithTileIntegrity,
   readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
@@ -65,6 +66,11 @@ export type ProjectSubsetCreationOutcome =
   | { status: 'created'; id: string; name: string; count: number; cached: boolean; recovered: boolean }
   | { status: 'refused'; reason: 'source-changed' | 'members-changed' | 'placeholder' | 'destination-exists' | 'invalid-request' }
   | { status: 'unconfirmed' };
+
+export type ProjectCollectionAppendOutcome =
+  | { status: 'added'; id: string; incarnation: string; createdAt: number; name: string; count: number;
+      insertedIds: readonly string[]; cached: boolean; recovered: boolean }
+  | Exclude<import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendResult, { status: 'added' }>;
 
 /**
  * CR9 § 3D — what the cull lightbox was opened *for*.
@@ -313,8 +319,8 @@ interface LibraryState {
   /** Exact sidecar join projected for rendering only; IndexedDB remains authority. */
   syncAuthorityByProjectId: Record<string, boolean | undefined>;
 
-  /** Populates the cache from IndexedDB. Idempotent; safe to call on every boot. */
-  hydrateLibrary: () => Promise<void>;
+  /** Guarded hydration returns publication success and requires unchanged cache owners; refusal leaves boot status intact. */
+  hydrateLibrary: (isCurrent?: () => boolean) => Promise<boolean | void>;
   /** Creates, persists, and caches a new empty project; returns the record. */
   createProject: (name: string) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
@@ -329,6 +335,7 @@ interface LibraryState {
    */
   duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   createProjectSubset: (request: import('@/lib/library/organization-lazy/projectSubsetActions').ProjectSubsetRequest) => Promise<ProjectSubsetCreationOutcome>;
+  appendProjectCollection: (request: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendRequest) => Promise<ProjectCollectionAppendOutcome>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
   deleteProject: (id: string, expectedIncarnation?: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
@@ -617,10 +624,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   syncAuthorityError: false,
   syncAuthorityByProjectId: {},
 
-  hydrateLibrary: async () => {
+  hydrateLibrary: async (isCurrent) => {
+    if (isCurrent && !isCurrent()) return false;
+    const cacheOwner = isCurrent ? (() => {
+      const state = get();
+      return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
+    })() : null;
     const cleanupAtStart = get().pendingProjectCleanup;
     const deletionsAtStart = projectDeletionRevision;
-    set({ hydrationStatus: 'loading', hydrationFailure: null });
+    if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
     try {
       const [projects, recentAssets, pendingProjectCleanup] = await Promise.all([
         loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
@@ -629,16 +641,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       for (const asset of recentAssets) {
         byId[asset.id] = asset;
       }
-      set((state) => ({
-        hydrated: true,
-        hydrationStatus: 'ready',
-        hydrationFailure: null,
-        projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
-        recentAssets: byId,
-        // A deletion/retry can settle while hydration reads an older journal.
-        pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
-          ? pendingProjectCleanup : state.pendingProjectCleanup,
-      }));
+      let published = false;
+      set((state) => {
+        if (isCurrent && (!isCurrent() || !cacheOwner || cacheOwner.projects.deref() !== state.projects
+          || cacheOwner.recentAssets.deref() !== state.recentAssets || projectDeletionRevision !== deletionsAtStart)) return {};
+        published = true;
+        return {
+          hydrated: true,
+          hydrationStatus: 'ready',
+          hydrationFailure: null,
+          projects: projectDeletionRevision === deletionsAtStart ? sortByUpdatedDesc(projects) : state.projects,
+          recentAssets: byId,
+          // A deletion/retry can settle while hydration reads an older journal.
+          pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
+            ? pendingProjectCleanup : state.pendingProjectCleanup,
+        };
+      });
+      if (!published) return false;
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
       void loadProjectDocuments().then(({ reconcileProjectDocumentTileIntegrity }) => (
@@ -649,7 +668,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
         });
       });
+      if (isCurrent) return true;
     } catch (error) {
+      if (isCurrent) return false;
       // IndexedDB can be unavailable (private browsing, a corrupt browser
       // profile, quota recovery) or held open by another tab. Keep the hub
       // usable, and record WHICH of those it was: the pane can then say what
@@ -729,6 +750,34 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     try { set(state => ({ projects: upsertProject(state.projects, project) })); }
     catch { cached = false; }
     return { status: 'created', id: project.id, name: project.name.slice(0, 256), count: project.documents.length, cached, recovered };
+  },
+
+  appendProjectCollection: async (request) => {
+    const incarnation = request.destination.incarnation;
+    const insertedIds = request.members.map(member => member.destinationId);
+    const cacheOwner = (() => {
+      const prior = get().projects.find(project => project.id === request.destination.id);
+      return prior ? new WeakRef(prior) : null;
+    })();
+    let result: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendResult;
+    try { result = await appendProjectCollectionWithTileIntegrity(request); }
+    catch { return { status: 'unconfirmed' }; }
+    if (result.status !== 'added') return result;
+    const project = result.project;
+    let cached = true;
+    try {
+      set(state => {
+        const current = state.projects.find(candidate => candidate.id === project.id);
+        // Recovery can await native handle identity; a newer cache owner must keep its fields.
+        if (cacheOwner ? !current || current !== cacheOwner.deref() : current !== undefined) {
+          cached = false; return {};
+        }
+        return { projects: upsertProject(state.projects, project) };
+      });
+    }
+    catch { cached = false; }
+    return { status: 'added', id: project.id, incarnation, createdAt: project.createdAt,
+      name: project.name.slice(0, 256), count: insertedIds.length, insertedIds, cached, recovered: result.recovered };
   },
 
   deleteProject: async (id, expectedIncarnation) => {

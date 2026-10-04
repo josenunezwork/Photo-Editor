@@ -1228,6 +1228,37 @@ export async function createProjectSubsetWithTileIntegrity(
   });
 }
 
+/** First-use destination projection includes durable Cloud sidecars from the same native rows. */
+export async function readProjectCollectionChoices(sourceId: string): Promise<import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionChoice[]> {
+  const { projectCollectionChoices } = await import('@/lib/library/organization-lazy/projectCollectionAppendActions');
+  return transactProjectRows(rows => projectCollectionChoices(rows.projects, rows.values, sourceId));
+}
+
+/** The optional planner uses the same closed native row and tile-maintenance transaction. */
+export async function appendProjectCollectionWithTileIntegrity(
+  request: import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendRequest,
+): Promise<import('@/lib/library/organization-lazy/projectCollectionAppendActions').ProjectCollectionAppendResult> {
+  const captured = { ...request, destination: { ...request.destination, documentIds: [...request.destination.documentIds] },
+    members: request.members.map(member => ({ ...member })) };
+  const { appendProjectCollection } = await import('@/lib/library/organization-lazy/projectCollectionAppendActions');
+  return appendProjectCollection(captured, {
+    transact: work => withTileIntegrityLock(() => transactProjectRows((rows, store) => work(
+      rows.projects, rows.values, id => projectIncarnation(rows, id), project => {
+        const ids = collectProjectTileIds(project);
+        try {
+          assertProjectStorable(project);
+          if (rows.corruptMaintenanceCount !== 0) return false;
+          assertCanAddTileReferences(ids, rows.maintenance);
+        } catch { return false; }
+        store.put(project);
+        cancelMaintenanceForReferences(store, ids);
+        return true;
+      },
+    ))),
+    read: readProjectSubsetDestination,
+  });
+}
+
 /** Exact destination read after uncertain insertion; never creates or repairs a row. */
 export async function readProjectSubsetDestination(id: string, incarnation: string): Promise<LibraryProject | null> {
   requireIdb('read the created project');

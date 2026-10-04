@@ -1,18 +1,20 @@
 import { useState, type RefObject } from 'react';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
+import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { PROJECT_SNAPSHOT_OPEN_COPY } from './projectSnapshotOpenCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 const BUTTON = 'focus-ring min-h-7 rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onToggle, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onOpenSelected, onRemove, onRating, onFlag }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onToggle, onSelectShown, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag }: {
   inspecting: boolean; inspectionId: string; inspectionTriggerRef: RefObject<HTMLButtonElement>; onInspect: () => void;
   enabled: boolean; total: number; hidden: number; busy: boolean; canExport: boolean;
   triggerRef: RefObject<HTMLButtonElement>; isCurrentView: () => boolean;
   onToggle: () => void; onSelectShown: () => void; onClear: () => void; onReveal: () => void;
   onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: () => void;
   onOpenSelected: (opener: HTMLButtonElement) => void;
+  onAddToProject: (opener: HTMLButtonElement) => void;
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
   const [rating, setRating] = useState('clear');
@@ -38,6 +40,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, busy, 
     {enabled || total > 0 ? <div className="flex flex-wrap items-center gap-2">
       <button className={BUTTON} disabled={unavailable || !canExport} onClick={event => onOpenSelected(event.currentTarget)} type="button">{PROJECT_SNAPSHOT_OPEN_COPY.launch}</button>
       <button className={BUTTON} disabled={unavailable} onClick={event => onCreateProject(event.currentTarget)} type="button">{PROJECT_SUBSET_COPY.launch}</button>
+      <button className={BUTTON} disabled={unavailable} onClick={event => onAddToProject(event.currentTarget)} type="button">{PROJECT_COLLECTION_APPEND_COPY.launch}</button>
       <button className={BUTTON} disabled={unavailable} onClick={onCull} type="button">{COPY.cull}</button>
       <button className={BUTTON} disabled={unavailable || !canExport} onClick={onExport} type="button">{COPY.export}</button>
       <select aria-label={COPY.rating} className={BUTTON} disabled={unavailable} onChange={event => setRating(event.currentTarget.value)} value={rating}>

@@ -102,6 +102,8 @@ import { ProjectDocumentSelectionInspector } from './ProjectDocumentSelectionIns
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
+import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
+import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
 import { useProjectSnapshotOpenWorkflow } from './useProjectSnapshotOpenWorkflow';
 import { useProjectVersionReviewWorkflow } from './useProjectVersionReviewWorkflow';
 import { PROJECT_VERSION_REVIEW_COPY } from './projectVersionReviewCopy';
@@ -442,6 +444,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   });
   const subset = useProjectSubsetWorkflow(project.id, selection.reserveWork);
   const SubsetDialog = subset.DialogComponent;
+  const collectionAppend = useProjectCollectionAppendWorkflow(project.id, selection.reserveWork);
+  const CollectionAppendBody = collectionAppend.Body;
   const snapshotProjectId = project.id;
   const snapshotOpen = useProjectSnapshotOpenWorkflow(snapshotProjectId, {
     reserve: selection.reserveWork,
@@ -497,7 +501,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     restore: (resolved, target) => beginRestoreVersion(resolved.ref, resolved.version, resolved.description, target),
   });
   const VersionReviewBody = versionReview.view?.Body;
-  const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
     || rejectRemovalResult !== null || selection.removal !== null;
   const tileCull = useProjectTileCullWorkflow({
@@ -637,8 +641,8 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1756,6 +1760,14 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       </Dialog> : null}
 
       <ProjectDocumentSelectionToolbar
+        onAddToProject={opener => {
+          if (documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null
+            || flattenedAddPending !== null || versionsPopover !== null) return;
+          const ids = captureSelectedDocuments().map(ref => ref.id);
+          const captured = new Set(ids);
+          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+          collectionAppend.begin(ids, selection.ids.size - visibleSelectedCount, opener);
+        }}
         onOpenSelected={opener => {
           if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
           const ids = captureSelectedDocuments().map(ref => ref.id);
@@ -1801,6 +1813,21 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         <p className="py-3 text-[12px] text-primary" role="status">{subset.view.phase === 'loading' ? PROJECT_SUBSET_COPY.loading : subset.view.message}</p>
         <button className="focus-ring min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
           onClick={() => { if (subset.view) subset.close(subset.view); }} type="button">{PROJECT_SUBSET_COPY.return}</button>
+      </Dialog> : null}
+      {collectionAppend.view ? <Dialog open title={PROJECT_COLLECTION_APPEND_COPY.title} description={PROJECT_COLLECTION_APPEND_COPY.description}
+        surfaceWidthClass="w-[min(560px,calc(100vw-24px))]"
+        dismissable={collectionAppend.view.phase !== 'pending' && collectionAppend.view.phase !== 'opening' && collectionAppend.view.phase !== 'refreshing'}
+        showCloseButton={collectionAppend.view.phase !== 'pending' && collectionAppend.view.phase !== 'opening' && collectionAppend.view.phase !== 'refreshing'}
+        onOpenChange={open => { if (!open && collectionAppend.view) collectionAppend.close(collectionAppend.view); }}>
+        <p className="mt-3 text-[12px] text-secondary">{PROJECT_COLLECTION_APPEND_COPY.scope(collectionAppend.view.count, collectionAppend.view.hidden)}</p>
+        {CollectionAppendBody ? <CollectionAppendBody workflow={collectionAppend} /> : null}
+        <div role="status" aria-live="polite" aria-atomic="true" className="py-3 text-[12px] leading-5 text-primary [overflow-wrap:anywhere]">
+          {collectionAppend.view.message}
+          {collectionAppend.view.outcome?.status === 'added' && !collectionAppend.view.outcome.cached ? <p>{PROJECT_COLLECTION_APPEND_COPY.cacheFailed}</p> : null}
+        </div>
+        <button className="focus-ring min-h-9 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50"
+          disabled={collectionAppend.view.phase === 'pending' || collectionAppend.view.phase === 'opening' || collectionAppend.view.phase === 'refreshing'}
+          onClick={() => { if (collectionAppend.view) collectionAppend.close(collectionAppend.view); }} type="button">{PROJECT_COLLECTION_APPEND_COPY.close}</button>
       </Dialog> : null}
       {versionInspectionNotice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionInspectionNotice}</p> : null}
       {versionReview.notice ? <p role="status" className="mt-3 text-[12px] text-secondary">{versionReview.notice}</p> : null}
