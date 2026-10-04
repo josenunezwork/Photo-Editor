@@ -142,6 +142,9 @@ import {
   shouldShowSourceBadge,
 } from './detailModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { ProjectImportResultPublisher } from './useProjectImportResults';
+import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
+import { projectImportFeedback, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
@@ -275,6 +278,7 @@ export interface ProjectDetailCardIngest {
 
 interface ProjectDetailProps {
   cardIngest?: ProjectDetailCardIngest;
+  importResults?: ProjectImportResultPublisher;
   project: LibraryProject;
   /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
@@ -304,6 +308,8 @@ interface DetailIngestOwner {
   controller: AbortController;
   phase: 'preparing' | 'adding';
   projectId: string;
+  resultTicket: ProjectImportResultTicket | null;
+  scanLimitReached: boolean;
 }
 
 /**
@@ -319,7 +325,7 @@ interface DetailIngestOwner {
  */
 // ── 3. Project Detail Workspace Closure ───────────────────────────────────────
 
-export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
+export function ProjectDetail({ project, cardIngest, importResults, onBack, onDeleted, onDialogOpenChange }: ProjectDetailProps) {
   const setProjectNotes = useLibraryStore((state) => state.setProjectNotes);
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const deleteProject = useLibraryStore((state) => state.deleteProject);
@@ -1065,18 +1071,20 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     }
   }, []);
 
-  const beginIngest = useCallback((): DetailIngestOwner | null => {
+  const beginIngest = useCallback((route: ProjectImportRoute): DetailIngestOwner | null => {
     if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return null;
     const owner: DetailIngestOwner = {
       controller: new AbortController(),
       phase: 'preparing',
       projectId: project.id,
+      resultTicket: importResults?.capture(project.id, route) ?? null,
+      scanLimitReached: false,
     };
     ingestOwnerRef.current = owner;
     setIngestPhase('preparing');
     setIngestProgress(null);
     return owner;
-  }, [cardIngest, project.id]);
+  }, [cardIngest, importResults, project.id]);
 
   const stopIngest = () => {
     if (shownProjectIdRef.current !== project.id) return;
@@ -1088,8 +1096,10 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
     if (!owner || owner.controller.signal.aborted) return;
     owner.controller.abort();
     if (owner.phase === 'preparing') {
+      if (isCurrentIngest(owner)) importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: owner.scanLimitReached });
       releaseIngest(owner);
-      actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info');
+      projectImportFeedback(() => actions?.showToast(PROJECT_INGEST_STOPPED_BEFORE_ADDING, 'info'));
     } else {
       setIngestPhase('stopping');
     }
@@ -1120,16 +1130,19 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         },
       );
       if (isCurrentIngest(owner)) {
-        actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info');
+        importResults?.publish(owner.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: owner.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info'));
       }
     } catch (error) {
       if (isCurrentIngest(owner)) {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: sources.length,
+          stopped: owner.controller.signal.aborted, reason: PROJECT_IMPORT_RESULT_COPY.importFailed, scanLimitReached: owner.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
       }
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, addDocumentToProject, isCurrentIngest, releaseIngest]);
+  }, [actions, addDocumentToProject, importResults, isCurrentIngest, releaseIngest]);
 
   // "Add files…": the File System Access multi-file picker (capturing a handle per
   // file so Chromium stores cheap handle refs) with the hidden <input multiple>
@@ -1137,7 +1150,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
   const handleAddFiles = useCallback(async () => {
     if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
     if (supportsFileSystemAccess()) {
-      const owner = beginIngest();
+      const owner = beginIngest('files');
       if (!owner) return;
       try {
         const picked = await pickOpenFiles();
@@ -1146,7 +1159,9 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         }
       } catch (error) {
         if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-          actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+          importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+            reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
+          projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error'));
         }
       } finally {
         releaseIngest(owner);
@@ -1160,14 +1175,14 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       };
       fileInputRef.current.click();
     }
-  }, [actions, beginIngest, cardIngest, isCurrentIngest, project.id, releaseIngest, runIngest]);
+  }, [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, runIngest]);
 
   // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
   // elsewhere). Enumerates the picked directory with the ingest-name predicate,
   // capped at depth 2 / 200 files, capturing each file's re-grantable handle.
   const handleAddFolder = useCallback(async () => {
     if (!supportsDirectoryPicker()) return;
-    const owner = beginIngest();
+    const owner = beginIngest('folder');
     if (!owner) return;
     try {
       const directory = await pickDirectory();
@@ -1180,23 +1195,28 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       });
       if (!isCurrentIngest(owner) || owner.controller.signal.aborted) return;
       if (entries.length === 0) {
-        actions?.showToast('No supported images found in that folder.', 'info');
+        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: false });
+        projectImportFeedback(() => actions?.showToast('No supported images found in that folder.', 'info'));
         return;
       }
       // The walk stops at the cap without enumerating what is past it, so the
       // ingest summary cannot report those files even as skipped. Say so here.
       if (folderScanWasTruncated(entries.length)) {
-        actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+        owner.scanLimitReached = true;
+        projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
       }
       await runIngest(owner, entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
     } catch (error) {
       if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error');
+        importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error'));
       }
     } finally {
       releaseIngest(owner);
     }
-  }, [actions, beginIngest, isCurrentIngest, releaseIngest, runIngest]);
+  }, [actions, beginIngest, importResults, isCurrentIngest, releaseIngest, runIngest]);
 
   // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
   // DataTransfer is neutered once the handler returns), then ingest handle sources
@@ -1217,7 +1237,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
         .filter((item) => item.kind === 'file')
         .map((item) => getHandleFromDataTransferItem(item));
       const hasFilePayload = files.length > 0 || handlePromises.length > 0;
-      const owner = beginIngest();
+      const owner = beginIngest('detail-drop');
       if (!owner) {
         actions?.showToast(PROJECT_INGEST_BUSY, 'info');
         return;
@@ -1228,7 +1248,9 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
           if (sources.length === 0) {
             try {
               if (hasFilePayload) {
-                actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info');
+                importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+                  reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: truncated });
+                projectImportFeedback(() => actions?.showToast(PROJECT_DETAIL_COPY.emptyDrop, 'info'));
               }
             } finally {
               releaseIngest(owner);
@@ -1236,19 +1258,22 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
             return;
           }
           if (truncated) {
-            actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+            owner.scanLimitReached = true;
+            projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
           }
           void runIngest(owner, sources);
         },
         () => {
           if (isCurrentIngest(owner) && !owner.controller.signal.aborted) {
-            actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+            importResults?.publish(owner.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+              reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: owner.scanLimitReached });
+            projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
           }
           releaseIngest(owner);
         },
       );
     },
-    [actions, beginIngest, cardIngest, isCurrentIngest, project.id, releaseIngest, runIngest],
+    [actions, beginIngest, cardIngest, importResults, isCurrentIngest, project.id, releaseIngest, runIngest],
   );
 
   // Hidden-input fallback change handler: no handles, so every file takes the
@@ -1265,7 +1290,7 @@ export function ProjectDetail({ project, cardIngest, onBack, onDeleted, onDialog
       && shownProjectIdRef.current === intent.projectId
       && event.currentTarget === fileInputRef.current
     ) {
-      const owner = beginIngest();
+      const owner = beginIngest('files');
       if (owner) {
         void runIngest(owner, files.map((file) => ({ file })));
       } else {

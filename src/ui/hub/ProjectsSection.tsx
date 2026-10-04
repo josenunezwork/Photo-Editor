@@ -34,6 +34,10 @@ import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui
 import { DROP_SOURCE_READ_FAILED, folderScanLimitNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { libraryLoadErrorCanRetry, PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
+import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
+import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
+import { projectImportFeedback, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
 
 /** Ties the load-failure card to its own heading, so `role="group"` has a name. */
 const LOAD_ERROR_TITLE_ID = 'projects-load-error-title';
@@ -77,6 +81,8 @@ interface CardIngestRequest {
   projectId: string;
   controller: AbortController;
   phase: CardIngestPhase;
+  resultTicket: ProjectImportResultTicket | null;
+  scanLimitReached: boolean;
 }
 
 interface CardIngestState {
@@ -147,6 +153,8 @@ export function ProjectsSection() {
   const actions = useCanvasActions();
   const duplicate = useProjectDuplicateWorkflow();
   const creation = useProjectCreationWorkflow('hub');
+  const importResults = useProjectImportResults();
+  const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
   // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
   // is judge-rejected, so the sort order and color filter reset each hub visit.
@@ -202,8 +210,10 @@ export function ProjectsSection() {
     if (!request || request.controller.signal.aborted) return;
     request.controller.abort();
     if (request.phase === 'preparing') {
+      if (isCurrentIngest(request)) publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+        stopped: true, reason: PROJECT_IMPORT_RESULT_COPY.beforeAdding, scanLimitReached: request.scanLimitReached });
       releaseIngest(request);
-      actions?.showToast(PROJECT_CARD_COPY.importStoppedBeforeAdding, 'info');
+      projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importStoppedBeforeAdding, 'info'));
     } else {
       request.phase = 'stopping';
       setIngestState((current) => {
@@ -300,6 +310,8 @@ export function ProjectsSection() {
       projectId,
       controller: new AbortController(),
       phase: 'preparing',
+      resultTicket: captureImportResult(projectId, 'card-drop'),
+      scanLimitReached: false,
     };
     ingestOwnersRef.current.set(projectId, request);
     setIngestState((current) => ingestOwnersRef.current.get(projectId) === request
@@ -309,8 +321,10 @@ export function ProjectsSection() {
       const handlePromises = fileItems.map((item) => getHandleFromDataTransferItem(item));
       void runIngest(request, files, handlePromises);
     } catch {
-      actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+      if (isCurrentIngest(request)) publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null,
+        stopped: false, reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
       releaseIngest(request);
+      projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
     }
   };
 
@@ -354,13 +368,16 @@ export function ProjectsSection() {
             }).catch(() => null);
             if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
             if (entries === null) {
-              actions?.showToast(DROP_SOURCE_READ_FAILED, 'error');
+              publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: null, stopped: false,
+                reason: PROJECT_IMPORT_RESULT_COPY.preparationFailed, scanLimitReached: request.scanLimitReached });
+              projectImportFeedback(() => actions?.showToast(DROP_SOURCE_READ_FAILED, 'error'));
               return;
             }
             // The walk stops at the cap without enumerating what is past it, so
             // the ingest summary cannot report those files even as skipped.
             if (folderScanWasTruncated(entries.length)) {
-              actions?.showToast(folderScanLimitNotice('ingest'), 'info');
+              request.scanLimitReached = true;
+              projectImportFeedback(() => actions?.showToast(folderScanLimitNotice('ingest'), 'info'));
             }
             for (const entry of entries) {
               sources.push({ file: entry.file, handle: entry.handle });
@@ -379,7 +396,9 @@ export function ProjectsSection() {
 
       if (!isCurrentIngest(request) || request.controller.signal.aborted) return;
       if (sources.length === 0) {
-        actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error');
+        publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: 0, stopped: false,
+          reason: PROJECT_IMPORT_RESULT_COPY.noSources, scanLimitReached: request.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(PROJECT_CARD_COPY.importUnsupported, 'error'));
         return;
       }
 
@@ -406,11 +425,15 @@ export function ProjectsSection() {
       );
 
       if (isCurrentIngest(request)) {
-        actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error');
+        publishImportResult(request.resultTicket, { kind: 'returned', summary, sources, scanLimitReached: request.scanLimitReached });
+        projectImportFeedback(() => actions?.showToast(ingestSummaryToast(summary), summary.stopped ? 'info' : summary.added > 0 ? 'success' : 'error'));
       }
     } catch {
-      if (isCurrentIngest(request) && !request.controller.signal.aborted) {
-        actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error');
+      if (isCurrentIngest(request)) {
+        publishImportResult(request.resultTicket, { kind: 'incomplete', resolvedTotal: resolvingSources ? null : sources.length,
+          stopped: request.controller.signal.aborted, reason: resolvingSources ? PROJECT_IMPORT_RESULT_COPY.preparationFailed : PROJECT_IMPORT_RESULT_COPY.importFailed,
+          scanLimitReached: request.scanLimitReached });
+        if (!request.controller.signal.aborted) projectImportFeedback(() => actions?.showToast(resolvingSources ? DROP_SOURCE_READ_FAILED : PROJECT_CARD_COPY.importFailed, 'error'));
       }
     } finally {
       releaseIngest(request);
@@ -553,9 +576,16 @@ export function ProjectsSection() {
   // only for `error`, where an unclassified failure reads as `unknown`.
   const loadErrorCause = hydrationFailure ?? 'unknown';
   const canRetryLoad = libraryLoadErrorCanRetry(loadErrorCause);
+  const importResultReview = importResults.review;
+  const ImportResultBody = importResultReview?.Body;
+  const reviewedImportResult = importResults.reports.find(entry => entry.id === importResultReview?.id);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef}>
+    <div className="flex min-h-0 flex-1 flex-col" ref={sectionRootRef} tabIndex={-1}>
+      <ProjectImportResultNotice workflow={importResults} />
+      {ImportResultBody && importResultReview && reviewedImportResult ? <ImportResultBody key={reviewedImportResult.id}
+        result={reviewedImportResult} review={importResultReview}
+        workflow={{ close: importResults.close, dismiss: importResults.dismiss, restoreFocus: importResults.restoreFocus }} /> : null}
       {hydrationStatus === 'loading' && !hydrated ? (
         <div
           aria-busy="true"
@@ -614,6 +644,7 @@ export function ProjectsSection() {
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             cardIngest={cardIngest}
+            importResults={{ capture: captureImportResult, publish: publishImportResult }}
             onBack={() => selectHubProject(null)}
             onDeleted={handleDeleted}
             onDialogOpenChange={setDetailDialogOpen}
