@@ -216,7 +216,11 @@ const surface = (name: string): string => {
  */
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/workspace/DeferredMilestoneReview.tsx': ['onClick='],
-  'agentRun/AgentConversationThread.tsx': ['onChange=', 'onClick='],
+  // Composition events keep authored feedback separate from decision presses.
+  // The key handler only prevents activation while the IME owns the key.
+  'agentRun/AgentConversationThread.tsx': [
+    'onChange=', 'onClick=', 'onCompositionStart=', 'onCompositionEnd=', 'onKeyDown=',
+  ],
   'agentRun/run/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
   // AX26: `onEditChange=` is a pass-through prop to `<PlanStepBoard>`, the
   // same change-shaped callback family as `onChange=` — it forwards a

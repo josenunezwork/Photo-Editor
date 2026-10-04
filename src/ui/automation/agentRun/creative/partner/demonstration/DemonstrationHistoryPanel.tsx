@@ -134,7 +134,7 @@ export function DemonstrationHistoryPanel({ controller, onDirectionReady, foregr
         rememberFocus('stop', current.stagedRange, event.currentTarget); controller.stop();
       }}>{COPY.stop}</button></div>
       : historyRefusal && showHistoryRefusal ? <p role="status" className="text-[12px] text-secondary">{FOLLOW_THIS_EDIT_FAILURE_COPY(historyRefusal)}</p> : null}
-    {showRecheck ? <div tabIndex={-1} data-demonstration-recovery="true"
+    {showRecheck ? <div role="group" tabIndex={-1} data-demonstration-recovery="true"
       aria-labelledby={`${id}-recovery`} className="focus-ring grid gap-2 rounded border border-border bg-panel-raised p-3">
       <p id={`${id}-recovery`} className="text-[12px] font-medium text-primary">{COPY.selectedSteps(view.recovery!.count)}</p>
       <p role="status" className="text-[12px] leading-5 text-secondary">{view.working ? COPY.waitingForCheck : COPY.recheckDescription}</p>
