@@ -1757,3 +1757,11 @@ the writer's11; no code/lifecycle cost follows that accounting correction.
   scalar outcomes and weak ledger; native whole-inventory parsing/copy/serialization and snapshot
   capture costs remain. Review requires monotonic Hub/Zen and Undo retirement plus retry-focus
   continuity. Corrections and final lifetime prices will supersede this initial accounting.
+
+G's corrected source adds1scalar retirement generation and1attempt editor subscription (2total),
+no new React hook/ref/state/effect or DOM/native resource. Endpoint observations synchronously
+retire departed presentation and document/History changes, including return within one React turn.
+Both subscriptions release on retirement; issued native work may retain its attempt until settlement.
+Hook outside bindings11→12 and perform7→8; retire4/each observer1/combined cleanup2; other reported
+counts stay. Stable Retry/Continue/Open button preserves DOM identity. Independent Astra focused
+readback cleared all three corrections; browser behavior and every executable gate remain UNRUN.
