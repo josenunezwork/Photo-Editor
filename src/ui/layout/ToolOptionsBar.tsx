@@ -81,6 +81,7 @@ import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separ
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1243,18 +1244,14 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {/*
-        One pill, not a row of controls: the bar is horizontally constrained at
-        1280 px and Direct Selection edits an existing layer's anchors rather
-        than carrying options of its own. Until now it had no branch at all and
-        fell through to the "Ready" fallback, while every refusal downstream is
-        silent.
-      */}
       {activeTool === 'directSelect' ? (
-        <ToolGuidePill
-          content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
-          text={directSelectToolGuideText(activeLayer, vectorSelection)}
-        />
+        <>
+          <VectorAnchorGeometryHost />
+          <ToolGuidePill
+            content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
+            text={directSelectToolGuideText(activeLayer, vectorSelection)}
+          />
+        </>
       ) : null}
 
       {/*
