@@ -783,3 +783,14 @@ the qualified `94eb32eaf` receipt. That comparison uses recorded baseline eviden
 new matched rebuild. Entry plus HTML preloads measured 633.11 kB versus 572.23 kB.
 The greater startup/install cost is disclosed rather than hidden by optional aggregate splitting.
 Browser timing, cold loading and offline behavior require their own acceptance evidence.
+
+
+Final UX255–UX269 measurements at qualified `ff13e0f54` supersede the diagnostic values
+above: standalone install/Agent/non-Agent **1434.17 / 713.77 / 486.86 kB**;
+Agentic **1434.18 / 748.14 / 490.58 kB**. The smallest respective margins are
+**25.82 / 21.23 / 20.42 kB**. Entry remains 269.89 kB in both modes; boot is
+631.12/631.10 kB. Full startup residency is 1022.94/1022.89 kB, retaining the disclosed
+growth over the preceding round. Both fresh artifacts pass the unchanged source-shape,
+precache, privacy and WASM checks. See the [shared receipt](../../.codex/ux269-closeout.md)
+for exact commands, browser/offline evidence and limits. No additional budget increase
+was needed after the diagnostic decision.

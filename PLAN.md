@@ -63,17 +63,17 @@ remainder is tracked elsewhere or was superseded — the entry's *Status note* s
 
 ## Open work
 
-**Current closeout status (2026-10-03):** the owner has ended the improvement loop
-and authorized the final UX255–UX269 closeout. The recurring automation is deleted;
-no new workflow packages are admitted. The [UX269 authorization](.codex/ux269-workflow-reach.md#authorized-final-closeout-2026-10-03)
-supersedes the earlier testing and publication deferrals below for the root's
-combined closeout. This documentation assignment remains source-only. UX255–UX269
-is local and unqualified awaiting the final frozen-tree gate and root receipt;
-source review and locally complete markers do not establish runtime qualification.
-The last recorded qualified published baseline is
-`94eb32eaf2e58707d911c5d3901d878ed872cf7e`; this edit adds no fresh remote evidence.
-Root owns the remaining package/source reconciliation, affected readers, native
-acceptance, executable qualification and publication evidence.
+**Current closeout status (2026-10-04):** UX255–UX269 is qualified together at
+`ff13e0f54730652f8ac01c52f06336196aa401ef`. The [final receipt](.codex/ux269-closeout.md#passing-frozen-tree-receipt-2026-10-04)
+records the green shared gate, 20,552 passing unit tests, 539 passing browser cases,
+five-context UI census, both artifact privacy inspections and approved bundle limits.
+All accepted packages are integrated and all writers have returned ownership. The
+improvement automation is deleted; no new workflow packages are admitted. The owner
+authorizes main publication after this documentation-only receipt. Exact remote SHA
+verification follows the push and is separate from executable qualification.
+Earlier deferral and local-only statements below are dated implementation checkpoints,
+superseded by this shared receipt. OS VoiceOver/IME, physical devices, paid live providers,
+hosted backend execution and deployment remain unclaimed.
 
 This list separates active work from historical proposals and unqualified checks.
 A completed round may retain explicitly deferred work; its completion marker applies
@@ -192,7 +192,9 @@ reader/manual debt and actual measured qualification.
 # Recent rounds (since 2026-10-03, oldest first)
 ## UX255 — Workflow refinement after qualification (2026-10-03)
 
-🔵 [UX255](.codex/ux255-workflow-refinement.md) combines eight local workflow packages above
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX255](.codex/ux255-workflow-refinement.md) combines eight local workflow packages above
 qualified published `94eb32eaf2e58707d911c5d3901d878ed872cf7e`: keyboard document finding,
 owned layer dragging, continuous Curves edits, retained New Project outcomes, per-file export
 recovery, exact Clear History review, isolated optional job notifications and renewed Ask context.
@@ -211,7 +213,9 @@ loop must preserve this local work rather than repeat it or assume it is ready t
 
 ## UX256 — Workflow depth across the editor (2026-10-03)
 
-🔵 [UX256](.codex/ux256-workflow-depth.md) builds on local `4b8d7b5d9`, preserving all UX255
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX256](.codex/ux256-workflow-depth.md) builds on local `4b8d7b5d9`, preserving all UX255
 packages. Eight normal/default Sol/Astra lanes implemented Navigator view memory, exact mask
 finishing review, selected-effect enablement, recoverable project renaming, layered-export
 revision, named History discovery, retained Resume outcomes and exact live Series review from
@@ -227,7 +231,9 @@ in the next authorized acceptance scope; neither local batch is runtime-qualifie
 
 ## UX257 — Broader editor workflows (2026-10-03)
 
-🔵 [UX257](.codex/ux257-editor-workflows.md) starts from local `437c32bbd`, preserving UX255/256.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX257](.codex/ux257-editor-workflows.md) starts from local `437c32bbd`, preserving UX255/256.
 Eight normal/default Sol/Astra lanes implemented retained Open Recent recovery, exact layer-match
 selection, selected-word text formatting, compound Library filters, ordinary Save details,
 captured-color comparison, reviewed plan tailoring and explicit Ask comparison properties.
@@ -244,7 +250,9 @@ qualification, test material and publication remain owner-deferred; qualified ma
 
 ## UX258 — Everyday workflow continuity (2026-10-03)
 
-🔵 [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab`, preserving UX255–257.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX258](.codex/ux258-workflow-continuity.md) begins at local `6230c16ab`, preserving UX255–257.
 Eight normal/default Sol/Astra discovery lanes produced seven isolated implementation packages;
 Library selection inspection and export share one writer because their coordinator overlaps.
 All eight workflows are committed locally: tab recovery, exact named duplication, owned effect drag,
@@ -260,7 +268,9 @@ UX255–UX258 for one authorized combined closeout. The normal/default Sol/Astra
 
 ## UX259 — Broader editing and recovery workflows (2026-10-03)
 
-🔵 [UX259](.codex/ux259-broader-workflows.md) starts from local `e056edc28`, preserving UX255–258.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX259](.codex/ux259-broader-workflows.md) starts from local `e056edc28`, preserving UX255–258.
 Eight normal/default Sol/Astra discovery lanes produced seven isolated workflow packages and one
 routing package. The eight workflows are continuous selection refinement, chosen vector appearance,
 shortlist project creation, retained Save Version outcomes, selective recovery deletion, retained
@@ -278,7 +288,9 @@ UX255–UX259 for the next authorized combined closeout. The normal/default Sol/
 
 ## UX260 — Workflow reach across the editor (2026-10-03)
 
-🔵 [UX260](.codex/ux260-workflow-reach.md) begins at local `ec6d955df`, preserving UX255–259.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX260](.codex/ux260-workflow-reach.md) begins at local `ec6d955df`, preserving UX255–259.
 Eight normal/default Sol/Astra lanes implemented centered viewport zoom, reviewed mask reuse,
 a detached Gradient Map ramp editor, Cloud source recovery, encoded export comparison, exact
 History treatment review, captured batch-result filtering and recoverable Ask boundary replacement.
@@ -296,7 +308,9 @@ normal/default Sol/Astra improvement loop remains active.
 
 ## UX261 — Editing flow across the app (2026-10-03)
 
-🔵 [UX261](.codex/ux261-editing-flow.md) starts from local `55edc0abb`, preserving UX255–UX260.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX261](.codex/ux261-editing-flow.md) starts from local `55edc0abb`, preserving UX255–UX260.
 Eight normal/default Sol/Astra discovery lanes identified precise guide editing, clipping relationship
 review, Blend If range drafts, selected local snapshot opening, export width sets, truthful recovery
 inventory, recorded batch history and return to accepted Ask areas. All eight isolated writers have
@@ -313,7 +327,9 @@ owner-deferred. Qualified main stays `94eb32eaf`; this work is local and not run
 
 ## UX262 — Everyday workflow continuity (2026-10-03)
 
-🔵 [UX262](.codex/ux262-everyday-workflows.md) starts at clean local `83721a10a`.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX262](.codex/ux262-everyday-workflows.md) starts at clean local `83721a10a`.
 Eight independent normal/default Sol/Astra discoveries have returned, with isolated writers now
 having completed tool-rail exploration, exact layer-opacity gestures, numeric color intent,
 rating/flag continuity, export-preset recovery, repeated saved-selection use, retained job
@@ -332,7 +348,9 @@ remains active, with this eight-package batch complete locally and unqualified a
 
 ## UX263 — Workflow clarity and reach (2026-10-03)
 
-🔵 [UX263](.codex/ux263-workflow-reach.md) starts at clean local `279565c80`.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX263](.codex/ux263-workflow-reach.md) starts at clean local `279565c80`.
 Eight normal/default Sol/Astra leaf discoveries admitted precise Crop entry, named grouping,
 five-channel Levels review, saved-version comparison, per-file export size limits, stored-selection
 management, ordered local request composition and staged Ask context. Independent isolated owners
@@ -351,7 +369,9 @@ locally and the normal/default Sol/Astra loop remains active.
 
 ## UX264 — Everyday editing reach (2026-10-03)
 
-🔵 [UX264](.codex/ux264-everyday-reach.md) starts at clean local `ff421b4b`, preserving UX255–UX263.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX264](.codex/ux264-everyday-reach.md) starts at clean local `ff421b4b`, preserving UX255–UX263.
 Eight independent normal/default Sol/Astra discoveries admitted area zoom, batch layer naming,
 color-range controls, linked Library-session continuation, selected export sizes, naming retained
 History states, newer-safe-checkpoint scheduling and saved-context Ask drafts. Eight isolated
@@ -372,7 +392,9 @@ Preserve UX255–UX264 and the recorded reader/acceptance debt for the next auth
 
 ## UX265 — Workflow reach and control (2026-10-03)
 
-🔵 [UX265](.codex/ux265-workflow-control.md) starts at clean local `f65a809b` and preserves UX255–UX264.
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX265](.codex/ux265-workflow-control.md) starts at clean local `f65a809b` and preserves UX255–UX264.
 Eight isolated normal/default Sol/Astra packages are integrated through `82a9f240c`: connected native
 paint, complete layer criteria, retained effect colors, existing-project collections, export format
 sets, stoppable recovery batches, exact checkpoint lifecycle and saved Ask questions. Independent
@@ -398,6 +420,8 @@ the owner's explicit closeout. Normal/default Sol/Astra improvement work continu
 
 ## UX266 — Workflow depth across the editor (2026-10-03)
 
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
 ✅ [UX266](.codex/ux266-workflow-depth.md) is complete locally after source review, from baseline `33b1f30b`:
 precise vector anchor/handle edits, complete layer alignment, whole Channel Mixer recipes, retained
 import results, layered-export report references, exact bulk recovery deletion, queued-job earliest
@@ -419,6 +443,8 @@ heartbeats; the next authorized closeout must qualify the combined tree before p
 
 ## UX267 — Complete everyday workflows (2026-10-03)
 
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
 ✅ [UX267](.codex/ux267-complete-workflows.md) is complete locally after source review, from `7a561c80`:
 positioned geometric selections, selected layer styles, curated image palettes, retained project
 archive receipts, complete delivery presets, named crash-recovery selections, recoverable Agent Run
@@ -438,6 +464,8 @@ browser execution and emitted/heap qualification remain owner-deferred. Main sta
 new work remains local and runtime-unqualified. The improvement loop stays active.
 
 ## UX268 — Everyday workflow continuity (2026-10-03)
+
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
 
 ✅ [UX268](.codex/ux268-workflow-continuity.md) implementation and source review complete locally;
 executable qualification remains deferred. Eight normal/default Sol/Astra lanes delivered:
@@ -460,7 +488,9 @@ The improvement loop remains active on the local integration branch.
 
 ## UX269 — Workflow reach (2026-10-03)
 
-🔵 [UX269](.codex/ux269-workflow-reach.md) starts clean at local `3753d712e`. Eight normal/default
+**Status note (2026-10-04):** closed by the [shared UX255–UX269 qualification](.codex/ux269-closeout.md); the following account preserves its implementation checkpoint.
+
+✅ [UX269](.codex/ux269-workflow-reach.md) starts clean at local `3753d712e`. Eight normal/default
 Sol/Astra discovery reports support isolated implementation: reviewed tab cleanup, photographic
 merge review, effect settings reuse, saved-source discovery, retained raster delivery reports,
 named History return review, saved procedure tailoring and staged Ask demonstrations. Root records
@@ -470,18 +500,20 @@ debt. Tests, builds, browser runs, new test material and emitted measurements re
 main stays `94eb32eaf` and new work remains local.
 
 
-### UX255–UX269 Final Closeout Authorized (2026-10-03)
+### UX255–UX269 Final Closeout (2026-10-04)
 
-**Status note:** the improvement loop has ended. The earlier active-loop and
-owner-deferred testing statements above are dated implementation checkpoints;
-the current authorization permits the root's final testing and fixes. All fifteen
-rounds remain current and unqualified until the combined frozen-tree receipt.
-UX269's initial discovery entry awaits the root's reconciled final implementation,
-source-review and integration record. No all-checks-passed, main integration,
-publication or deployment claim is made by this documentation closeout.
+✅ The owner ended the improvement loop and authorized final testing, fixes, commits
+and a main push. The shared gate passes at `ff13e0f54`: verify; 1,600 unit files with
+20,552 passing tests and 32 existing skips; 212 editor browser cases; 282 Agent Run
+browser cases; all five UI-census contexts; and bundle/shape/precache/WASM limits.
+Standalone production adds 21 passing cases and Agentic adds 24. Both artifacts pass
+privacy inspection and their approved budgets. The [receipt](.codex/ux269-closeout.md)
+records fixes, prior failures, source review, final measurements and distinct manual limits.
+All fifteen rounds are accepted together. The automation is deleted; no loop resumes.
+Main publication uses the qualified tree plus documentation-only receipt changes and
+requires exact remote equality after push.
 
-The closed UX43–UX254 chronology is preserved in
-[archive 23](docs/plan/23-agent-engine-ux-september-30-october-03.md), with its dated
-shared qualification and separate remaining limits. This source-only move changes
-only PLAN.md and that archive; tests, scanners, builds and Git mutations are outside
-this assignment. Root retains `.codex/`, ADR and final-qualification ownership.
+The closed UX43–UX254 chronology remains in
+[archive 23](docs/plan/23-agent-engine-ux-september-30-october-03.md), with its original
+evidence and limits. Unscheduled proposals and selective Library-version deletion
+remain outside this accepted closeout.

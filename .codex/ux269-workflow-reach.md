@@ -172,3 +172,13 @@ Their documentation and readers are reconciled during the authorized closeout. A
 returned; there is no unfinished feature writer. The source-only estimates and deferred checks
 above remain historical evidence. The current repair and qualification ledger is
 [`ux269-closeout.md`](ux269-closeout.md); its final receipt governs the combined UX255–UX269 tree.
+
+
+## Final shared qualification (2026-10-04)
+
+All eight admitted packages are integrated and included in the passing combined
+UX255–UX269 receipt at `ff13e0f54730652f8ac01c52f06336196aa401ef`.
+The [final closeout](ux269-closeout.md#passing-frozen-tree-receipt-2026-10-04) supersedes
+all earlier pending-runtime statements for its measured scope. The automation is deleted,
+all writers returned ownership, and main publication is authorized. Earlier estimates,
+source reviews and rejected proposals retain their historical scope and are not new work.

@@ -9,8 +9,8 @@ integrated UX255–UX269 tree, including the eight UX269 packages in
 [the workflow specification](ux269-workflow-reach.md). No further feature discovery is admitted.
 
 Normal/default GPT-6.1 Sol and GPT-6 Astra leaf agents handle isolated repairs and independent
-source review. Root owns integration, shared records and publication. Diagnostic runs below do
-not qualify main; the final frozen combined tree must pass the shared gate before publication.
+source review. Root owns integration, shared records and publication. The diagnostic history below precedes the passing frozen-tree receipt.
+The final receipt governs qualification; publication is checked separately against the remote.
 
 ## Repair and evidence ledger
 
@@ -58,7 +58,7 @@ weakening source-map, route, privacy, Worker or WASM checks. See
 Installed JavaScript is capped at 1,460 kB; Agent code at 735 kB standalone/hosted and 770 kB
 Agentic; non-Agent optional code at 510/511 kB. Entry and boot caps stay 340/700 kB. The increased
 budgets acknowledge real growth; they do not establish improved startup speed. Final emitted
-measurements and headroom must be recorded below after the frozen build.
+measurements and headroom are recorded below from the frozen build.
 
 ## Final qualification
 
@@ -109,7 +109,63 @@ pin and 32 existing skips. The Pro dock's added handle-size variable follows `bg
 pin now includes that exact following utility instead of a closing quote. Whole-token background,
 border, dimension and placeholder assertions remain unchanged; no product behavior is altered.
 
-Pending the combined frozen-tree gate, production-artifact suites, privacy inspections and
-publication. Focused tests and source review above must not be presented as their substitutes.
-OS VoiceOver, real OS IME, paid live-provider calls and hosted backend execution remain separate
-unclaimed checks. Existing numeric/pixel tests retain their own measured scope.
+## Passing frozen-tree receipt (2026-10-04)
+
+Qualified code and test revision: `ff13e0f54730652f8ac01c52f06336196aa401ef`.
+The checkout remained clean and frozen throughout the complete gate and both production suites.
+The receipt/status commit after this revision changes documentation only.
+
+| Gate | Final result | Local evidence log |
+| --- | --- | --- |
+| Shared `npm run gate` | **GREEN**, 20m07s | `gate-final-fourth.log` |
+| Verify | Types, lint, docs, UI/automation/hosted contracts, build and comments pass | Same gate log |
+| Complete units | **1,600 files; 20,552 passed; 32 existing skipped** | Same gate log |
+| Editor browser suite | **212 passed** | Same gate log |
+| Agent Run browser suite | **282 passed** | Same gate log |
+| UI census | **All five contexts pass**, unchanged scanner and baseline | Same gate log; `.artifacts/ui-census/report.json` |
+| Standalone production | **21 passed**, including offline Library/native archive/version round-trip | `shipped-final.log` |
+| Agentic production | **24 passed**, including reviewed sharing, Stop, offline geometry and WebGL replacement | `agentic-final.log` |
+| Standalone privacy | Pass | `standalone-privacy-final.log` |
+| Agentic privacy | Pass | `agentic-privacy-final.log` |
+| Standalone bundle/shape/precache/WASM | Pass | Shared gate log |
+| Agentic bundle/shape/precache/WASM | Pass | `agentic-budget-final.log` |
+
+The production suites total 45 cases; all four browser suites total **539 passing cases**.
+No retry, skip, timeout increase, census-baseline change or gate omission was used for closeout.
+The UI census records reduced clipping/spacing/truncation on several existing surfaces. Its
+standing scrollable-menu height warnings are reported without changing their thresholds.
+
+### Final emitted measurements
+
+Node 26.3.0 / zlib 1.2.12; decimal gzip kB. The Agentic checker reads the freshly built
+Agentic directory through a temporary serial directory swap, then restores both build paths.
+No server was running against either directory during that check.
+
+| Artifact | Entry / cap | Boot / cap | Install / cap | Agent / cap | Non-Agent / cap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standalone | 269.89 / 340 | 631.12 / 700 | 1434.17 / 1460 | 713.77 / 735 | 486.86 / 510 |
+| Agentic | 269.89 / 340 | 631.10 / 700 | 1434.18 / 1460 | 748.14 / 770 | 490.58 / 511 |
+
+Minimum headroom is 70.11 kB entry, 68.88 kB boot, 25.82 kB install, 21.23 kB Agent,
+and 20.42 kB non-Agent. Startup residency is 1022.94 kB standalone and 1022.89 kB Agentic;
+this remains an acknowledged increase over the prior baseline, not a startup-speed improvement.
+WASM is 18702.12 kB raw / 5677.24 kB gzip with unchanged approved paths/hashes and limits.
+
+### Manual scope, publication and limits
+
+Manual in-app browser inspection covers boot, the layered sample, Pro dock and settled Ask
+workspace at `e722e8daa`, before the phone-only spacing correction; no console errors were reported. Native Chromium checks
+also cover dock drag/reset/keyboard bounds, tablet text/color access, HUD controls and phone
+touch scrolling. Temporary browser tabs and owned servers are closed.
+
+All fifteen accepted rounds are complete under this shared receipt. The improvement automation
+is deleted and will not restart. The owner authorizes the final documentation commit and
+fast-forward publication to main. Exact local/remote publication equality is recorded separately
+in `/private/tmp/photo-editor-ux269/publication-final.txt` after the push; the code receipt above
+must not be confused with that final documentation commit.
+
+OS VoiceOver, real OS IME, physical-device touch testing, paid live-provider calls, hosted backend
+execution and deployment are not claimed. Existing numeric/pixel tests retain their measured
+scope. No dependency, lockfile, deployment workflow or hosted backend source changes are included.
+Selective Library-version deletion remains outside the accepted scope because pending cross-window
+restore intents need a separate transaction design. Unrelated worktree edits remain preserved.

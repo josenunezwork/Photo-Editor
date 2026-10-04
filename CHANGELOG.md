@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+UX255–UX269 are qualified together in the [final closeout receipt](.codex/ux269-closeout.md).
+The improvement loop has ended. The receipt records the complete gate, production/offline
+checks, approved size budgets and manual verification limits.
+
 ### Final workflow qualification repairs (2026-10-03)
 
 - Keep grouped layers visible when preparing isolated Exposure Fusion and Focus Stack inputs.
@@ -43,10 +47,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Stage a **Follow This Edit** range before **Check Selected Steps**, retain the checked review
   while exploring, and explicitly reuse one displaced note in a fresh empty review.
 
-Implementation and source-review records are in `.codex/ux269-workflow-reach.md`. These entries
-describe the UX269 source workflows; runtime qualification, emitted/offline measurements and
-publication are not claimed by this documentation update.
-
 ### Editing and recovery continuity (2026-10-03, UX268)
 
 - Settle Move and Transform coordinates with Enter or blur, with Escape to discard a draft.
@@ -59,10 +59,6 @@ publication are not claimed by this documentation update.
 - Keep Jobs cancellation outcomes visible alongside explicit saved-state recovery.
 - View either Ask comparison candidate on the photo separately from choosing a preference.
 
-Implementation and independent source review are recorded in `.codex/ux268-workflow-continuity.md`.
-This work remains local. Tests, builds, browser acceptance, emitted measurements and publication
-remain deferred until the owner authorizes closeout.
-
 ### Complete everyday workflows (2026-10-03, UX267)
 
 - Create a rectangle or ellipse selection with precise position, size, combine mode and feather.
@@ -73,10 +69,6 @@ remain deferred until the owner authorizes closeout.
 - Preserve named selections in new tiled crash checkpoints, including parked documents.
 - Recover a settled Agent Run recipe handoff without creating another recipe or adding its photo again.
 - Review edits to saved Ask question and veto wording while preserving record metadata.
-
-These changes remain local. Independent source review and integration are recorded in
-`.codex/ux267-complete-workflows.md`. Tests, builds, browser acceptance, emitted measurements and
-publication remain deferred until the owner authorizes closeout.
 
 ### Reviewed editing workflows (2026-10-03, UX266)
 
@@ -105,10 +97,6 @@ until the owner authorizes closeout.
 - Delete an exact recovery checkpoint and explicitly save a replacement when a live run confirms it is missing.
 - Inspect saved open Ask questions before choosing how to use or resolve them.
 
-All eight packages are integrated locally after independent source review and focused corrections.
-Tests, runtime qualification, accessibility acceptance, emitted measurements and publication remain
-deferred until the owner authorizes closeout.
-
 ### Everyday editing reach (2026-10-03, UX264)
 
 - Frame a document area with Shift-drag using the Zoom tool and a mouse or pen.
@@ -119,9 +107,6 @@ deferred until the owner authorizes closeout.
 - Name retained Undo or Redo states without moving the canvas through History.
 - Keep newer safe checkpoint requests while earlier saves settle, with honest coverage for Park.
 - Adapt saved written Ask context into an editable draft before sending it.
-
-The eight packages are integrated locally after independent source review. Tests, runtime qualification, emitted
-measurements and publication remain deferred until the owner authorizes closeout.
 
 ### Workflow clarity and reach (2026-10-03, UX263)
 
@@ -134,9 +119,6 @@ measurements and publication remain deferred until the owner authorizes closeout
 - Compose an ordered local Agent Run request with exact numeric values and explicit goal replacement.
 - Stage the complete Ask context selection before applying it once.
 
-These packages are integrated locally after independent source review. All tests, emitted measurements,
-runtime qualification and publication remain deferred until the owner authorizes closeout.
-
 ### Everyday workflow continuity (2026-10-03, UX262)
 
 - Explore tools with the keyboard before choosing one, preserving unfinished canvas work.
@@ -147,9 +129,6 @@ runtime qualification and publication remain deferred until the owner authorizes
 - Combine stored selections in one continuing review, with one Undo step per confirmed Apply.
 - Keep job acknowledgement outcomes visible when jobs move between sections or filters.
 - Cancel a pending first Ask request while its photo check settles, preserving newer composer text.
-
-These changes remain local. All testing, emitted measurements and publication are deferred until
-the owner authorizes the combined closeout.
 
 ### Editing flow across the app (2026-10-03, UX261)
 
@@ -162,9 +141,6 @@ the owner authorizes the combined closeout.
 - Inspect retained project-batch attempts, current phases and explicitly requested recorded events.
 - Return to an already reviewed Ask area without marking and accepting another boundary.
 
-These changes are local. Testing, emitted measurements and publication remain deferred until the
-owner authorizes the combined closeout.
-
 ### Workflow reach across the editor (2026-10-03, UX260)
 
 - Keep the current canvas center in place when using zoom fields, steps, menu commands and shortcuts.
@@ -175,9 +151,6 @@ owner authorizes the combined closeout.
 - Review exact History treatment ranges and frozen replay values, with guarded recipe append and retained save outcomes.
 - Search and filter captured batch targets, navigate original target numbers and download matching reports.
 - Recover a previous Ask boundary when replacing or canceling a drawn area, keeping numeric drafts explicit.
-
-This round is local and independently source-reviewed in packages and as a combined tree. Testing,
-emitted measurements and publication remain deferred until the owner authorizes the combined closeout.
 
 ### Broader editing and recovery workflows (2026-10-03, UX259)
 
