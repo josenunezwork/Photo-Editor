@@ -58,7 +58,7 @@ describe('detached export delivery receipts', () => {
       receipt.details?.files, ...receipt.details!.files, receipt.details?.files[0]?.metadata]) {
       expect(Object.isFrozen(value)).toBe(true);
     }
-    run.files[0]!.fileName = 'changed.png';
+    run.files[0] = { ...run.files[0]!, fileName: 'changed.png' };
     run.targets[0] = { ...run.targets[0]!, metadata: { author: 'Changed' } };
     expect(receipt.details?.files[0]?.fileName).toBe('native.png');
     expect(receipt.details?.files[0]?.metadata?.author).toBe('Author');

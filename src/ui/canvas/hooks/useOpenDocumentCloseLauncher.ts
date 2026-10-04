@@ -216,9 +216,10 @@ export function useOpenDocumentCloseLauncher(ports: LauncherPorts) {
   }, [stopObservation]);
 
   useLayoutEffect(() => {
-    lifecycleRef.current.alive = true;
+    const lifecycle = lifecycleRef.current;
+    lifecycle.alive = true;
     return () => {
-      lifecycleRef.current.alive = false;
+      lifecycle.alive = false;
       if (visitRef.current) visitRef.current.active = false;
       visitRef.current = null;
       stopObservation();

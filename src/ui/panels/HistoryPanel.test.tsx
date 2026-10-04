@@ -46,7 +46,7 @@ function ActionsRegistrar({ actions, children }: { actions: CanvasActions; child
 beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: {} });
+  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: { ...useEditorStore.getState().collapsedPanels, history: false } });
   useEditorStore.getState().setDocument(null);
 });
 

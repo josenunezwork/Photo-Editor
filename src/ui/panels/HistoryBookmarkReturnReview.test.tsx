@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   useEditorStore.getState().setDocument(createBlankDocument(2, 2));
-  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: {} });
+  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: { ...useEditorStore.getState().collapsedPanels, history: false } });
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); });
 

@@ -352,6 +352,14 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
 };
 
 describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => {
+  it('limits conversation feedback keyboard handlers to IME refusal', () => {
+    const thread = reviewSurface('agentRun/AgentConversationThread.tsx');
+    const handlers = [...thread.matchAll(/onKeyDown=\{([^\n]+?)\} type=/gu)].map(match => match[1]);
+    expect(handlers).toHaveLength(3);
+    for (const handler of handlers) {
+      expect(handler).toBe('(event) => { if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventDefault(); }');
+    }
+  });
   it.each(REVIEW_SURFACES)(
     '%s binds no touch, double-tap, or swipe handler',
     (_name, source) => {

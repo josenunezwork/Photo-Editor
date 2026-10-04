@@ -346,7 +346,7 @@ describe('StatusBar', () => {
     useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro', quickMaskActive: false });
     render(<StatusBar />);
 
-    expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: document.layers[0], editingMask: false, hasDocument: true, hasSelection: false }));
+    expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: { type: document.layers[0]!.type, locked: document.layers[0]!.locked, vector: Boolean(document.layers[0]!.vector) }, editingMask: false, hasDocument: true, hasSelection: false }));
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's

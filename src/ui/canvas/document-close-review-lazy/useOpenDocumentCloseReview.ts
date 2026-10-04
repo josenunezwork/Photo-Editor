@@ -289,39 +289,37 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
         attempt.outcome = { disposition: 'refused', code: 'changed' };
       } else await currentMethod()(target.id, observe);
     } catch { /* The native observer, not promise fulfillment, supplies the result. */ }
-    finally {
-      if (controllerRef.current.attempt !== attempt) return;
-      controller.attempt = null;
-      const outcome: DocumentTabTransitionOutcome = attempt.outcome ?? { disposition: 'unconfirmed', code: 'failure' };
-      const uncertain = outcome.disposition === 'unconfirmed';
-      const completed = outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup';
-      const editor = MODEL.closeReviewStores.editor.getState();
-      const terminal = completed && MODEL.closeFinalHub(attempt, editor) && editor.hubOpen;
-      const nextSource = completed && !terminal && !attempt.compromised && controller.source
-        ? MODEL.captureCloseReviewSource(currentMethod()) : controller.source;
-      controller.source = nextSource;
-      if (controller.mounted) setState((previous) => {
-        const records = previous.records.map((record) => record.id === target.id
-          ? { ...record, result: outcome.disposition, reason: COPY.reason(outcome),
-            outcomes: [...record.outcomes, { ...MODEL.detachedCloseFact(target), disposition: outcome.disposition, reason: COPY.reason(outcome) }] } : record);
-        const next = records.find((record) => record.result === 'ready');
-        const retired = previous.phase === 'retired' || attempt.compromised || outcome.disposition === 'refused' || uncertain
-          || (completed && !terminal && !nextSource);
-        return { ...previous, records, pending: false, uncertain: previous.uncertain || uncertain, terminal,
-          inspectedId: completed ? next?.id ?? target.id : target.id,
-          phase: terminal || previous.phase === 'receipt' || previous.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS ? 'receipt' : retired ? 'retired' : next ? 'review' : 'receipt',
-          notice: uncertain ? COPY.uncertain : terminal ? COPY.terminal : previous.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS
-            ? COPY.attemptLimit(previous.attempts) : retired ? COPY.retired
-            : previous.phase === 'receipt' || !next ? COPY.finished : COPY.outcome(outcome) };
-      });
-      if (terminal || uncertain || outcome.disposition === 'refused' || attempt.compromised || !nextSource) {
-        controller.source = null;
-        controller.targets = [];
-      }
-      if (container.current?.contains(globalThis.document.activeElement)
-        || attempt.dialog?.deref()?.contains(globalThis.document.activeElement)
-        || globalThis.document.activeElement === globalThis.document.body) focusAfter(attempt.dialog, attempt.opener);
+    if (controllerRef.current.attempt !== attempt) return;
+    controller.attempt = null;
+    const outcome: DocumentTabTransitionOutcome = attempt.outcome ?? { disposition: 'unconfirmed', code: 'failure' };
+    const uncertain = outcome.disposition === 'unconfirmed';
+    const completed = outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup';
+    const editor = MODEL.closeReviewStores.editor.getState();
+    const terminal = completed && MODEL.closeFinalHub(attempt, editor) && editor.hubOpen;
+    const nextSource = completed && !terminal && !attempt.compromised && controller.source
+      ? MODEL.captureCloseReviewSource(currentMethod()) : controller.source;
+    controller.source = nextSource;
+    if (controller.mounted) setState((previous) => {
+      const records = previous.records.map((record) => record.id === target.id
+        ? { ...record, result: outcome.disposition, reason: COPY.reason(outcome),
+          outcomes: [...record.outcomes, { ...MODEL.detachedCloseFact(target), disposition: outcome.disposition, reason: COPY.reason(outcome) }] } : record);
+      const next = records.find((record) => record.result === 'ready');
+      const retired = previous.phase === 'retired' || attempt.compromised || outcome.disposition === 'refused' || uncertain
+        || (completed && !terminal && !nextSource);
+      return { ...previous, records, pending: false, uncertain: previous.uncertain || uncertain, terminal,
+        inspectedId: completed ? next?.id ?? target.id : target.id,
+        phase: terminal || previous.phase === 'receipt' || previous.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS ? 'receipt' : retired ? 'retired' : next ? 'review' : 'receipt',
+        notice: uncertain ? COPY.uncertain : terminal ? COPY.terminal : previous.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS
+          ? COPY.attemptLimit(previous.attempts) : retired ? COPY.retired
+          : previous.phase === 'receipt' || !next ? COPY.finished : COPY.outcome(outcome) };
+    });
+    if (terminal || uncertain || outcome.disposition === 'refused' || attempt.compromised || !nextSource) {
+      controller.source = null;
+      controller.targets = [];
     }
+    if (container.current?.contains(globalThis.document.activeElement)
+      || attempt.dialog?.deref()?.contains(globalThis.document.activeElement)
+      || globalThis.document.activeElement === globalThis.document.body) focusAfter(attempt.dialog, attempt.opener);
   }, [container, currentMethod, focusAfter, presented, retire, validate]);
 
   const finish = useCallback(() => {

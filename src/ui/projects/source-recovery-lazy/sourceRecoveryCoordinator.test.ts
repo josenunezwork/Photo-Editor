@@ -13,7 +13,7 @@ const project: LibraryProject = { id: 'project', name: 'Project', createdAt: 1, 
 function backend(): ProjectSyncBackend {
   return { canMutateCloud: true, refresh: vi.fn(async () => {}), enableBackup: vi.fn(async () => {}),
     disableBackup: vi.fn(async () => {}), backupNow: vi.fn(async () => {}), downloadRemoteProject: vi.fn(async () => {}),
-    downloadRemoteDocument: vi.fn(async () => {}), recoverRemoteDocument: vi.fn(async () => ({ status: 'refused' })),
+    downloadRemoteDocument: vi.fn(async () => {}), recoverRemoteDocument: vi.fn(async (): Promise<ProjectSourceRecoveryOutcome> => ({ status: 'refused' })),
     deleteRemoteProject: vi.fn(async () => {}), deleteLocalAndCloudProject: vi.fn(async () => {}), invalidateForAuthChange: vi.fn() };
 }
 function setup(recovery: ProjectSyncBackend['recoverRemoteDocument']) {
