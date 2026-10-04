@@ -485,3 +485,31 @@ still visits up to24native records, emits at most3descriptors, allocates a bridg
 state on each observed snapshot/form change; cleanup also queues conditional host clearing.
 React batching/render cost remains unmeasured. Preserve this controller-identity/read-evidence
 coupling and its repeated-failure/StrictMode acceptance debt.
+
+H integrated from1be921f8 as f3601f367 after focused correction readback. Its manual now explains
+the selected-project questions, exact inspection and separate drafting/resolution.
+
+D's correction adds explicit guarded hydration and exact storage/cache recheck, preserving
+reserved ownership and separate Open Project. The existing hydrate action gains optional guards:
+same live owner/reservation, unchanged project/recent cache owners and deletion revision; refusal
+or failure leaves previous hydration presentation intact. Ordinary hydration remains unchanged.
+The planner now streams whole-Library collision inspection against requested IDs and indexes only
+selected source members. Optional refs4→5; guarded hydration holds two temporary weak cache owners.
+No new observer/listener/timer/native resource. Four full-row transactions on ordinary first append
+plus one exact destination read; every destination choice adds identity transaction+exact read.
+Uncertain append/Open each add one exact read. Refresh reads projects/recentassets/pendingcleanup,
+then exact destination; nonblocking native tile maintenance remains. Focused source readback pending.
+
+G's correction transactionally validates same-digest updates with zero puts, preserving current job
+metadata. Both absent now means missing, superseding the earlier corrupt-race deviation; partial/
+invalid stays corrupt. Full parse hashes asynchronously and IDB lacks keepalive, so successful
+transactional paths synchronously compare canonical content against the validated preliminary
+snapshot. Changed-digest validation can classify refusal but cannot write or succeed.
+Same-digest success adds one transaction/two gets (total2transactions/4gets/0puts); advancing stays
+2transactions/4gets/2puts. Two added bounded canonical serializations use existing depth6/nodes512/
+string16384/UTF8 48KiB limits; changed-digest race adds one full validation. DB closure adds4captures.
+Scheduler reuses ordinary pending metadata for newer sameowner requests during replacement and only
+updates after confirmed success; failure/uncertain/retirement discards it. No added hooks/lifetimes.
+Deletion refresh reads/decodes/sorts the complete Jobs inventory and triggers existing section/
+summary/provenance/receipt/history presentation.100checkpoints does not bound that cost. Focused
+readback and all runtime acceptance remain pending.

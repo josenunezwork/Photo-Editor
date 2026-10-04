@@ -1451,3 +1451,18 @@ cost. Existing projection/currentness may visit up to24inventory records, not on
 questions. Every observed snapshot/form change can allocate a bridge/descriptors and publish host
 state even while Activity is hidden; cleanup conditionally clears that state. No render count or
 emitted measurement is claimed.
+
+D's correction removes the flattened all-reference collision array/set and indexes only selected
+source members; traversal stays O(all references/source members). Optional refs4→5; guarded hydration
+temporarily owns two weak cache witnesses. No new observer/listener/timer/resource. First append
+uses4full-row transactions plus1exact destination read; another choice adds1transaction+1exactread.
+Uncertain recovery and Open each add1exactread. Explicit refresh uses existing3inventory reads,
+then1exact destination read and inherited nonblocking integrity maintenance.
+
+G's correction changes same-digest saves from1readonly transaction/2gets to2transactions/4gets/
+0puts, retaining no-op job metadata. Advancing remains2transactions/4gets/2puts. Two transient
+canonical serializations use existing depth6/512nodes/16384string-codeunits/48KiB UTF8 limits;
+changed-digest races add1full validation before refusal only. DB callback adds4named captures.
+Scheduler reuses its pending marker, adding no hooks/owners. Deletion also invokes full Jobs getAll,
+decode/sort/cache publication and existing section/filter/summary/receipt/provenance/history work;
+the100checkpoint limit does not bound that inventory.

@@ -630,6 +630,16 @@ survives. Background refresh and review completion do not navigate.
 
 ## Activity
 
+**Saved Open Questions** shows eligible unresolved questions from the project you explicitly
+selected in Context. With no project selected, **Choose a Context Project** opens the existing
+chooser. **Review Question** opens the exact current Context inspection. It preserves composer
+text and pending Context drafts; changed, resolved or unreadable records require fresh review.
+
+Existing **Use as Draft** copies the words into an empty composer for editing and a separate Send.
+**Mark Resolved** remains a separate explicit decision. Opening a question does not include it in
+Ask, resolve it, send a request or change the document. A failed context read keeps old inventory
+unavailable until a successful fresh read.
+
 **Activity** lists this assignment, retained live Series reviews and saved-only Series results, grouped into
 **Needs Attention**, **Current Work**, **Parked Work** and **Completed Results**. It is not a
 second History, and says so: *Activity records assignment and Library results. Native document Undo
