@@ -104,7 +104,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
 
   return (
     <div
-      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20"
+      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 [@media(pointer:coarse)]:gap-0.5"
       // Every interactive control in here carries the product's 44 px coarse
       // floor, byte for byte the strings the crop pair already uses: on a
       // tablet this bar is the only zoom, fit, compare and rulers route
@@ -113,7 +113,9 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       //
       // This bottom-right bar stays one row and scrolls horizontally so its
       // height remains a stable seat for the corner controls. CropActionStrip
-      // measures this bar and places its actions above it.
+      // measures this bar and places its actions above it. Coarse pointers use
+      // 2 px gaps around the 44 px targets so the complete row fits beside Ask
+      // on a tablet without spending touch-target area on extra spacing.
       //
       // Right-aligned by the first control's `ml-auto`, NOT by `justify-end`:
       // a flex container that overflows with `justify-content: flex-end`
@@ -135,7 +137,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
           aria-disabled={!document || undefined}
           aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
           aria-valuetext={!document ? '--' : undefined}
-          className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11"
+          className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:ring-1 [@media(pointer:coarse)]:ring-inset [@media(pointer:coarse)]:ring-border"
           role={!document ? 'spinbutton' : undefined}
           tabIndex={!document ? 0 : undefined}
         >
