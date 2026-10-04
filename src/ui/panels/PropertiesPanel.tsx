@@ -152,6 +152,7 @@ import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
+import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './properties/EffectColorReviewLauncher';
 import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
@@ -1178,6 +1179,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {selectedNode.type === 'levels' ? <LevelsReviewLauncher
               active={active}
               dispatch={effectBrowser.applyReviewedLevels}
+              documentId={document?.id ?? null}
+              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              layerId={activeLayer.id}
+              nodeId={selectedNode.id}
+              previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
+              sectionRef={effectSectionRef}
+            /> : null}
+            {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
+              active={active}
               documentId={document?.id ?? null}
               key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
