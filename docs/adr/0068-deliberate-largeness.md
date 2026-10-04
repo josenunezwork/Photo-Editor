@@ -1732,3 +1732,28 @@ B review found native History classifies the word selected as Selection unless a
 precedes it. Root changes the shared label to Apply style preset to selected layers, preserving
 exact-label witnesses and the native classifier. Dispatch trace has10outside bindings, correcting
 the writer's11; no code/lifecycle cost follows that accounting correction.
+
+- **Archive receipt:** one combined state replaces2archive states;4refs across hook/parent replace
+  the prior attempt ref. One visit layout with3store subscriptions disposes on departure. Parent
+  failure feedback1/export launch4/button activation1/details1/request1/dismissal1/detailsclose1/
+  recovery6/exportagain5 bindings. Existing modal-notification effect stays14. One scalar receipt
+  ≤512rows/65536UTF16units, with exact totals and explicit unavailable details beyond the bound.
+  Prepared compressed bytes may be512MiB plus native encoding/download copies; successful complete
+  requests release them immediately, also dismissal/departure/replacement. Already-issued native
+  builder and download URL lifetimes remain. No retained native graph/handle/pixel/feature URL;
+  optional body reuses organization routing. Source recovery retains its hosted/backend prerequisite.
+- **Edit saved Context words:** hook1aggregate state/2refs/2layouts/1stable retirement callback;
+  dialog2refs/ID. Existing blur/visibility observers are reused, no new subscription/listener/timer/
+  native resource. Adapter hook17bindings/competing callback9/launcher1, subtree10/dialog2;
+  reused listener layout4, every existing form predicate+1. Hook lifetime5/committed observation10,
+  begin11/cancel2/change2/rereview8/save8/focus3; controller adapter8/ack5/async14/native dispatch11.
+  Root host foreground prop reads5existing bindings, with no new callback or lifecycle. Context
+  remains mounted while hidden, so that prop is required. ≤480UTF16units plus scalar metadata and
+  weak opener; issued request survives UI departure until native settlement. Existing inventory/
+  hashes/preview URL refresh costs remain separate. Existing Agent routing and caps stay.
+- **Recipe handoff, initial package:** aggregate state/3refs/layout replaces2ordinary bridge states;
+  one attempt workspace subscription. Workspace currentness8/initial handoff7/navigation3,
+  Apply wrapper6/hook11/result5 outer bindings. One detached recipe+complete comparison≤65536UTF16,
+  scalar outcomes and weak ledger; native whole-inventory parsing/copy/serialization and snapshot
+  capture costs remain. Review requires monotonic Hub/Zen and Undo retirement plus retry-focus
+  continuity. Corrections and final lifetime prices will supersede this initial accounting.
