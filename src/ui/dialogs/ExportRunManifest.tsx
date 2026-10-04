@@ -6,11 +6,14 @@ import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportRecoveryChoiceL
 import { EXPORT_FORMAT_SET_COPY, exportFileSettingSummary } from './exportFormatSetCopy';
 import { EXPORT_SOURCE_REVIEW_COPY, exportReviewedSourceLabel } from './exportSourceReviewCopy';
 import { exportByteLimitSummary } from './exportByteLimitCopy';
+import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';
+import { EXPORT_REMAINING_REVISION_COPY as REVISION_COPY, exportRemainingRevisionChange, exportRemainingRevisionSummary } from './exportRemainingRevisionCopy';
 
-export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, onDecision }: {
+export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, revision = null, onDecision }: {
   run: ExportRunRecord;
   stopRequested: boolean;
   recoveryDisabledReason: string | null;
+  revision?: ExportRemainingRevisionPlan | null;
   onDecision: (index: number, decision: 'retry' | 'omit') => void;
 }) {
   return (
@@ -22,9 +25,17 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
       {run.metadata ? <dl className="space-y-1 break-words text-[10px] text-secondary">
         {Object.entries(run.metadata).map(([name, value]) => value ? <div key={name}><dt className="font-medium capitalize">{name}</dt><dd className="whitespace-pre-wrap">{value}</dd></div> : null)}
       </dl> : <p className="text-[10px] text-muted">{COPY.noMetadata}</p>}
+      {revision ? <div className="space-y-1 rounded border border-accent-muted bg-accent-surface p-2 text-[10px] leading-4 text-secondary">
+        <h4 className="font-semibold text-primary">{REVISION_COPY.title}</h4>
+        <p>{exportRemainingRevisionSummary(revision.remainingCount, revision.changes.length)}</p>
+        <p>{REVISION_COPY.hint}</p>
+        {revision.changes.length === 0 ? <p>{REVISION_COPY.noEffectiveChange}</p> : null}
+        {revision.blockedByUncertainty ? <p className="text-primary">{REVISION_COPY.uncertain}</p> : null}
+      </div> : null}
       <ol className="space-y-1">
         {run.targets.map((target, index) => {
           const file = run.files[index]!;
+          const change = revision?.changes.find((entry) => entry.index === index);
           const uncertain = file.hadUnconfirmedRequest && file.status !== 'download-requested';
           const status = file.status === 'download-requested' ? COPY.downloadRequested
             : run.outcome === 'running' && index === run.activeIndex ? stopRequested ? COPY.stopping : COPY.encoding
@@ -33,9 +44,12 @@ export function ExportRunManifest({ run, stopRequested, recoveryDisabledReason, 
           return <li className="rounded border border-border bg-input p-2 text-[10px] leading-4" key={index}>
             <p className="break-all text-primary">{file.fileName}</p>
             <p className="text-secondary">{COPY.planned}: {dimensionText(target.width, target.height)}</p>
+            <p className="font-medium text-secondary">{file.status === 'download-requested' || file.decision === 'omit'
+              ? REVISION_COPY.historicalSettings : REVISION_COPY.currentSettings}</p>
             <p className="text-secondary">{exportFileSettingSummary(run.scope, target)}</p>
             <p className="text-secondary">{target.metadata ? EXPORT_FORMAT_SET_COPY.metadataIncluded : COPY.noMetadata}</p>
             <p className="text-secondary">{exportByteLimitSummary(target.maxBytes)}</p>
+            {change ? <p className="text-primary">{REVISION_COPY.proposal}: {exportRemainingRevisionChange(change)}</p> : null}
             <p className="text-secondary">{file.hadUnconfirmedRequest && file.status === 'not-requested' ? COPY.latestAttempt + ': ' : ''}{status}</p>
             {file.reason ? <p className="break-words text-primary">{file.sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : file.reason}</p> : null}
             {file.hadUnconfirmedRequest ? <p className="text-secondary">{COPY.earlierUnconfirmed}</p> : null}

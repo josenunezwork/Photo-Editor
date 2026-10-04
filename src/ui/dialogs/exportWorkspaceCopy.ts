@@ -53,7 +53,7 @@ export const EXPORT_WORKSPACE_COPY = {
   settingsTitle: 'Next export settings',
   settingsHint: 'Changes here apply to your next export. The current export keeps the settings you chose when it started.',
   manifestTitle: 'Export details',
-  manifestHint: 'These are the selected files, source, settings, and file names you chose when you started. Unselected queue sizes are outside this run. Each selected file captures this source; a source change prevents the next file from starting.',
+  manifestHint: 'These are the selected files, reviewed source, and each file’s retained settings and outcomes. Revised continuation changes only unfinished files; requested and omitted files keep their earlier settings. Unselected queue sizes are outside this run. A source change prevents the next file from starting.',
   downloadRequested: 'Download requested',
   encoding: 'Encoding…',
   stopping: 'Finishing current file after Stop…',
@@ -69,7 +69,7 @@ export const EXPORT_WORKSPACE_COPY = {
   earlierUnconfirmed: 'An earlier download request remains unconfirmed.',
   latestAttempt: 'Latest attempt',
   chooseRecovery: 'Choose whether to retry or omit each file with an unconfirmed request.',
-  decisionHint: 'These choices prepare the remaining list. Use Export Remaining to request those files.',
+  decisionHint: 'These choices prepare the remaining list. Use the export action below to request those files. Revised settings require omission of unconfirmed requests.',
   nothingRemaining: 'No files remain in this selected subset. You can close these details or use Restart Selected.',
   remainingHint: 'Export Remaining uses only the selected subset captured for this run, with its reviewed source and settings. Requested and omitted files are excluded.',
   changedHint: 'Export settings or file inclusion changed. Restart Selected uses the current selected subset, settings, and reviewed source.',
@@ -136,5 +136,5 @@ export const exportActionLabel = (label: string, reason: string | null) => reaso
 
 export const exportRecoveryChoiceLabel = (label: string, fileName: string) => label + ' · “' + fileName + '”';
 export const exportRecoveryAnnouncement = (fileName: string, decision: 'retry' | 'omit') => decision === 'retry'
-  ? '“' + fileName + '” is selected for retry. Use Export Remaining to request it; a duplicate may download.'
-  : '“' + fileName + '” is omitted. Its delivery remains unconfirmed. Other selected files wait for Export Remaining.';
+  ? '“' + fileName + '” is selected for retry with unchanged settings. Use Export Remaining to request it; a duplicate may download.'
+  : '“' + fileName + '” is omitted. Its delivery remains unconfirmed. Other selected files wait for the export action below.';

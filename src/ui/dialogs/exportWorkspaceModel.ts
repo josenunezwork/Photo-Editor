@@ -11,6 +11,7 @@ import {
   type ExportSizeTarget,
 } from '@/lib/export/workspace';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
+import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';
 import { EXPORT_WORKSPACE_COPY } from './exportWorkspaceCopy';
 
 export type ScopedExportWorkspacePreset = ScopedExportPreset;
@@ -67,6 +68,24 @@ export function exportRemainingIndices(run: ExportRunRecord): number[] {
 
 export function exportNeedsDecision(run: ExportRunRecord): boolean {
   return run.files.some((file) => file.hadUnconfirmedRequest && file.status !== 'download-requested' && file.decision === null);
+}
+
+/** A revision clears obsolete pre-handoff failures only for files receiving new settings. */
+export function reviseExportRemaining(run: ExportRunRecord, plan: ExportRemainingRevisionPlan): ExportRunRecord | null {
+  if (plan.run !== run || plan.blockedByUncertainty || plan.remainingCount === 0 || run.outcome === 'running') return null;
+  const targets = run.targets.slice();
+  const files = run.files.slice();
+  for (const change of plan.changes) {
+    const file = files[change.index];
+    if (!file || file.status !== 'not-requested' || file.hadUnconfirmedRequest || file.decision === 'omit'
+      || targets[change.index] !== change.previous) return null;
+    targets[change.index] = change.next;
+    files[change.index] = { status: 'not-requested', fileName: change.next.fileName, decision: null, hadUnconfirmedRequest: false };
+  }
+  const revised = { ...run, fingerprint: plan.fingerprint, quality: plan.quality, targets, files };
+  if (plan.maxBytes === undefined) delete revised.maxBytes;
+  else revised.maxBytes = plan.maxBytes;
+  return revised;
 }
 
 /** Replace one compact receipt without losing another file's request or omission. */

@@ -50,10 +50,12 @@ import {
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { INITIAL_EXPORT_BYTE_LIMIT_DRAFT, parseExportByteLimit } from './exportByteLimitModel';
 import {
-  editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, seedExportQueue,
+  editExportQueue, exportNeedsDecision, exportRemainingIndices, projectExportQueue, recordExportDelivery, reviseExportRemaining, seedExportQueue,
   type ExportRunRecord, type ExportSubmission, type ScopedExportWorkspacePreset,
 } from './exportWorkspaceModel';
 import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportRecoveryAnnouncement, exportSelectedActionLabel, exportSelectedFileSummary } from './exportWorkspaceCopy';
+import { planExportRemainingRevision } from './exportRemainingRevisionModel';
+import { EXPORT_REMAINING_REVISION_COPY } from './exportRemainingRevisionCopy';
 import { useExportPresetInventory } from './useExportPresetInventory';
 import {
   EXPORT_PRESET_INVENTORY_COPY, exportPresetApplied, exportPresetEntryLabel,
@@ -492,9 +494,13 @@ export function ExportDialog({
   const partialBatch = runRecord && runRecord.outcome !== 'running' ? runRecord : null;
   const partialSourceInvalid = partialBatch !== null && (!sourceCurrent || partialBatch.sourceGeneration !== review?.generation);
   const partialBatchInvalid = partialBatch !== null && (partialSourceInvalid || partialBatch.fingerprint !== exportConfigurationFingerprint);
+  const remainingRevision = partialSourceInvalid || byteLimit.error || queueError || formatPlan.error ? null : planExportRemainingRevision(
+    partialBatch, exportConfigurationFingerprint, selectedDownloadTargets, exportQuality, byteLimit.maxBytes,
+  );
   const recoveryReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending : partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining
-    : partialBatchInvalid ? EXPORT_WORKSPACE_COPY.changedHint : null;
-  const remainingReason = recoveryReason ?? (partialBatch && exportNeedsDecision(partialBatch) ? EXPORT_WORKSPACE_COPY.chooseRecovery
+    : partialBatchInvalid && !remainingRevision ? EXPORT_WORKSPACE_COPY.changedHint : null;
+  const remainingReason = recoveryReason ?? (remainingRevision?.blockedByUncertainty ? EXPORT_REMAINING_REVISION_COPY.uncertain
+    : partialBatch && exportNeedsDecision(partialBatch) ? EXPORT_WORKSPACE_COPY.chooseRecovery
     : partialBatch && exportRemainingIndices(partialBatch).length === 0 ? EXPORT_WORKSPACE_COPY.nothingRemaining : null);
 
   const replacePreviewObjectUrl = (blob: Blob | null): string | null => {
@@ -890,7 +896,7 @@ export function ExportDialog({
   };
   // ── 6. Export Batch Recovery ─────────────────────────────────────────────────
 
-  const submit = async (mode: 'fresh' | 'remaining' | 'restart' = 'fresh') => {
+  const submit = async (mode: 'fresh' | 'remaining' | 'revised' | 'restart' = 'fresh') => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !sourceIsCurrent(review)
       || byteLimit.error || queueError || selectedDownloadTargets.length === 0
       || formatPlan.error
@@ -898,10 +904,15 @@ export function ExportDialog({
       return;
     }
     if (mode === 'fresh' && partialBatch) return;
-    if (mode === 'remaining' && (!partialBatch || remainingReason)) return;
+    if (mode === 'remaining' && (!partialBatch || partialBatchInvalid || remainingReason)) return;
+    const revisedPlan = mode === 'revised' && partialBatch && !partialSourceInvalid
+      ? planExportRemainingRevision(partialBatch, exportConfigurationFingerprint, selectedDownloadTargets, exportQuality, byteLimit.maxBytes) : null;
+    const revisedRun = revisedPlan && partialBatch ? reviseExportRemaining(partialBatch, revisedPlan) : null;
+    if (mode === 'revised' && (!revisedRun || remainingReason)) return;
 
     const resuming = mode === 'remaining' && partialBatch !== null && !partialBatchInvalid;
-    let admitted: ExportRunRecord = resuming ? { ...partialBatch, outcome: 'running', announcement: '' } : {
+    let admitted: ExportRunRecord = revisedRun ? { ...revisedRun, outcome: 'running', announcement: '' }
+      : resuming ? { ...partialBatch, outcome: 'running', announcement: '' } : {
       background: backgroundForFormat,
       bitDepth: deepColor ? 16 : 8,
       completed: 0,
@@ -933,6 +944,10 @@ export function ExportDialog({
     const controller = new AbortController();
     exportAbortRef.current = controller;
     const ownsRun = () => mountedRef.current && visit.active && exportAbortRef.current === controller;
+    if (!sourceIsCurrent(review)) {
+      exportAbortRef.current = null;
+      return;
+    }
     setExporting(true);
     setExportError(null);
     setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
@@ -1041,7 +1056,7 @@ export function ExportDialog({
   const exportPrimaryLabel = exporting
     ? exportEncodingLabel
     : partialBatch
-      ? EXPORT_WORKSPACE_COPY.remaining
+      ? remainingRevision ? EXPORT_REMAINING_REVISION_COPY.action : EXPORT_WORKSPACE_COPY.remaining
       : exportSelectedActionLabel(selectedTargetCount);
   const exportDisabledReason = exporting ? EXPORT_WORKSPACE_COPY.exportPending
     : sourceReason ?? byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
@@ -1140,7 +1155,7 @@ export function ExportDialog({
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
-              void submit(partialBatch ? 'remaining' : 'fresh');
+              void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
             <section aria-label={EXPORT_SOURCE_REVIEW_COPY.title} className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-panel px-4 py-3">
@@ -1254,7 +1269,7 @@ export function ExportDialog({
 
               <div className="min-w-0 space-y-3">
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
-                  recoveryDisabledReason={recoveryReason} onDecision={chooseRecovery} /> : null}
+                  recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
@@ -1604,7 +1619,8 @@ export function ExportDialog({
                 {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
                 {partialBatch ? (
                   <div className="mt-1 text-[10px] leading-4 text-secondary" role="status">
-                    {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : partialBatchInvalid
+                    {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : remainingRevision
+                      ? remainingReason ?? EXPORT_REMAINING_REVISION_COPY.hint : partialBatchInvalid
                       ? EXPORT_WORKSPACE_COPY.changedHint
                       : remainingReason ?? EXPORT_WORKSPACE_COPY.remainingHint}
                     <p className="mt-1">{EXPORT_WORKSPACE_COPY.restartHint}</p>
