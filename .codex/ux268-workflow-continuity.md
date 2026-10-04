@@ -120,3 +120,52 @@ storage, observers/timers or pixel retention; at most2branch failure flags reusi
 Existing native transient rendering/proof and3MP/candidate/resource limits remain real costs. Existing
 Agent graph. Pending: desktop/compact A↔B, unknown pressed state, failure/rapidactivation/replacement,
 Stop/departure/Done, preference vs view, focus/speech and native proof peaks.
+
+### A — Settle Move and Transform coordinates once
+
+Tool Options Angle dispatches each partial value, spending separate native History steps; X/Y
+buffers lack exact source/IME lifetime. Suggested local ToolGeometryControls/useToolGeometryDraft/
+copy satellite: keep one≤32UTF16active field until Enter/ordinary blur; Escape cancels. Capture exact
+document/epoch/revision/layer/History/tool/native method/input and retire on foreign changes including
+away/back. Recheck human isCanvasEditActive before settlement; no preview or new Canvas port. Preserve
+rounding/epsilon/quad translation/lock policy and native Undo; void result is not confirmation.
+Own ToolOptionsBar geometry mounts/helpers and the three named layout satellites only. Existing
+primitives/Inspector/native store/math read-only. Price: draft/outcome aggregate, estimated4–6refs
+plus inputrefs, ≤1Editor+1Tabs observation while armed, weak/scalarowners. No pixels/masks/storage/
+workers/polling. Existing EditorChrome graph. Pending signed/decimal/blank entry, duplicateEnter+blur,
+Escape/IME/native textUndo, exact source and selfpublication, refused/uncertain native settlement,
+quad restrictions, oneUndo, focus/speech/coarse layout. Actual captures before import.
+
+### E — Revise unfinished export quality and limits
+
+Changing quality/maxBytes after a partial delivery invalidates Export Remaining, forcing earlier
+successful files through Restart Selected. Suggested pure bounded planner: allow only quality and
+maximum-byte revisions, with exact source/scope/order/name/format/depth/scale/dimensions/suffix/matte/
+metadata/membership correspondence. Inline proposed unfinished changes; explicit Export Revised
+Remaining consumes fresh admission. Preserve requested/omitted descriptors and receipts, replace only
+never-requested descriptors. Unconfirmed requests require unchanged retry or explicit omission before
+revised continuation. No attempt-history invention, implicit work, or other plan changes. Reuse
+sequential controller/Stop and per-file forwarding. Own ExportDialog recovery seams,
+exportWorkspaceModel, new exportRemainingRevisionModel/Copy, ExportRunManifest and exportWorkspaceCopy.
+Native encoders/Save/presets/MenuBar read-only. Price: no newstate/ref/observer, O(8) temporary
+replacement descriptors in existing Export graph; unchanged native encode memory. Pending successful
+prefix/historytruth, repeatedfailures, uncertainty, topology/source/reentry/Stop/close, IME/focus.
+
+### D — Complete Cull saved previews and explicit retry
+
+Cull sends linkedfiles only to createImageBitmap although Library ingest accepts PSD/ORA/gimpshop
+saved composites; snapshot failure has no retry. Suggested first-use decoder adapter uses existing
+public parsers solely for saved composites. No layer synthesis, codec expansion, new editor tabs,
+provider or Cloud authority. Existing permission gesture remains explicit; label saved-composite vs
+thumbnail honestly. Add in-place snapshot retry; retain control through pending settlement.
+Bind cache/presentation to exact source plus monotonic selection visit/attempt, retire late callbacks
+on navigation/source/request replacement/unmount; cache reuse never grants publication. One linked
+file decode at a time, no unbounded queue. Existing96MiBcache is not peakmemorylimit: parserbuffers/
+assets/compressedbytes/canvascopies add realcost. Preserve parseradmission and promptly release extra
+outputs. If existing parserlimits cannot bound this adequately, HOLD format expansion and implement
+exact-source preview/retry only, recording evidence. Own CullMode preview regions/cullPreviewCache,
+new useCullPreviewWorkflow/cullPreviewCopy and lib/library/cull-preview-lazy/cullFilePreview. Root owns
+four optional-routing consumers; native codecs/ingest/storage/cullmetadata remain read-only. Price:
+replace3previewstates withaggregate, ~4refs, noaddedpolling/listener/observer/subscription. Pending all
+formats/missingcomposite/failure/permission/duplicate/sourcechange/awayback/unmount/offline/focus and
+cache/parsercost. Actual lifetimes and sourceprice before import.
