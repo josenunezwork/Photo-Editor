@@ -58,7 +58,9 @@ async function pendingNativeCancel() {
   let observer: DocumentTabTransitionObserver | undefined;
   let resolve: (() => void) | undefined;
   let nativeOpen = false;
+  let nativeOpener: Element | null = null;
   const method: CloseDocumentTab = vi.fn((_id, observe) => {
+    nativeOpener = document.activeElement;
     observer = observe;
     nativeOpen = true;
     canvas.setAttribute('aria-hidden', 'true');
@@ -102,7 +104,7 @@ async function pendingNativeCancel() {
       await Promise.resolve();
     });
   };
-  return { inspected, native, cancel, close, method, removeNative };
+  return { inspected, native, cancel, close, method, removeNative, nativeOpener };
 }
 
 describe('native close settlement focus', () => {
@@ -126,6 +128,48 @@ describe('native close settlement focus', () => {
     await removeNative();
     flushFrames();
     expect(document.activeElement).toBe(second);
+  });
+
+  it('gives native return focus a stable opener across the disabled close action', async () => {
+    const { inspected, nativeOpener, removeNative } = await pendingNativeCancel();
+    const review = screen.getByRole('dialog', { name: COPY.title });
+    expect(nativeOpener).toBe(review);
+    act(() => review.focus());
+    expect(screen.getByRole('status').textContent).not.toBe(COPY.retired);
+    await removeNative();
+    flushFrames();
+    expect(document.activeElement).toBe(inspected);
+    expect(screen.getByRole('status').textContent).not.toBe(COPY.retired);
+  });
+
+  it('does not restore after a newer keyboard gesture in the review', async () => {
+    const { inspected, removeNative } = await pendingNativeCancel();
+    fireEvent.keyDown(screen.getByRole('dialog', { name: COPY.title }), { key: 'Tab' });
+    await removeNative();
+    flushFrames();
+    expect(document.activeElement).not.toBe(inspected);
+  });
+
+  it('cancels the handoff when the source changes during native exit', async () => {
+    const { inspected, removeNative } = await pendingNativeCancel();
+    act(() => {
+      const state = useEditorStore.getState();
+      state.setLayerName(state.document!.layers[0].id, 'Changed during native exit');
+    });
+    await removeNative();
+    flushFrames();
+    expect(document.activeElement).not.toBe(inspected);
+    expect(screen.getByRole('status').textContent).toBe(COPY.retired);
+    expect(screen.queryByRole('button', { name: COPY.close })).toBeNull();
+  });
+
+  it('releases the waiting handoff when the review unmounts', async () => {
+    const { inspected, removeNative } = await pendingNativeCancel();
+    cleanup();
+    await removeNative();
+    flushFrames();
+    expect(document.activeElement).not.toBe(inspected);
+    expect(frames.size).toBe(0);
   });
 
   it('does not restore after an outside gesture on a nonfocusable surface', async () => {

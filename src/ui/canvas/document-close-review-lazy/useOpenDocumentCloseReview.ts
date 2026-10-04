@@ -123,13 +123,14 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
     const stop = () => {
       observer?.disconnect();
       globalThis.document.removeEventListener('pointerdown', gesture, true);
+      globalThis.document.removeEventListener('keydown', gesture, true);
       globalThis.document.removeEventListener('focusin', focus, true);
       if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
       focusFrameRef.current = null;
       settlingDialogRef.current = null;
       stopFocusRef.current = null;
     };
-    const gesture = (event: PointerEvent) => {
+    const gesture = (event: PointerEvent | KeyboardEvent) => {
       if (!(event.target instanceof Node) || !dialog?.deref()?.contains(event.target)) stop();
     };
     const focus = (event: FocusEvent) => {
@@ -163,6 +164,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
       observer = new MutationObserver(schedule);
       observer.observe(globalThis.document.body, { childList: true, subtree: true });
       globalThis.document.addEventListener('pointerdown', gesture, true);
+      globalThis.document.addEventListener('keydown', gesture, true);
       globalThis.document.addEventListener('focusin', focus, true);
       schedule();
     } else focusFrameRef.current = requestAnimationFrame(restore);
@@ -272,6 +274,8 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
     const source = controller.source;
     const target = controller.targets.find((entry) => entry.id === view.inspectedId);
     if (!source || !target || view.records.find((entry) => entry.id === target.id)?.result !== 'ready') return;
+    // The pending action becomes disabled; the stable review owns native return focus.
+    container.current?.focus({ preventScroll: true });
     const active = globalThis.document.activeElement;
     const attempt: Attempt = { source, target, publication: null, outcome: null, compromised: false, dialog: null,
       opener: active instanceof HTMLElement ? new WeakRef(active) : null };

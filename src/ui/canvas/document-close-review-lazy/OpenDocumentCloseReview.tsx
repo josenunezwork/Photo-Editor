@@ -50,7 +50,7 @@ export function OpenDocumentCloseReview({ visit, currentMethod, editIsActive, na
       if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault(); event.stopPropagation(); workflow.finish();
       }
-    }} ref={container} role="dialog">
+    }} ref={container} role="dialog" tabIndex={-1}>
     <header className="shrink-0 border-b border-border bg-panel-raised p-3">
       <h2 className="text-[13px] font-semibold" id={titleId}>{COPY.title}</h2>
       <p className="mt-2 text-[12px] leading-5 text-secondary" id={titleId + '-consequence'}>{COPY.consequence}</p>
