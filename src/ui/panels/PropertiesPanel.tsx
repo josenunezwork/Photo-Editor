@@ -160,6 +160,9 @@ import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
 import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
+import { useTextMetricEntry } from '@/ui/panels/properties/useTextMetricEntry';
+import { TextMetricField } from '@/ui/panels/properties/TextMetricField';
+import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCopy';
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
@@ -2269,6 +2272,12 @@ function TextEditorSection({
     value: contentDraft?.session.current.currentText.content ?? text?.content ?? '',
   });
 
+  const metricEntry = useTextMetricEntry({
+    active, documentId: currentDocument?.id ?? null, layerId: layer.id,
+    settled: () => !contentComposingRef.current && !contentBlurPendingRef.current
+      && !contentDraftRef.current?.retainAfterRefusal && (contentDraftRef.current?.session.current.spliceCount ?? 0) === 0,
+  });
+
   if (!text) {
     return null;
   }
@@ -2416,6 +2425,8 @@ function TextEditorSection({
         <p className="text-[10px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
         <p className="mt-1 text-[10px] leading-4 text-secondary">{SELECTED_TEXT_FORMAT_COPY.defaultsHint}</p>
       </div>
+      <p className="text-[10px] leading-4 text-secondary">{TEXT_METRIC_ENTRY_COPY.hint}</p>
+      <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
         <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
@@ -2423,19 +2434,23 @@ function TextEditorSection({
       <div className="border-t border-border pt-2">
         <p className="mb-1.5 text-[10px] uppercase tracking-normal text-muted">Text box</p>
         <div className="grid grid-cols-2 gap-2">
-          <NumberInput
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxWidth"
             label="Box W"
             max={textSourceSize.w}
             min={1}
-            onChange={(event) => update({ boxWidth: event.currentTarget.valueAsNumber, ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
             step={1}
             value={Math.round(text.boxWidth ?? textSourceSize.w)}
           />
-          <NumberInput
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxHeight"
             label="Box H"
             max={textSourceSize.h}
             min={1}
-            onChange={(event) => update({ boxHeight: event.currentTarget.valueAsNumber, ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}) })}
             step={1}
             value={Math.round(text.boxHeight ?? textSourceSize.h)}
           />
@@ -2457,66 +2472,79 @@ function TextEditorSection({
         {(text.boxWidth || text.boxHeight) ? <button className="focus-ring mt-2 h-6 rounded border border-border px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary" onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="x"
           label="X"
           max={maxTextX}
           min={0}
-          onChange={(event) => update({ x: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.x)}
         />
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="y"
           label="Y"
           max={maxTextY}
           min={0}
-          onChange={(event) => update({ y: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.y)}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <DraftNumberInput
-          key={JSON.stringify([currentDocument?.id, layer.id])}
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="fontSize"
           label="Size"
           max={400}
           min={6}
-          onCommit={(fontSize) => update({ fontSize })}
           step={1}
           value={text.fontSize}
         />
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="lineHeight"
           label="Line"
           max={3}
           min={0.5}
-          onChange={(event) => update({ lineHeight: event.currentTarget.valueAsNumber })}
           step={0.05}
           value={Math.round(text.lineHeight * 100) / 100}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="letterSpacing"
           label="Track"
           max={80}
           min={-20}
-          onChange={(event) => update({ letterSpacing: event.currentTarget.valueAsNumber })}
           step={0.5}
           value={Math.round(text.letterSpacing * 10) / 10}
         />
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="fontWeight"
           label="Weight"
           max={1000}
           min={1}
-          onChange={(event) => update({ fontWeight: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="fontStretch"
           label="Width %"
           max={200}
           min={50}
-          onChange={(event) => update({ fontStretch: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.fontStretch ?? 100)}
         />
@@ -2541,37 +2569,45 @@ function TextEditorSection({
         ? <p className="text-[10px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
         : null}
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="spaceBefore"
           label="Space before"
           max={MAX_TEXT_PARAGRAPH_METRIC_PX}
           min={0}
-          onChange={(event) => update({ spaceBefore: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.spaceBefore ?? 0)}
         />
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="spaceAfter"
           label="Space after"
           max={MAX_TEXT_PARAGRAPH_METRIC_PX}
           min={0}
-          onChange={(event) => update({ spaceAfter: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.spaceAfter ?? 0)}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="firstLineIndent"
           label="Indent"
           max={MAX_TEXT_PARAGRAPH_METRIC_PX}
           min={-MAX_TEXT_PARAGRAPH_METRIC_PX}
-          onChange={(event) => update({ firstLineIndent: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.firstLineIndent ?? 0)}
         />
-        <NumberInput
+        <TextMetricField
+          disabled={locked}
+          entry={metricEntry}
+          field="baselineShift"
           label="Baseline"
           max={MAX_TEXT_BASELINE_SHIFT_PX}
           min={-MAX_TEXT_BASELINE_SHIFT_PX}
-          onChange={(event) => update({ baselineShift: event.currentTarget.valueAsNumber })}
           step={1}
           value={Math.round(text.baselineShift ?? 0)}
         />
