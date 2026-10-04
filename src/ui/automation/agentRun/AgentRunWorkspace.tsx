@@ -23,6 +23,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { AgentRunRecipeHandoffBinding, AgentRunRecipeProjectHandler, AgentRunRecipeProjectOutcome } from '@/ui/automation/agentRun/workspace/agentRunRecipeHandoffTypes';
 import {
   type AutopilotRunStateV1,
   type AutopilotAvailabilityV1,
@@ -10147,42 +10148,77 @@ export function AgentRunWorkspace({
    * photo, explicit queue gesture — still happens. Nothing is queued here,
    * and no local-region handoff is staged.
    */
-  const openAutomateProjectForMintedRecipe = async (
-    projectId: string | null,
-  ): Promise<void | false> => {
+  const isRecipeHandoffCurrent = (binding: AgentRunRecipeHandoffBinding): boolean => {
+    const workspace = useAgentWorkspaceStore.getState();
+    const editor = useEditorStore.getState();
+    return mountedRef.current && !stopRequestedRef.current &&
+      runIdRef.current === binding.runId &&
+      acceptedMutationLedgerRef.current === binding.ledger.deref() &&
+      mutationsRef.current === binding.mutationsUsed &&
+      workspace.open && workspace.surface === 'legacy' && !workspace.editorPanelsVisible &&
+      !editor.hubOpen && !editor.zenMode &&
+      editor.documentReplacementEpoch === binding.replacementEpoch &&
+      runDocumentRef.current === editor.document &&
+      editor.document !== null && editor.document.id === binding.documentId &&
+      editor.document.revision === binding.documentRevision;
+  };
+
+  const openAutomateProjectForMintedRecipe: AgentRunRecipeProjectHandler = async (request) => {
+    let projectId: string | null = null;
+    let photo: AgentRunRecipeProjectOutcome['photo'] = 'not-issued';
+    const current = () => request.isCurrent() && isRecipeHandoffCurrent(request.binding);
+    if (!current()) return { projectId, photo, navigation: 'retired' };
     if (!currentDocument || !actions || handoffBusy)
-      throw new Error('jobs-bridge-unavailable');
+      return { projectId, photo, navigation: 'unavailable' };
     setHandoffBusy(true);
-    let closed = !useAgentWorkspaceStore.getState().open;
-    const unsubscribe = useAgentWorkspaceStore.subscribe((state, previous) => {
-      // Previous state retains Close through a synchronous nested reopen.
-      if (state.open === false || previous.open === false) closed = true;
-    });
     try {
+      if (!current()) return { projectId, photo, navigation: 'retired' };
       const library = useLibraryStore.getState();
-      const project = projectId
-        ? (library.projects.find((candidate) => candidate.id === projectId) ??
+      const project = request.projectId
+        ? (library.projects.find((candidate) => candidate.id === request.projectId) ??
           null)
         : await library.createProject(
             (currentDocument.name.trim() || 'Untitled') + ' Batch',
           );
-      if (!project) throw new Error('project-unavailable');
+      if (!project) return { projectId, photo, navigation: current() ? 'unavailable' : 'retired' };
+      projectId = project.id;
+      if (!current()) return { projectId, photo, navigation: 'retired' };
+      photo = 'unconfirmed';
       await addCurrentDocument({
         actions,
         addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
         document: currentDocument,
         projectId: project.id,
       });
-      if (
-        closed ||
-        !mountedRef.current ||
-        !useAgentWorkspaceStore.getState().open
-      )
-        return false;
+      // Library's void append return cannot certify that its durable row was written.
+      photo = 'returned-unconfirmed';
+      if (!current()) return { projectId, photo, navigation: 'retired' };
+      if (!useLibraryStore.getState().projects.some((candidate) => candidate.id === projectId))
+        return { projectId, photo, navigation: 'unavailable' };
       useLibraryStore.getState().openProjectAutomation(project.id);
+      return { projectId, photo, navigation: !current() ? 'retired' :
+        useLibraryStore.getState().projectAutomationProjectId === projectId ? 'opened' : 'unconfirmed' };
+    } catch {
+      return { projectId, photo, navigation: !current() ? 'retired' : 'unconfirmed' };
     } finally {
-      unsubscribe();
       setHandoffBusy(false);
+    }
+  };
+
+  /** Navigation recovery never replays recipe persistence or native photo capture. */
+  const navigateAutomateProjectForMintedRecipe: AgentRunRecipeProjectHandler = async (request) => {
+    const projectId = request.projectId;
+    const photo = 'not-issued' as const;
+    const current = () => request.isCurrent() && isRecipeHandoffCurrent(request.binding);
+    if (!current()) return { projectId, photo, navigation: 'retired' };
+    if (!projectId || handoffBusy || !useLibraryStore.getState().projects.some((project) => project.id === projectId))
+      return { projectId, photo, navigation: 'unavailable' };
+    try {
+      useLibraryStore.getState().openProjectAutomation(projectId);
+      return { projectId, photo, navigation: !current() ? 'retired' :
+        useLibraryStore.getState().projectAutomationProjectId === projectId ? 'opened' : 'unconfirmed' };
+    } catch {
+      return { projectId, photo, navigation: !current() ? 'retired' : 'unconfirmed' };
     }
   };
 
@@ -14836,6 +14872,8 @@ export function AgentRunWorkspace({
               openAutomateProjectForMintedRecipe={
                 openAutomateProjectForMintedRecipe
               }
+              navigateAutomateProjectForMintedRecipe={navigateAutomateProjectForMintedRecipe}
+              isRecipeHandoffCurrent={isRecipeHandoffCurrent}
               openProcedureSetup={openStepsFromIntake}
               changePlanPreviewSharing={changePlanPreviewSharing}
               planUnservedClausesRef={planUnservedClausesRef}

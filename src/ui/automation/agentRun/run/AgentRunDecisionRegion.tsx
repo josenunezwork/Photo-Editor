@@ -24,6 +24,7 @@ import {
 } from '@/lib/automation/agent/run/agentRunRollback';
 import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import type { LibraryProject } from '@/lib/library/types';
+import type { AgentRunRecipeHandoffBinding, AgentRunRecipeProjectHandler } from '@/ui/automation/agentRun/workspace/agentRunRecipeHandoffTypes';
 
 import type {
   AgentRepairOfferV1,
@@ -392,9 +393,9 @@ export interface AgentRunDecisionRegionProps {
   readonly onRollback: (
     plan: AvailableRunRollbackPlan,
   ) => Promise<AgentRunRollbackOutcomeV1>;
-  readonly openAutomateProjectForMintedRecipe: (
-    projectId: string | null,
-  ) => Promise<void | false>;
+  readonly openAutomateProjectForMintedRecipe: AgentRunRecipeProjectHandler;
+  readonly navigateAutomateProjectForMintedRecipe: AgentRunRecipeProjectHandler;
+  readonly isRecipeHandoffCurrent: (binding: AgentRunRecipeHandoffBinding) => boolean;
   readonly openProcedureSetup: () => void;
   readonly changePlanPreviewSharing: (expected: PendingPlanReview, checked: boolean) => void;
   readonly planUnservedClausesRef: MutableRefObject<
@@ -560,6 +561,8 @@ export function AgentRunDecisionRegion({
   onRewind,
   onRollback,
   openAutomateProjectForMintedRecipe,
+  navigateAutomateProjectForMintedRecipe,
+  isRecipeHandoffCurrent,
   openProcedureSetup,
   changePlanPreviewSharing,
   planReleasedStrength,
@@ -1059,6 +1062,8 @@ export function AgentRunDecisionRegion({
             ledger={acceptedMutationLedger}
             mutationsUsed={mutations}
             onOpenAutomateProject={openAutomateProjectForMintedRecipe}
+            onNavigateAutomateProject={navigateAutomateProjectForMintedRecipe}
+            isRecipeHandoffCurrent={isRecipeHandoffCurrent}
             projects={libraryProjects}
             visible
           />

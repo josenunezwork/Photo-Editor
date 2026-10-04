@@ -31,12 +31,10 @@ import {
   agentRunRecipeMintBlockerSummaryV1,
   mintAgentRunRecipeV1,
 } from '@/lib/automation/agent/run/agentRunRecipeMint';
-import {
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationRecipeWithUniqueId,
-  loadCustomAutomationRecipes,
-  persistCustomAutomationRecipes,
-} from '@/lib/automation/recipe/recipes';
+import { useAgentRunRecipeHandoff } from './useAgentRunRecipeHandoff';
+import { AgentRunRecipeHandoffResult } from './AgentRunRecipeHandoffResult';
+import { AGENT_RUN_RECIPE_HANDOFF_COPY } from './agentRunRecipeHandoffCopy';
+import type { AgentRunRecipeHandoffBinding, AgentRunRecipeProjectHandler } from './agentRunRecipeHandoffTypes';
 import {
   AGENT_APPLY_RUN_NOT_QUEUED_COPY,
   agentApplyRunFrozenScopeSentenceV1,
@@ -378,6 +376,8 @@ export function ApplyRunToProject({
   ledger,
   mutationsUsed,
   onOpenAutomateProject,
+  onNavigateAutomateProject,
+  isRecipeHandoffCurrent,
   projects,
   scope = null,
   visible,
@@ -397,9 +397,9 @@ export function ApplyRunToProject({
    * Adds the reviewed current document to the chosen (or a new) project and
    * opens the existing Automate Project workspace. Never queues anything.
    */
-  readonly onOpenAutomateProject: (
-    projectId: string | null,
-  ) => Promise<void | false> | void | false;
+  readonly onOpenAutomateProject: AgentRunRecipeProjectHandler;
+  readonly onNavigateAutomateProject: AgentRunRecipeProjectHandler;
+  readonly isRecipeHandoffCurrent: (binding: AgentRunRecipeHandoffBinding) => boolean;
   readonly projects: readonly { readonly id: string; readonly name: string }[];
   /** AX16 — optional until the deferred Project Library entry point is wired. */
   readonly scope?: AgentBriefScopeV1 | null;
@@ -435,8 +435,6 @@ export function ApplyRunToProject({
   seriesContextRef.current = { runId, runSource, keptCanaryWitness, readAssignmentIdentity, visible };
   const liveSeriesDocument = useEditorStore((state) => state.document);
   const [projectChoice, setProjectChoice] = useState('');
-  const [applying, setApplying] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [rollout, setRollout] = useState<ProjectLookRolloutStateV1>({
     kind: 'idle',
   });
@@ -448,6 +446,15 @@ export function ApplyRunToProject({
     () => mintAgentRunRecipeV1(ledger, { mutationsUsed }),
     [ledger, mutationsUsed],
   );
+  const recipeHandoff = useAgentRunRecipeHandoff({
+    ledger, runId, mutationsUsed, visible,
+    documentRevision: liveSeriesDocument?.revision ?? null,
+    replacementEpoch: useEditorStore.getState().documentReplacementEpoch,
+    isRunCurrent: isRecipeHandoffCurrent,
+    onOpenProject: onOpenAutomateProject,
+    onNavigateProject: onNavigateAutomateProject,
+  });
+  const applying = recipeHandoff.view.pending;
   const frozenScope = useMemo(
     () => parseAgentBriefScopeV1(scope),
     [scope],
@@ -459,7 +466,7 @@ export function ApplyRunToProject({
   const projectChoiceIsCurrent = projects.some(
     (project) => project.id === projectChoice,
   );
-  const selectedProjectId =
+  const selectedProjectId = recipeHandoff.view.attempt ? recipeHandoff.view.attempt.selectedProjectId :
     (projectChoiceIsCurrent ? projectChoice : null) ??
     (frozenScope
       ? scopedProjectIsCurrent
@@ -869,31 +876,7 @@ export function ApplyRunToProject({
       (projects.length > 0 && !selectedProjectId)
     )
       return;
-    setApplying(true);
-    setFeedback(null);
-    let saved = false;
-    try {
-      const existing = loadCustomAutomationRecipes();
-      const unique = automationRecipeWithUniqueId(mint.recipe, [
-        ...BUILT_IN_AUTOMATION_RECIPES,
-        ...existing,
-      ]);
-      persistCustomAutomationRecipes([...existing, unique]);
-      saved = true;
-      const outcome = await onOpenAutomateProject(selectedProjectId);
-      if (outcome === false) return;
-      setFeedback(
-        'Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.',
-      );
-    } catch {
-      setFeedback(
-        saved
-          ? "The recipe was saved to this device, but Automate Project could not be opened. Open a project's automation from the Hub to continue."
-          : 'The recipe could not be saved. Nothing was changed or queued.',
-      );
-    } finally {
-      setApplying(false);
-    }
+    await recipeHandoff.start(mint.recipe, selectedProjectId);
   };
 
   /*
@@ -1066,7 +1049,7 @@ export function ApplyRunToProject({
               )}
             </p>
           ) : null}
-          {projects.length > 0 ? (
+          {projects.length > 0 || recipeHandoff.view.attempt?.selectedProjectId ? (
             <>
               <label
                 className="mt-2 block text-[11px] text-secondary"
@@ -1076,7 +1059,7 @@ export function ApplyRunToProject({
               </label>
               <select
                 className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
-                disabled={applying}
+                disabled={applying || recipeHandoff.view.attempt !== null}
                 id="agent-run-jobs-bridge-project"
                 onChange={(event) => setProjectChoice(event.currentTarget.value)}
                 value={selectedProjectId ?? ''}
@@ -1085,6 +1068,9 @@ export function ApplyRunToProject({
                   <option disabled value="">
                     Choose a project
                   </option>
+                ) : null}
+                {selectedProjectId && !projects.some((project) => project.id === selectedProjectId) ? (
+                  <option value={selectedProjectId}>{AGENT_RUN_RECIPE_HANDOFF_COPY.missingProject}</option>
                 ) : null}
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -1100,16 +1086,19 @@ export function ApplyRunToProject({
             disabled={
               busy ||
               applying ||
+              recipeHandoff.view.attempt !== null ||
               (projects.length > 0 && !selectedProjectId)
             }
             onClick={() => void apply()}
             type="button"
           >
             {applying
-              ? 'Saving Recipe & Opening Automate Project…'
+              ? recipeHandoff.view.attempt
+                ? AGENT_RUN_RECIPE_HANDOFF_COPY.recovering
+                : AGENT_RUN_RECIPE_HANDOFF_COPY.pending
               : projects.length > 0
-                ? 'Save Recipe & Open Automate Project'
-                : 'Save Recipe & Create Batch Project'}
+                ? AGENT_RUN_RECIPE_HANDOFF_COPY.save
+                : AGENT_RUN_RECIPE_HANDOFF_COPY.create}
           </button>
         </>
       ) : (
@@ -1135,11 +1124,13 @@ export function ApplyRunToProject({
           ) : null}
         </>
       )}
-      {feedback ? (
-        <p className="mt-2 text-[11px] text-muted" role="status">
-          {feedback}
-        </p>
-      ) : null}
+      <AgentRunRecipeHandoffResult
+        disabled={busy}
+        onCheck={() => void recipeHandoff.check()}
+        onOpen={() => void recipeHandoff.open()}
+        onRetry={() => void recipeHandoff.retry()}
+        view={recipeHandoff.view}
+      />
     </section>
     </>
   );
