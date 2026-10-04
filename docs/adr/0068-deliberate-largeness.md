@@ -1512,3 +1512,29 @@ acceptance remain separate. The owner still defers every check and test. Approve
   native encoding and release work remain unbounded by this metadata cap; native prepared-file
   cap remains512MiB. No document/pixels/Blob/handle/URL/callback/token/native delivery owner is
   copied. Existing lazy dialog residency stays; emitted/offline bytes remain unmeasured.
+- **Complete selected-layer alignment:** Layers hook intake reads3 and launch/load/mount6;
+  store composition3, forwarding1. Native action4direct/6aggregate and builder9; pure projection
+  3direct/4aggregate/updater2. Resident1state/3refs/2layouts; optional2states/2refs/ID. Active
+  visit owns1Editor observation,1MutationObserver and6departure/gesture/focus listeners, all
+  disposed on retirement/settlement. A separate temporary observation and6cancellation listeners
+  may own at most1focus-return frame. No custom timer/polling. Controller open11, Apply8direct/
+  11aggregate, dispatch predicate12, close5direct/7aggregate, frame8/disposer4; live presentation
+  and mutation predicates8 each, setup7 and disposal8. Optional Apply6, choices8/7aggregate.
+  O(selected) detached IDs/paths/positions/flags, two bounds and up to12proposed points/member;
+  native owners/commands are weak. Names/ancestry remain uncapped. Temporary whole-stack maps,
+  iterative traversal, ancestry paths, selection/History comparisons, translated-quad validation,
+  full projection/normalization/successor comparison, three context preparations and normal
+  native command retention/rendering remain costs. DOM references live through observation/frame
+  disposal. No added pixel/mask/Blob/URL/GPU registry. Radix tooltip/modal lifecycle remains.
+- **Queued-batch earliest start:** resident1state/2refs/2layouts/7callbacks; optional1aggregate
+  state/2refs/layout/ID. Jobs adds1callback and no state/ref/effect/subscription. Intake4/open6/
+  launcher2/mount3/Escape1local bindings; ten existing retirement callbacks each add the review
+  retire binding. Resident open9/load5/retire2/close3; request Save4 plus native horizon constant.
+  Optional Save5; existing outcome dispatch capture set stays. One current scalar request keeps
+  job identity, name≤256UTF16units, observed revision/floor, visit identity and≤3weakDOMrefs.
+  Draft≤5characters; optional loader has one in-flight slot and completion reads current request.
+  No added store observation/global listener/observer/timer/frame/polling/resource/worker. Record
+  observation and current lookup are O(displayed jobs). Native timestamp write and full Jobs
+  reads/coordinator work remain; inherited32completed outcomes/latest summary do not bound
+  distinct pending requests. The inline editor uses existing Jobs ownership and exact optional
+  agent-project pins. Two resident layouts/two optional refs supersede discovery's lower estimate.

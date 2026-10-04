@@ -55,6 +55,21 @@ estimated1–2 to retain exact visit admission and shared copy. Reference replac
 old/new bounded metadata, and the current report/native encoder costs remain separate. No material
 design deviation beyond the admissions is reported. Source review is not runtime qualification.
 
+F passed independent source review, with the native per-row deletion I/O repriced, and was imported
+as3709504d7; Canvas's single forwarding substitution is bf0899aa. E passed independent source
+review and was imported as45b9345d0. Its reference controls also rerender the uncapped current
+warning list. Existing reader debt is intentionally untouched: F recoverySessionDismissal and
+home-library's removed discard branch/copy; E vector-io canary's dialog-wide dl/dd lookup must scope
+to Current Prepared File while preserving the PSD byte oracle. Neither package is qualified.
+
+B and G returned frozen ownership and are under independent Astra/default source review. ADR0068
+records their actual costs before import. B uses one resident state/three refs/two layouts and up
+to12scalar proposals per member; scoped DOM/History/normalization work exceeds simple row count.
+G uses two resident layouts/two optional refs, exceeding initial lifecycle estimates; one in-flight
+loader slot reads current ownership. Its inline review keeps Cancel accessible; native no-CAS and
+closed-visit write limitations remain. Root's B store composition and all runtime acceptance are
+still pending; G exact optional routing is already recorded below.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set
