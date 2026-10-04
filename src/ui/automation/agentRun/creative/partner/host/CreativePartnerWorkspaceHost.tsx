@@ -15,6 +15,8 @@ import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExpe
 import { RegionReviewPanel } from '@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel';
 import { ProtectedAreaControls } from '@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls';
 import { AskActivityBridge } from '@/ui/automation/agentRun/creative/partner/activity/AskActivityBridge';
+import { AskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/AskOpenQuestions';
+import { useAskOpenQuestionsNavigation } from '@/ui/automation/agentRun/creative/partner/context/useProjectOpenQuestions';
 import { projectAssignmentActivity } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
 import { AskCanvasStatus } from '@/ui/automation/agentRun/creative/partner/AskCanvasStatus';
 import { ASK_CONTROL_CLASS, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -216,6 +218,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const startSequence = useRef(0);
   const sourceLabel = useRef(COPY.currentPhoto as string);
   const activityUpdatedAt = useRef(Date.now());
+  const openQuestions = useAskOpenQuestionsNavigation({ active, body, presentation, peekRequested,
+    composing: composerCompositionRef, onNavigate: setBody });
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
   const requestDraftRefusal = (): AskRequestDraftRefusal | null => {
     if (!mounted.current || !active || !sessionRef.current) return 'unavailable';
@@ -608,6 +612,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             consumedDependencies={consumedContext?.dependencies ?? []}
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
+            onOpenQuestions={openQuestions.observe}
             onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />
@@ -629,6 +634,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             onOpenActivity={() => setBody('activity')} subscriptionActive={active && body === 'series'}
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
         activity: <>
+          {active && body === 'activity' ? <AskOpenQuestions key={openQuestions.view.project?.id ?? 'unselected'}
+            view={openQuestions.view} onOpen={openQuestions.open} /> : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
           {active && body === 'activity' ? <AskActivityBridge savedReadState={savedSeriesStatus} savedSeries={savedSeries}
             assignment={view.brief ? projectAssignmentActivity(view, {

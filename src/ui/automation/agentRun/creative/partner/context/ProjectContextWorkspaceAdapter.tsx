@@ -20,6 +20,8 @@ import { CONTEXT_COPY as COPY, CONTEXT_FIELD_CLASS } from './contextCopy';
 import { CONTEXT_SELECTION_COPY } from './contextSelectionCopy';
 import { useProjectContextSelectionReview } from './useProjectContextSelectionReview';
 import { SavedContextDraftAction } from './SavedContextDraftAction';
+import { useOpenQuestionsProjectChooser, useProjectOpenQuestions } from './useProjectOpenQuestions';
+import type { AskOpenQuestion, ObserveAskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/openQuestionTypes';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -41,6 +43,7 @@ export interface ProjectContextWorkspaceAdapterProps {
   /** Inert, unsaved fields retained by the Ask host for this selected project only. */
   readonly localDraft?: ProjectContextLocalDraft;
   readonly onLocalDraftChange?: (draft: ProjectContextLocalDraft) => void;
+  readonly onOpenQuestions?: ObserveAskOpenQuestions;
 }
 
 export interface ProjectContextLocalDraft {
@@ -235,6 +238,8 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   useEffect(() => { if (handoffProjectId) setProjectId(handoffProjectId); }, [handoffProjectId, handoffId]);
   const selected = projects.find(project => project.id === projectId);
   const retainedDraft = selected ? localDrafts[selected.id] ?? EMPTY_RETAINED_DRAFT : EMPTY_RETAINED_DRAFT;
+  const projectChooserRef = useRef<HTMLSelectElement | null>(null);
+  useOpenQuestionsProjectChooser(props.onOpenQuestions, selected === undefined, projectChooserRef);
   return <div className="space-y-3">
     {upperOwnsFresh && <section className="space-y-2 rounded border border-border p-3">
       {renderedRetirement && <p className="text-[12px] text-secondary">{COPY.contextRetired}</p>}
@@ -243,7 +248,7 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
         onStartFresh={() => { if (renderedRetirement) void recoveryChannel.startFresh(renderedRetirement); }} />
     </section>}
     <label className="block space-y-1 text-[12px] text-primary">{COPY.projectSelection}
-      <select className={CONTEXT_FIELD_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
+      <select ref={projectChooserRef} className={CONTEXT_FIELD_CLASS} value={selected?.id ?? ''} onChange={event => setProjectId(event.target.value)}>
         <option value="">{COPY.chooseProject}</option>
         {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
       </select>
@@ -273,7 +278,7 @@ export function ProjectContextWorkspaceAdapter(props: ProjectContextWorkspaceAda
 
 function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
   onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit,
-  onUseWrittenIntentionAsDraft, requestDraftDisabledReason = null, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner }:
+  onUseWrittenIntentionAsDraft, requestDraftDisabledReason = null, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner, onOpenQuestions }:
   ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection; readonly handoffReview?: ReactNode; readonly selectionOwner?: object }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
@@ -539,6 +544,13 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const selection = useProjectContextSelectionReview(controller, state,
     editingBrief || state.direction !== null || note !== null || choice !== null || renaming !== null || instruction !== null || confirmingForget, selectionOwner);
+  const questionInspectionTarget = useCallback((question: AskOpenQuestion) => {
+    const heading = contextRootRef.current?.querySelector<HTMLElement>('[data-open-question-inspection]');
+    return heading?.dataset.openQuestionInspection === question.recordId ? heading : null;
+  }, []);
+  useProjectOpenQuestions({ controller, state, observe: onOpenQuestions, getTarget: questionInspectionTarget,
+    competingForm: selection.active || editingBrief || state.direction !== null || note !== null || choice !== null
+      || renaming !== null || instruction !== null || confirmingForget });
   const formOpen = selection.active || state.direction !== null || note !== null || choice !== null || renaming !== null;
   const brief = state.inventory?.code === 'ready' ? state.inventory.brief : null;
   const includedBrief = state.includedManifest?.dependencies.find(item => item.kind === 'project-brief'
@@ -633,7 +645,8 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
           </>}
       </section>} />
     {inspected && <section aria-label={COPY.inspect} className="space-y-2 rounded border border-border p-3">
-      <p className="text-[12px] text-primary">{inspected.payload.kind === 'direction' ? inspected.payload.name : COPY.kind[inspected.payload.kind]}</p>
+      <h4 tabIndex={-1} data-open-question-inspection={inspected.payload.kind === 'unresolved-choice' ? inspected.id : undefined}
+        className="text-[12px] text-primary outline-none">{inspected.payload.kind === 'direction' ? inspected.payload.name : COPY.kind[inspected.payload.kind]}</h4>
       <p className="text-[12px] text-secondary">{inspectedResolvedChoice ? COPY.resolved : COPY.disposition[inspected.disposition]}</p>
       {inspected.payload.reference && inspected.disposition !== 'missing-reference' && <p className="text-[12px] text-secondary">
         {inspected.payload.kind === 'direction' && inspected.ownsPreview === true
