@@ -8050,9 +8050,17 @@ heartbeats; the next authorized closeout must qualify the combined tree before p
 
 ## UX267 — Complete everyday workflows (2026-10-03)
 
-🔵 [UX267](.codex/ux267-complete-workflows.md) starts from clean local `7a561c80`.
-Eight normal/default Sol/Astra discovery lanes inspect distinct everyday workflows across the
-editor, Library and agent surfaces. Root will admit evidenced packages before isolated implementation
-and serial integration. UX255–UX266 and their pending readers are preserved. All testing, builds,
-browser execution, new test material and measured qualification remain owner-deferred. Main stays
-at the qualified `94eb32eaf`; new work stays local.
+🔵 [UX267](.codex/ux267-complete-workflows.md) implements eight packages from clean local `7a561c80`:
+positioned geometric selections, selected layer styles, curated image palettes, retained project
+archive receipts, complete delivery presets, named crash-recovery selections, recoverable Agent Run
+recipe handoff and saved Ask wording. Normal/default Sol/Astra leaf specialists own isolated
+discovery, implementation and source review. Root prices actual lifetimes and completes shared
+native, foreground and optional-routing forwards before serial integration.
+
+Selective Library-version deletion remains held: existing transactions do not protect pending
+cross-window restore intents. Archive receipts replace that proposal without widening reservations.
+Source corrections cover speech naming, History classification, copy residency, Ask foreground/Stop,
+Agent departure/Undo/focus and archive re-entry. Final focused readbacks and combined source review
+are pending. UX255–UX266 readers remain open; no test material was changed. All testing, builds,
+browser execution and emitted/heap qualification remain owner-deferred. Main stays `94eb32eaf`;
+new work remains local and runtime-unqualified. The improvement loop stays active.

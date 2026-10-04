@@ -14,6 +14,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Complete everyday workflows (2026-10-03, UX267)
+
+- Create a rectangle or ellipse selection with precise position, size, combine mode and feather.
+- Apply a complete style preset to the explicit selected layer set in one native Undo step.
+- Choose which extracted image colors enter Saved and review the exact resulting palette.
+- Retain archive source, exclusion and browser-request details during a Project Detail visit.
+- Save export companions, size inclusion, authored matte and per-file limits in delivery presets.
+- Preserve named selections in new tiled crash checkpoints, including parked documents.
+- Recover a settled Agent Run recipe handoff without creating another recipe or adding its photo again.
+- Review edits to saved Ask question and veto wording while preserving record metadata.
+
+These changes remain local. Independent source review and integration are recorded in
+`.codex/ux267-complete-workflows.md`. Tests, builds, browser acceptance, emitted measurements and
+publication remain deferred until the owner authorizes closeout.
+
 ### Reviewed editing workflows (2026-10-03, UX266)
 
 - Enter precise vector anchor and handle coordinates through native reversible edits.
