@@ -1727,3 +1727,8 @@ emitted/offline and deferred reader acceptance remains UNRUN.
 A review identified an accessible-name override that omitted the visible Cancel/Dismiss label;
 root removed the override after ownership return. C source review found no blocking issue and
 clarified weak callback retention above. No added lifecycle or cost follows either correction.
+
+B review found native History classifies the word selected as Selection unless an adjustment term
+precedes it. Root changes the shared label to Apply style preset to selected layers, preserving
+exact-label witnesses and the native classifier. Dispatch trace has10outside bindings, correcting
+the writer's11; no code/lifecycle cost follows that accounting correction.
