@@ -864,6 +864,12 @@ boundary before saving again. It does not automatically retry a failed or refuse
 older checkpoint is labeled as earlier progress when newer work is still unsaved; keep the tab open
 until current coverage is confirmed. Stop, source replacement and departure retire pending work.
 
+If storage confirms that this run's earlier checkpoint is missing, **Save New Recovery Checkpoint**
+offers an explicit replacement at an eligible safe boundary. It consumes that attempt once and
+does not recreate a deleted checkpoint automatically. Newer safe progress may wait during the save;
+it can update the replacement only after that replacement is confirmed. A failed, unconfirmed or
+retired replacement leaves the new checkpoint unconfirmed and does not trigger a retry.
+
 If a checkpoint cannot open because another run or preparation owns the workspace, or its final
 read cannot be confirmed, the foreground recovery notice stays separate from background checkpoint
 saving. **Show Saved Job** returns to that exact job for inspection. It does not resume execution,

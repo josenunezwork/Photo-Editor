@@ -8003,8 +8003,18 @@ Preserve UX255–UX264 and the recorded reader/acceptance debt for the next auth
 
 ## UX265 — Workflow reach and control (2026-10-03)
 
-🔵 [UX265](.codex/ux265-workflow-control.md) starts at clean local `f65a809b`.
-Eight independent normal/default Sol/Astra source discoveries cover navigation, Layers,
-Properties/effects, Hub/Library, export/save, History/recovery, Agent Run/jobs and Ask.
-Preserve all UX255–UX264 work and pending acceptance. All tests and new test material remain
-owner-deferred; qualified main stays `94eb32eaf`. Root owns package admission and serial integration.
+🔵 [UX265](.codex/ux265-workflow-control.md) starts at clean local `f65a809b` and preserves UX255–UX264.
+Eight isolated normal/default Sol/Astra packages are integrated through `82a9f240c`: connected native
+paint, complete layer criteria, retained effect colors, existing-project collections, export format
+sets, stoppable recovery batches, exact checkpoint lifecycle and saved Ask questions. Independent
+package review and focused corrections are complete. The corrections cover transformed stroke
+endpoints, departure/Space ownership, stale Library cache recovery, transactional no-op checkpoint
+saves, newer progress during explicit replacement and failed Context-read retention.
+
+Current-record Cloud eligibility replaces an unsupported lifetime provenance premise. No Cloud
+authority is added. Root records actual resource/lifecycle/capture costs and updates manuals,
+accessibility scope and architecture before freezing the combined tree for independent source review.
+Known deferred reader debt includes required Ungroup filter-key fixtures and changed recovery,
+Export, Library hydration, checkpoint and Context contracts. Every test, check, build, browser run,
+new test material and emitted/offline measurement remains owner-deferred. Qualified published main
+stays `94eb32eaf`; no publication or runtime qualification is claimed. The improvement loop remains active.

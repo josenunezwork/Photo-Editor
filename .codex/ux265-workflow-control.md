@@ -1,5 +1,10 @@
 # UX265 — Workflow Reach and Control
 
+**Current status:** all eight packages are integrated locally through `82a9f240c` after independent
+package source review and focused correction readbacks. The root is freezing product and manuals
+for combined source review. Earlier pending-review entries below are chronological. Every runtime
+acceptance item remains pending; source review is not qualification or publication.
+
 ## Read first and baseline
 
 Read AGENTS.md, PLAN.md, docs/agents/spec-authoring.md and relevant current subsystem specs.
@@ -542,6 +547,30 @@ can validate twice when replacing an old owner. Departure and leave read no geom
 hover bypasses validation, and unchanged hidden previews reuse their state identity. This supersedes
 the original zero-global-listener estimate. Pointer-only placement, full-backup no-op proof and GPU
 rollback limitations remain acceptance debt; no stronger runtime claim follows from source review.
+
+## Serial integration ledger
+
+| Package | Isolated commit | Integration commit |
+| --- | --- | --- |
+| A · Straight native paint | bce4e632 | 82a9f240c |
+| B · Exact layer criteria | 229020e5 | b38121105 |
+| C · Retained effect colors | fec962f3 | b32d3cb78 |
+| D · Existing local collection | b1903f4d | 97c4e6c95 |
+| E · Export format sets | 5c25f629 | dbfb424dc |
+| F · Recovery batch control | a35d46c9 | ba550c8fa |
+| G · Exact checkpoint lifecycle | e410086e | d689b7435 |
+| H · Saved Ask questions | 1be921f8 | f3601f367 |
+
+Each writer returned frozen ownership before root committed and serially imported its exact file
+set. CanvasView's A/F changes merged into separate native paint and recovery seams; root inspected
+the combined diff. The root owns four-consumer effect-color optional routing, ADR0068 prices and
+all manuals/PLAN/architecture/change records. No package changed approved byte caps or native pixel
+algorithms. D's current-record Cloud eligibility is an explicit accepted deviation.
+
+All eight complete package reviews and A/D/G/H focused readbacks are source-only. Combined frozen
+review follows; it does not satisfy type/runtime/native/browser/a11y/persistence/emitted/offline
+acceptance. Preserve the known Ungroup fixture filterKey debt and other package reader expectations
+for the owner's closeout. Tests and new test material remain deferred; published main is unchanged.
 ### A focused correction readback
 
 Independent Astra readback cleared all five concrete findings on the frozen seven-file package.

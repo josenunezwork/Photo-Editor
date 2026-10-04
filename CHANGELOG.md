@@ -14,6 +14,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow reach and control (2026-10-03, UX265)
+
+- Connect Brush, Pencil and Eraser strokes with a Shift-click guide for mouse and pen.
+- Filter Layers by type, visibility, lock and stored mask alongside search and color labels.
+- Review and reuse retained colors in scalar effect parameters.
+- Add a complete selected Library set to an existing local collection, with explicit stale-cache recovery.
+- Export prepared sizes in selected PNG, JPEG and WebP formats with each file's settings retained.
+- Stop a recovery batch after its current checkpoint and distinguish later unattempted work.
+- Delete an exact recovery checkpoint and explicitly save a replacement when a live run confirms it is missing.
+- Inspect saved open Ask questions before choosing how to use or resolve them.
+
+All eight packages are integrated locally after independent source review and focused corrections.
+Tests, runtime qualification, accessibility acceptance, emitted measurements and publication remain
+deferred until the owner authorizes closeout.
+
 ### Everyday editing reach (2026-10-03, UX264)
 
 - Frame a document area with Shift-drag using the Zoom tool and a mouse or pen.

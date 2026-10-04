@@ -285,6 +285,12 @@ These are exactly the sections the cheat sheet publishes.
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 | Keyboard shortcuts (alternate) | F1 |
 
+Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
+confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. This is a canvas gesture,
+outside the generated command list. It does not supply keyboard-only segment placement. See
+[Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
+acceptance limits.
+
 ### Project Hub
 
 | Action | Shortcut |

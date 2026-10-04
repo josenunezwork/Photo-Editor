@@ -637,6 +637,19 @@ image", and the pointer target meets WCAG 2.2 SC 2.5.8's 24×24 px floor.
 
 ---
 
+## Current local workflow additions
+
+The current local improvement round adds named controls for layer criteria, effect-color review,
+export formats, existing-project collection review, recovery batch stopping, checkpoint deletion
+and saved Ask questions. They use the existing form, dialog and focus patterns. Their keyboard,
+focus, composition, screen-reader and layout behavior has source review only; browser and
+assistive-technology acceptance remains deferred until the owner authorizes closeout.
+
+The straight-stroke guide is described by the canvas and uses Shift with a mouse or pen. Arbitrary
+endpoint placement remains pointer-only, as does the area-zoom gesture. These additions do not
+establish keyboard equivalence for canvas geometry. The optional effect-color review must load
+before it is available offline; cold first use can require a connection.
+
 ## Known gaps
 
 These are measured, current, and named here rather than hidden. Some are being worked on; what is

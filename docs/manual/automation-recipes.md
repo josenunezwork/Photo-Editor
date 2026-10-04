@@ -380,6 +380,14 @@ Checkpoint**. Opening recovery grants no execution and resumes nothing. Close re
 an already-started local read may finish. A failed refresh can leave an explicitly older capture
 visible. Target Results and Recovery Review open one at a time.
 
+**Delete Recovery Checkpoint…** opens a second confirmation for the exact reviewed record.
+**Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
+edits and native Undo. This deletion cannot be undone. A changed record is refused and must be
+refreshed and reviewed again. The review retains the actual deleted, already absent, changed,
+corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
+another attempt. If a live run later confirms its checkpoint is missing, Agent Run offers a separate
+explicit replacement save at a safe boundary. Deletion grants no recovery or execution authority.
+
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
 checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
 

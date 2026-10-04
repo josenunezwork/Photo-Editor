@@ -530,6 +530,20 @@ After creation, **Open Project** is a separate choice. If creation is unconfirme
 before trying again; an admitted write may finish after leaving the view. A display failure after a
 confirmed save does not mean that another copy needs to be created.
 
+**Add Selected to Existing Project…** captures the complete selection, including hidden members,
+and opens a searchable destination review. Choose another local project, review its identity and
+existing count, then choose **Add References**. Every selected member must be available locally;
+the complete append is refused if its membership or destination changes before admission.
+The references share stored snapshots, retained versions and linked files. This is a collection,
+and does not create an independent backup or request Cloud upload permission.
+
+Only destinations with no currently recorded Cloud backup state or consent records are eligible.
+That eligibility does not prove the project has never been backed up. **Open Project** checks the
+saved destination before navigating. If storage confirms the additions but their display cannot
+be confirmed, use **Refresh Library** to reload and recheck local records. Refresh and Open Project
+do not add references again. If the append itself is unconfirmed, inspect the destination before
+starting another append. An admitted write can finish after leaving the review.
+
 **Remove Selected** first lists the captured targets and explains which stored snapshots will be
 deleted and which linked files will remain on your device. Results distinguish confirmed changes,
 unchanged or absent entries, unconfirmed outcomes and work not attempted. Retry is limited to the

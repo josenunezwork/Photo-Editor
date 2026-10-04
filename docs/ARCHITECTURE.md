@@ -1559,6 +1559,41 @@ UX264 records independent source review, actual lifecycle/capture costs and defe
 Layer naming joins existing optional non-Agent accounting; other packages retain their current graph
 residency. No approved byte cap changes.
 
+### Owned workflow controls
+
+Straight paint keeps a private weak document/History endpoint witness beside canvas interaction.
+Both transformed endpoints are admitted before native paint allocation; native interpolation,
+pressure, selection, masks, channels, symmetry and Undo remain in the existing paint path. Scoped
+store and departure observations retire ownership. The guide itself owns no pixels. Recovery batch
+control composes the existing one-document restore transaction, publishes scalar outcomes and
+stops only before the next dispatch; closing its presentation does not cancel an admitted batch.
+
+Layer criteria compose with search and labels through one complete filter key used by selection,
+drag, naming and dialog witnesses. Effect-color review holds detached scalar candidates, exact
+native ownership and a single existing parameter dispatch. Its optional body uses the
+effect-color-review-lazy family in all four routing/accounting consumers. Export format sets expand
+the full size queue before inclusion and freeze each file's encoding settings in its delivery record;
+native encoding remains sequential and the eight-file bound stays fixed.
+
+Existing-project collection append captures complete selected membership and exact destination
+identity, then shares reference sources through one native tile-integrity transaction. Current
+recorded Cloud state gates destination eligibility without claiming lifetime Cloud provenance.
+An explicit guarded hydration action can refresh stale Library cache publication and recheck exact
+saved membership. Nonblocking native maintenance can outlive that presentation. Optional organization
+residency stays unchanged.
+
+Checkpoint deletion uses the existing exact-digest native transaction. A missing live-run checkpoint
+offers an explicit replacement through the same single physical writer. Ordinary newer progress can
+follow only confirmed replacement. Same-digest updates reread the pair transactionally and compare
+canonical content to the fully validated preliminary snapshot before returning success, with zero
+puts and unchanged job metadata. Ask's question projection reuses the selected project's observed
+Context inventory, latches failed-read unavailability and navigates to exact inspection; drafting,
+resolution and sending retain their separate explicit controls.
+
+The UX265 specification records package review, native costs, material corrections and pending
+acceptance. These are local source-reviewed changes; runtime, accessibility, emitted/offline and
+shared-gate qualification remain deferred. Approved budgets are unchanged.
+
 ### Contextual command center
 
 `src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts

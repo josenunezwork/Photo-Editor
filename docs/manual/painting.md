@@ -34,6 +34,24 @@ that layer's mask when a mask edit target is active. The rules are:
   Sponge, Blur / Sharpen, Smudge, and Liquify — and the hint says why. Its **mask** stays paintable;
   **Rasterize Smart Object** lifts the protection (see [Layers](layers.md#smart-objects)).
 
+### Connecting straight strokes
+
+With Brush, Pencil or Eraser, finish a normal mouse or pen stroke to establish an endpoint.
+Hold **Shift** and point inside the drawable to preview a connection, then **Shift-click** to paint
+the segment. Each confirmed segment supplies the next endpoint and uses the current brush tip,
+spacing, pressure, symmetry, selection, channel and mask settings through the normal paint path.
+The line preview is only a guide; the native stroke produces the pixels and its Undo step.
+
+Panning and zooming preserve an eligible endpoint. Space-pan hides the guide. Changing the editing
+context, showing a comparison, leaving the document or switching away from the browser retires the
+connection; make a fresh normal stroke before connecting again. A refused or known unchanged stroke
+does not advance the endpoint. Both ends must fall within the drawable after its transform.
+
+This gesture uses a mouse or pen. Touch and Quick Mask keep their existing painting behavior.
+Arbitrary segment placement has no keyboard-only equivalent. The local implementation has been
+source-reviewed; runtime, pressure, native Undo and assistive-technology acceptance remain pending
+for the current improvement round.
+
 ### Painting into one channel
 
 In the Pro workspace, selecting a channel row in **Window ▸ Panels ▸ Channels** makes that channel
