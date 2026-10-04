@@ -164,7 +164,9 @@ for (const kind of ['exposure-fusion', 'focus-stack'] as const) {
     const outputName = kind === 'exposure-fusion' ? 'HDR Merge' : 'Focus Stack';
     await expect(review.getByRole('status')).toHaveText(MERGE_WORKFLOW.confirmed(outputName, 2));
     await expect(create).toHaveAttribute('aria-disabled', 'true');
-    await review.getByRole('button', { name: MERGE_WORKFLOW.done, exact: true }).press('Enter');
+    const done = review.getByRole('button', { name: MERGE_WORKFLOW.done, exact: true });
+    await expect(done).toHaveCount(2);
+    await done.last().press('Enter');
     await expect(review).toBeHidden();
     await expect(launcher).toBeFocused();
     await settleRender(page);
