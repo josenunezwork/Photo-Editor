@@ -132,6 +132,12 @@ import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
+import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
+import {
+  HISTORY_BOOKMARK_RETURN_REVIEW_COPY,
+  historyBookmarkReturnReviewLabel,
+  type HistoryBookmarkReturnResult,
+} from './historyBookmarkReturnReviewCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -314,6 +320,8 @@ export function HistoryPanel() {
     () => (documentId !== null && bookmarkState.documentId === documentId ? bookmarkState.bookmarks : []),
     [bookmarkState, documentId],
   );
+  const bookmarkReturnReview = useHistoryBookmarkReturnReview(activeBookmarks);
+  const BookmarkReturnReview = bookmarkReturnReview.Body;
   const resolvedBookmarks = useMemo(
     () => (hasDocument ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
     [activeBookmarks, hasDocument, history],
@@ -616,6 +624,8 @@ export function HistoryPanel() {
   }, [activeBookmarks, bookmarkDialog, documentId]);
 
   const openCreateBookmarkDialog = () => {
+    bookmarkReturnReview.close();
+    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
     const review = snapshotWorkflow.begin(history, renderedDocument, renderedReplacementEpoch);
     if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
@@ -623,6 +633,8 @@ export function HistoryPanel() {
   };
 
   const openRenameBookmarkDialog = (bookmark: HistoryBookmark) => {
+    bookmarkReturnReview.close();
+    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
     snapshotWorkflow.close();
     setBookmarkDraftName(bookmark.name);
     setBookmarkDialog({ kind: 'rename', bookmarkId: bookmark.id });
@@ -700,22 +712,36 @@ export function HistoryPanel() {
     actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
   };
 
-  const jumpToBookmark = (bookmark: HistoryBookmark) => {
+  const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
     const outcome = snapshotWorkflow.jump(bookmark, documentId);
 
     if (outcome.status === 'missing') {
       const reconciliation = reconcileHistoryBookmarks(activeBookmarks, outcome.history);
       commitBookmarks(reconciliation.bookmarks);
-      setBookmarkNotice(historyStaleSnapshotNotice(Math.max(1, reconciliation.prunedCount)));
-      return;
+      if (present) setBookmarkNotice(historyStaleSnapshotNotice(Math.max(1, reconciliation.prunedCount)));
+      return { status: 'missing' };
     }
 
     if (outcome.status !== 'confirmed') {
-      setBookmarkNotice(outcome.notice);
-      return;
+      if (present) setBookmarkNotice(outcome.notice);
+      return outcome;
     }
     setBookmarkNotice(null);
-    actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
+    if (present) actions?.showToast(historySnapshotJumpedToast(outcome.name), 'success');
+    return outcome;
+  };
+
+  const reviewBookmarkReturn = (bookmark: HistoryBookmark, origin: HTMLButtonElement) => {
+    snapshotWorkflow.close();
+    setBookmarkDialog(null);
+    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
+    bookmarkReturnReview.begin(bookmark, origin);
+  };
+  const openRecipeReview = (origin: HTMLButtonElement) => {
+    bookmarkReturnReview.close();
+    snapshotWorkflow.close();
+    setBookmarkDialog(null);
+    recipeWorkflow.begin(origin);
   };
 
   const showBookmarkInTimeline = (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => {
@@ -915,7 +941,7 @@ export function HistoryPanel() {
         ) : (
           <button
             className={RECIPE_RECORDER_CLASS}
-            onClick={(event) => recipeWorkflow.begin(event.currentTarget)}
+            onClick={(event) => openRecipeReview(event.currentTarget)}
             type="button"
           >
             {RECIPE_RECORDER_LABEL}
@@ -1022,7 +1048,36 @@ export function HistoryPanel() {
           onJump={jumpToBookmark}
           onRename={openRenameBookmarkDialog}
           onReveal={showBookmarkInTimeline}
+          onReview={reviewBookmarkReturn}
         />
+      ) : null}
+      {bookmarkReturnReview.visit ? (
+        <section aria-label={HISTORY_BOOKMARK_RETURN_REVIEW_COPY.title}
+          className="space-y-2 rounded border border-border bg-panel-raised p-2" data-history-return-review="true"
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+              if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+              return;
+            }
+            if (event.key === 'Escape' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+              event.preventDefault(); event.stopPropagation();
+              bookmarkReturnReview.close(event.target instanceof HTMLElement ? event.target : undefined);
+            }
+          }}>
+          {bookmarkReturnReview.visit.phase === 'loading' || bookmarkReturnReview.visit.phase === 'failed' ? <p className="text-[11px] text-secondary" role="status">
+            {bookmarkReturnReview.visit.phase === 'failed' ? HISTORY_BOOKMARK_RETURN_REVIEW_COPY.failed : HISTORY_BOOKMARK_RETURN_REVIEW_COPY.loading}
+          </p> : BookmarkReturnReview ? <BookmarkReturnReview
+            key={bookmarkReturnReview.visit.id}
+            workflow={bookmarkReturnReview}
+            jump={bookmark => jumpToBookmark(bookmark, false)}
+            timelineRef={historyTimelineRef}
+            clearPreview={clearHistoryPreview}
+            clearFilters={clearTimelineReturnFilters}
+            filtering={filtering}
+          /> : null}
+          <button className="focus-ring min-h-8 rounded border border-border bg-input px-2 py-1 text-[11px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={event => bookmarkReturnReview.close(event.currentTarget)} type="button">{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.close}</button>
+        </section>
       ) : null}
       {currentEntry ? (
         <div className="focus-ring rounded border border-border bg-panel px-2 py-1.5" data-history-current-state="true" tabIndex={-1}>
@@ -1212,6 +1267,7 @@ function HistoryBookmarks({
   onJump,
   onRename,
   onReveal,
+  onReview,
 }: {
   bookmarks: ResolvedHistoryBookmark[];
   createDisabled: boolean;
@@ -1225,6 +1281,7 @@ function HistoryBookmarks({
   onJump: (bookmark: HistoryBookmark) => void;
   onRename: (bookmark: HistoryBookmark) => void;
   onReveal: (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => void;
+  onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
 }) {
   const createLabel = createDisabled
     ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
@@ -1293,6 +1350,7 @@ function HistoryBookmarks({
               onJump={onJump}
               onRename={onRename}
               onReveal={onReveal}
+              onReview={onReview}
             />
           ))}
         </ul>
@@ -1308,6 +1366,7 @@ function HistoryBookmarkRow({
   onJump,
   onRename,
   onReveal,
+  onReview,
 }: {
   bookmark: ResolvedHistoryBookmark;
   current: boolean;
@@ -1315,6 +1374,7 @@ function HistoryBookmarkRow({
   onJump: (bookmark: HistoryBookmark) => void;
   onRename: (bookmark: HistoryBookmark) => void;
   onReveal: (bookmark: HistoryBookmark, event: MouseEvent<HTMLButtonElement>) => void;
+  onReview: (bookmark: HistoryBookmark, origin: HTMLButtonElement) => void;
 }) {
   const stateLabel = 'State ' + (bookmark.entryIndex + 2).toString() + ' · ' + bookmark.targetLabel;
 
@@ -1376,6 +1436,16 @@ function HistoryBookmarkRow({
           {HISTORY_SNAPSHOT_SHOW_STATE_LABEL}
         </button>
       </Tooltip>
+      <button
+        aria-label={historyBookmarkReturnReviewLabel(bookmark.name)}
+        className="focus-ring inline-flex min-h-7 w-full items-center border-t border-border px-2 py-1 text-left text-[10px] text-secondary transition-colors hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        onClick={event => onReview(bookmark, event.currentTarget)}
+        onKeyDown={event => {
+          if ((event.key === 'Enter' || event.key === ' ')
+            && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+        }}
+        type="button"
+      >{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.launch}</button>
     </li>
   );
 }
