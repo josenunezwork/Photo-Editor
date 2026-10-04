@@ -1297,7 +1297,7 @@ function HistoryBookmarks({
         <div className="flex min-w-0 items-center gap-1.5">
           <Bookmark aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
           <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">Snapshots</h3>
-          <span aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[9px] text-muted">
+          <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[9px] text-muted">
             {retainedCount.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}
           </span>
         </div>

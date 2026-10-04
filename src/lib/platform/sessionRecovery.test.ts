@@ -18,6 +18,7 @@ import {
   loadRecoverySession,
   loadRecoverySessions,
   loadTiledRecoveryPixels,
+  loadTiledRecoverySnapshot,
   recoveryAgeLabel,
   recoveryLayoutFrames,
   migrateRecoveryDocumentMetadata,
@@ -232,12 +233,14 @@ describe('IndexedDB recovery persistence', () => {
     });
 
     if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
-    const sourceReference = stored.layerResources[0]?.source;
-    const maskReference = stored.layerResources[0]?.mask;
-    expect(sourceReference ? (await loadTiledRecoveryPixels(stored, sourceReference))?.data : null).toEqual(source);
-    expect(maskReference ? (await loadTiledRecoveryPixels(stored, maskReference))?.data : null).toEqual(mask);
-    const selectionPixels = stored.selectionResource
-      ? await loadTiledRecoveryPixels(stored, stored.selectionResource)
+    const snapshot = await loadTiledRecoverySnapshot(stored);
+    if (!snapshot) throw new Error('Expected coherent recovery snapshot.');
+    const sourceReference = snapshot.session.layerResources[0]?.source;
+    const maskReference = snapshot.session.layerResources[0]?.mask;
+    expect(sourceReference ? (await loadTiledRecoveryPixels(snapshot, sourceReference))?.data : null).toEqual(source);
+    expect(maskReference ? (await loadTiledRecoveryPixels(snapshot, maskReference))?.data : null).toEqual(mask);
+    const selectionPixels = snapshot.session.selectionResource
+      ? await loadTiledRecoveryPixels(snapshot, snapshot.session.selectionResource)
       : null;
     expect(Array.from(selectionPixels?.data.filter((_, index) => index % 4 === 0) ?? [])).toEqual([255, 128, 64, 0]);
   });
@@ -372,8 +375,10 @@ describe('IndexedDB recovery persistence', () => {
     expect(stored && isTiledRecoverySession(stored) ? stored.document.name : null).toBe('Divergent branch');
 
     if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
-    const sourceReference = stored.layerResources[0]?.source;
-    expect(sourceReference ? (await loadTiledRecoveryPixels(stored, sourceReference))?.data : null).toEqual(pixels);
+    const snapshot = await loadTiledRecoverySnapshot(stored);
+    if (!snapshot) throw new Error('Expected coherent recovery snapshot.');
+    const sourceReference = snapshot.session.layerResources[0]?.source;
+    expect(sourceReference ? (await loadTiledRecoveryPixels(snapshot, sourceReference))?.data : null).toEqual(pixels);
   });
 
   it('keeps a newer checkpoint when a failed cleanup retry still holds the older witness', async () => {
@@ -468,7 +473,7 @@ describe('IndexedDB recovery persistence', () => {
 
     await clearRecoverySession('tab-one');
     await expect(loadRecoverySession('tab-one')).resolves.toBeNull();
-    await expect(loadTiledRecoveryPixels(first, first.layerResources[0].source)).resolves.toBeNull();
+    await expect(loadTiledRecoverySnapshot(first)).resolves.toBeNull();
     await expect(loadRecoverySession('tab-two')).resolves.toMatchObject({ kind: 'tiled-v2', tabId: 'tab-two' });
   });
 });

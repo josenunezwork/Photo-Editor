@@ -44,6 +44,9 @@ function ActionsRegistrar({ actions, children }: { actions: CanvasActions; child
 }
 
 beforeEach(() => {
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro', collapsedPanels: {} });
   useEditorStore.getState().setDocument(null);
 });
 
@@ -268,7 +271,7 @@ describe('HistoryRow visual scrub interaction', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search history' }), HISTORY_BASELINE_LABEL);
     await user.click(screen.getByRole('button', { name: 'Clear 1 history state from history' }));
-    await user.click(screen.getByRole('button', { name: 'Clear History' }));
+    await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     expect(screen.getByText(HISTORY_BASELINE_LABEL)).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear history filters' }));
@@ -820,7 +823,7 @@ describe('HistoryPanel snapshot and action continuity', () => {
     useEditorStore.setState({ jumpToHistory: nativeJump });
   });
 
-  it('keeps a create draft when its reviewed History changes, then names the refreshed current state', async () => {
+  it('keeps a create draft when its reviewed History changes, then preserves the selected retained state on refresh', async () => {
     const user = userEvent.setup();
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Snapshot source drift'));
     useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
@@ -834,16 +837,16 @@ describe('HistoryPanel snapshot and action continuity', () => {
       useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined);
     });
 
-    expect(screen.getByRole('status').textContent).toBe(HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE);
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe(HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE);
     expect(nameField.value).toBe('Kept name');
     expect((screen.getByRole('button', { name: 'Create Snapshot' }) as HTMLButtonElement).disabled).toBe(true);
 
     await user.click(screen.getByRole('button', { name: HISTORY_SNAPSHOT_REFRESH_LABEL }));
     expect(nameField.value).toBe('Kept name');
-    expect(screen.getByText('Reviewed state: State 3 · Later edit')).toBeTruthy();
+    expect(screen.getByText('Reviewed state: State 2 · First edit')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create Snapshot' }));
 
-    expect(screen.getByRole('button', { name: 'Current snapshot: Kept name, State 3 · Later edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Jump to snapshot: Kept name, State 2 · First edit' })).toBeTruthy();
   });
 
   it('retires a pending create review when its document departs and does not reuse its name', async () => {
@@ -918,7 +921,7 @@ describe('HistoryPanel snapshot and action continuity', () => {
 
     const clear = screen.getByRole('button', { name: 'Clear 1 history state from history' });
     await user.click(clear);
-    await user.click(screen.getByRole('button', { name: 'Clear History' }));
+    await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     await waitFor(() => {
       expect(globalThis.document.activeElement).toBe(clear);
