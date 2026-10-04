@@ -49,6 +49,11 @@ function askRemaining(host: Locator) {
   return host.locator(`section[aria-label=${JSON.stringify(ASK_COPY.remaining)}]`);
 }
 
+/** AskExperience owns the atomic announcement; nested tools have their own status regions. */
+function askAnnouncement(host: Locator) {
+  return host.locator('[role="status"][aria-live="polite"][aria-atomic="true"][id$="-status"]');
+}
+
 test('CP18 public intent: supported paraphrases report their own dispositions and stay local', async ({ page }, testInfo) => {
   const errors = collectBrowserErrors(page);
   const external = collectExternalRequests(page);
@@ -127,7 +132,7 @@ test('CP18 public intent: an ambiguous phrase, an unsupported request and a shor
   // carried, not asked again — it may not raise its question for a request that never made it —
   // so the announcement is this attempt's own unsupported wording. The carried question is not
   // lost: it stays listed, with its own reason, in the card that names what is still to address.
-  await expect(host.getByRole('status')).toHaveText(ASK_REFUSAL_COPY.unsupported);
+  await expect(askAnnouncement(host)).toHaveText(ASK_REFUSAL_COPY.unsupported);
   await expect(askRemaining(host).getByText('Make it warmer or cooler', { exact: true })).toBeVisible();
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY['needs-clarification'], { exact: true })).toHaveCount(1);
 
@@ -195,7 +200,7 @@ test('CP18 public intent: a partial draft keeps its supported changes and stays 
   // unmet work under the Partial Draft heading — Keep did not upgrade it.
   await expect(askRemaining(host).getByRole('heading', { name: ASK_COPY.partial, exact: true })).toBeVisible();
   await expect(askRemaining(host).getByText(ASK_SUPPORT_COPY.unsupported, { exact: true })).toHaveCount(1);
-  await expect(host.getByRole('status')).toHaveText(ASK_ANNOUNCEMENT_COPY.partial);
+  await expect(askAnnouncement(host)).toHaveText(ASK_ANNOUNCEMENT_COPY.partial);
   const afterKeepClauses = await openAskInterpretation(host);
   await expect(afterKeepClauses).toHaveCount(2);
   await expect(afterKeepClauses.nth(1)).toContainText(ASK_SUPPORT_COPY.unsupported);
