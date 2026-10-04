@@ -14,6 +14,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Final workflow qualification repairs (2026-10-03)
+
+- Keep grouped layers visible when preparing isolated Exposure Fusion and Focus Stack inputs.
+- Return focus to the reviewed tab after a native close decision and to Close when effect-settings
+  review loses its source while Apply is focused.
+- Restore the owned export action after encoding completes while respecting newer user focus.
+
 ### Workflow reach (2026-10-03, UX269)
 
 - Choose a complete tab set in **Review Tabs to Close…**, then close each with a separate native

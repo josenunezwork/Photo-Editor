@@ -2065,3 +2065,12 @@ Checkpoint recovery admission checks the existing request owner before minting a
 These are source inventories, not heap or startup measurements. The accumulated emitted costs,
 including increased installed and optional budgets authorized by the owner, are recorded in
 `docs/plan/18-bundle-fence-history.md` §6 and `.codex/ux269-closeout.md`.
+
+Browser repairs retain two additional tab-review refs, one temporary portal-removal observer and
+three temporary focus/pointer/keyboard listeners. The stable review container is the native close
+opener; later gestures cancel its deferred return. Settings reuse adds one retirement-publication
+boolean, one weak focused-control ref and a capture handler so disabled-control blur can settle on
+Close after Radix's fallback focus. Export adds two refs, one layout effect and five temporary
+departure listeners while an encoding operation owns terminal focus. All listeners are disposed
+on settlement or departure. Grouped photographic inputs use the existing temporary layer copies
+with null parents; no additional raster allocation, pixel algorithm or native authority is added.

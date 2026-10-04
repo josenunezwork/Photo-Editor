@@ -32,6 +32,21 @@ skips across 1,567 files, plus nine unhandled errors. It exposed both stale fixt
 defects; it is not a qualification receipt. Isolated repairs preserve assertions and authority
 guards. No test is skipped, marked flaky, or given retries to close this round.
 
+After those repairs, combined `npm run verify` passed and the complete unit suite passed with
+1,598 files, 20,521 tests and the same 32 existing skips in 248.95 seconds. Subsequent native browser
+checks exposed grouped photographic inputs that retained an absent parent, a disabled native-close
+opener, and focus loss after export or settings retirement. Grouped inputs are rooted only in their
+isolated render copies; both real merge algorithms now pass pixel, source-preservation and exact
+Undo/Redo browser assertions. Native tab-close and settings-reuse browser cases pass after their
+focus repairs. These diagnostic results precede the final combined gate below.
+
+The seven new native workflow cases pass across the combined six-case run and final export rerun.
+The Export canary now waits for its visible tooltip, verifies the first Escape dismisses that
+layer, and verifies the second dismisses the dialog. The prior assertion expected one Escape to
+close both layers and could race tooltip mounting. Actual PNG decoding, terminal and reopened
+focus, historical receipt isolation and exactly one download remain asserted. No product dismissal
+behavior was changed to satisfy that test. The shared gate repeats all seven on the frozen tree.
+
 ## Artifact budgets
 
 The owner authorizes a justified size increase. Fresh standalone, Agentic and hosted diagnostics

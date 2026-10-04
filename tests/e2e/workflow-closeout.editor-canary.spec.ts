@@ -340,6 +340,14 @@ test('successful PNG delivery stays open, requires deliberate fresh configuratio
   await expect(exportButton).toBeEnabled();
   await expect(dialog.locator('form')).toHaveAttribute('aria-busy', 'false');
   expect(downloadCount).toBe(1);
+  const tooltip = page.getByRole('tooltip', { name: exportSelectedActionLabel(1), exact: true });
+  await exportButton.hover();
+  await expect(tooltip).toBeVisible();
+  await exportButton.press('Escape');
+  await expect(exportButton).toHaveAttribute('data-state', 'closed');
+  await expect(tooltip).toBeHidden();
+  await expect(dialog).toBeVisible();
+  expect(downloadCount).toBe(1);
   await exportButton.press('Escape');
   await expect(dialog).toBeHidden();
   await openExport();
