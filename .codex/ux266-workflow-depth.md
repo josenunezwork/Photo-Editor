@@ -45,76 +45,56 @@ Native Undo/pixels/resources, persistence/export, concurrency, IME/focus/speech 
 interactions keep their own acceptance scope. Live-provider, hosted backend and publication remain
 separate evidence. No acceptance or new test material is produced in this improvement batch.
 
-## Source accounting and handoffs
+## Integration and source review
 
-F and E returned frozen ownership after implementation; independent source reviewers are active.
-Their actual capture/lifecycle/resource inventories are recorded in ADR0068 before import. F's
-controller stays1state/1ref/10callbacks/1layout/1effect, dialog gains2refs, and Canvas needs only the
-named callback substitution. E adds1state only; its Clear handler captures4 rather than the
-estimated1–2 to retain exact visit admission and shared copy. Reference replacement may overlap
-old/new bounded metadata, and the current report/native encoder costs remain separate. No material
-design deviation beyond the admissions is reported. Source review is not runtime qualification.
+All eight writers returned frozen ownership. Root integrated their owned files serially, using
+normal/default Sol and Astra leaf processes for discovery, implementation and independent review.
+No tests, checks, new test material or runtime qualification were produced.
 
-F passed independent source review, with the native per-row deletion I/O repriced, and was imported
-as3709504d7; Canvas's single forwarding substitution is bf0899aa. E passed independent source
-review and was imported as45b9345d0. Its reference controls also rerender the uncapped current
-warning list. Existing reader debt is intentionally untouched: F recoverySessionDismissal and
-home-library's removed discard branch/copy; E vector-io canary's dialog-wide dl/dd lookup must scope
-to Current Prepared File while preserving the PSD byte oracle. Neither package is qualified.
+| Package | Isolated commit | Integration commit | Root completion |
+|---|---|---|---|
+| A: precise vector geometry | a718ea94 | 55424e4e4 | Human activity port4f1325e6; Tool Options forwarding81697d15 |
+| B: selected-layer alignment | 80036b7a | 111c8e11e | Native History slice composition80056f86 |
+| C: Channel Mixer recipe | aef439fd | 5ebd8852e | Optional routing and cost receipt |
+| D: retained import results | 1d8b4c17 | 9f06353aa | Focus correction and Projects-visit lifetime |
+| E: export reference report | 12786e3d | 45b9345d0 | Existing lazy dialog residency |
+| F: exact recovery deletion | 139a779f | 3709504d7 | Canvas forwardingbf0899aa |
+| G: earliest job start | 80e044a2 | 630617a16 | Exact existing agent-project pins |
+| H: Ask draft replacement | 02b0545e | 5dc141b05 | Stop correction and stable method forwarding |
 
-B and G returned frozen ownership and are under independent Astra/default source review. ADR0068
-records their actual costs before import. B uses one resident state/three refs/two layouts and up
-to12scalar proposals per member; scoped DOM/History/normalization work exceeds simple row count.
-G uses two resident layouts/two optional refs, exceeding initial lifecycle estimates; one in-flight
-loader slot reads current ownership. Its inline review keeps Cancel accessible; native no-CAS and
-closed-visit write limitations remain. Root's B store composition and all runtime acceptance are
-still pending; G exact optional routing is already recorded below.
+Independent package review found no blocking source issue in B, C, E, F or G after required root
+wiring. H's stopped/stopping review admission was corrected; focused independent readback cleared
+its Stop retirement, retained previous draft and current-method/dependency handling. Native-view
+observation stays separate from dependency-scoped host observation.
 
-D and H returned frozen ownership; independent source review is active. ADR0068 prices actual
-parent closures and bounded retention before import. D's Projects-only lifetime is admitted below;
-four report rows consume up to614400bytes of text plus titles/failure/object overhead, while native
-request/source retention remains separate. H's live-read port uses13locals/15including store and
-document, exceeding the8–12estimate; synchronous guarded Radix close-focus keeps zero new frames.
-All root forwarding for D/H is present in their owned product changes. Runtime and reader
-acceptance remains unrun; no new test material exists.
+D's review corrected the dialog's lifetime copy and missing focus recovery when an old loading
+report is evicted. Focused readback additionally required evidence that the removed presentation
+owned focus. Root now records that evidence before removal against the exact row/pending marker;
+the new layout preserves later connected-control focus. Combined UX review must inspect this edge.
 
-B and G passed independent Astra source review and imported as111c8e11e and630617a16. Root composes
-B through the stipulated native History port at80056f86. Actual body-wide DOM and weak History
-arrays, all-job-snapshot lookup and inherited name normalization are repriced in ADR0068.
-D review found loading/unavailable report eviction could lose focus and one dialog description
-still said Library visit. A focused two-file writer is correcting gated focus return and copy;
-one bounded lifecycle addition is admitted if existing focus machinery cannot settle after removal.
-No native import or Stop/release finding was raised. Full-store notification/rerender and transient
-five-reference/old-new report overlap costs are accepted and must remain recorded.
+A's review found a ruler gesture could start/cancel during cold loading without a sampled signal,
+and retirement during native dispatch could suppress uncertain-outcome guidance. The correction
+installs the observer and five visit listeners synchronously at Open, including canvas pointerdown
+and loading focusout; returning focus cannot revive a retired visit. Exact same-owned settlement
+can upgrade the message to unconfirmed without restoring admission. Combined review is pending.
 
-C passed independent Astra source review; its full actual cost is priced in ADR0068 before import.
-H review found stopped/stopping execution did not invalidate local replacement/restore reviews.
-A focused writer must refuse/retire those reviews while retaining the displaced draft. This adds
-no execution authority. Existing host callback dependencies and duplicate draft observation are
-also assigned for source reconciliation without checks.
+Actual manual capture, lifecycle, traversal and resource costs were recorded in ADR0068 before
+serial import, including corrected body-wide DOM work, weak History arrays, all-job lookup,
+whole-store notifications, uncapped native rendering and old/new metadata overlap. These prices
+are source accounting, not measured closure, runtime, heap or emitted-size evidence.
 
-> **DEVIATION (A native activity port):** Tool Options has no complete private edit-state view.
-> Root admits one optional human-only CanvasActions.isCanvasEditActive read port, forwarding the
-> existing guideWorkflowEditIsActive predicate through the existing gateway to the host. Absence
-> fails closed. No AutomationCanvasActions/command/provider exposure or new generic authority.
-> The sampled predicate alone has no private transition stream; independent review must assess
-> concrete away-and-back paths before import. Additional root-owned files are CanvasActionsContext
-> and CanvasView plus the one Tool Options prop forwarding. Four optional routing consumers are
-> already prepared. No new root hook, callback body, listener or retained payload is proposed.
+> **DEVIATION (A native activity port):** Tool Options lacked a complete private edit-state view.
+> Root added optional human-only CanvasActions.isCanvasEditActive, forwarding the existing
+> guideWorkflowEditIsActive predicate unchanged through the gateway. Tool Options reuses its
+> actions binding. Missing/throwing/collected predicates fail closed. No AutomationCanvasActions,
+> provider tool, command or mutation authority was added. Root owns CanvasActionsContext, CanvasView
+> and the Tool Options prop forwarding; no new root hook, callback body or retained payload.
 
-D focused readback found a remaining edge: a body-focused user could be moved by eviction without
-proof the removed presentation had focus. After writer ownership return, root records focus before
-removal against the exact result row or pending-result marker, then the existing new layout keeps
-the post-removal competing-focus/current-visit guards. This adds one notice data attribute and
-bounded DOM reads, no lifetime/retention. Combined UX source review must inspect this exact edge.
-
-A independent source review confirms the native geometry/History mechanism and exact forwarding,
-but found a concrete cold-load ruler gesture that can start/cancel without sampled notifications,
-plus a retired dispatch whose final uncertain message could be suppressed. A focused writer is
-admitted to install synchronous visit-scoped canvas pointerdown and loading focus-departure guards
-and to upgrade same-owned settlement copy without reviving authority. Price added listeners before
-import. H's Stop correction is frozen and under focused independent readback; it also stabilizes
-presentation methods and removes duplicate/unconditional observation work.
+Concrete reader debt remains untouched: the additive store public API; F's removed direct-discard
+branch/copy in recoverySessionDismissal and home-library; E's dialog-wide dl/dd canary must scope
+to Current Prepared File while preserving its PSD byte oracle; and each package's native/UI,
+focus, copy and residency readers listed below. Earlier UX255–UX265 debt also remains. All budgets
+stay approved and unchanged. Primary main remains94eb32eaf. No publication is authorized this round.
 
 ## Admitted packages
 

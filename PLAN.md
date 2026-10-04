@@ -8029,9 +8029,16 @@ the owner's explicit closeout. Normal/default Sol/Astra improvement work continu
 
 ## UX266 — Workflow depth across the editor (2026-10-03)
 
-🔵 [UX266](.codex/ux266-workflow-depth.md) starts at clean local `33b1f30b`. Eight independent
-normal/default Sol/Astra discoveries cover navigation, Layers, Properties, Library, save/export,
-History/recovery, Agent Run/jobs and Ask. Root admits useful complete packages before isolated
-implementation, records actual costs and integrates serially after source review. Preserve
-UX255–UX265 and all pending acceptance; every test and new test material remains owner-deferred.
-Qualified main stays `94eb32eaf`; new work stays local and runtime-unqualified.
+🔵 [UX266](.codex/ux266-workflow-depth.md) integrates eight local packages from baseline `33b1f30b`:
+precise vector anchor/handle edits, complete layer alignment, whole Channel Mixer recipes, retained
+import results, layered-export report references, exact bulk recovery deletion, queued-job earliest
+start and reviewed Ask draft replacement/recovery. Normal/default Sol and Astra leaf specialists
+owned distinct discovery, implementation and review work. Root priced actual costs before serial
+integration and completed native forwarding and all four optional-routing consumers.
+
+Independent package review and focused fixes cover import eviction focus, Projects-visit wording,
+Stop retirement in Ask, current-method lifetimes, cold-load vector gesture/focus departure and
+uncertain native settlement guidance. The combined source tree is being frozen for independent
+native/routing and UX/documentation review. Preserve UX255–UX265 and all pending reader acceptance;
+every test, check, build, browser run, new test and emitted/offline measurement stays owner-deferred.
+Qualified main stays `94eb32eaf`; this round remains local and runtime-unqualified.

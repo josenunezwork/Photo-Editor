@@ -14,6 +14,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Reviewed editing workflows (2026-10-03, UX266)
+
+- Enter precise vector anchor and handle coordinates through native reversible edits.
+- Align the complete explicit layer selection in one Undo step, including filtered members.
+- Review all Channel Mixer weights and Monochrome as one recipe.
+- Inspect retained import results across Projects grid/detail navigation.
+- Keep one layered-export metadata report for comparison with the current prepared file.
+- Review exact checkpoint versions before selected or bulk recovery deletion.
+- Set or change a queued project batch's earliest start with an explicit fixed-time review.
+- Review historical Ask draft replacement and retain one previous draft for explicit recovery.
+
+All eight packages are integrated locally. Independent package source review and focused fixes
+are complete; combined source review is pending. Tests, browser/accessibility acceptance, builds,
+emitted measurements and publication remain deferred until the owner authorizes closeout.
+
 ### Workflow reach and control (2026-10-03, UX265)
 
 - Connect Brush, Pencil and Eraser strokes with a Shift-click guide for mouse and pen.
