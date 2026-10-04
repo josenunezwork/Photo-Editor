@@ -8029,7 +8029,7 @@ the owner's explicit closeout. Normal/default Sol/Astra improvement work continu
 
 ## UX266 — Workflow depth across the editor (2026-10-03)
 
-🔵 [UX266](.codex/ux266-workflow-depth.md) integrates eight local packages from baseline `33b1f30b`:
+✅ [UX266](.codex/ux266-workflow-depth.md) is complete locally after source review, from baseline `33b1f30b`:
 precise vector anchor/handle edits, complete layer alignment, whole Channel Mixer recipes, retained
 import results, layered-export report references, exact bulk recovery deletion, queued-job earliest
 start and reviewed Ask draft replacement/recovery. Normal/default Sol and Astra leaf specialists
@@ -8038,7 +8038,12 @@ integration and completed native forwarding and all four optional-routing consum
 
 Independent package review and focused fixes cover import eviction focus, Projects-visit wording,
 Stop retirement in Ask, current-method lifetimes, cold-load vector gesture/focus departure and
-uncertain native settlement guidance. The combined source tree is being frozen for independent
-native/routing and UX/documentation review. Preserve UX255–UX265 and all pending reader acceptance;
-every test, check, build, browser run, new test and emitted/offline measurement stays owner-deferred.
-Qualified main stays `94eb32eaf`; this round remains local and runtime-unqualified.
+uncertain native settlement guidance. Combined source review at `da1f66c7ea5913141cdf574a2f31f2a975b2060e`
+cleared the native/state/data/authority/routing seams and identified one Ask discard-focus defect.
+Root corrected it at `cdb20f209565366245c78ff041f58a01d937c26f`; independent focused Sol readback
+found no blocking source issue. All writers and reviewers returned ownership.
+
+Preserve UX255–UX266 and all pending reader acceptance. Every test, check, build, browser run,
+new test and emitted/offline measurement stays owner-deferred. Qualified main stays `94eb32eaf`;
+this round remains local and runtime-unqualified. Normal/default Sol/Astra work continues on later
+heartbeats; the next authorized closeout must qualify the combined tree before publication.

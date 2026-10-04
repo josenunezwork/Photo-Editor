@@ -53,14 +53,14 @@ No tests, checks, new test material or runtime qualification were produced.
 
 | Package | Isolated commit | Integration commit | Root completion |
 |---|---|---|---|
-| A: precise vector geometry | a718ea94 | 55424e4e4 | Human activity port4f1325e6; Tool Options forwarding81697d15 |
-| B: selected-layer alignment | 80036b7a | 111c8e11e | Native History slice composition80056f86 |
+| A: precise vector geometry | a718ea94 | 55424e4e4 | Human activity port 4f1325e6; Tool Options forwarding 81697d15 |
+| B: selected-layer alignment | 80036b7a | 111c8e11e | Native History slice composition 80056f86 |
 | C: Channel Mixer recipe | aef439fd | 5ebd8852e | Optional routing and cost receipt |
 | D: retained import results | 1d8b4c17 | 9f06353aa | Focus correction and Projects-visit lifetime |
 | E: export reference report | 12786e3d | 45b9345d0 | Existing lazy dialog residency |
-| F: exact recovery deletion | 139a779f | 3709504d7 | Canvas forwardingbf0899aa |
+| F: exact recovery deletion | 139a779f | 3709504d7 | Canvas forwarding bf0899aa |
 | G: earliest job start | 80e044a2 | 630617a16 | Exact existing agent-project pins |
-| H: Ask draft replacement | 02b0545e | 5dc141b05 | Stop correction and stable method forwarding |
+| H: Ask draft replacement | 02b0545e | 5dc141b05 | Stop/current-method correction; discard focus cdb20f20 |
 
 Independent package review found no blocking source issue in B, C, E, F or G after required root
 wiring. H's stopped/stopping review admission was corrected; focused independent readback cleared
@@ -70,13 +70,29 @@ observation stays separate from dependency-scoped host observation.
 D's review corrected the dialog's lifetime copy and missing focus recovery when an old loading
 report is evicted. Focused readback additionally required evidence that the removed presentation
 owned focus. Root now records that evidence before removal against the exact row/pending marker;
-the new layout preserves later connected-control focus. Combined UX review must inspect this edge.
+the new layout preserves later connected-control focus. Combined UX review cleared this correction.
 
 A's review found a ruler gesture could start/cancel during cold loading without a sampled signal,
 and retirement during native dispatch could suppress uncertain-outcome guidance. The correction
 installs the observer and five visit listeners synchronously at Open, including canvas pointerdown
 and loading focusout; returning focus cannot revive a retired visit. Exact same-owned settlement
-can upgrade the message to unconfirmed without restoring admission. Combined review is pending.
+can upgrade the message to unconfirmed without restoring admission. Both combined reviewers cleared
+the correction, including the native ruler target and focus ordering during dialog presentation.
+
+Combined source review used frozen `da1f66c7ea5913141cdf574a2f31f2a975b2060e` against baseline
+`33b1f30bfc8540a6493b09e21e474ee30943af9a`. Astra found no blocking native/state/data/authority or
+routing issue; it also inspected root store composition, human canvas activity forwarding, native
+Channel Mixer draft ownership, exact recovery deletion forwarding and queued-job timestamp writes.
+Sol found one P2 keyboard issue: Discard Previous Draft removed its focused button without a handoff.
+Root corrected it in `cdb20f209565366245c78ff041f58a01d937c26f`. The controller returns success;
+only a successful discard whose disappearing button owned focus can return it to the connected,
+visible, foreground composer. IME refusal and competing focus remain guarded, with no deferred
+focus job or retained state. Focused independent Sol readback cleared that exact correction.
+
+Review reports are recorded locally under `/private/tmp/photo-editor-ux266/` as combined-native,
+combined-ux and ask-discard-readback text reports. All reviewers returned read-only ownership.
+The combined review plus focused correction review is complete; no runtime acceptance follows
+from it. UX266 is complete locally, and the normal/default Sol/Astra improvement loop remains active.
 
 Actual manual capture, lifecycle, traversal and resource costs were recorded in ADR0068 before
 serial import, including corrected body-wide DOM work, weak History arrays, all-job lookup,
@@ -94,7 +110,7 @@ Concrete reader debt remains untouched: the additive store public API; F's remov
 branch/copy in recoverySessionDismissal and home-library; E's dialog-wide dl/dd canary must scope
 to Current Prepared File while preserving its PSD byte oracle; and each package's native/UI,
 focus, copy and residency readers listed below. Earlier UX255–UX265 debt also remains. All budgets
-stay approved and unchanged. Primary main remains94eb32eaf. No publication is authorized this round.
+stay approved and unchanged. Primary main remains `94eb32eaf`. No publication is authorized this round.
 
 ## Admitted packages
 

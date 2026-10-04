@@ -25,9 +25,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Set or change a queued project batch's earliest start with an explicit fixed-time review.
 - Review historical Ask draft replacement and retain one previous draft for explicit recovery.
 
-All eight packages are integrated locally. Independent package source review and focused fixes
-are complete; combined source review is pending. Tests, browser/accessibility acceptance, builds,
-emitted measurements and publication remain deferred until the owner authorizes closeout.
+All eight packages are integrated locally after independent package and combined source review.
+Focused fixes include returning keyboard focus after discarding retained Ask words. Tests,
+browser/accessibility acceptance, builds, emitted measurements and publication remain deferred
+until the owner authorizes closeout.
 
 ### Workflow reach and control (2026-10-03, UX265)
 

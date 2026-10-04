@@ -1644,4 +1644,9 @@ The existing controller returns a success Boolean. After successful discard, onl
 focused disappearing control may return focus to the connected, visible, foreground composer;
 competing focus and IME refusal are preserved. Conditional DOM ancestry/rect/style queries add
 source work, with no new hook, lifecycle, retained field, timer or execution authority. Focused
-independent source readback is pending; browser focus acceptance remains deferred.
+independent source readback cleared the correction at cdb20f20; browser focus acceptance remains deferred.
+
+Combined source review at da1f66c7 cleared A's final observer/settlement changes, D's exact focus
+ownership correction, H's Stop/current-method changes and the recorded native/routing boundaries.
+These results supersede the pending source-readback notes above. All source prices remain estimates;
+runtime, heap, emitted/offline sizes and every acceptance gate remain owner-deferred.
