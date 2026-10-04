@@ -1622,3 +1622,9 @@ that duplication; final cost must supersede it. No extra execution authority is 
   callback binding to Canvas gateway and1existing actions binding to Tool Options, no root hook,
   new callback body/listener/resource. Existing predicate reads6outer bindings; gateway assembly
   and registry lifetimes stay. Allfour optional routing consumers are prepared, bytes unmeasured.
+
+H's focused correction adds1host ref holding4current presentation methods and2useCallbacks for
+publication/peek, no other lifetime. Refusal5→6 and controller observation6→7; live read stays15,
+publication3. Layout observation now names host-state dependencies and draft observation runs once
+per typing/submission cleanup, superseding the initial every-commit/duplicate cost. Historical
+matching remains O(M), text bounds unchanged. Independent readback is pending.

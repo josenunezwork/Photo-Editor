@@ -108,6 +108,14 @@ removal against the exact result row or pending-result marker, then the existing
 the post-removal competing-focus/current-visit guards. This adds one notice data attribute and
 bounded DOM reads, no lifetime/retention. Combined UX source review must inspect this exact edge.
 
+A independent source review confirms the native geometry/History mechanism and exact forwarding,
+but found a concrete cold-load ruler gesture that can start/cancel without sampled notifications,
+plus a retired dispatch whose final uncertain message could be suppressed. A focused writer is
+admitted to install synchronous visit-scoped canvas pointerdown and loading focus-departure guards
+and to upgrade same-owned settlement copy without reviving authority. Price added listeners before
+import. H's Stop correction is frozen and under focused independent readback; it also stabilizes
+presentation methods and removes duplicate/unconditional observation work.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set
