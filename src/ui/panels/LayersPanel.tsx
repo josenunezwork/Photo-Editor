@@ -103,6 +103,8 @@ import { useLayerGroupingWorkflow } from './useLayerGroupingWorkflow';
 import { LAYER_GROUPING_WORKFLOW_COPY } from './layerGroupingWorkflowCopy';
 import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
+import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
+import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
@@ -1134,6 +1136,8 @@ export function LayersPanel() {
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
   const namingWorkflow = useLayerNamingWorkflow(panelRef, layerFilterKey);
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
+  const alignmentWorkflow = useLayerAlignmentWorkflow(panelRef, layerFilterKey);
+  const AlignmentWorkspace = alignmentWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
@@ -2221,6 +2225,25 @@ export function LayersPanel() {
         <NamingWorkspace bindContent={namingWorkflow.bindContent} documentName={namingWorkflow.presentation.documentName}
           message={namingWorkflow.presentation.message} onApply={namingWorkflow.apply} onClose={namingWorkflow.close}
           onPresent={namingWorkflow.onPresent} phase={namingWorkflow.presentation.phase} review={namingWorkflow.presentation.review} />
+      ) : null}
+
+      <Tooltip content={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation)} onClick={alignmentWorkflow.open}
+          ref={alignmentWorkflow.launcherRef} type="button">{LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}</button>
+      </Tooltip>
+      {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={alignmentWorkflow.bindContent}>
+          <p role="status">{alignmentWorkflow.presentation.loadFailed ? LAYER_ALIGNMENT_WORKFLOW_COPY.loadFailed
+            : alignmentWorkflow.presentation.message || LAYER_ALIGNMENT_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-8 rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={alignmentWorkflow.close} type="button">{LAYER_ALIGNMENT_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {AlignmentWorkspace && alignmentWorkflow.presentation?.review ? (
+        <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
+          message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
+          onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
       ) : null}
 
       <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
