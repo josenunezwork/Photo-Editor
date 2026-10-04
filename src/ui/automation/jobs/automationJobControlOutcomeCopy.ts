@@ -17,6 +17,7 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   readUnavailable: 'This job’s saved state could not be read. The prior control result remains unchanged.',
   unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
   acknowledgementUnconfirmed: 'The returned record does not contain an alert acknowledgement. The acknowledgement result remains unconfirmed. Check Saved State before deciding what to do next.',
+  earliestStartUnconfirmed: 'The returned record does not contain the requested earliest start. The result remains unconfirmed. Check Saved State before deciding what to do next.',
   priorUnconfirmed: 'The earlier control result remains unconfirmed; this read does not confirm that request.',
   savedHeading: 'Captured Saved State',
   status: 'Saved status',
@@ -41,6 +42,7 @@ export function automationJobControlPendingText(command: AutomationJobControlCom
   if (command.kind === 'pause') return 'Saving the Pause request.';
   if (command.kind === 'resume') return 'Saving the Resume request.';
   if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
+  if (command.kind === 'earliest-start') return `Saving the earliest start of ${automationJobEarliestStartTime(command.requested)}.`;
   if (command.kind === 'acknowledge') return 'Saving the alert acknowledgement.';
   return command.requested ? 'Saving the pinned state.' : 'Saving the unpinned state.';
 }
@@ -50,6 +52,11 @@ export function automationJobControlReturnedText(
   state: AutomationJobSavedControlState,
 ): string {
   if (command.kind === 'resume') return AUTOMATION_JOBS_RESUME_SAVED_COPY;
+  if (command.kind === 'earliest-start') return state.notBeforeAt === command.requested
+    ? `The returned record contains an earliest start of ${automationJobEarliestStartTime(command.requested)}. ${command.requested <= Date.now()
+      ? 'That time has already passed; it no longer delays execution.'
+      : 'This is a start time floor; saving it does not start execution.'} Another tab may change the saved state. Check Saved State to inspect it again.`
+    : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.earliestStartUnconfirmed;
   if (command.kind === 'acknowledge') return state.attentionReviewedAt !== null
     ? `The returned record contains an alert acknowledgement saved at ${automationJobSavedStateTime(state.attentionReviewedAt)}. Acknowledgement does not change execution or uncertainty evidence.`
     : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgementUnconfirmed;
@@ -74,6 +81,13 @@ export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 
 
 export function automationJobSavedStateTime(value: number): string {
   return new Date(value).toLocaleString();
+}
+
+export function automationJobEarliestStartTime(value: number): string {
+  return new Date(value).toLocaleString(undefined, {
+    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    second: '2-digit', timeZoneName: 'longOffset', hour12: false,
+  });
 }
 
 export function automationJobControlAnnouncement(jobName: string, text: string): string {

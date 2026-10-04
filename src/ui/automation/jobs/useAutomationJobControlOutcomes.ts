@@ -166,6 +166,7 @@ export function useAutomationJobControlOutcomes(
     try {
       const result = command.kind === 'pause' || command.kind === 'resume' ? await requestJobControl(jobId, command.kind)
         : command.kind === 'start-now' ? await setJobNotBefore(jobId, null)
+          : command.kind === 'earliest-start' ? await setJobNotBefore(jobId, command.requested)
           : command.kind === 'acknowledge' ? await markJobReviewed(jobId)
             : await setJobPinned(jobId, command.requested);
       acknowledgement = automationJobReturnedControl(command, jobId, result);

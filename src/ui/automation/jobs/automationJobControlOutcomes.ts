@@ -12,6 +12,7 @@ export type AutomationJobControlCommand =
   | { readonly kind: 'pause'; readonly requested: 'pause' }
   | { readonly kind: 'resume'; readonly requested: 'resume' }
   | { readonly kind: 'start-now'; readonly requested: null }
+  | { readonly kind: 'earliest-start'; readonly requested: number }
   | { readonly kind: 'acknowledge'; readonly requested: null }
   | { readonly kind: 'pin'; readonly requested: boolean };
 
@@ -73,6 +74,9 @@ export function automationJobReturnedControl(
   };
   if (command.kind === 'acknowledge' && result.job.attentionReviewedAt === undefined) return {
     command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgementUnconfirmed,
+  };
+  if (command.kind === 'earliest-start' && result.job.notBeforeAt !== command.requested) return {
+    command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.earliestStartUnconfirmed,
   };
   return { command, phase: 'acknowledged',
     text: automationJobControlReturnedText(command, automationJobSavedControlState(result.job)) };
