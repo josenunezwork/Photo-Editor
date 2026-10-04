@@ -138,3 +138,11 @@ settlement/loading. Native replay, persistence and resource disposal remain unto
 > outcome owner. F reuses the timeline ref, preview cleanup and filter-clearing callback while its
 > optional controller owns a bounded focus request. Its actual listener/closure costs exceed the
 > early estimate and are priced in ADR0068. All focus and native-replay acceptance is deferred.
+
+Independent source review identifies focused corrections before import: E must preserve a terminal
+primary focus seat; G must recognize closed confirmation layers and recover focus after exact-digest
+draft retirement; H must retire pending check-focus intent after a newer canvas gesture. Native
+authority/data/Undo/Stop boundaries are source-clear within those reviewers' bounded scopes.
+Root implements E's stable primary control, guarded fresh-configuration action and implicit-submit
+refusal; focused readback is pending. Isolated sole writers handle G/H corrections. No runtime or
+qualification result is implied.

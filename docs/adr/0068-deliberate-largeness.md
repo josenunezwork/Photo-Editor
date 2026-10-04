@@ -2000,3 +2000,13 @@ product-source integration.
   remains after closing; no native pixel/URL/GPU/storage/worker/timer ownership. Parent jump9,
   create10/rename5/review4/recipe4/forwards1–2; satellitebegin18/submit10/reveal11/showCurrent11
   outside bindings, globals/types excluded. Optional family already registered; emitted fit unknown.
+
+E's independent Astra review finds the native/data/authority boundary source-clear and one terminal
+focus defect. Root preserves the primary Tooltip/button across complete settlement, changes it to
+an explicit Configure New Delivery action and prevents default before changing it back to a submit
+control. Form submission refuses a settled-complete record. One shared10-binding configuration
+handler replaces the inline handler; two thin click adapters read1and2bindings, and formsubmit gains
+one settledComplete read. No hook/ref/effect/listener/resource is added. Focused readback is pending.
+Keeping Export open extends its existing preview snapshot/Blob/object-URL lifetime until dismissal
+or normal retirement. This is additional lifetime despite the historical receipt itself retaining
+metadata only; heap overlap is unmeasured.
