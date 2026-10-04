@@ -1179,11 +1179,11 @@ controls keyboard reachable, and preserve the compiled design-token boundary in 
 ### Workspace experience disclosure
 
 Selected-word formatting is launched by `properties/useSelectedTextFormatting.ts` from a settled
-Properties textarea range. Three private `panels/text-format-lazy/` modules load only for explicit
+Properties textarea range. Three private `src/ui/panels/text-format-lazy/` modules load only for explicit
 review; shared font/catalog/native text helpers keep existing residency. The native
 `commitTextRunStyle` command owns checked installation and History. Captured-color comparison
 likewise keeps a small `color/CapturedColorComparisonLauncher.tsx` outside three private
-`panels/color-comparison-lazy/` modules. Its two choices copy scalar sample facts without resampling.
+`src/ui/panels/color-comparison-lazy/` modules. Its two choices copy scalar sample facts without resampling.
 Both exact source families belong to the non-Agent first-use budget and cache after successful use.
 
 Open Recent's workflow satellite retains one exact entry/handle pair through refusal. Ordinary Save
