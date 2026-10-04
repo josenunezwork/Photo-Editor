@@ -8067,3 +8067,12 @@ All eight packages are committed, serially integrated and ownership returned. UX
 remain open; no test material was changed. All testing, builds,
 browser execution and emitted/heap qualification remain owner-deferred. Main stays `94eb32eaf`;
 new work remains local and runtime-unqualified. The improvement loop stays active.
+
+## UX268 — Everyday workflow continuity (2026-10-03)
+
+🔵 [UX268](.codex/ux268-workflow-continuity.md) starts from clean local `664375717`. Eight independent
+normal/default Sol/Astra discovery lanes inspect complete workflows across the editor, Library,
+export/recovery and agent surfaces. Root admits evidence-backed packages before isolated writing
+and serial integration. Preserve all UX255–UX267 debt. Every test, build, browser run, new test
+material and emitted measurement remains owner-deferred. Qualified main stays `94eb32eaf`; this
+round remains local and runtime-unqualified.
