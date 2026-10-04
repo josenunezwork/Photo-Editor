@@ -9,8 +9,6 @@ import {
   type ProcedureSkillVersionV1,
 } from '@/lib/automation/project/memory';
 import {
-  defaultProcedureSkillParameterAssignmentsV1,
-  instantiateProcedureSkillV1,
   suggestProcedureSkillParameterSlotsV1,
   type ProcedureSkillParameterAssignmentV1,
 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
@@ -22,8 +20,28 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import {
   PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY,
   PROCEDURE_SKILL_RETRY_LOADING_COPY,
-  procedureSkillPercentDraftError,
+  PROCEDURE_SKILL_DRAFT_COPY as draftCopy,
+  PROCEDURE_SKILL_LIBRARY_COPY as libraryCopy,
+  procedureSkillSavedCopy,
+  procedureSkillDeletedCopy,
+  procedureSkillDeleteConfirmation,
+  procedureSkillProvenanceExportCopy,
+  procedureSkillMatchesCopy,
+  procedureSkillParameterCount,
+  procedureSkillParameterLabel as labelForValue,
+  procedureSkillVersionLabel,
 } from './procedureSkillLibraryCopy';
+import {
+  filterProcedureSkills,
+  percentDraftBasisPoints,
+  procedureSkillDraftRows,
+  procedureSkillIdentity,
+  procedureSkillKey as skillKey,
+  PROCEDURE_SKILL_PERCENT_TEXT_LIMIT,
+  PROCEDURE_SKILL_QUERY_LIMIT,
+} from './procedureSkillDraftModel';
+import { useProcedureSkillDraft } from './useProcedureSkillDraft';
+import { ProcedureSkillDraftReview, ProcedureSkillSwitchReview } from './ProcedureSkillDraftReview';
 
 export interface ProcedureSkillLibraryPanelProps {
   /** An admitted V3 source may be saved, never execution authority. */
@@ -31,28 +49,6 @@ export interface ProcedureSkillLibraryPanelProps {
   readonly onBeginLoadForReview?: (trigger: HTMLButtonElement) => void;
   readonly onLoadForReview: (source: string) => void;
   readonly memoryStore?: UseBoundStore<StoreApi<AutomationMemoryState>>;
-}
-
-function skillKey(skill: ProcedureSkillVersionV1): string {
-  return `${skill.skillId}:${skill.version}`;
-}
-
-function labelForValue(slot: ProcedureSkillVersionV1['parameters'][number]): string {
-  const unit = slot.field === 'opacityBps'
-    ? 'Opacity %'
-    : slot.field === 'blendMode'
-      ? 'Blend Mode'
-      : 'Visibility';
-  return `${slot.label} — ${unit}`;
-}
-
-function percentDraftBasisPoints(draft: string): number | null {
-  const text = draft.trim();
-  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/u.test(text)) return null;
-  const percent = Number(text);
-  return Number.isFinite(percent) && percent >= 0 && percent <= 100
-    ? Math.round(percent * 100)
-    : null;
 }
 
 function scalarInput(
@@ -63,7 +59,7 @@ function scalarInput(
   onPercentDraftChange: (draft: string) => void,
 ) {
   if (slot.valueType === 'boolean') {
-    return <input aria-label={labelForValue(slot)} type="checkbox" checked={value === true} onChange={(event) => onChange(event.currentTarget.checked)} />;
+    return <input aria-label={labelForValue(slot)} className="focus-ring h-4 w-4 shrink-0" type="checkbox" checked={value === true} onChange={(event) => onChange(event.currentTarget.checked)} />;
   }
   if (slot.valueType === 'basis-points') {
     const percent = typeof value === 'number' ? value / 100 : 0;
@@ -72,12 +68,11 @@ function scalarInput(
         <input
           aria-label={labelForValue(slot)}
           aria-invalid={percentDraft !== undefined && percentDraftBasisPoints(percentDraft) === null ? true : undefined}
-          className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs"
-          max={100}
-          min={0}
+          className="focus-ring min-h-11 w-24 rounded border border-[var(--border-control)] bg-[var(--bg-input)] px-2 py-1 text-xs"
+          inputMode="decimal"
+          maxLength={PROCEDURE_SKILL_PERCENT_TEXT_LIMIT}
           onChange={(event) => onPercentDraftChange(event.currentTarget.value)}
-          step={0.01}
-          type="number"
+          type="text"
           value={percentDraft ?? percent}
         />
         <span aria-hidden="true">%</span>
@@ -85,7 +80,7 @@ function scalarInput(
     );
   }
   return (
-    <select aria-label={labelForValue(slot)} className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs" value={typeof value === 'string' ? value : 'normal'} onChange={(event) => onChange(event.currentTarget.value)}>
+    <select aria-label={labelForValue(slot)} className="focus-ring min-h-11 max-w-full rounded border border-[var(--border-control)] bg-[var(--bg-input)] px-2 py-1 text-xs" value={typeof value === 'string' ? value : 'normal'} onChange={(event) => onChange(event.currentTarget.value)}>
       {AGENT_LAYER_BLEND_MODE_IDS.map((blendMode) => <option key={blendMode} value={blendMode}>{blendMode}</option>)}
     </select>
   );
@@ -108,55 +103,64 @@ export function ProcedureSkillLibraryPanel({
   const saveNextSkill = memoryStore((state) => state.saveNextSkill);
   const deleteSkill = memoryStore((state) => state.deleteSkill);
   const [slug, setSlug] = useState('');
-  const [selectedKey, setSelectedKey] = useState('');
-  const [values, setValues] = useState<readonly ProcedureSkillParameterAssignmentV1[]>(Object.freeze([]));
-  const [percentDrafts, setPercentDrafts] = useState<Readonly<{
-    versionKey: string;
-    entries: Readonly<Record<string, string>>;
-  }>>({ versionKey: '', entries: {} });
+  const [query, setQuery] = useState('');
   const [message, setMessage] = useState(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
   const [deleteCandidate, setDeleteCandidate] = useState<ProcedureSkillVersionV1 | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const retryFocusPending = useRef(false);
   const versionSelectRef = useRef<HTMLSelectElement>(null);
-  const loadGenerationRef = useRef(0);
+  const draftFocusRef = useRef<{
+    identity: string;
+    element: HTMLElement;
+    region: HTMLDivElement;
+    composing: boolean;
+  } | null>(null);
   const saveGenerationRef = useRef(0);
   const procedureRef = useRef(procedure);
   procedureRef.current = procedure;
-  const selected = useMemo(() => skills.find((skill) => skillKey(skill) === selectedKey) ?? null, [selectedKey, skills]);
-  // Hydration replaces objects for the same immutable version; only changed content resets drafts.
-  const selectedIdentity = selected ? `${skillKey(selected)}:${selected.artifactDigest}` : '';
-  const selectedIdentityRef = useRef(selectedIdentity);
-  selectedIdentityRef.current = selectedIdentity;
-  const committedSelectionRef = useRef(selectedIdentity);
   const committedProcedureRef = useRef(procedure);
-  const invalidatePendingLoad = useCallback(() => {
-    loadGenerationRef.current += 1;
-  }, []);
   const invalidatePendingSave = useCallback(() => {
     saveGenerationRef.current += 1;
   }, []);
+  const getSkills = useCallback(() => memoryStore.getState().skills, [memoryStore]);
+  const workflow = useProcedureSkillDraft({
+    skills, getSkills, invalidatePendingSave, onBeginLoadForReview, onLoadForReview, setMessage,
+  });
+  const { selected, draft, requestSwitch, forgetDeleted, retirePreparation: invalidatePendingLoad } = workflow;
+  const selectedKey = selected ? skillKey(selected) : '';
+  const selectedIdentity = selected ? procedureSkillIdentity(selected) : '';
+  const selectedIdentityRef = useRef(selectedIdentity);
+  selectedIdentityRef.current = selectedIdentity;
+  const matches = useMemo(() => filterProcedureSkills(skills, query), [skills, query]);
+  const selectionOutsideSearch = selected !== null && !matches.some((skill) => procedureSkillIdentity(skill) === selectedIdentity);
+  const rows = selected && draft ? procedureSkillDraftRows(selected, draft) : [];
 
   useEffect(() => { void hydrate(); }, [hydrate]);
-  useEffect(() => () => {
-    invalidatePendingLoad();
-    invalidatePendingSave();
-  }, [invalidatePendingLoad, invalidatePendingSave]);
-  useLayoutEffect(() => {
-    if (committedSelectionRef.current === selectedIdentity) return;
-    committedSelectionRef.current = selectedIdentity;
-    invalidatePendingLoad();
-    invalidatePendingSave();
-    setValues(selected
-      ? defaultProcedureSkillParameterAssignmentsV1(selected) ?? Object.freeze([])
-      : Object.freeze([]));
-  }, [invalidatePendingLoad, invalidatePendingSave, selected, selectedIdentity]);
+  useEffect(() => () => { invalidatePendingSave(); }, [invalidatePendingSave]);
   useLayoutEffect(() => {
     if (committedProcedureRef.current === procedure) return;
     committedProcedureRef.current = procedure;
     invalidatePendingSave();
   }, [invalidatePendingSave, procedure]);
+  useLayoutEffect(() => {
+    const owned = draftFocusRef.current;
+    if (!owned || owned.identity === selectedIdentity) return;
+    // React can preserve the active control across selections without another focus event.
+    if (selectedIdentity && document.activeElement === owned.element
+      && owned.region.isConnected && owned.region.contains(owned.element)) {
+      owned.identity = selectedIdentity;
+      return;
+    }
+    draftFocusRef.current = null;
+    if (selectedIdentity || owned.composing || owned.element.isConnected) return;
+    const target = versionSelectRef.current ?? headingRef.current;
+    const active = document.activeElement;
+    if (!document.hasFocus() || !target?.isConnected || target.closest('[hidden], [inert]')) return;
+    if (active && active !== document.body && active !== document.documentElement && active.isConnected
+      && !active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]')) return;
+    target.focus({ preventScroll: true });
+  }, [selectedIdentity]);
   useLayoutEffect(() => {
     if (!retryFocusPending.current || hydrationState === 'idle' || hydrationState === 'loading') return;
     const focusIsUnclaimed = document.activeElement === document.body
@@ -192,7 +196,7 @@ export function ProcedureSkillLibraryPanel({
     if (!procedure) return;
     const skillId = parseProcedureSkillIdV1(slug.trim());
     if (!skillId) {
-      setMessage('Use a local skill name with lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.');
+      setMessage(libraryCopy.invalidName);
       return;
     }
     const selectionAtStart = selectedIdentity;
@@ -200,70 +204,20 @@ export function ProcedureSkillLibraryPanel({
     if (saveGenerationRef.current !== saveGeneration || procedureRef.current !== procedure || selectedIdentityRef.current !== selectionAtStart) return;
     if (result.status === 'created') {
       invalidatePendingLoad();
-      setSelectedKey(skillKey(result.skill));
-      setMessage(`Saved “${result.skill.skillId}” version ${result.skill.version} locally.`);
+      requestSwitch(procedureSkillIdentity(result.skill));
+      setMessage(procedureSkillSavedCopy(result.skill, false));
     } else if (result.status === 'existing') {
       invalidatePendingLoad();
-      setSelectedKey(skillKey(result.skill));
-      setMessage(`That exact procedure is already saved as “${result.skill.skillId}” version ${result.skill.version}.`);
-    } else if (result.status === 'conflict') setMessage('A corrupt local version blocks saving. Existing data was not overwritten.');
-    else setMessage('The skill could not be saved locally. No review authority was retained.');
-  }, [invalidatePendingLoad, procedure, saveNextSkill, selectedIdentity, slug]);
-
-  const update = useCallback((key: string, value: ProcedureSkillParameterAssignmentV1['value']) => {
-    invalidatePendingLoad();
-    invalidatePendingSave();
-    setValues((current) => current.map((entry) => entry.key === key ? Object.freeze({ key, value }) : entry));
-    setMessage(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
-  }, [invalidatePendingLoad, invalidatePendingSave]);
-
-  const updatePercentDraft = useCallback((key: string, draft: string) => {
-    invalidatePendingLoad();
-    invalidatePendingSave();
-    setPercentDrafts((current) => ({
-      versionKey: selectedIdentity,
-      entries: {
-        ...(current.versionKey === selectedIdentity ? current.entries : {}),
-        [key]: draft,
-      },
-    }));
-    setMessage(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
-  }, [invalidatePendingLoad, invalidatePendingSave, selectedIdentity]);
-
-  const load = useCallback(async () => {
-    invalidatePendingSave();
-    const loadGeneration = ++loadGenerationRef.current;
-    if (!selected) return;
-    const drafts: Readonly<Record<string, string>> =
-      percentDrafts.versionKey === selectedIdentity ? percentDrafts.entries : {};
-    let assignments = values;
-    for (const slot of selected.parameters) {
-      if (slot.valueType !== 'basis-points') continue;
-      const draft = Object.hasOwn(drafts, slot.key) ? drafts[slot.key] : undefined;
-      if (draft === undefined) continue;
-      const basisPoints = percentDraftBasisPoints(draft);
-      if (basisPoints === null) {
-        setMessage(procedureSkillPercentDraftError(slot.label));
-        return;
-      }
-      assignments = assignments.map((entry) => entry.key === slot.key
-        ? Object.freeze({ key: entry.key, value: basisPoints })
-        : entry);
-    }
-    const result = await instantiateProcedureSkillV1(selected, assignments);
-    if (loadGenerationRef.current !== loadGeneration) return;
-    if (result.status !== 'admitted') {
-      setMessage('This saved version is stale, corrupt, or has invalid parameters. It was not loaded.');
-      return;
-    }
-    setMessage('Fresh source admitted. Continue with role binding, review schedule acknowledgement, and an exact preview.');
-    onLoadForReview(result.source);
-  }, [invalidatePendingSave, onLoadForReview, percentDrafts, selected, selectedIdentity, values]);
+      requestSwitch(procedureSkillIdentity(result.skill));
+      setMessage(procedureSkillSavedCopy(result.skill, true));
+    } else if (result.status === 'conflict') setMessage(libraryCopy.saveConflict);
+    else setMessage(libraryCopy.saveFailed);
+  }, [invalidatePendingLoad, procedure, requestSwitch, saveNextSkill, selectedIdentity, slug]);
 
   const exportSkill = useCallback((skill: ProcedureSkillVersionV1) => {
     const text = JSON.stringify(skill.procedure, null, 2);
     downloadBlob(new Blob([text], { type: 'application/json' }), `${skill.skillId}-v${skill.version}.procedure.json`);
-    setMessage('Exported authored procedure source. It can contain your local role labels; no run authority was exported.');
+    setMessage(libraryCopy.exported);
   }, []);
   /**
    * A second, additive export: the same admitted source plus a provenance
@@ -287,7 +241,7 @@ export function ProcedureSkillLibraryPanel({
     ]);
     const result = await admitAgentProcedureWorkspacePolicyV3(skill.procedure);
     if (result.status !== 'admitted') {
-      setMessage('This saved version could not be re-admitted for a provenance export. No file was produced.');
+      setMessage(libraryCopy.provenanceFailed);
       return;
     }
     const manifest = buildAgentProcedureProvenanceManifestV1(result.procedure, result.audit);
@@ -299,36 +253,43 @@ export function ProcedureSkillLibraryPanel({
     };
     const text = JSON.stringify(envelope, null, 2);
     downloadBlob(new Blob([text], { type: 'application/json' }), `${skill.skillId}-v${skill.version}.procedure-envelope.json`);
-    setMessage(`Exported with a provenance manifest and source digest. This file can still contain your own procedure title, role labels, target-set labels, and step titles (${manifest.humanAuthoredText.length} string${manifest.humanAuthoredText.length === 1 ? '' : 's'}); no signature, verified author, or run authority was exported.`);
+    setMessage(procedureSkillProvenanceExportCopy(manifest.humanAuthoredText.length));
   }, []);
   const confirmDelete = useCallback(async () => {
     if (!deleteCandidate) return;
     invalidatePendingLoad();
     invalidatePendingSave();
     const result = await deleteSkill(deleteCandidate.skillId, deleteCandidate.version);
-    if (result.status !== 'deleted') throw new Error('The local skill version could not be deleted. It remains available.');
-    setSelectedKey('');
+    if (result.status !== 'deleted') throw new Error(libraryCopy.deleteFailed);
+    forgetDeleted(procedureSkillIdentity(deleteCandidate));
     setDeleteCandidate(null);
-    setMessage(`Deleted “${deleteCandidate.skillId}” version ${deleteCandidate.version} and its derived local outcomes.`);
-    window.requestAnimationFrame(() => versionSelectRef.current?.focus({ preventScroll: true }));
-  }, [deleteCandidate, deleteSkill, invalidatePendingLoad, invalidatePendingSave]);
+    setMessage(procedureSkillDeletedCopy(deleteCandidate));
+    window.requestAnimationFrame(() => {
+      const target = versionSelectRef.current ?? headingRef.current;
+      const active = document.activeElement;
+      if (!document.hasFocus() || !target?.isConnected || target.closest('[hidden], [inert]')) return;
+      if (active && active !== document.body && active !== document.documentElement && active.isConnected
+        && !active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]')) return;
+      target.focus({ preventScroll: true });
+    });
+  }, [deleteCandidate, deleteSkill, forgetDeleted, invalidatePendingLoad, invalidatePendingSave]);
 
   return (
-    <section aria-label="Procedure Skill Library" className="space-y-3 border-t border-[var(--border)] p-3" data-procedure-skill-library>
+    <section aria-label={libraryCopy.title} className="space-y-3 border-t border-[var(--border)] p-3" data-procedure-skill-library>
       <div>
-        <h3 ref={headingRef} tabIndex={-1} className="focus-ring text-sm font-semibold text-[var(--text-primary)]">Procedure Skill Library</h3>
-        <p className="text-xs text-[var(--text-secondary)]">Versioned local V3 sources with bounded scalar parameters. No cloud, Jobs, provider, binding, preview, or execution authority is saved.</p>
+        <h3 ref={headingRef} tabIndex={-1} className="focus-ring text-sm font-semibold text-[var(--text-primary)]">{libraryCopy.title}</h3>
+        <p className="text-xs text-[var(--text-secondary)]">{libraryCopy.introduction}</p>
       </div>
       {procedure ? <div className="flex flex-wrap items-end gap-2 rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] p-2">
-        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">Save reviewed procedure as skill
-          <input aria-label="Procedure skill slug" className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" value={slug} placeholder="portrait-polish" onChange={(event) => {
+        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">{libraryCopy.saveLabel}
+          <input aria-label={libraryCopy.slugLabel} className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" value={slug} placeholder={libraryCopy.slugPlaceholder} onChange={(event) => {
             invalidatePendingSave();
             setSlug(event.currentTarget.value);
           }} />
         </label>
-        <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void save()}>Save New Version</button>
-      </div> : <p className="rounded border border-dashed border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]">Load a saved procedure to begin a fresh review, or import and admit a V3 procedure before saving a new skill.</p>}
-      {hydrationState === 'loading' && <p className="text-xs text-[var(--text-secondary)]">Loading local skills…</p>}
+        <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void save()}>{libraryCopy.save}</button>
+      </div> : <p className="rounded border border-dashed border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]">{libraryCopy.begin}</p>}
+      {hydrationState === 'loading' && <p className="text-xs text-[var(--text-secondary)]">{libraryCopy.loading}</p>}
       {storageError && hydrationState !== 'loading' && <div className="grid gap-2 rounded border-l-2 border-[var(--danger)] bg-[var(--bg-panel-raised)] p-2">
         <p role="status" className="text-xs text-[var(--text-primary)]">{storageError}</p>
         <button ref={retryButtonRef} type="button" className="focus-ring min-h-11 w-fit rounded border border-[var(--border)] px-3 text-sm" onClick={event => {
@@ -336,57 +297,82 @@ export function ProcedureSkillLibraryPanel({
           void hydrate();
         }}>{PROCEDURE_SKILL_RETRY_LOADING_COPY}</button>
       </div>}
-      {skills.length > 0 && <div className="space-y-2">
-        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">Saved local version
-          <select aria-label="Saved procedure skill version" className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" ref={versionSelectRef} value={selectedKey} onChange={(event) => {
-            invalidatePendingLoad();
-            invalidatePendingSave();
-            setSelectedKey(event.currentTarget.value);
-            setMessage(PROCEDURE_SKILL_LOCAL_BOUNDARY_COPY);
+      {skills.length === 0 && hydrationState === 'ready' && !storageError && <p className="text-xs text-[var(--text-secondary)]">{draftCopy.empty}</p>}
+      {skills.length > 0 && <div className="space-y-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid min-w-0 flex-1 gap-1 text-xs text-[var(--text-secondary)]">{draftCopy.search}
+            <input type="search" className="focus-ring min-h-11 w-full rounded border border-[var(--border-control)] bg-[var(--bg-input)] px-2 text-sm" maxLength={PROCEDURE_SKILL_QUERY_LIMIT} placeholder={draftCopy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+          </label>
+          <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border-control)] px-3 text-xs hover:bg-[var(--bg-hover)]" aria-disabled={!query} onClick={() => setQuery('')}>{draftCopy.clearSearch}</button>
+        </div>
+        <p role="status" className="text-xs text-[var(--text-secondary)]">{procedureSkillMatchesCopy(matches.length, skills.length)}</p>
+        {matches.length === 0 && <p className="text-xs text-[var(--text-secondary)]">{draftCopy.noMatches}</p>}
+        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">{libraryCopy.version}
+          <select aria-label={libraryCopy.versionLabel} className="focus-ring min-h-11 w-full min-w-0 rounded border border-[var(--border-control)] bg-[var(--bg-input)] px-2 text-sm" ref={versionSelectRef} value={selectedKey} onChange={(event) => {
+            const target = skills.find((skill) => skillKey(skill) === event.currentTarget.value);
+            if (target) requestSwitch(procedureSkillIdentity(target));
           }}>
-            <option value="">Select a version…</option>
-            {skills.map((skill) => <option key={skillKey(skill)} value={skillKey(skill)}>{`${skill.skillId} · v${skill.version}`}</option>)}
+            <option value="" disabled>{libraryCopy.selectVersion}</option>
+            {selectionOutsideSearch && selected && <option value={selectedKey}>{procedureSkillVersionLabel(selected)}</option>}
+            {matches.map((skill) => <option key={skillKey(skill)} value={skillKey(skill)}>{procedureSkillVersionLabel(skill)}</option>)}
           </select>
         </label>
-        {selected && <div className="space-y-2 rounded border border-[var(--border)] bg-[var(--bg-input)] p-2">
-          <p className="text-xs text-[var(--text-secondary)]">{selected.parameters.length} bounded parameter{selected.parameters.length === 1 ? '' : 's'}.</p>
-          <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]"><summary className="focus-ring min-h-11 cursor-pointer py-2">Advanced artifact details</summary><p>Immutable digest <code>{selected.artifactDigest.slice(0, 12)}</code></p><ul className="mt-1">{selected.parameters.map((slot) => <li key={slot.key}>Internal slot <code>{slot.key}</code></li>)}</ul></details>
-          {selected.parameters.map((slot) => {
-            const assignment = values.find((entry) => entry.key === slot.key);
-            const percentDraft = percentDrafts.versionKey === selectedIdentity &&
-              Object.hasOwn(percentDrafts.entries, slot.key)
-              ? percentDrafts.entries[slot.key]
-              : undefined;
-            return (
-              <label key={slot.key} className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-                <span>{labelForValue(slot)}</span>
-                {scalarInput(
-                  slot,
-                  assignment?.value ?? (slot.valueType === 'boolean' ? false : slot.valueType === 'basis-points' ? 0 : 'normal'),
-                  (value) => update(slot.key, value),
-                  percentDraft,
-                  (draft) => updatePercentDraft(slot.key, draft),
-                )}
-              </label>
-            );
-          })}
+        {selectionOutsideSearch && <p className="text-xs text-[var(--text-secondary)]">{draftCopy.retainedSelection}</p>}
+        {workflow.switchIdentity && <ProcedureSkillSwitchReview target={workflow.switchTarget} onKeep={(event) => {
+          if (document.activeElement === event.currentTarget) versionSelectRef.current?.focus({ preventScroll: true });
+          workflow.keepEditing();
+        }} onSwitch={(event) => {
+          if (document.activeElement === event.currentTarget) versionSelectRef.current?.focus({ preventScroll: true });
+          workflow.confirmSwitch();
+        }} />}
+        {selected && <div className="min-w-0 space-y-3 rounded border border-[var(--border)] bg-[var(--bg-input)] p-3"
+          onFocusCapture={(event) => {
+            if (event.target instanceof HTMLElement) {
+              draftFocusRef.current = { identity: selectedIdentity, element: event.target, region: event.currentTarget, composing: false };
+            }
+          }}
+          onBlurCapture={() => { draftFocusRef.current = null; }}
+          onCompositionStartCapture={(event) => {
+            const owned = draftFocusRef.current;
+            if (owned?.element === event.target) owned.composing = true;
+          }}
+          onCompositionEndCapture={(event) => {
+            const owned = draftFocusRef.current;
+            if (owned?.element === event.target) owned.composing = false;
+          }}
+        >
+          <div className="space-y-1 text-xs text-[var(--text-secondary)]">
+            <h4 className="font-semibold text-[var(--text-primary)]">{draftCopy.title}</h4>
+            <p className="break-words text-sm text-[var(--text-primary)]">{selected.procedure.title}</p>
+            <p>{procedureSkillParameterCount(selected.parameters.length)}</p>
+            <p>{draftCopy.roles}</p>
+            {selected.procedure.roles.length ? <ul className="list-inside list-disc break-words">{selected.procedure.roles.map((role) => <li key={role.key}>{role.label}</li>)}</ul> : <p>{draftCopy.noRoles}</p>}
+            <p>{draftCopy.roleBoundary}</p>
+          </div>
+          {rows.map((row) => <label key={row.slot.key} className="flex min-h-11 flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+            <span className="min-w-0 flex-1 break-words">{labelForValue(row.slot)}</span>
+            {scalarInput(row.slot, row.value, (value) => workflow.update(row.slot.key, value), row.text, (text) => workflow.update(row.slot.key, text, true))}
+          </label>)}
+          <ProcedureSkillDraftReview rows={rows} onReset={workflow.reset} />
+          <div className="space-y-2">
+            <button type="button" aria-disabled={workflow.preparing || workflow.switchIdentity !== null} className="focus-ring min-h-11 rounded border border-[var(--action-border)] bg-[var(--action)] px-3 text-sm text-white hover:bg-[var(--action-hover)] aria-disabled:opacity-60" onClick={(event) => { void workflow.load(event.currentTarget); }}>{workflow.preparing ? draftCopy.preparing : draftCopy.load}</button>
+            {workflow.preparing && <p role="status" className="text-xs text-[var(--text-secondary)]">{draftCopy.waiting}</p>}
+          </div>
+          <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]"><summary className="focus-ring min-h-11 cursor-pointer py-2">{libraryCopy.artifactDetails}</summary><p>{libraryCopy.digest} <code>{selected.artifactDigest.slice(0, 12)}</code></p><ul className="mt-1">{selected.parameters.map((slot) => <li key={slot.key}>{libraryCopy.slot} <code>{slot.key}</code></li>)}</ul></details>
+          <p className="text-xs text-[var(--text-secondary)]">{draftCopy.exportBoundary}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={(event) => {
-              onBeginLoadForReview?.(event.currentTarget);
-              void load();
-            }}>Load for Review</button>
-            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => exportSkill(selected)}>Export Source</button>
-            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void exportWithProvenance(selected)}>Export with Provenance</button>
-            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--danger)] px-3 text-sm text-[var(--danger)]" onClick={() => {
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border-control)] px-3 text-sm hover:bg-[var(--bg-hover)]" onClick={() => exportSkill(selected)}>{libraryCopy.export}</button>
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border-control)] px-3 text-sm hover:bg-[var(--bg-hover)]" onClick={() => void exportWithProvenance(selected)}>{libraryCopy.exportProvenance}</button>
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--danger)] px-3 text-sm text-[var(--text-primary)] hover:bg-[var(--danger-surface)]" onClick={() => {
               invalidatePendingLoad();
               invalidatePendingSave();
               setDeleteCandidate(selected);
-            }}>Delete Local Version</button>
+            }}>{libraryCopy.delete}</button>
           </div>
         </div>}
       </div>}
       <p role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">{message}</p>
-      <ConfirmDialog body={deleteCandidate ? `Delete local skill “${deleteCandidate.skillId}” version ${deleteCandidate.version}? Its derived local outcome memory records will also be deleted. This cannot be undone.` : ''} cancelLabel="Keep Local Version" confirmLabel="Delete Local Version" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setDeleteCandidate(null); }} open={deleteCandidate !== null} title="Delete Local Skill Version?" />
+      <ConfirmDialog body={deleteCandidate ? procedureSkillDeleteConfirmation(deleteCandidate) : ''} cancelLabel={libraryCopy.keep} confirmLabel={libraryCopy.delete} onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setDeleteCandidate(null); }} open={deleteCandidate !== null} title={libraryCopy.deleteTitle} />
     </section>
   );
 }
