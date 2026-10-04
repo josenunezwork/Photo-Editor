@@ -8092,7 +8092,10 @@ The improvement loop remains active on the local integration branch.
 ## UX269 — Workflow reach (2026-10-03)
 
 🔵 [UX269](.codex/ux269-workflow-reach.md) starts clean at local `3753d712e`. Eight normal/default
-Sol/Astra discovery lanes seek complete, distinct workflow improvements across the editor, Library,
-save/History and agent surfaces. Root records admission before isolated writing and serial
-integration. Preserve all earlier qualification debt. Tests, builds, browser runs, new test material
-and emitted measurements remain owner-deferred; main stays `94eb32eaf` and new work remains local.
+Sol/Astra discovery reports support isolated implementation: reviewed tab cleanup, photographic
+merge review, effect settings reuse, saved-source discovery, retained raster delivery reports,
+named History return review, saved procedure tailoring and staged Ask demonstrations. Root records
+admission, reserves optional routing and retains shared wiring/documentation ownership. Independent
+source review and serial integration follow ownership return. Preserve all earlier qualification
+debt. Tests, builds, browser runs, new test material and emitted measurements remain owner-deferred;
+main stays `94eb32eaf` and new work remains local.
