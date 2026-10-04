@@ -169,3 +169,27 @@ four optional-routing consumers; native codecs/ingest/storage/cullmetadata remai
 replace3previewstates withaggregate, ~4refs, noaddedpolling/listener/observer/subscription. Pending all
 formats/missingcomposite/failure/permission/duplicate/sourcechange/awayback/unmount/offline/focus and
 cache/parsercost. Actual lifetimes and sourceprice before import.
+
+### F2 — Restore one coherent tiled checkpoint
+
+Separate source architecture confirms loadTiledRecoveryPixels rereads reusable resource keys after
+offer capture, and loadLayer reads manifest and tiles in different transactions. Suggested repair:
+add conditional document-wide snapshot read across documents/manifests/tiles, resolve only after
+transaction completion, validate complete inventory/coverage/dimensions/bytes/fingerprints before
+native uploads. Bind modern record to offered checkpoint/tab/canonical namespace; capture before
+async work. Restore solely from detached admitted metadata/resources, consume buffers as staged;
+no fallback reread by current tab key. Zero-resource documents still require metadata admission.
+Legacy archives keep their offered bytes. Older no-ID tiled records use atomic coherent capture
+with normalized metadata/reference comparison and refuse when a modern ID replaces them. They
+cannot prove an exact historical pixel identity that was never persisted; state that limitation.
+No schema/writer/migration change. Ordinary Library loadLayer remains unchanged.
+After F ownership/review returns, same isolated recovery writer owns additive tileStore API,
+sessionRecovery snapshot/consuming accessor, and Canvas restoreTiledSession only. No cleanup edits.
+Recompute safe requested footprint under existing256MiBrecord/512MiBaggregate/24records/4MiBmetadata
+limits, include saved selections and release failed snapshot resources. Stage before GPU upload.
+Estimated buffer retention P+O(largestresource), excluding metadata/namedselections/browserclone/GC;
+not a peak claim. Longer readonly transaction can delay writers. No new persistence/worker/network/
+timer/observer/resource class. Preserve tiles/fingerprints/blit/straightRGBA8/mask algorithms.
+Pending acceptance: A/B replacement before/during capture, cross-resource coherence, empty resources,
+corruption/coverage/budget refusal, legacy normalization, namedselections, failure disposal, native
+publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All execution deferred.
