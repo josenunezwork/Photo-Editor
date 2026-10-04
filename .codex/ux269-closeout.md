@@ -68,6 +68,21 @@ matching; all six retirement tests still pass. No later gate stage ran in this a
 Astra source review finds no actionable issue in the final browser-repair delta, with runtime
 qualification still owned by the gate.
 
+The second frozen gate at `2e87e56fd` passes verify and the complete unit corpus: 1,600 files,
+20,552 passed tests and the same 32 existing skips. Its default browser stage reports 201 passes
+and 11 failures. The separate Agent Run diagnostic reports 276 passes and six failures. Saved
+traces establish changed reader contracts: opacity refusal and Jobs copy, Library filter controls,
+explicit Duplicate/Export completion, retired vector appearance selection, save-status semantics,
+staged manual-step checking, and separate Ask/tool announcements. Reader corrections preserve
+the native data, pixel, Undo, authority and persistence assertions. No retry or timeout is added.
+
+After those corrections, all 22 focused Ask cases pass. The 50-case editor rerun has 49 passes;
+its remaining export test still asks for the retired “Export file” label. The comparison launcher
+also receives a product copy repair: unavailable comparisons no longer claim Keep is unavailable
+after a kept receipt. Independent Astra review is otherwise scope-clear and identifies two related
+host-unit expected messages, which are corrected without changing their accessibility assertions.
+These focused results do not replace the final shared gate.
+
 Pending the combined frozen-tree gate, production-artifact suites, privacy inspections and
 publication. Focused tests and source review above must not be presented as their substitutes.
 OS VoiceOver, real OS IME, paid live-provider calls and hosted backend execution remain separate

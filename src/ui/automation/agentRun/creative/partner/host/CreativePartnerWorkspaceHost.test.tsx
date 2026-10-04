@@ -13,7 +13,7 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_REFUSAL_COPY, ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
 import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
@@ -406,7 +406,7 @@ describe('Ask production workspace host', () => {
     expect(compare.getAttribute('aria-disabled')).toBe('true');
     const reason = compare.getAttribute('aria-describedby');
     expect(reason).not.toBeNull();
-    expect(document.getElementById(reason!)?.textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
+    expect(document.getElementById(reason!)?.textContent).toBe(TASTE_COPY.comparisonUnavailable);
     mounted.unmount();
 
     // Available again, the sentence and its idref both go: nothing explains an offered control.
@@ -434,7 +434,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => { expect(screen.getAllByRole('button', { name: HOST_COPY.compareTaste })).toHaveLength(2); });
     const ids = screen.getAllByRole('button', { name: HOST_COPY.compareTaste }).map(node => node.getAttribute('aria-describedby'));
     expect(new Set(ids).size).toBe(2);
-    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
+    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(TASTE_COPY.comparisonUnavailable);
   });
 
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
