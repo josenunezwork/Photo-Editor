@@ -8047,3 +8047,12 @@ Preserve UX255–UX266 and all pending reader acceptance. Every test, check, bui
 new test and emitted/offline measurement stays owner-deferred. Qualified main stays `94eb32eaf`;
 this round remains local and runtime-unqualified. Normal/default Sol/Astra work continues on later
 heartbeats; the next authorized closeout must qualify the combined tree before publication.
+
+## UX267 — Complete everyday workflows (2026-10-03)
+
+🔵 [UX267](.codex/ux267-complete-workflows.md) starts from clean local `7a561c80`.
+Eight normal/default Sol/Astra discovery lanes inspect distinct everyday workflows across the
+editor, Library and agent surfaces. Root will admit evidenced packages before isolated implementation
+and serial integration. UX255–UX266 and their pending readers are preserved. All testing, builds,
+browser execution, new test material and measured qualification remain owner-deferred. Main stays
+at the qualified `94eb32eaf`; new work stays local.
