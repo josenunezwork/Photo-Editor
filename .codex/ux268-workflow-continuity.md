@@ -210,7 +210,8 @@ reader expectations remain deferred. Independent focused readback is pending.
 C correction checks normalized Box no-op before supplying a missing companion. A detached native
 number input provides step-base and empty/incomplete stepping; one temporary node per step, none
 retained. Changed Box with missing companion adds a third normalization. Only bare Enter/Escape
-settle/cancel. Native source/visit/publication proof unchanged. Focused readback pending.
+settle/cancel. Native source/visit/publication proof unchanged. Independent Sol focused readback
+clear; isolated commitd8723c8e integrated. No compiler or browser evidence is claimed.
 
 F2 correction removes unrelated inventory admission entirely: the returned snapshot explicitly
 marks global inventory unassessed; storage writers retain aggregate/count limits. Selected record
@@ -225,7 +226,9 @@ Independent focused readback pending. Source prices are in ADR0068 before import
 D: isolated commit12320b56, full Sol source review and focused focus-repair readback clear. All four
 optional routing consumers are integrated. Adapter uses native public File parser admission;
 permission-prompt cancellation remains the inherited limitation priced in ADR0068. No codec,
-pixel, storage or Cloud authority change. Actual runtime focus, formats, offline and heap unrun.
+pixel, storage or Cloud authority change. A separate Sol build-boundary source review cleared
+adapter parser calls and all four routing registrations, with unchanged source budget constants.
+Actual runtime focus, formats, offline and heap unrun.
 
 Material review corrections admitted before integration:
 
