@@ -153,7 +153,7 @@ export function EffectColorReview({ owner, original, sources, available, message
               return <fieldset className="space-y-2 rounded border border-border p-2" disabled={!enabled} key={group}>
                 <legend className="px-1 text-[11px] font-medium text-secondary">{COPY.groups[group]}</legend>
                 {choices.length === 0 ? <p className="text-[11px] text-muted">{COPY.empty}</p> : <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {choices.map((source) => <button aria-label={COPY.useSource(source.label, source.hex)} className={BUTTON + ' flex min-w-0 items-center gap-2 text-left'}
+                  {choices.map((source) => <button aria-label={COPY.sourceChoiceLabel(source.label, source.hex)} className={BUTTON + ' flex min-w-0 items-center gap-2 text-left'}
                     data-effect-color-action key={source.key}
                     onClick={() => replace(source.hex)} type="button">
                     <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded border border-control" style={{ backgroundColor: source.hex }} />

@@ -434,8 +434,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
       const command = commandPublishedForDocument(after.document);
       result = !dispatched ? 'refused'
         : published && !interrupted && presented() && successor(after)
-          && after.document === publishedDocument && after.history === publishedHistory
           && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+          && after.document === publishedDocument && after.history === publishedHistory
           && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
     } catch {
       result = dispatched ? 'unconfirmed' : 'refused';
@@ -514,8 +514,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
       const command = commandPublishedForDocument(after.document);
       result = !dispatched ? 'refused'
         : published && !interrupted && presented() && successor(after)
-          && after.document === publishedDocument && after.history === publishedHistory
           && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+          && after.document === publishedDocument && after.history === publishedHistory
           && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
     } catch {
       result = dispatched ? 'unconfirmed' : 'refused';
@@ -595,8 +595,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
       result = !dispatched || (!interrupted && after.document === before.document && after.history === before.history
         && effectColorOwnsState(owner, after)) ? 'refused'
         : published && !interrupted && presented() && successor(after)
-          && after.document === publishedDocument && after.history === publishedHistory
           && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+          && after.document === publishedDocument && after.history === publishedHistory
           && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
     } catch {
       result = dispatched ? 'unconfirmed' : 'refused';

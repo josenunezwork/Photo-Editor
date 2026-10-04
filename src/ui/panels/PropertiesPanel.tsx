@@ -156,7 +156,7 @@ import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLaunc
 import { EffectSettingsReuseLauncher } from './properties/EffectSettingsReuseLauncher';
 import { supportsSettingsReuse } from './properties/effectSettingsReuseOwner';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './properties/EffectColorReviewLauncher';
-import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
+import { effectRowDropPosition, useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';

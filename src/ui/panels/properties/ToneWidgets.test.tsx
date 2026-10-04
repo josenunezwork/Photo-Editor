@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
 
 afterEach(() => {
   cleanup();
@@ -253,23 +253,35 @@ function curveGesture(
 
 describe('CurvesWidget point interaction', () => {
   it('creates and announces a selected control point from the keyboard', async () => {
-    const curves = defaultCurveMap();
-    const onSet = vi.fn();
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('curves');
+    const layerId = useEditorStore.getState().activeLayerId!;
+    const nodeId = useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!.effects[0]!.id;
+    const currentCurves = () => useEditorStore.getState().document!.layers.find(layer => layer.id === layerId)!
+      .effects.find(node => node.id === nodeId)!.params.curves as ReturnType<typeof defaultCurveMap>;
+    const original = currentCurves();
+    useEditorStore.getState().clearHistory();
+    function Control() {
+      useEditorStore(state => state.document);
+      const gestures = useEffectDraftGesture(layerId, nodeId);
+      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null} />;
+    }
+    render(<TooltipProvider><Control /></TooltipProvider>);
     const user = userEvent.setup();
-    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} onSet={onSet} /></TooltipProvider>);
-
-    const addPoint = screen.getByRole('button', { name: 'Add point' });
-    addPoint.focus();
+    screen.getByRole('button', { name: 'Add point' }).focus();
     await user.keyboard('{Enter}');
 
-    expect(onSet).toHaveBeenCalledTimes(1);
-    const nextCurves = onSet.mock.calls[0]?.[0] as ReturnType<typeof defaultCurveMap>;
-    expect(nextCurves.value).toHaveLength(3);
-    expect(nextCurves.value[1]).toMatchObject({ x: 0.5, y: 0.5 });
-
-    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={nextCurves} histogram={null} onSet={onSet} /></TooltipProvider>);
-    expect(screen.getByRole('status').textContent).toBe('3 points');
+    expect(currentCurves().value).toHaveLength(3);
+    expect(currentCurves().value[1]).toMatchObject({ x: 0.5, y: 0.5 });
+    expect(screen.getByText(curvePointCount(3)).getAttribute('role')).toBe('status');
     expect((screen.getByLabelText('Curve point input') as HTMLInputElement).value).toBe('0.500');
+    expect(historySize()).toBe(1);
+    expect(useEditorStore.getState().effectDraft).toBeNull();
+    const added = currentCurves();
+    act(() => useEditorStore.getState().undo());
+    expect(currentCurves()).toEqual(original);
+    act(() => useEditorStore.getState().redo());
+    expect(currentCurves()).toEqual(added);
   });
 
   it('retains a stable selected point through keyboard edits after sorting', () => {
@@ -281,7 +293,7 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     fireEvent.focus(selected);
     // Cross the neighbouring point: selection is keyed by id, so the next
@@ -303,7 +315,7 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     selected.focus();
     fireEvent.focus(selected);
@@ -311,7 +323,7 @@ describe('CurvesWidget point interaction', () => {
     const atEquality = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
     expect(atEquality.map((point) => point.id)).toEqual(['low', 'selected', 'neighbour', 'high']);
     expect(atEquality[1]!.x).toBeLessThan(atEquality[2]!.x);
-    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: atEquality }} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: atEquality }} histogram={null} /></TooltipProvider>);
     expect(document.activeElement?.getAttribute('role')).toBe('button');
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
@@ -328,14 +340,14 @@ describe('CurvesWidget point interaction', () => {
       { id: 'high', x: 1, y: 1 },
     ];
     const onPreview = vi.fn();
-    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    const view = render(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={curves} histogram={null} /></TooltipProvider>);
     const selected = screen.getByLabelText(/Curve point 2,/);
     selected.focus();
     fireEvent.focus(selected);
     fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
     const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
     expect(crossed.map((point) => point.id)).toEqual(['low', 'neighbour', 'selected', 'high']);
-    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: crossed }} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    view.rerender(<TooltipProvider><CurvesWidget createGesture={curveGesture(onPreview)} curves={{ ...curves, value: crossed }} histogram={null} /></TooltipProvider>);
     expect(document.activeElement?.getAttribute('role')).toBe('button');
     expect(document.activeElement?.getAttribute('aria-label')).toContain('Curve point 3');
   });
@@ -349,7 +361,7 @@ describe('CurvesWidget point interaction', () => {
     // Contrast the field ended up with no focus indication at all.
     const curves = defaultCurveMap();
     curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
-    render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} onSet={vi.fn()} /></TooltipProvider>);
+    render(<TooltipProvider><CurvesWidget createGesture={curveGesture()} curves={curves} histogram={null} /></TooltipProvider>);
     fireEvent.focus(screen.getByLabelText(/Curve point 2,/));
     for (const label of ['Curve point input', 'Curve point output']) {
       const field = screen.getByLabelText(label);
@@ -373,8 +385,7 @@ describe('CurvesWidget point interaction', () => {
     function Control() {
       useEditorStore(state => state.document);
       const gestures = useEffectDraftGesture(layerId, nodeId);
-      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null}
-        onSet={next => useEditorStore.getState().setEffectParam(layerId, nodeId, 'curves', next)} />;
+      return <CurvesWidget createGesture={gestures.parameter('curves')} curves={currentCurves()} histogram={null} />;
     }
     const { container } = render(<TooltipProvider><Control /></TooltipProvider>);
     fireEvent.focus(screen.getByLabelText(/Curve point 2,/));

@@ -9,7 +9,7 @@ export const EFFECT_COLOR_EDITOR_COPY = {
   sourceHelp: 'These colors were copied when you opened this review. Captured readouts are stored values; no image is sampled.',
   groups: { working: 'Working Colors', saved: 'Saved Colors', captured: 'Captured Readouts' },
   empty: 'No retained colors are available in this group.',
-  useSource: (name: string, hex: string) => `Use “${name}” (${hex.toUpperCase()})`,
+  sourceChoiceLabel: (name: string, hex: string) => `Use “${name}” (${hex.toUpperCase()})`,
   original: 'Original',
   candidate: 'Candidate',
   restore: 'Restore Original',

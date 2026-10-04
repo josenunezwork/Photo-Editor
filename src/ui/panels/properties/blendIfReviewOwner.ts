@@ -175,8 +175,9 @@ export function applyBlendIfReview(owner: BlendIfReviewOwner, candidate: BlendIf
     useEditorStore.getState().setLayerBlendIf(owner.layerId, candidate);
     const after = useEditorStore.getState();
     const command = commandPublishedForDocument(after.document);
-    return !interrupted && presented() && successor(after) && after.document === publishedDocument && after.history === publishedHistory
+    return !interrupted && presented() && successor(after)
       && command !== null && after.history.undoStack[after.history.undoStack.length - 1] === command
+      && after.document === publishedDocument && after.history === publishedHistory
       && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command) ? 'applied' : 'unconfirmed';
   } catch {
     return dispatched ? 'unconfirmed' : 'refused';

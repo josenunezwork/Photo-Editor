@@ -7,7 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
-import { VECTOR_ANCHOR_NAVIGATION_HELP } from './vectorSectionCopy';
+import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAppearancePosition } from './vectorSectionCopy';
 
 vi.stubGlobal('Path2D', class {
   moveTo() {}
@@ -157,6 +157,7 @@ afterEach(() => {
 describe('VectorSection accessible tree', () => {
   it('keeps its rendered text, roles, names, values, and disabled states stable', () => {
     useEditorStore.getState().newDocument(80, 60, 'transparent');
+    useEditorStore.getState().setHubOpen(false);
     useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
       fill: createVectorFill({ color: '#ff0000' }),
       stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
@@ -174,7 +175,10 @@ describe('VectorSection accessible tree', () => {
     expect(vectorSection).not.toBeNull();
     expect(accessibleTreeProjection(vectorSection!)).toBe(
       [
-        `text "Shape layer1 shape · 4 anchorsFillOnStrokeOn#FF0000#00FF00GradientOffLinearWidthStroke widthCenterRoundRoundDashStroke dashAnchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
+        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnStrokeOn#FF0000#00FF00GradientOffLinearWidthStroke widthCenterRoundRoundDashStroke dash${VECTOR_STYLE_COPY.dashScope}${VECTOR_STYLE_COPY.wholeLayer}Anchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
+        'group "Appearance shape"',
+        '  status ""',
+        'status ""',
         'button "Fill enabled" [aria-pressed=true]',
         'button "Stroke enabled" [aria-pressed=true]',
         'button "Gradient disabled" [aria-pressed=false]',
@@ -184,6 +188,8 @@ describe('VectorSection accessible tree', () => {
         'combobox "Stroke cap" [aria-expanded=false]',
         'combobox "Stroke join" [aria-expanded=false]',
         'spinbutton "Stroke dash" [value="0"]',
+        'paragraph ""',
+        'paragraph ""',
         'button "Vector path to selection"',
         'button "Rasterize vector layer"',
         'group "Anchor navigator"',
@@ -220,6 +226,7 @@ describe('VectorSection accessible tree', () => {
 describe('VectorSection names why a locked layer refuses its style toggles', () => {
   it('appends the refusal to the toggle name, and drops it again once unlocked', () => {
     useEditorStore.getState().newDocument(80, 60, 'transparent');
+    useEditorStore.getState().setHubOpen(false);
     useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
       fill: createVectorFill({ color: '#ff0000' }),
       stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),

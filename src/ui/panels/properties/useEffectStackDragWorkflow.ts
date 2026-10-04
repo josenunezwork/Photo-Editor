@@ -78,7 +78,7 @@ function hasPayload(transfer: DataTransfer): boolean {
   return types.includes(EFFECT_DRAG_MIME) && !types.includes('Files');
 }
 
-function destinationPosition(event: DragEvent<HTMLElement>) {
+export function effectRowDropPosition(event: DragEvent<HTMLElement>) {
   const rect = event.currentTarget.getBoundingClientRect();
   return event.clientY - rect.top < rect.height / 2 ? 'above' as const : 'below' as const;
 }
@@ -276,7 +276,7 @@ export function useEffectStackDragWorkflow(context: DragContext) {
     const gesture = currentGesture();
     const panel = gesture?.panel.deref();
     const destination = gesture && panel && hasPayload(event.dataTransfer) && rowOwned(panel, event.currentTarget, targetId)
-      ? effectStackDragDestination(gesture.owner, useEditorStore.getState(), targetId, destinationPosition(event)) : null;
+      ? effectStackDragDestination(gesture.owner, useEditorStore.getState(), targetId, effectRowDropPosition(event)) : null;
     if (!gesture) return;
     if (!destination) {
       setPresentation((previous) => gestureRef.current === gesture && previous.destination
@@ -306,7 +306,7 @@ export function useEffectStackDragWorkflow(context: DragContext) {
       return;
     }
     event.preventDefault();
-    const destination = effectStackDragDestination(gesture.owner, useEditorStore.getState(), targetId, destinationPosition(event));
+    const destination = effectStackDragDestination(gesture.owner, useEditorStore.getState(), targetId, effectRowDropPosition(event));
     // Consumption prevents replay; drawer evidence remains live through synchronous native publication.
     gestureRef.current = null;
     setPresentation(EMPTY_PRESENTATION);

@@ -330,8 +330,8 @@ function StyleDraftRegion({ children, focusTarget }: {
   const rootRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
+    const heading = focusTarget.current;
     return () => {
-      const heading = focusTarget.current;
       if (root?.contains(root.ownerDocument.activeElement) && heading?.isConnected
         && heading.getClientRects().length > 0) heading.focus();
     };

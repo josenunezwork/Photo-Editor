@@ -65,6 +65,7 @@ let restoreCanvas: (() => void) | null = null;
 
 function renderInspectorWithShapeLayer(): void {
   useEditorStore.getState().newDocument(80, 60, 'transparent');
+  useEditorStore.getState().setHubOpen(false);
   useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
     fill: createVectorFill({ color: '#ff0000' }),
     stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),

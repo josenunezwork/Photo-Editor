@@ -5,9 +5,11 @@ import { isRecord } from '@/lib/guards';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 import { cloneVectorContent, validateVectorContent, type VectorContent, type VectorShape } from '@/model/VectorContent';
-import { commandPublishedForDocument, useEditorStore, type EditorState } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 
 import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
+
+type EditorState = ReturnType<typeof useEditorStore.getState>;
 
 interface StyleOwner {
   document: WeakRef<Document>;
