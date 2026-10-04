@@ -305,3 +305,23 @@ prices are recorded in ADR0068 before serial import. All qualification remains d
 
 Do not infer runtime, type, persistence, rendering, keyboard or emitted-size qualification from
 any source handoff. Prior UX255–UX266 reader and acceptance debt remains open.
+
+## Integration and source corrections
+
+A/B/C/E/F/H are integrated locally, including root Marquee, style-slice, palette-capture, exact
+recovery-array and Ask foreground/Stop forwards. All three new optional UI families have allfour
+routing consumers. A's Cancel/Dismiss accessible-name override was removed. B's command label now
+contains preset so native History classifies it as Adjust, preserving the exact-label witness.
+F's user-visible validation sentence is in a UI-neutral copy module. C/E reviews found no source
+blocker. H's owned code cleared; its documented host forward has now been supplied.
+
+G's first review found Hub/Zen departure, same-turn Undo→Redo retirement and retry-focus defects.
+The writer corrected them with synchronous endpoint observation, one scalar retirement generation,
+an additional editor subscription and a stable recovery button. Focused independent readback is
+pending; it must not repeat unrelated package review. Issued native operations remain allowed to
+settle while UI/currentness ownership retires.
+
+D2's review found returning from Cull/Studio left the still-mounted Detail unable to export. A
+fresh-owner correction is underway; the old attempt must remain permanently retired. Native
+reservation ownership and late settlement remain part of that source readback. D's selective
+deletion proposal stays held without product changes. No native reservation redesign is admitted.
