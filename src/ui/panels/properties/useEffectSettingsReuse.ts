@@ -22,6 +22,7 @@ interface Visit {
   readonly panel: WeakRef<HTMLDivElement>;
   readonly opener: WeakRef<HTMLElement>;
   retired: boolean;
+  retirementPublished: boolean;
   applying: boolean;
   consumed: boolean;
   presented: boolean;
@@ -105,7 +106,7 @@ function settleEffectSettingsReuseAdmission(context: EffectSettingsReuseContext,
       begin: new WeakRef(state.beginEffectParamChange), preview: new WeakRef(state.previewEffectParam),
       commit: new WeakRef(state.commitEffectParamChange) } : null;
   if (!owner || !reuseOwnsState(owner, useEditorStore.getState())) return null;
-  return { owner, panel: new WeakRef(panel), opener, retired: false, applying: false, consumed: false, presented: false };
+  return { owner, panel: new WeakRef(panel), opener, retired: false, retirementPublished: false, applying: false, consumed: false, presented: false };
 }
 
 function observeEffectSettingsReuseVisit(visit: Visit, closeLoadingRef: RefObject<HTMLButtonElement>, validate: () => void, retire: () => void): Observation {
@@ -200,8 +201,10 @@ export function useEffectSettingsReuse(context: EffectSettingsReuseContext) {
   }, [stopObservation]);
   const retire = useCallback(() => {
     const visit = visitRef.current;
-    if (!visit || (visit.consumed && !visit.applying)) return;
+    if (!visit || visit.retirementPublished || (visit.consumed && !visit.applying)) return;
     visit.retired = true;
+    // Admission can mark a visit retired before its terminal review state is published.
+    visit.retirementPublished = true;
     stopObservation();
     setReview((previous) => previous.visit === visit && (previous.message !== COPY.retired || (!visit.presented && previous.Body !== null))
       ? { ...previous, Body: visit.presented ? previous.Body : null, message: COPY.retired } : previous);
