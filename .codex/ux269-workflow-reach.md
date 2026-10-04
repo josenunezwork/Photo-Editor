@@ -111,3 +111,20 @@ and shortens the filter guidance after finding five paragraphs crowded the expan
 The refinement adds no hook or mutation path; source inspection covers its markup and copy.
 Old cullFilter
 fixture assumptions and the new query/inventory fields remain pending authorized reader repair.
+
+C, E, G and H have returned their isolated implementation ownership and entered independent
+source review. C uses11source rows plus an off-page choice to stay within12retained descriptors;
+native normalization/pruning is projected before an admitted multi-parameter draft. E retains
+one detached report≤8files/65536UTF16units and settles success into Done. G keeps one exact artifact
+draft and an issued preparation latch through settlement. H separates staged/checked/note-origin
+ranges and restores authored words only into a fresh empty review.
+
+> **DEVIATION (implementation, 2026-10-03):** H needs three departure listeners rather than the
+> estimated two and up to24command-ID references across its three bounded ranges. G percentage
+> controls use decimal text input to preserve incomplete drafts; browser spinner controls are
+> removed while the native percentage grammar and0–100bounds remain. C pages11candidates plus one
+> retained off-page source. These source costs and later acceptance are recorded in ADR0068.
+
+Root host wiring for H must forward live foreground independent of the Ask body and synchronously
+call `retireStagingForStop` after accepted Stop. That method aborts selection checks but preserves
+the already-issued direction ticket needed for UX191 native stopped-outcome classification.

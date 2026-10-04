@@ -1976,3 +1976,17 @@ product-source integration.
   forwarding is admitted at one live ref, a3-binding foreground expression and4-binding live
   predicate (mounted, sessionRef, captured session, foregroundRef). Accepted-Stop forwarding reads
   existing onInput locals only; no new subscription/effect/authority. Existing Agent residency.
+
+- **Effect settings reuse:** resident1aggregate/6refs/2layouts/8memoized callbacks; open visit owns
+  one editor subscription, one MutationObserver over panel ancestors/canvas preview attributes,
+  four departure/focus listeners and at most one cancellable loading-focus frame. Optionalbody
+  2states/3refs/ID/layout plus existing Dialog/Tooltip; Apply adds one synchronous subscription
+  removed in finally. Parent mount reads12identifiers including globals; Look conflict predicate
+  reads2refs+Boolean. Satellite stop1/close11/retire4/presented7/validate5/present6/open15/dispatch7,
+  Apply8bindings. Eleven rows per page plus off-page chosen source bound retained descriptors12.
+  Values≤32fields/64scalars, arrays≤9, ordinary strings≤64units; search128units, but active IME text
+  can exceed it while blocking Apply. Native IDs/full-name folding/reflected keys and full-document
+  traversal remain unbounded by that page size. Duplicate-ID admission can be quadratic. Native
+  preflight normalization/pruning adds temporary structural copies per changed field before native
+  draft/render/History work. Weak witnesses add no retained native graph. Existing algorithms and
+  resource policy remain; new body uses the registered optional root. Heap/emitted costs unknown.
