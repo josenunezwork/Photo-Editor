@@ -513,3 +513,32 @@ updates after confirmed success; failure/uncertain/retirement discards it. No ad
 Deletion refresh reads/decodes/sorts the complete Jobs inventory and triggers existing section/
 summary/provenance/receipt/history presentation.100checkpoints does not bound that cost. Focused
 readback and all runtime acceptance remain pending.
+
+### Correction readbacks and final source prices
+
+D and G returned writer ownership and passed independent focused source readback, with no remaining
+concrete product finding in the reviewed corrections. All runtime acceptance remains deferred.
+D's final optional body owns five refs; its focus layout reads five local bindings. Open Project now
+reads ten external bindings, Refresh Library nine, and its nested hydration guard three. The exact
+visibility witness costs O(K × (Ds + Dc)) plus project lookup for K inserted IDs and stored/cached
+destination lengths Ds/Dc. Each refresh/Open attempt pays that cost. Hydration's three inventory
+reads include two whole-project-store getAll reads plus recent assets, and load/publication sorting
+and copies can occur before guarded publication is refused. Native tile maintenance inventories
+snapshots, reconciles records and may drain up to1000 fenced deletions after publication. It is
+nonblocking and outlives presentation; a cache refresh result does not claim maintenance completion.
+These actual costs supersede D's earlier four-ref and Open9 estimates.
+
+G's readback confirms same-digest proof uses the current transactional pair and zero puts, including
+preserving valid concurrent job metadata. The added readwrite transaction locks both stores even for
+a no-op, so overlapping transaction contention is an additional cost. Newer ordinary requests wake
+only after replacement installs its exact locator and confirms the journal prefix. Failure,
+uncertainty or retirement discards that owner's pending request; no automatic recreation is added.
+
+A's five corrections are frozen for focused readback. Actual ownership adds three scoped departure
+listeners and one departure callback per owner, plus one satellite ref port. Its state/ref/store
+observation counts stay fixed; no timer/frame/pixel buffer is added. ownerMatches performs at most
+one getClientRects read per eligible hover/Shift/store/publication/settlement validation; preparation
+can validate twice when replacing an old owner. Departure and leave read no geometry, Space-held
+hover bypasses validation, and unchanged hidden previews reuse their state identity. This supersedes
+the original zero-global-listener estimate. Pointer-only placement, full-backup no-op proof and GPU
+rollback limitations remain acceptance debt; no stronger runtime claim follows from source review.

@@ -1466,3 +1466,17 @@ changed-digest races add1full validation before refusal only. DB callback adds4n
 Scheduler reuses its pending marker, adding no hooks/owners. Deletion also invokes full Jobs getAll,
 decode/sort/cache publication and existing section/filter/summary/receipt/provenance/history work;
 the100checkpoint limit does not bound that inventory.
+
+D's final readback prices Open Project at10external bindings, Refresh Library9 and its nested guard3;
+the optional focus layout reads5locals. Final optional ref count is5. Exact visibility rechecks cost
+O(K × (Ds + Dc)) plus project lookup. Hydration includes two whole-project-store getAll reads and
+recent assets, native sorting/copies even if publication is later refused. Nonblocking maintenance
+inventories snapshots, reconciles records and may drain up to1000fenced deletions; it outlives the
+view and is not certified complete by cache refresh. These costs supersede earlier D estimates.
+G's no-op save now takes a readwrite transaction across both stores, adding native contention.
+
+A's correction adds3owner-scoped departure listeners, one owner callback and one satellite ref port;
+state/ref/store-observation counts stay. ownerMatches performs up to1getClientRects read per eligible
+hover/Shift/store/publication/settlement validation; preparation may validate twice when replacing an
+owner. Departure/leave read no geometry; Space-held hover bypasses validation. Hidden preview equality
+reuses state without skipping owner validation. This replaces the initial zero-listener estimate.
