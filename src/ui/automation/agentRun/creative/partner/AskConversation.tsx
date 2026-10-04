@@ -3,7 +3,7 @@ import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativeP
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AskMessage } from './askPresentationTypes';
 import type { Ref } from 'react';
-import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel, askRequestLabel, askUseRequestLabel } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_ASSESSMENT_COPY, ASK_COPY, ASK_SUPPORT_COPY, askKeptPartial, askWithdrawLabel, askRequestLabel, askUseRequestLabel, askReviewRequestReplacementLabel } from './askCopy';
 
 /**
  * The clauses this assignment has not served. They are listed, never counted into a disposition:
@@ -31,13 +31,14 @@ export interface AskConversationProps {
   /** Absent where no runtime is bound; the control is then not rendered rather than inert. */
   readonly onWithdrawClause?: (input: Extract<CreativeAssignmentInputV1, { type: 'withdraw-clause' }>) => void;
   readonly onUseRequestAsDraft?: (messageId: string, owner: HTMLButtonElement) => void;
+  readonly onReviewRequestReplacement?: (messageId: string, owner: HTMLButtonElement) => void;
   readonly requestDraftDisabledReason?: string | null;
   readonly requestDraftReasonId?: string;
   readonly latestRequestRef?: Ref<HTMLLIElement>;
 }
 
 export function AskConversation({ view, messages = [], onWithdrawClause, onUseRequestAsDraft,
-  requestDraftDisabledReason = null, requestDraftReasonId, latestRequestRef }: AskConversationProps) {
+  onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, latestRequestRef }: AskConversationProps) {
   const unmet = askUnmetClauses(view);
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
@@ -52,7 +53,8 @@ export function AskConversation({ view, messages = [], onWithdrawClause, onUseRe
       <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyPrimer}</p>
       <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyExample}</p>
     </div> : null}
-    {onUseRequestAsDraft && requestDraftDisabledReason ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">{requestDraftDisabledReason}</p> : null}
+    {onReviewRequestReplacement || onUseRequestAsDraft && requestDraftDisabledReason ? <p id={requestDraftReasonId} className="text-[12px] text-secondary">
+      {requestDraftDisabledReason ?? ASK_COPY.reviewReplacementMeaning}</p> : null}
     {messages.length ? <ol className="grid gap-3">{messages.map(message => {
       const ordinal = message.role === 'user' ? message.requestOrdinal ?? ++requestOrdinal : null;
       if (ordinal !== null) requestOrdinal = ordinal;
@@ -62,7 +64,11 @@ export function AskConversation({ view, messages = [], onWithdrawClause, onUseRe
       className={message.role === 'user' ? 'focus-ring rounded border border-border bg-input p-3' : 'px-1 py-2'}>
       <p className="mb-1 text-[11px] font-medium text-secondary">{ordinal !== null ? askRequestLabel(ordinal) : ASK_COPY.assistant}</p>
       <p className="whitespace-pre-wrap break-words">{message.text}</p>
-      {ordinal !== null && onUseRequestAsDraft ? <button type="button" className={`${ASK_CONTROL_CLASS} mt-2`}
+      {ordinal !== null && onReviewRequestReplacement ? <button type="button" className={`${ASK_CONTROL_CLASS} mt-2`}
+        aria-label={askReviewRequestReplacementLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
+        aria-describedby={requestDraftReasonId}
+        onClick={event => onReviewRequestReplacement(message.id, event.currentTarget)}>{ASK_COPY.reviewReplacement}</button>
+        : ordinal !== null && onUseRequestAsDraft ? <button type="button" className={`${ASK_CONTROL_CLASS} mt-2`}
         aria-label={askUseRequestLabel(ordinal)} disabled={requestDraftDisabledReason !== null}
         aria-describedby={requestDraftDisabledReason !== null ? requestDraftReasonId : undefined}
         onClick={event => onUseRequestAsDraft(message.id, event.currentTarget)}>{ASK_COPY.useAsDraft}</button> : null}

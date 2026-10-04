@@ -11,6 +11,7 @@ import { AskHeader } from './AskHeader';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askStageCopy } from './askCopy';
 import type { AskBodyView, AskExperienceProps } from './askPresentationTypes';
+import { ASK_DRAFT_REPLACEMENT_COPY as REPLACEMENT_COPY } from '@/ui/automation/agentRun/creative/partner/host/askDraftReplacementCopy';
 
 export type { AskExperienceProps } from './askPresentationTypes';
 
@@ -27,7 +28,7 @@ export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -157,7 +158,9 @@ export function AskExperience(props: AskExperienceProps) {
     container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     target.focus({ preventScroll: true });
   };
+  const reviewingReplacement = !!draftReplacement && requestDraftDisabledReason === 'unsent-words' && draft.text.length > 0;
   const reuseReason = composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing
+    : reviewingReplacement ? draftReplacement.replacementDisabledReason
     : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null;
   const hasRequests = messages.some(message => message.role === 'user');
   const showMarkArea = view.brief !== null && Boolean(onMarkArea) && view.decision?.kind !== 'target';
@@ -172,6 +175,7 @@ export function AskExperience(props: AskExperienceProps) {
   const stopVisible = askCanvasStatusStopVisibleV1(view) || (view.actions.stop.enabled && view.brief !== null);
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const currentFailure = view.refusal ? ASK_REFUSAL_COPY[view.refusal] : currentLocalFailure?.message ?? null;
+  const replacementNotice = draftReplacement?.announcement ?? null;
   // The label flips on the exact frame itself: the same draft, displayed at exact quality.
   const settled = progressive !== null && view.displayedFrame?.quality === 'exact'
     && view.displayedFrame.branchId === progressive.branchId && view.displayedFrame.graphDigest === progressive.graphDigest;
@@ -205,6 +209,7 @@ export function AskExperience(props: AskExperienceProps) {
             needs to state a reason references this region rather than repeating it. */}
         <div id={statusId} role="status" aria-live="polite" aria-atomic="true" className={currentFailure ? 'text-[12px] leading-5 text-primary' : 'sr-only'}>
           {currentFailure ? <span key={currentLocalFailure ? `local-refusal-${currentLocalFailure.eventId.toString()}` : `refusal-${view.viewRevision.toString()}`}>{currentFailure}</span>
+            : replacementNotice ? <span>{replacementNotice}</span>
             : showProgressive ? <span key={progressive.displayId}>{ASK_COPY.progressiveShown}</span>
             : view.announcement ? <span key={view.announcement.id}>{ASK_ANNOUNCEMENT_COPY[view.announcement.code]}</span> : null}
         </div>
@@ -232,6 +237,9 @@ export function AskExperience(props: AskExperienceProps) {
         {slots?.workspaceSwitch}
         <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
+          onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
+            if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
+          } : undefined}
           requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} />
         {simplifiedEmpty || slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="grid gap-3 border-t border-border p-3">
@@ -264,6 +272,23 @@ export function AskExperience(props: AskExperienceProps) {
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
     composer={<>
+      {draftReplacement && (draftReplacement.hasPrevious || draftReplacement.notice) ? <section
+        className="grid gap-2 border-t border-border px-3 py-2 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
+        {draftReplacement.notice ? <p className="text-secondary">{draftReplacement.notice}</p> : null}
+        {draftReplacement.hasPrevious ? <>
+          <p className="text-secondary">{REPLACEMENT_COPY.retained}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+              aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
+              onClick={event => { if (!composingRef.current) draftReplacement.onReviewRestore(event.currentTarget); }}>{REPLACEMENT_COPY.reviewRestore}</button>
+            <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
+              aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
+              onClick={() => { if (!composingRef.current) draftReplacement.onDiscard(); }}>{REPLACEMENT_COPY.discard}</button>
+          </div>
+          {draftReplacement.restoreDisabledReason ? <p id={`${id}-restore-reason`} className="text-secondary">{draftReplacement.restoreDisabledReason}</p> : null}
+          <p id={`${id}-draft-lifetime`} className="text-[11px] leading-4 text-secondary">{REPLACEMENT_COPY.lifetime}</p>
+        </> : null}
+      </section> : null}
       {canRebindCurrentDraft ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });

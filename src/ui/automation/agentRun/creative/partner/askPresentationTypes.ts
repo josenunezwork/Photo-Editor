@@ -36,6 +36,18 @@ export interface AskDraftFocusHandoff {
   readonly isCurrent: () => boolean;
 }
 
+/** Optional presentation recovery; every transition remains host-owned. */
+export interface AskDraftReplacementControls {
+  readonly hasPrevious: boolean;
+  readonly notice: string | null;
+  readonly announcement: string | null;
+  readonly replacementDisabledReason: string | null;
+  readonly restoreDisabledReason: string | null;
+  readonly onReviewReplacement: (messageId: string, owner: HTMLButtonElement) => void;
+  readonly onReviewRestore: (owner: HTMLButtonElement) => void;
+  readonly onDiscard: () => void;
+}
+
 /**
  * A displayed full-resolution draft whose exact proof is still running (CP1 §7
  * "Progressive render", CP2 §9). Presentation-only: it carries no frame, review or
@@ -89,6 +101,7 @@ export interface AskExperienceProps {
   /** Stages captured words only; the host supplies fresh context and admission guards. */
   readonly onUseRequestAsDraft?: (messageId: string) => AskRequestDraftResult;
   readonly requestDraftDisabledReason?: AskRequestDraftRefusal | null;
+  readonly draftReplacement?: AskDraftReplacementControls;
   /** Shares synchronous IME admission with host-owned draft actions. */
   readonly onComposerCompositionChange?: (composing: boolean) => void;
   readonly draftFocusHandoff?: MutableRefObject<AskDraftFocusHandoff | null>;

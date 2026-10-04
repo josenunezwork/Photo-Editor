@@ -30,7 +30,9 @@ export const ASK_COPY = Object.freeze({
   initialPlaceholder: 'Describe the change you want', correctionPlaceholder: 'Continue shaping this photo',
   submit: 'Show Me', steer: 'Change Direction', answer: 'Reply',
   writeReply: 'Write a Reply',
-  useAsDraft: 'Use as Draft', clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
+  useAsDraft: 'Use as Draft', reviewReplacement: 'Review Replacement…',
+  reviewReplacementMeaning: 'Review an earlier request alongside your unsent words before replacing the draft.',
+  clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Prepare another draft for the unresolved part of your request. Your current result stays available.',
   shortcut: 'Cmd/Ctrl+Enter to send; Enter for a new line',
@@ -84,6 +86,10 @@ export function askRequestLabel(ordinal: number): string {
 
 export function askUseRequestLabel(ordinal: number): string {
   return `${ASK_COPY.useAsDraft}: ${askRequestLabel(ordinal)}`;
+}
+
+export function askReviewRequestReplacementLabel(ordinal: number): string {
+  return `${ASK_COPY.reviewReplacement}: ${askRequestLabel(ordinal)}`;
 }
 
 export const ASK_MODE_COPY: Readonly<Record<CreativeAssignmentInvolvementV1, Readonly<{ label: string; description: string }>>> = {

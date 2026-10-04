@@ -40,6 +40,9 @@ import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { useAskInitialRequest } from './useAskInitialRequest';
+import { useAskDraftReplacement } from './useAskDraftReplacement';
+import { AskDraftReplacementReview } from './AskDraftReplacementReview';
+import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
@@ -155,12 +158,20 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const initialRequest = useAskInitialRequest();
   const retireInitialRequest = initialRequest.retire;
   const editDraft = initialRequest.editDraft;
+  // Lifetime callbacks read current presentation methods without resubscribing the native
+  // session or disposing it when draft-review state changes.
+  const draftReplacementPort = useRef<Pick<ReturnType<typeof useAskDraftReplacement>,
+    'observe' | 'observeDraft' | 'retireReview' | 'reset'> | null>(null);
+  const publishDraft = useCallback((next: AskDraft) => {
+    draftReplacementPort.current?.observeDraft(next);
+    draftRef.current = next;
+    setDraft(next);
+  }, []);
   const changeDraft = (next: AskDraft) => {
     // AskExperience's context-only rebind changes context; unchanged-word typing retains it.
     if (next.text !== draftRef.current.text || next.context === draftRef.current.context) editDraft();
+    publishDraft(next);
     setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
-    draftRef.current = next;
-    setDraft(next);
   };
   const pendingContext = useProjectContextHandoffStore(state => state.pending);
   const [contextHandoff, setContextHandoff] = useState<ProjectContextHandoffV1 | null>(null);
@@ -170,7 +181,6 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const pendingDraft = useAskWorkspaceDraftStore(state => state.pending);
   // Observe occupation releases so rendered reuse eligibility follows the live guard.
   useAskWorkspaceDraftStore(state => state.composerOccupied);
-  useLayoutEffect(() => { setAskWorkspaceComposerOccupied(draft.text.trim().length > 0); }, [draft.text]);
   useEffect(() => () => setAskWorkspaceComposerOccupied(false), []);
   useEffect(() => {
     if (!active || draft.text.trim() || !pendingDraft) return;
@@ -179,10 +189,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       editDraft();
       setAskWorkspaceComposerOccupied(true);
       const next = { text, context: null };
-      draftRef.current = next;
-      setDraft(next);
+      publishDraft(next);
     }
-  }, [active, draft.text, editDraft, pendingDraft]);
+  }, [active, draft.text, editDraft, pendingDraft, publishDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
@@ -211,6 +220,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const [composerComposing, setComposerComposing] = useState(false);
   const changeComposerComposition = useCallback((value: boolean) => {
     composerCompositionRef.current = value;
+    if (value) draftReplacementPort.current?.retireReview();
     setComposerComposing(value);
   }, []);
   const draftFocusHandoff = useRef<AskDraftFocusHandoff | null>(null);
@@ -219,8 +229,49 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const sourceLabel = useRef(COPY.currentPhoto as string);
   const activityUpdatedAt = useRef(Date.now());
   const openQuestions = useAskOpenQuestionsNavigation({ active, body, presentation, peekRequested,
-    composing: composerCompositionRef, onNavigate: setBody });
+    composing: composerCompositionRef, onNavigate: next => navigateBody(next) });
   const factoryAvailable = actions?.createCreativePartnerSession !== undefined;
+  const draftReplacement = useAskDraftReplacement({
+    read: () => {
+      const live = sessionRef.current, current = live?.client.getView() ?? null;
+      const ingress = useAskWorkspaceDraftStore.getState();
+      return { session: live, view: current, draft: draftRef.current,
+        generation: initialRequest.captureDraftGeneration(), messages, presentation,
+        foreground: mounted.current && active && live !== null && body === 'conversation' && !peekRequested
+          && presentation !== 'sheet-peek' && presentation !== 'editor-panels' && !document.hidden && document.hasFocus(),
+        composing: composerCompositionRef.current || composerComposing, checking: checkingRef.current,
+        pendingIngress: ingress.pending !== null, ingressSequence: ingress.nextSequence, composer: composerRef.current };
+    },
+    change: next => {
+      editDraft();
+      setAskWorkspaceComposerOccupied(next.text.trim().length > 0);
+      publishDraft(next);
+    },
+  });
+  draftReplacementPort.current = { observe: draftReplacement.observe, observeDraft: draftReplacement.observeDraft,
+    retireReview: draftReplacement.retireReview, reset: draftReplacement.reset };
+  // Native view changes are observed by the existing session subscription; this observes
+  // host presentation, messages and ingress changes without repeating that validation.
+  useLayoutEffect(() => {
+    const occupied = draft.text.trim().length > 0;
+    if (useAskWorkspaceDraftStore.getState().composerOccupied !== occupied) setAskWorkspaceComposerOccupied(occupied);
+    draftReplacementPort.current?.observe();
+  }, [active, body, checking, composerComposing, draft.text, messages, peekRequested, pendingDraft, presentation]);
+  const navigateBody = (next: AskBodyView) => { if (next !== body) draftReplacement.retireReview(); setBody(next); };
+  const changePeek = useCallback((next: boolean) => {
+    if (next) draftReplacementPort.current?.retireReview();
+    setPeekRequested(next);
+  }, []);
+  const replacementRefusal = (): string | null => {
+    const execution = sessionRef.current?.client.getView().execution;
+    if (execution === 'stopping' || execution === 'stopped') return ASK_DRAFT_REPLACEMENT_COPY.stopped;
+    const refusal = requestDraftRefusal();
+    if (refusal && refusal !== 'unsent-words') return refusal === 'composing' ? ASK_DRAFT_REPLACEMENT_COPY.composing
+      : refusal === 'checking-source' ? ASK_DRAFT_REPLACEMENT_COPY.checking
+      : refusal === 'pending-ingress' ? ASK_DRAFT_REPLACEMENT_COPY.ingress : ASK_DRAFT_REPLACEMENT_COPY.unavailable;
+    if (body !== 'conversation' || peekRequested || presentation === 'sheet-peek' || presentation === 'editor-panels') return ASK_DRAFT_REPLACEMENT_COPY.unavailable;
+    return null;
+  };
   const requestDraftRefusal = (): AskRequestDraftRefusal | null => {
     if (!mounted.current || !active || !sessionRef.current) return 'unavailable';
     if (composerCompositionRef.current || composerComposing) return 'composing';
@@ -261,7 +312,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       return mounted.current && draftRef.current === staged && live !== undefined
         && live.sessionId === sessionId && live.assignmentId === assignmentId && live.inputContext === staged.context;
     } };
-    setBody('conversation');
+    navigateBody('conversation');
     return result;
   };
 
@@ -306,6 +357,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     return () => {
       mounted.current = false;
       draftFocusHandoff.current = null;
+      draftReplacementPort.current?.reset();
       startSequence.current += 1;
       sessionRef.current?.dispose();
       sessionRef.current = null;
@@ -330,7 +382,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
 
   useEffect(() => {
     if (!session) return;
-    const refresh = () => { reviewedAreasObserver.current?.(); activityUpdatedAt.current = Date.now(); setView(session.client.getView()); };
+    const refresh = () => {
+      reviewedAreasObserver.current?.(); draftReplacementPort.current?.observe();
+      activityUpdatedAt.current = Date.now(); setView(session.client.getView());
+    };
     refresh();
     return session.client.subscribe(refresh);
   }, [session]);
@@ -355,7 +410,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   }, [compact, registerPeek]);
 
   const requestReview = () => {
-    setPeekRequested(false);
+    changePeek(false);
     returnToWorkspace();
   };
   const recordMessage = (text: string) => {
@@ -366,9 +421,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     recordMessage(input.text);
     if (initialRequest.ownsDraftGeneration(generation) && draftRef.current.text === input.text) {
       const next = { text: '', context: null };
+      publishDraft(next);
       setAskWorkspaceComposerOccupied(false);
-      draftRef.current = next;
-      setDraft(next);
     }
   };
   const useWrittenIntentionForEdit = (text: string): boolean => {
@@ -385,6 +439,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const document = useEditorStore.getState().document;
     if (!live || !document || checkingRef.current) return false;
     checkingRef.current = true;
+    draftReplacement.retireReview();
     setChecking(true);
     setFailure(null);
     try {
@@ -392,7 +447,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       if (!mounted.current || sessionRef.current !== live) return false;
       if (result.code !== 'admitted') { setFailure(ASK_REFUSAL_COPY[result.reason]); return false; }
       sourceLabel.current = document.name;
-      setDraft(current => ({ ...current, context: live.client.getView().inputContext }));
+      publishDraft({ ...draftRef.current, context: live.client.getView().inputContext });
       return true;
     } catch { if (mounted.current) setFailure(COPY.admitFailed); return false; }
     finally { checkingRef.current = false; if (mounted.current) setChecking(false); }
@@ -430,14 +485,15 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     if (result.code === 'accepted' && (input.type === 'set-scope' || input.type === 'accept-region')) {
       if (!scopeSettled || scopeSettled()) {
         const settledView = live.client.getView();
-        setDraft(current => sessionRef.current !== live || scopeSettled && live.client.getView() !== settledView
-          ? current : { ...current, context: settledView.inputContext });
+        if (sessionRef.current === live && (!scopeSettled || live.client.getView() === settledView)) {
+          publishDraft({ ...draftRef.current, context: settledView.inputContext });
+        }
       }
     }
     return result;
   };
   const adoptDemonstratedDirection = (captured: CreativePartnerCanvasSessionV1) => {
-    setDraft(current => rebindDemonstratedDraftV1(current, captured, sessionRef.current));
+    publishDraft(rebindDemonstratedDraftV1(draftRef.current, captured, sessionRef.current));
   };
   const markRegion = (review: CreativePartnerRegionReviewV1) => {
     const live = sessionRef.current;
@@ -446,7 +502,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     markPresentationOwner.current = owner;
     const presentationIsCurrent = () => markPresentationOwner.current === owner && mounted.current
       && sessionRef.current === live && live.client.getView().decision?.decisionId === decisionId;
-    setPeekRequested(true);
+    changePeek(true);
     void live.markRegion(review).then(() => {
       if (!presentationIsCurrent()) return;
       markPresentationOwner.current = null;
@@ -469,24 +525,25 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     let phase = regionReview.controller.getView().phase;
     return regionReview.controller.subscribe(() => {
       const next = regionReview.controller.getView().phase;
-      if (next === 'refining' && phase !== 'refining') setPeekRequested(true);
+      if (next === 'refining' && phase !== 'refining') changePeek(true);
       phase = next;
     });
-  }, [regionReview]);
+  }, [changePeek, regionReview]);
   const endAndOpenLegacy = useCallback(() => {
     const publication = sessionRef.current?.client.getView().publication;
     if (publication === 'committing' || publication === 'uncertain') return false;
     retireInitialRequest();
+    draftReplacementPort.current?.reset();
     startSequence.current += 1;
     sessionRef.current?.dispose();
     sessionRef.current = null;
     setSession(null);
     setView(null);
-    setPeekRequested(false);
-    setDraft(current => current.context === null ? current : { text: current.text, context: null });
+    changePeek(false);
+    if (draftRef.current.context !== null) publishDraft({ text: draftRef.current.text, context: null });
     onLegacy();
     return true;
-  }, [onLegacy, retireInitialRequest]);
+  }, [changePeek, onLegacy, publishDraft, retireInitialRequest]);
   useLayoutEffect(() => {
     if (!active) return;
     useAgentWorkspaceStore.getState().setAskLegacyNavigation(endAndOpenLegacy);
@@ -504,7 +561,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const seriesContextSelection = consumedContext ? creativePartnerSeriesContextSelectionV1(consumedContext.manifest) : undefined;
   // The app-lifetime helper is created by an explicit Series action only, and is never
   // disposed here: collapsing Ask, ending it, or navigating bodies must not end its work.
-  const openSeriesReview = () => { setSavedSeriesId(null); setSeriesRuntime(getCreativePartnerSeriesRuntimeV1()); setBody('series'); };
+  const openSeriesReview = () => { setSavedSeriesId(null); setSeriesRuntime(getCreativePartnerSeriesRuntimeV1()); navigateBody('series'); };
   useEffect(() => {
     if (body !== 'activity') return;
     const projectIds = [...new Set([...(consumedProjectId ? [consumedProjectId] : []), ...libraryProjects.map(project => project.id)])]
@@ -538,6 +595,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   }, [body, consumedProjectId, libraryProjects, retry]);
 
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true">
+    {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
+      onCancel={draftReplacement.cancel} onConfirm={draftReplacement.confirm} onRestoreFocus={draftReplacement.restoreFocus} /> : null}
     {!view ? <div className="grid gap-3 p-4">
       <p role="status" className="text-[12px] leading-5 text-secondary">{failure ?? COPY.loading}</p>
       {failure ? <button ref={retryButtonRef} type="button" className={ASK_CONTROL_CLASS} onClick={event => {
@@ -564,6 +623,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
       </div> : null}
       <AskExperience view={view} draft={draft} onDraftChange={changeDraft} onInput={onInput}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
+        draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
+          announcement: draftReplacement.state.noticeRevision === view.viewRevision ? draftReplacement.state.notice : null,
+          replacementDisabledReason: replacementRefusal() ?? (draftReplacement.state.previous ? ASK_DRAFT_REPLACEMENT_COPY.slotOccupied : null),
+          restoreDisabledReason: replacementRefusal(), onReviewReplacement: draftReplacement.beginReplacement,
+          onReviewRestore: draftReplacement.beginRestore, onDiscard: draftReplacement.discard }}
         onComposerCompositionChange={changeComposerComposition} draftFocusHandoff={draftFocusHandoff}
         progressive={progressive}
         canAdmitCurrentPhoto={canAdmitCurrentPhoto}
@@ -572,14 +636,14 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           if (!live) return;
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-        }} presentation={presentation} activeBody={body} onBodyChange={setBody}
-        onShowEditorPanels={showEditorPanels} onRequestReview={requestReview}
+        }} presentation={presentation} activeBody={body} onBodyChange={navigateBody}
+        onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the
            column the photo is already in view and the request reaches nothing, so the
            control is not offered there rather than offered and inert. The shell stays
            the single source of truth: this reads the presentation it reports. */
-        onRequestPeek={presentation === 'column' ? undefined : () => setPeekRequested(true)}
+        onRequestPeek={presentation === 'column' ? undefined : () => changePeek(true)}
         /* F6-1 — this host supplies no `onClose`, deliberately. Its only exit from the
            assignment chrome is `onShowEditorPanels`, which hands the right column back to
            the manual Layers/Properties dock and leaves the assignment live. Binding
@@ -613,7 +677,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             onUseWrittenIntentionForEdit={useWrittenIntentionForEdit}
             onUseWrittenIntentionAsDraft={useWrittenIntentionAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
             onOpenQuestions={openQuestions.observe}
-            onReturnToConversation={() => setBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
+            onReturnToConversation={() => navigateBody('conversation')} /></> : undefined, sourceActions: <>{session ? <><ReviewedAreasLauncher
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />
           <ProtectedAreaControls controls={session.protection} /></> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
@@ -629,9 +693,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             <p className="text-[11px] leading-4 text-secondary">{COPY.seriesFromKeptMeaning}</p></div> : null}</>,
         series: savedSeriesId !== null
           ? <SavedSeriesReviewBody key={savedSeriesId} entry={savedSeries.find(entry => entry.seriesId === savedSeriesId) ?? null}
-            onReturn={() => { setSavedSeriesId(null); setBody('activity'); }} />
-          : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => setBody('conversation')}
-            onOpenActivity={() => setBody('activity')} subscriptionActive={active && body === 'series'}
+            onReturn={() => { setSavedSeriesId(null); navigateBody('activity'); }} />
+          : seriesRuntime ? <SeriesWorkspaceMount runtime={seriesRuntime} onReturn={() => navigateBody('conversation')}
+            onOpenActivity={() => navigateBody('activity')} subscriptionActive={active && body === 'series'}
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /> : undefined,
         activity: <>
           {active && body === 'activity' ? <AskOpenQuestions key={openQuestions.view.project?.id ?? 'unselected'}
@@ -640,14 +704,14 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           {active && body === 'activity' ? <AskActivityBridge savedReadState={savedSeriesStatus} savedSeries={savedSeries}
             assignment={view.brief ? projectAssignmentActivity(view, {
             title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
-          }) : null} onOpenSavedSeries={id => { setSavedSeriesId(id); setBody('series'); }}
+          }) : null} onOpenSavedSeries={id => { setSavedSeriesId(id); navigateBody('series'); }}
             onOpenLiveSeries={(runtime, controller, id) => {
               if (peekCreativePartnerSeriesRuntimeV1() !== runtime || peekSeriesReviewController(runtime) !== controller) return false;
               const current = controller.getView();
               if (current.phase !== 'review' || current.snapshot.preparation?.scope.seriesId !== id) return false;
-              setSavedSeriesId(null); setSeriesRuntime(runtime); setBody('series'); return true;
+              setSavedSeriesId(null); setSeriesRuntime(runtime); navigateBody('series'); return true;
             }} onOpenAssignment={id => {
-              if (sessionRef.current?.client.getView().assignmentId === id) { setBody('conversation'); requestReview(); }
+              if (sessionRef.current?.client.getView().assignmentId === id) { navigateBody('conversation'); requestReview(); }
             }} onStopAssignment={id => {
               if (sessionRef.current?.client.getView().assignmentId === id) onInput({ type: 'stop' });
             }} /> : null}
