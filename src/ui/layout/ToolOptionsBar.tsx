@@ -35,7 +35,6 @@ import {
   healToolGuideText,
   compactToolNumberMeta,
   directSelectToolGuideText,
-  geometryControlMeta,
   geometryToolGuideText,
   geometryToolGuideTooltip,
   gradientBlendSpaceToggleItems,
@@ -82,6 +81,7 @@ import { ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, Select, Separ
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { ToolGeometryControls } from './ToolGeometryControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -117,8 +117,6 @@ const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
   { value: '3:2', label: '3:2' },
   { value: '16:9', label: '16:9' },
 ];
-const RAD_TO_DEG = 180 / Math.PI;
-const DEG_TO_RAD = Math.PI / 180;
 const TOOL_OPTIONS_HORIZONTAL_PADDING_PX = 24;
 
 function toolOptionsScrollBehavior(): ScrollBehavior {
@@ -165,8 +163,6 @@ export function ToolOptionsBar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
-  const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
-  const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const activeLayer = activeLayerOf(document);
@@ -175,7 +171,6 @@ export function ToolOptionsBar() {
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
     ? activeLayer.locked ? 'locked' : 'available'
     : 'missing';
-  const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
@@ -183,14 +178,6 @@ export function ToolOptionsBar() {
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
-  const positionXMeta = geometryControlMeta('x', activeLayer);
-  const positionYMeta = geometryControlMeta('y', activeLayer);
-  const rotationMeta = activeLayer?.quad
-    ? {
-        ariaLabel: toolOptionsBarCopy.quadRotationUnavailableLabel(activeLayer.name),
-        tooltip: toolOptionsBarCopy.quadRotationUnavailableTooltip(activeLayer.name),
-      }
-    : geometryControlMeta('angle', activeLayer);
   const paintGuideText = paintToolGuideText(activeTool, options);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const selectionGuideText = selectionToolGuideText(activeTool, options);
@@ -317,20 +304,6 @@ export function ToolOptionsBar() {
     );
   }
 
-  const updateActiveLayerOffset = (axis: 'x' | 'y', value: number) => {
-    if (!activeLayer || !Number.isFinite(value)) {
-      return;
-    }
-
-    setLayerOffset(activeLayer.id, { ...activeLayer.offset, [axis]: value });
-  };
-  const updateActiveLayerRotation = (degrees: number) => {
-    if (!activeLayer || !Number.isFinite(degrees)) {
-      return;
-    }
-
-    setLayerRotation(activeLayer.id, degrees * DEG_TO_RAD);
-  };
   const updateZoomPercent = (percent: number) => {
     return zoomViewportAtCenter(useEditorStore.getState, percent / 100);
   };
@@ -1031,24 +1004,8 @@ export function ToolOptionsBar() {
               />
             </div>
           ) : null}
-          <LayerPositionControls
-            disabled={!canPositionLayer}
-            offset={activeLayer?.offset ?? { x: 0, y: 0 }}
-            onChange={updateActiveLayerOffset}
-            ownerKey={JSON.stringify([document?.id ?? null, activeLayer?.id ?? null])}
-            xMeta={positionXMeta}
-            yMeta={positionYMeta}
-          />
+          <ToolGeometryControls layer={activeLayer} tool={activeTool} />
         </>
-      ) : null}
-
-      {activeTool === 'transform' ? (
-        <LayerRotationControl
-          disabled={!canPositionLayer || Boolean(activeLayer?.quad)}
-          meta={rotationMeta}
-          onChange={updateActiveLayerRotation}
-          rotation={activeLayer?.rotation ?? 0}
-        />
       ) : null}
 
       {geometryGuideText ? (
@@ -1804,81 +1761,6 @@ function ViewportTextButton({
         {children}
       </button>
     </Tooltip>
-  );
-}
-
-function LayerPositionControls({
-  disabled,
-  offset,
-  onChange,
-  ownerKey,
-  xMeta,
-  yMeta,
-}: {
-  disabled: boolean;
-  offset: { x: number; y: number };
-  onChange: (axis: 'x' | 'y', value: number) => void;
-  ownerKey: string;
-  xMeta: { ariaLabel: string; tooltip: string };
-  yMeta: { ariaLabel: string; tooltip: string };
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[11px] text-secondary">Position</span>
-      <div className="w-[72px]">
-        <DraftNumberInput
-          aria-label={xMeta.ariaLabel}
-          disabled={disabled}
-          key={ownerKey + ':x'}
-          label="X"
-          onCommit={(value) => onChange('x', value)}
-          step={1}
-          tooltip={xMeta.tooltip}
-          value={offset.x}
-        />
-      </div>
-      <div className="w-[72px]">
-        <DraftNumberInput
-          aria-label={yMeta.ariaLabel}
-          disabled={disabled}
-          key={ownerKey + ':y'}
-          label="Y"
-          onCommit={(value) => onChange('y', value)}
-          step={1}
-          tooltip={yMeta.tooltip}
-          value={offset.y}
-        />
-      </div>
-    </div>
-  );
-}
-
-function LayerRotationControl({
-  disabled,
-  meta,
-  onChange,
-  rotation,
-}: {
-  disabled: boolean;
-  meta: { ariaLabel: string; tooltip: string };
-  onChange: (degrees: number) => void;
-  rotation: number;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[11px] text-secondary">Angle</span>
-      <div className="w-[78px]">
-        <NumberInput
-          aria-label={meta.ariaLabel}
-          disabled={disabled}
-          label="°"
-          onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-          step={0.1}
-          tooltip={meta.tooltip}
-          value={Math.round(rotation * RAD_TO_DEG * 10) / 10}
-        />
-      </div>
-    </div>
   );
 }
 

@@ -1,0 +1,427 @@
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from 'react';
+
+import type { Document } from '@/model/Document';
+import { activeLayerOf, type Layer } from '@/model/Layer';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import type { HistoryState } from '@/state/history';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+
+import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
+
+type Field = 'x' | 'y' | 'angle';
+type Editor = ReturnType<typeof useEditorStore.getState>;
+type Tabs = ReturnType<typeof useDocumentTabsStore.getState>;
+
+/** Retired composition owns only bounded display; ended input waits for a fresh editing gesture. */
+interface GeometryComposition {
+  readonly field: Field;
+  readonly input: WeakRef<HTMLInputElement>;
+  phase: 'composing' | 'retired' | 'ended';
+}
+
+interface GeometryDraft {
+  readonly field: Field;
+  readonly input: WeakRef<HTMLInputElement>;
+  readonly document: WeakRef<Document>;
+  readonly layer: WeakRef<Layer>;
+  readonly history: WeakRef<HistoryState>;
+  readonly selection: WeakRef<string[]>;
+  readonly bridge: WeakRef<object> | null;
+  readonly revision: number;
+  readonly epoch: number;
+  readonly layerId: string;
+  readonly tool: Editor['activeTool'];
+  readonly editKind: NonNullable<Editor['activeEditTarget']>['kind'] | undefined;
+  readonly editLayerId: string | undefined;
+  readonly tabId: string | null;
+  readonly offsetMethod: Editor['setLayerOffset'];
+  readonly rotationMethod: Editor['setLayerRotation'];
+  readonly canvasPredicate: (() => boolean) | undefined;
+  text: string;
+  phase: 'editing' | 'settling';
+  observedDocument: WeakRef<Document>;
+  observedHistory: WeakRef<HistoryState>;
+  documentPublications: number;
+  historyPublications: number;
+  interrupted: boolean;
+}
+
+function available(state: Editor, tabs: Tabs, field: Field): boolean {
+  const layer = activeLayerOf(state.document);
+  return state.document !== null && state.document.revision >= 0 && !state.hubOpen && !state.zenMode
+    && (state.activeTool === 'move' || state.activeTool === 'transform')
+    && layer?.type === 'raster' && !layer.locked && state.activeLayerId === layer.id
+    && (field !== 'angle' || (state.activeTool === 'transform' && !layer.quad))
+    && !state.effectDraft && !state.opacityDraft && !state.automationDocumentIsolationActive
+    && !state.automationIsolationQuarantine && !state.studioPublicationTransitionQuarantine
+    && !tabs.busy && !tabs.transitioning && tabs.automationLease === null && tabs.automationIsolation === null;
+}
+
+function sameContext(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
+  const selection = draft.selection.deref();
+  return available(state, tabs, draft.field) && state.documentReplacementEpoch === draft.epoch
+    && state.document?.id === draft.document.deref()?.id && state.activeLayerId === draft.layerId
+    && state.document?.activeLayerId === draft.layerId && state.activeTool === draft.tool
+    && state.activeEditTarget?.kind === draft.editKind && state.activeEditTarget?.layerId === draft.editLayerId
+    && selection !== undefined && selection.length === state.selectedLayerIds.length
+    && selection.every((id, index) => id === state.selectedLayerIds[index])
+    && state.resourceBridge === (draft.bridge?.deref() ?? null) && tabs.activeTabId === draft.tabId
+    && state.setLayerOffset === draft.offsetMethod && state.setLayerRotation === draft.rotationMethod;
+}
+
+function ownsSource(draft: GeometryDraft, state: Editor, tabs: Tabs): boolean {
+  return sameContext(draft, state, tabs) && state.document === draft.document.deref()
+    && state.document?.revision === draft.revision && activeLayerOf(state.document) === draft.layer.deref()
+    && state.history === draft.history.deref() && state.selectedLayerIds === draft.selection.deref();
+}
+
+function currentValue(field: Field): number {
+  const layer = activeLayerOf(useEditorStore.getState().document);
+  return field === 'angle' ? Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10 : layer?.offset[field] ?? 0;
+}
+
+function usableInput(input: HTMLInputElement): boolean {
+  return input.isConnected && !input.disabled && input.ownerDocument.visibilityState === 'visible'
+    && input.closest('[inert], [hidden], [aria-hidden="true"]') === null;
+}
+
+/** Compare the native edit without allocating a projected document or retaining another graph. */
+function expectedGeometry(before: Document, after: Document, draft: GeometryDraft, value: number): boolean {
+  if (after === before || after.revision !== before.revision + 1 || after.layers.length !== before.layers.length) return false;
+  for (const key in before) {
+    const property = key as keyof Document;
+    if (property !== 'layers' && property !== 'revision' && before[property] !== after[property]) return false;
+  }
+  for (let index = 0; index < before.layers.length; index += 1) {
+    const source = before.layers[index]!;
+    const target = after.layers[index];
+    if (!target) return false;
+    if (source.id !== draft.layerId) {
+      if (source !== target) return false;
+      continue;
+    }
+    for (const key in source) {
+      const property = key as keyof Layer;
+      if ((draft.field === 'angle' ? property !== 'rotation' : property !== 'offset' && property !== 'quad')
+        && source[property] !== target[property]) return false;
+    }
+    if (draft.field === 'angle') {
+      if (target.rotation !== value) return false;
+    } else {
+      const x = Math.round(draft.field === 'x' ? value : source.offset.x);
+      const y = Math.round(draft.field === 'y' ? value : source.offset.y);
+      if (target.offset.x !== x || target.offset.y !== y || Boolean(source.quad) !== Boolean(target.quad)) return false;
+      if (source.quad) {
+        for (let corner = 0; corner < 4; corner += 1) {
+          const a = source.quad.corners[corner]!;
+          const b = target.quad?.corners[corner];
+          if (!b || b.x !== a.x + (x - source.offset.x) || b.y !== a.y + (y - source.offset.y)) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function publishedEdit(draft: GeometryDraft, state: Editor, value: number): boolean {
+  const before = draft.document.deref();
+  const history = draft.history.deref();
+  const after = state.document;
+  const undo = state.history.undoStack;
+  const command = undo[undo.length - 1];
+  if (!before || !history || !after || !command || draft.interrupted
+    || draft.documentPublications !== 1 || draft.historyPublications !== 1
+    || draft.observedDocument.deref() !== after || draft.observedHistory.deref() !== state.history
+    || !sameContext(draft, state, useDocumentTabsStore.getState())
+    || !expectedGeometry(before, after, draft, value) || commandPublishedForDocument(after) !== command
+    || command.label !== (draft.field === 'angle' ? 'Rotate layer' : 'Move layer')
+    || history.undoStack.includes(command) || history.redoStack.includes(command)
+    || state.history.redoStack.length !== 0 || undo.length - 1 > history.undoStack.length
+    || state.history.maxDepth !== history.maxDepth || state.history.maxMemoryBytes !== history.maxMemoryBytes) return false;
+  const prefixLength = undo.length - 1;
+  for (let index = 0; index < prefixLength; index += 1) {
+    if (undo[index] !== history.undoStack[history.undoStack.length - prefixLength + index]) return false;
+  }
+  return true;
+}
+
+/** One bounded field owns source observation through synchronous native settlement. */
+export function useToolGeometryDraft() {
+  const xRef = useRef<HTMLInputElement>(null);
+  const yRef = useRef<HTMLInputElement>(null);
+  const angleRef = useRef<HTMLInputElement>(null);
+  const inputs = { x: xRef, y: yRef, angle: angleRef };
+  const draftRef = useRef<GeometryDraft | null>(null);
+  const subscriptionsRef = useRef<(() => void)[]>([]);
+  const mountedRef = useRef(false);
+  const composingRef = useRef<GeometryComposition | null>(null);
+  const predicate = useCanvasActions()?.isCanvasEditActive;
+  const predicateRef = useRef(predicate);
+  predicateRef.current = predicate;
+  const [view, setView] = useState<{ field: Field | null; text: string | null; notice: string | null }>({
+    field: null, text: null, notice: null,
+  });
+  const noticeId = useId();
+
+  const finish = (notice: string | null) => {
+    const draft = draftRef.current;
+    draftRef.current = null;
+    for (const unsubscribe of subscriptionsRef.current) unsubscribe();
+    subscriptionsRef.current = [];
+    const composition = composingRef.current;
+    const composingInput = composition?.input.deref();
+    if (composition && composition.phase !== 'ended' && composingInput) {
+      composition.phase = 'retired';
+      if (mountedRef.current) setView({ field: composition.field, text: composingInput.value.slice(0, 32), notice });
+      return;
+    }
+    const input = draft?.input.deref();
+    if (draft && input) input.value = String(currentValue(draft.field));
+    if (mountedRef.current) setView({ field: null, text: null, notice });
+  };
+
+  const endComposition = (input: HTMLInputElement) => {
+    const composition = composingRef.current;
+    if (!composition || composition.input.deref() !== input) return;
+    // Keep the weak input guard through trailing composition input/change events.
+    composition.phase = 'ended';
+    input.value = String(currentValue(composition.field));
+    if (mountedRef.current) setView((previous) => previous.field === composition.field
+      ? { field: null, text: null, notice: previous.notice } : previous);
+  };
+
+  const beginFreshInput = (event: SyntheticEvent<HTMLInputElement>) => {
+    const composition = composingRef.current;
+    if (composition?.phase === 'ended' && composition.input.deref() === event.currentTarget) composingRef.current = null;
+  };
+
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (draftRef.current) draftRef.current.interrupted = true;
+      draftRef.current = null;
+      composingRef.current = null;
+      for (const unsubscribe of subscriptionsRef.current) unsubscribe();
+      subscriptionsRef.current = [];
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const composition = composingRef.current;
+    const input = composition?.input.deref();
+    if (composition && composition.phase !== 'ended'
+      && (!input || inputs[composition.field].current !== input || !input.isConnected)) {
+      composition.phase = 'ended';
+      finish(toolGeometryDraftCopy.retired);
+    }
+    const draft = draftRef.current;
+    if (!draft || predicate === draft.canvasPredicate) return;
+    if (draft.phase === 'settling') draft.interrupted = true;
+    else finish(toolGeometryDraftCopy.retired);
+  });
+
+  const observeEditor = (state: Editor, previous: Editor) => {
+    const draft = draftRef.current;
+    if (!draft) return;
+    const tabs = useDocumentTabsStore.getState();
+    const live = useEditorStore.getState();
+    if (draft.phase === 'editing') {
+      if (!ownsSource(draft, previous, tabs) || !ownsSource(draft, state, tabs) || !ownsSource(draft, live, tabs)) {
+        finish(toolGeometryDraftCopy.retired);
+      }
+      return;
+    }
+    if (!sameContext(draft, previous, tabs) || !sameContext(draft, state, tabs)
+      || !sameContext(draft, live, tabs) || state !== live
+      || previous.document !== draft.observedDocument.deref() || previous.history !== draft.observedHistory.deref()) {
+      draft.interrupted = true;
+    }
+    if (state.document !== draft.observedDocument.deref()) {
+      draft.documentPublications += 1;
+      if (state.document) draft.observedDocument = new WeakRef(state.document);
+      else draft.interrupted = true;
+    }
+    if (state.history !== draft.observedHistory.deref()) {
+      draft.historyPublications += 1;
+      draft.observedHistory = new WeakRef(state.history);
+    }
+    if (draft.documentPublications > 1 || draft.historyPublications > 1) draft.interrupted = true;
+  };
+
+  const arm = (field: Field, input: HTMLInputElement): GeometryDraft | null => {
+    const composition = composingRef.current;
+    if (!mountedRef.current || !usableInput(input) || inputs[field].current !== input
+      || (composition && (composition.phase === 'retired'
+        || (composition.input.deref() === input && composition.phase === 'ended')
+        || (composition.input.deref() !== input && composition.phase === 'composing')))
+      || draftRef.current?.phase === 'settling') return null;
+    if (draftRef.current) {
+      if (draftRef.current.input.deref() === input) return draftRef.current;
+      finish(toolGeometryDraftCopy.retired);
+    }
+    const state = useEditorStore.getState();
+    const tabs = useDocumentTabsStore.getState();
+    const document = state.document;
+    const layer = activeLayerOf(document);
+    if (!document || !layer || !available(state, tabs, field)) {
+      input.value = String(currentValue(field));
+      setView({ field: null, text: null, notice: toolGeometryDraftCopy.unavailable });
+      return null;
+    }
+    const draft: GeometryDraft = {
+      field, input: new WeakRef(input), document: new WeakRef(document), layer: new WeakRef(layer),
+      history: new WeakRef(state.history), selection: new WeakRef(state.selectedLayerIds),
+      bridge: state.resourceBridge ? new WeakRef(state.resourceBridge) : null,
+      revision: document.revision, epoch: state.documentReplacementEpoch, layerId: layer.id,
+      tool: state.activeTool, editKind: state.activeEditTarget?.kind, editLayerId: state.activeEditTarget?.layerId,
+      tabId: tabs.activeTabId, offsetMethod: state.setLayerOffset, rotationMethod: state.setLayerRotation,
+      canvasPredicate: predicateRef.current, text: '', phase: 'editing',
+      observedDocument: new WeakRef(document), observedHistory: new WeakRef(state.history),
+      documentPublications: 0, historyPublications: 0, interrupted: false,
+    };
+    draftRef.current = draft;
+    subscriptionsRef.current = [
+      useEditorStore.subscribe(observeEditor),
+      useDocumentTabsStore.subscribe((next, previous) => {
+        if (draftRef.current !== draft) return;
+        const stateNow = useEditorStore.getState();
+        if (!sameContext(draft, stateNow, previous) || !sameContext(draft, stateNow, next)
+          || !sameContext(draft, stateNow, useDocumentTabsStore.getState())) {
+          if (draft.phase === 'settling') draft.interrupted = true;
+          else finish(toolGeometryDraftCopy.retired);
+        }
+      }),
+    ];
+    return draft;
+  };
+
+  const settle = (input: HTMLInputElement) => {
+    const draft = draftRef.current;
+    if (!draft || draft.phase !== 'editing' || draft.input.deref() !== input) return;
+    if (!mountedRef.current || inputs[draft.field].current !== input || !usableInput(input)
+      || predicateRef.current !== draft.canvasPredicate
+      || !ownsSource(draft, useEditorStore.getState(), useDocumentTabsStore.getState())) {
+      finish(toolGeometryDraftCopy.retired);
+      return;
+    }
+    const number = input.valueAsNumber;
+    if ((composingRef.current?.input.deref() === input && composingRef.current.phase !== 'ended')
+      || input.validity.badInput || draft.text.length > 32
+      || draft.text.trim() === '' || input.value !== draft.text || !Number.isFinite(number)) {
+      finish(toolGeometryDraftCopy.invalid);
+      return;
+    }
+    const layer = draft.layer.deref();
+    if (!layer) { finish(toolGeometryDraftCopy.retired); return; }
+    const value = draft.field === 'angle' ? number * (Math.PI / 180) : Math.round(number);
+    const nextX = Math.round(draft.field === 'x' ? number : layer.offset.x);
+    const nextY = Math.round(draft.field === 'y' ? number : layer.offset.y);
+    const noChange = draft.field === 'angle'
+      ? number === currentValue('angle') || Math.abs(layer.rotation - value) < 1e-6
+      : layer.offset.x === nextX && layer.offset.y === nextY;
+    if (!Number.isFinite(value)) { finish(toolGeometryDraftCopy.invalid); return; }
+    if (noChange) { finish(null); return; }
+    // Consume before calling the human predicate: it is an external closure and can reenter.
+    draft.phase = 'settling';
+    let busy = true;
+    try { busy = draft.canvasPredicate?.() !== false; } catch { busy = true; }
+    if (busy || draft.interrupted || draftRef.current !== draft || !mountedRef.current
+      || !ownsSource(draft, useEditorStore.getState(), useDocumentTabsStore.getState())) {
+      if (draftRef.current === draft) finish(busy ? toolGeometryDraftCopy.unavailable : toolGeometryDraftCopy.retired);
+      return;
+    }
+    let threw = false;
+    try {
+      if (draft.field === 'angle') draft.rotationMethod(draft.layerId, value);
+      else draft.offsetMethod(draft.layerId, {
+        x: draft.field === 'x' ? number : layer.offset.x,
+        y: draft.field === 'y' ? number : layer.offset.y,
+      });
+    } catch { threw = true; }
+    const after = useEditorStore.getState();
+    const confirmed = publishedEdit(draft, after, value) && mountedRef.current && usableInput(input)
+      && inputs[draft.field].current === input && predicateRef.current === draft.canvasPredicate;
+    const unchanged = !draft.interrupted && draft.documentPublications === 0 && draft.historyPublications === 0
+      && ownsSource(draft, after, useDocumentTabsStore.getState());
+    if (draftRef.current === draft) finish(confirmed
+      ? threw ? toolGeometryDraftCopy.appliedWithFailure : null
+      : unchanged ? toolGeometryDraftCopy.refused : toolGeometryDraftCopy.uncertain);
+  };
+
+  const onChange = (field: Field, event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const composition = composingRef.current;
+    if (composition?.input.deref() === input && composition.phase !== 'composing') {
+      if (composition.phase === 'retired') {
+        const text = input.value.slice(0, 32);
+        setView((previous) => ({ field: composition.field, text, notice: previous.notice }));
+      } else endComposition(input);
+      return;
+    }
+    const draft = arm(field, input);
+    if (!draft) return;
+    if (input.value.length > 32) { finish(toolGeometryDraftCopy.invalid); return; }
+    draft.text = input.value;
+    setView({ field, text: draft.text, notice: null });
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const composition = composingRef.current;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || (composition?.input.deref() === event.currentTarget && composition.phase !== 'ended')) return;
+    if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete'
+      || event.key === 'ArrowUp' || event.key === 'ArrowDown') beginFreshInput(event);
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat || draftRef.current?.phase === 'settling') return;
+    if (event.key === 'Escape') finish(null);
+    else settle(event.currentTarget);
+  };
+
+  const field = (name: Field, value: number) => ({
+    inputRef: inputs[name],
+    value: view.field === name && view.text !== null ? view.text : value,
+    'data-draft-active': view.field === name && draftRef.current?.field === name ? 'true' as const : undefined,
+    'aria-describedby': view.notice ? noticeId : undefined,
+    form: '',
+    onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(name, event),
+    onKeyDown,
+    onPointerDown: beginFreshInput,
+    onPaste: beginFreshInput,
+    onCut: beginFreshInput,
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      settle(event.currentTarget);
+      endComposition(event.currentTarget);
+    },
+    onCompositionStart: (event: CompositionEvent<HTMLInputElement>) => {
+      if (composingRef.current && composingRef.current.phase !== 'ended') return;
+      beginFreshInput(event);
+      if (arm(name, event.currentTarget)) composingRef.current = {
+        field: name, input: new WeakRef(event.currentTarget), phase: 'composing',
+      };
+    },
+    onCompositionEnd: (event: CompositionEvent<HTMLInputElement>) => {
+      const composition = composingRef.current;
+      if (!composition || composition.input.deref() !== event.currentTarget) return;
+      if (composition.phase !== 'composing') { endComposition(event.currentTarget); return; }
+      composingRef.current = null;
+      const draft = draftRef.current;
+      if (!draft || draft.input.deref() !== event.currentTarget) {
+        event.currentTarget.value = String(currentValue(name));
+      } else if (draft.phase === 'editing') {
+        if (event.currentTarget.value.length > 32) {
+          finish(toolGeometryDraftCopy.invalid);
+        } else {
+          draft.text = event.currentTarget.value;
+          setView({ field: name, text: draft.text, notice: null });
+        }
+      }
+    },
+  });
+
+  return { field, notice: view.notice, noticeId };
+}

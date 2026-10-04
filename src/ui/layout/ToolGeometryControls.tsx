@@ -1,0 +1,70 @@
+import { geometryControlMeta } from '@/lib/shell/toolStatus';
+import type { Layer } from '@/model/Layer';
+import { NumberInput } from '@/ui/primitives/NumberInput';
+
+import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
+import { toolOptionsBarCopy } from './toolOptionsBarCopy';
+import { useToolGeometryDraft } from './useToolGeometryDraft';
+
+/** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
+export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
+  const workflow = useToolGeometryDraft();
+  const disabled = !layer || layer.type !== 'raster' || layer.locked;
+  const xMeta = geometryControlMeta('x', layer);
+  const yMeta = geometryControlMeta('y', layer);
+  const angleMeta = layer?.quad
+    ? {
+        ariaLabel: toolOptionsBarCopy.quadRotationUnavailableLabel(layer.name),
+        tooltip: toolOptionsBarCopy.quadRotationUnavailableTooltip(layer.name),
+      }
+    : geometryControlMeta('angle', layer);
+
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span>
+        <div className="w-[72px]">
+          <NumberInput
+            {...workflow.field('x', layer?.offset.x ?? 0)}
+            aria-label={xMeta.ariaLabel}
+            disabled={disabled}
+            label="X"
+            step={1}
+            tooltip={xMeta.tooltip}
+          />
+        </div>
+        <div className="w-[72px]">
+          <NumberInput
+            {...workflow.field('y', layer?.offset.y ?? 0)}
+            aria-label={yMeta.ariaLabel}
+            disabled={disabled}
+            label="Y"
+            step={1}
+            tooltip={yMeta.tooltip}
+          />
+        </div>
+      </div>
+      {tool === 'transform' ? (
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.angle}</span>
+          <div className="w-[78px]">
+            <NumberInput
+              {...workflow.field('angle', Math.round((layer?.rotation ?? 0) * (180 / Math.PI) * 10) / 10)}
+              aria-label={angleMeta.ariaLabel}
+              disabled={disabled || Boolean(layer?.quad)}
+              label="°"
+              step={0.1}
+              tooltip={angleMeta.tooltip}
+            />
+          </div>
+        </div>
+      ) : null}
+      <span aria-atomic="true" className="sr-only" id={workflow.noticeId} role="status">{workflow.notice}</span>
+      {workflow.notice ? (
+        <span className="max-w-[240px] truncate text-[11px] text-secondary" title={workflow.notice}>
+          {workflow.notice}
+        </span>
+      ) : null}
+    </>
+  );
+}
