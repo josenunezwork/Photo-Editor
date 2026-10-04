@@ -660,7 +660,9 @@ import { useAgentRunReceiptActions } from '@/ui/automation/agentRun/hooks/useAge
 import { useInteractiveRecoveryOutcome } from '@/ui/automation/agentRun/hooks/useInteractiveRecoveryOutcome';
 import {
   useInteractiveCheckpointScheduler,
+  type InteractiveCheckpointLocator,
   type InteractiveCheckpointRequest,
+  type InteractiveCheckpointWriteResult,
 } from '@/ui/automation/agentRun/hooks/useInteractiveCheckpointScheduler';
 import { InteractiveRecoveryOutcomeNotice } from '@/ui/automation/agentRun/run/InteractiveRecoveryOutcomeNotice';
 import { AgentRunPreRunChrome } from '@/ui/automation/agentRun/run/AgentRunPreRunChrome';
@@ -12870,11 +12872,16 @@ export function AgentRunWorkspace({
     request: InteractiveCheckpointRequest,
     isCurrent: () => boolean,
     coversCurrent: () => boolean,
-  ): Promise<boolean> => {
+    replacement?: InteractiveCheckpointLocator,
+  ): Promise<InteractiveCheckpointWriteResult> => {
     const { bindings, mutations, turns, visuals } = request;
     if (!isCurrent() || !coversCurrent() || interactiveCheckpointUnavailable() ||
       mutationsRef.current !== mutations)
       return false;
+    const replacementMatches = () => !replacement ||
+      (interactiveCheckpointRef.current?.jobId === replacement.jobId &&
+        interactiveCheckpointRef.current.digest === replacement.digest);
+    if (!replacementMatches()) return false;
     checkpointWritingRef.current = true;
     try {
       setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
@@ -12964,9 +12971,18 @@ export function AgentRunWorkspace({
         journal,
       });
       if (!checkpoint) throw new Error('unsafe-checkpoint');
-      if (!isCurrent()) return false;
+      if (!isCurrent() || !replacementMatches()) return false;
+      if (replacement) {
+        const verified = await automationJobsDatabase.loadInteractiveRunJob(replacement.jobId);
+        if (!isCurrent() || !replacementMatches()) return false;
+        if (verified.status !== 'missing') {
+          setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
+          return false;
+        }
+        if (!coversCurrent()) return false;
+      }
       const prior = interactiveCheckpointRef.current;
-      const saved = prior
+      const saved = prior && !replacement
         ? await automationJobsDatabase.updateInteractiveRunCheckpoint(
             prior.jobId,
             prior.digest,
@@ -13005,6 +13021,10 @@ export function AgentRunWorkspace({
           : CHECKPOINT_STATUS_COPY['checkpoint-saved-earlier-progress']);
         return prefixConfirmed;
       } else {
+        if (saved.status === 'missing' && prior && !replacement) {
+          setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-missing']);
+          return { status: 'missing', locator: prior };
+        }
         setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
         return false;
       }
@@ -13020,6 +13040,9 @@ export function AgentRunWorkspace({
   const {
     request: saveInteractiveCheckpoint,
     coversCurrent: checkpointCoversCurrent,
+    replaceMissing: replaceMissingInteractiveCheckpoint,
+    missing: missingInteractiveCheckpoint,
+    replacementAvailable: checkpointReplacementAvailable,
   } = useInteractiveCheckpointScheduler({
     readRequest: readCheckpointRequest,
     isCurrent: checkpointRequestIsCurrent,
@@ -13520,6 +13543,7 @@ export function AgentRunWorkspace({
       bindProjectLProfile={focus.bind('projectLProfile')}
       budget={activeRunBudget}
       checkpointDisabled={
+        missingInteractiveCheckpoint !== null ||
         !renderedPreview ||
         !runBindingsRef.current ||
         Boolean(controllerRef.current) ||
@@ -13533,6 +13557,9 @@ export function AgentRunWorkspace({
       onOpenProcedureSetup={openStepsFromIntake}
       onRecheckCompanion={() => void checkCompanion()}
       onSaveCheckpoint={() => void saveInteractiveCheckpoint()}
+      missingCheckpoint={missingInteractiveCheckpoint}
+      checkpointReplacementDisabled={!checkpointReplacementAvailable}
+      onReplaceMissingCheckpoint={() => void replaceMissingInteractiveCheckpoint()}
       onSelectAuthorityProfile={selectAuthorityProfile}
       onTrustPolicyChange={handleTrustPolicyChange}
       operationPolicyDegradedCode={

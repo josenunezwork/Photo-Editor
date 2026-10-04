@@ -951,18 +951,41 @@ export class AutomationJobsDatabase {
     const loaded = await this.loadInteractiveRunJob(jobId);
     if (loaded.status !== 'loaded') return loaded;
     if (loaded.run.checkpoint.checkpointDigest !== expectedCheckpointDigest) return { status: 'conflict' };
-    if (checkpoint.checkpointDigest === expectedCheckpointDigest) return { status: 'updated', run: loaded.run };
-    if (!checkpointAdvancesMonotonically(loaded.run.checkpoint, checkpoint)) return { status: 'invalid-transition' };
+    if (checkpoint.checkpointDigest !== expectedCheckpointDigest &&
+      !checkpointAdvancesMonotonically(loaded.run.checkpoint, checkpoint)) return { status: 'invalid-transition' };
+    const { serializeInteractiveRunCheckpointV1 } = await import('./interactiveRunCheckpoint');
+    const validatedCheckpointJson = serializeInteractiveRunCheckpointV1(loaded.run.checkpoint);
     return this.transact(
       [AUTOMATION_JOBS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE],
       'readwrite',
       async ({ store }) => {
         const jobs = store(AUTOMATION_JOBS_STORE);
         const checkpoints = store(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE);
-        const job = decodeAutomationJobRecord(await requestResult(jobs.get(jobId)));
-        const current = readInteractiveRunCheckpointEnvelope(await requestResult(checkpoints.get(jobId)));
-        if (!job || !isInteractiveRunJob(job) || !current) return { status: 'corrupt' };
-        if (current.checkpointDigest !== expectedCheckpointDigest) return { status: 'conflict' };
+        const rawJob = await requestResult(jobs.get(jobId));
+        const rawCheckpoint = await requestResult(checkpoints.get(jobId));
+        if (rawJob === undefined && rawCheckpoint === undefined) return { status: 'missing' };
+        const job = decodeAutomationJobRecord(rawJob);
+        const current = readInteractiveRunCheckpointEnvelope(rawCheckpoint);
+        if (!job || !isInteractiveRunJob(job) || job.id !== jobId || !current ||
+          current.jobId !== job.id) return { status: 'corrupt' };
+        if (current.checkpointDigest !== expectedCheckpointDigest) {
+          // This branch never writes or succeeds, so async validation may outlive
+          // the transaction without admitting an unchecked persisted payload.
+          return await decodeInteractiveRunCheckpointRecord(rawCheckpoint)
+            ? { status: 'conflict' } : { status: 'corrupt' };
+        }
+        // Compare exact validated content synchronously; hashing here could let
+        // IndexedDB close the transaction before the paired writes.
+        try {
+          if (serializeInteractiveRunCheckpointV1(current.checkpoint) !== validatedCheckpointJson) {
+            return { status: 'corrupt' };
+          }
+        } catch {
+          return { status: 'corrupt' };
+        }
+        if (checkpoint.checkpointDigest === expectedCheckpointDigest) {
+          return { status: 'updated', run: { job, checkpoint: loaded.run.checkpoint } };
+        }
         const now = bumpedTime(job, this.now);
         const { attentionReviewedAt: _attentionReviewedAt, ...unreviewed } = job;
         const nextJob = assertRecordStorable({

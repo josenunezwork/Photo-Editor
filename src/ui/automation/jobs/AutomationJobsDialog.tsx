@@ -1959,8 +1959,12 @@ export function AutomationJobsDialog({
     retireHistoryReview();
     onOpenChange(false);
   }, [onOpenChange, retireHistoryReview, retireTargetResults]);
+  const checkpointDeleted = useCallback(() => {
+    void refreshAutomationJobsWithoutUnhandledRejection(refresh);
+  }, [refresh]);
   const checkpointReview = useInteractiveRunCheckpointReview(
     open, jobs, getTargetResultsVisit, openInteractiveAgentRunRecovery, checkpointDelivered,
+    checkpointDeleted,
   );
   const retireCheckpointReview = checkpointReview.retire;
   const openInteractiveCheckpointReview = checkpointReview.openReview;
@@ -3664,6 +3668,9 @@ export function AutomationJobsDialog({
             onClose={checkpointReview.closeReview}
             onRefresh={checkpointReview.refresh}
             onOpenRecovery={() => void checkpointReview.openRecovery()}
+            onBeginDelete={checkpointReview.beginDelete}
+            onCancelDelete={checkpointReview.cancelDelete}
+            onConfirmDelete={() => void checkpointReview.confirmDelete()}
             onRestoreFocus={() => checkpointReview.restoreFocus(() => contentRef.current?.focus({ preventScroll: true }))}
           />
           {cancelConfirmation ? (

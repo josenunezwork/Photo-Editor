@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 export interface InteractiveCheckpointRequest {
   readonly bindings: Readonly<{
@@ -37,13 +37,31 @@ interface InteractiveCheckpointSchedulerCallbacks {
     request: InteractiveCheckpointRequest,
     isCurrent: () => boolean,
     coversCurrent: () => boolean,
-  ) => Promise<boolean>;
+    replacement?: InteractiveCheckpointLocator,
+  ) => Promise<InteractiveCheckpointWriteResult>;
+}
+
+export interface InteractiveCheckpointLocator {
+  readonly jobId: string;
+  readonly digest: string;
+}
+
+export type InteractiveCheckpointWriteResult = boolean | Readonly<{
+  status: 'missing';
+  locator: InteractiveCheckpointLocator;
+}>;
+
+interface MissingCheckpoint {
+  readonly owner: InteractiveCheckpointRequest;
+  readonly locator: InteractiveCheckpointLocator;
+  readonly phase: 'available' | 'pending' | 'consumed';
 }
 
 interface InteractiveCheckpointWriter {
   owner: InteractiveCheckpointRequest;
   readonly promise: Promise<InteractiveCheckpointRequest | null>;
   retired: boolean;
+  readonly replacement?: MissingCheckpoint;
 }
 
 function checkpointOwnersMatch(
@@ -71,6 +89,8 @@ export function useInteractiveCheckpointScheduler(
   const writerRef = useRef<InteractiveCheckpointWriter | null>(null);
   const lifetimeRef = useRef(0);
   const mountedRef = useRef(false);
+  const missingRef = useRef<MissingCheckpoint | null>(null);
+  const [missing, setMissing] = useState<MissingCheckpoint | null>(null);
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -78,6 +98,7 @@ export function useInteractiveCheckpointScheduler(
       mountedRef.current = false;
       lifetimeRef.current += 1;
       pendingRef.current = null;
+      missingRef.current = null;
       if (writerRef.current) writerRef.current.retired = true;
     };
   }, []);
@@ -91,7 +112,14 @@ export function useInteractiveCheckpointScheduler(
     const next = mountedRef.current ? callbacksRef.current.readRequest() : null;
     if (!next || !callbacksRef.current.isCurrent(next)) return Promise.resolve(null);
     const occupied = writerRef.current;
+    if (missingRef.current && checkpointOwnersMatch(missingRef.current.owner, next)) {
+      if (occupied?.replacement === missingRef.current && !occupied.retired &&
+        callbacksRef.current.isCurrent(occupied.owner) &&
+        !interactiveCheckpointRequestsMatch(occupied.owner, next)) pendingRef.current = next;
+      return Promise.resolve(null);
+    }
     if (occupied) {
+      if (occupied.replacement && checkpointOwnersMatch(occupied.owner, next)) return Promise.resolve(null);
       if (occupied.retired || !callbacksRef.current.isCurrent(occupied.owner)) {
         occupied.retired = true;
         if (checkpointOwnersMatch(occupied.owner, next)) return Promise.resolve(null);
@@ -128,7 +156,15 @@ export function useInteractiveCheckpointScheduler(
               dispatched, callbacksRef.current.readRequest(),
             ),
           );
-          if (!saved || !isCurrent(current)) return null;
+          if (!isCurrent(current)) return null;
+          if (typeof saved !== 'boolean') {
+            const absent: MissingCheckpoint = { owner: dispatched, locator: saved.locator, phase: 'available' };
+            missingRef.current = absent;
+            setMissing(absent);
+            pendingRef.current = null;
+            return null;
+          }
+          if (!saved) return null;
           terminated = null;
           const pending = pendingRef.current;
           if (!pending) return current;
@@ -170,8 +206,68 @@ export function useInteractiveCheckpointScheduler(
     return writer;
   }, []);
 
+  /** A deliberate replacement never joins coalesced autosave or Park work. */
+  const replaceMissing = useCallback((): Promise<InteractiveCheckpointRequest | null> => {
+    const absent = missing;
+    const next = mountedRef.current ? callbacksRef.current.readRequest() : null;
+    if (!absent || missingRef.current !== absent || absent.phase !== 'available' || !next || writerRef.current ||
+      !callbacksRef.current.isCurrent(absent.owner) || !callbacksRef.current.isCurrent(next) ||
+      !checkpointOwnersMatch(absent.owner, next)) return Promise.resolve(null);
+    const intent: MissingCheckpoint = { ...absent, phase: 'pending' };
+    missingRef.current = intent;
+    setMissing(intent);
+    pendingRef.current = null;
+    const lifetime = lifetimeRef.current;
+    const isCurrent = () => mountedRef.current && lifetimeRef.current === lifetime &&
+      writerRef.current?.replacement === intent && writerRef.current.retired === false &&
+      missingRef.current === intent && callbacksRef.current.isCurrent(next);
+    const writer = Promise.resolve().then(async () => {
+      let confirmed: InteractiveCheckpointRequest | null = null;
+      try {
+        const current = callbacksRef.current.readRequest();
+        if (!isCurrent() || !current || !checkpointOwnersMatch(next, current)) return null;
+        const active = writerRef.current;
+        if (!active) return null;
+        active.owner = current;
+        const saved = await callbacksRef.current.write(current, isCurrent,
+          () => isCurrent() && interactiveCheckpointRequestsMatch(current, callbacksRef.current.readRequest()),
+          intent.locator);
+        if (!isCurrent() || saved !== true) return null;
+        confirmed = current;
+        missingRef.current = null;
+        setMissing(null);
+        return current;
+      } catch {
+        return null;
+      } finally {
+        if (missingRef.current === intent) {
+          const consumed: MissingCheckpoint = { ...intent, phase: 'consumed' };
+          missingRef.current = mountedRef.current && callbacksRef.current.isCurrent(next) ? consumed : null;
+          if (mountedRef.current) setMissing(missingRef.current);
+        }
+        const retired = writerRef.current?.retired;
+        writerRef.current = null;
+        // Native success installs the replacement locator before ordinary work
+        // can enter the slot. Failed or retired creation cannot wake its owner.
+        const pending = pendingRef.current;
+        if (pending && (!mountedRef.current || !callbacksRef.current.isCurrent(pending) ||
+          (checkpointOwnersMatch(next, pending) &&
+            (retired || !confirmed || interactiveCheckpointRequestsMatch(confirmed, pending))))) {
+          pendingRef.current = null;
+        }
+        if (pendingRef.current) void request();
+      }
+    });
+    writerRef.current = { owner: next, promise: writer, retired: false, replacement: intent };
+    return writer;
+  }, [missing, request]);
+
   useLayoutEffect(() => {
     callbacksRef.current = callbacks;
+    if (missingRef.current && !callbacks.isCurrent(missingRef.current.owner)) {
+      missingRef.current = null;
+      setMissing(null);
+    }
     const pending = pendingRef.current;
     if (pending && !callbacks.isCurrent(pending)) pendingRef.current = null;
     const writer = writerRef.current;
@@ -183,5 +279,8 @@ export function useInteractiveCheckpointScheduler(
     if (!writer && pendingRef.current) void request();
   });
 
-  return { request, coversCurrent };
+  const ownedMissing = missing && callbacks.isCurrent(missing.owner) ? missing : null;
+  return { request, coversCurrent, replaceMissing, missing: ownedMissing?.phase ?? null,
+    replacementAvailable: ownedMissing?.phase === 'available' && writerRef.current === null &&
+      callbacks.readRequest() !== null };
 }

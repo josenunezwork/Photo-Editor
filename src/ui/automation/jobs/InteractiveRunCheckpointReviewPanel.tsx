@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, Play, RefreshCw, X } from 'lucide-react';
@@ -8,6 +8,7 @@ import {
   INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY,
   interactiveRunCheckpointCaptureSummary,
   interactiveRunCheckpointCounterSummary,
+  interactiveRunCheckpointDeleteSummary,
   interactiveRunCheckpointJournalPosition,
   interactiveRunCheckpointJournalSummary,
   interactiveRunCheckpointKindLabel,
@@ -26,6 +27,9 @@ interface InteractiveRunCheckpointReviewProps {
   readonly onRefresh: () => void;
   readonly onOpenRecovery: () => void;
   readonly onRestoreFocus: () => void;
+  readonly onBeginDelete: () => void;
+  readonly onCancelDelete: () => void;
+  readonly onConfirmDelete: () => void;
 }
 
 const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50';
@@ -33,14 +37,32 @@ const CONTROL_CLASS = 'focus-ring inline-flex min-h-11 items-center justify-cent
 /** Presents bounded checkpoint evidence; opening recovery remains an explicit, separately verified handoff. */
 export function InteractiveRunCheckpointReview({
   review, stale, onClose, onRefresh, onOpenRecovery, onRestoreFocus,
+  onBeginDelete, onCancelDelete, onConfirmDelete,
 }: InteractiveRunCheckpointReviewProps) {
   const copy = INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY;
+  const deletionRegionRef = useRef<HTMLElement | null>(null);
+  const deletionFocusRef = useRef<Readonly<{ jobId: string; digest: string; trigger: WeakRef<HTMLButtonElement> }> | null>(null);
   const [needsReview, setNeedsReview] = useState(false);
-  useEffect(() => { setNeedsReview(false); }, [review?.jobId]);
+  useEffect(() => { setNeedsReview(false); deletionFocusRef.current = null; }, [review?.jobId]);
   const snapshot = review?.snapshot;
   const rows = useMemo(() => snapshot?.journal.filter((row) => !needsReview || interactiveRunCheckpointJournalNeedsReview(row)) ?? [],
     [needsReview, snapshot]);
-  const busy = Boolean(review?.loading || review?.handoffPending);
+  const deletion = review?.deletion;
+  const busy = Boolean(review?.loading || review?.handoffPending || deletion?.status === 'pending');
+  const deletionFeedback = deletion ? ({ confirm: null, pending: copy.deleting, deleted: copy.deleted,
+    missing: copy.deleteMissing, conflict: copy.deleteConflict, corrupt: copy.deleteCorrupt,
+    unconfirmed: copy.deleteUnconfirmed })[deletion.status] : null;
+  const checkedFeedback = deletion?.checked ? ({ loaded: copy.checkedLoaded, missing: copy.checkedMissing,
+    corrupt: copy.checkedCorrupt, failed: copy.checkedFailed })[deletion.checked] : null;
+  useLayoutEffect(() => {
+    const origin = deletionFocusRef.current;
+    if (!origin || !deletion || deletion.status === 'confirm' || deletion.status === 'pending') return;
+    deletionFocusRef.current = null;
+    const region = deletionRegionRef.current;
+    if (origin.jobId !== review?.jobId || origin.digest !== deletion.checkpointDigest || !region?.isConnected) return;
+    const active = region.ownerDocument.activeElement;
+    if (active === origin.trigger.deref() || active === region.ownerDocument.body) region.focus({ preventScroll: true });
+  }, [deletion, review?.jobId]);
 
   return <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <Dialog.Portal>
@@ -58,14 +80,14 @@ export function InteractiveRunCheckpointReview({
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-[12px]">
           <Dialog.Description className="leading-5 text-secondary">{copy.description}</Dialog.Description>
           {snapshot ? <p className="text-[11px] text-secondary">{interactiveRunCheckpointCaptureSummary(snapshot)}</p> : null}
-          {stale ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
+          {stale && !deletion ? <p className="rounded border border-warn-border bg-warn-surface p-3 text-primary" role="status">{copy.stale}</p> : null}
           <div className="flex flex-wrap gap-2">
             <button className={CONTROL_CLASS} disabled={busy} onClick={onRefresh} type="button">
               {review?.loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}{copy.refresh}
             </button>
             {snapshot?.canOpenRecovery ? <button
               className={`${CONTROL_CLASS} border-accent bg-accent-surface hover:bg-accent-surface-strong`}
-              disabled={busy || review?.requiresRefresh}
+              disabled={busy || review?.requiresRefresh || deletion?.status === 'confirm'}
               onClick={onOpenRecovery}
               type="button"
             >{review?.handoffPending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Play aria-hidden="true" className="h-4 w-4" />}
@@ -76,6 +98,32 @@ export function InteractiveRunCheckpointReview({
           {review?.loading && snapshot ? <p className="text-secondary">{copy.capturedEarlier}</p> : null}
           {review?.unavailable ? <p className="text-secondary" role="status">{copy.unavailable}</p> : null}
           {review?.feedback ? <p className="rounded border border-warn-border p-3 text-primary" role="status">{review.feedback}</p> : null}
+          {snapshot || deletion ? <section className="focus-ring space-y-2 rounded border border-danger bg-danger-surface p-3"
+            ref={deletionRegionRef} tabIndex={-1} aria-label={copy.deleteSection}>
+            <p className="leading-5 text-primary">{copy.deleteDescription}</p>
+            <button className={CONTROL_CLASS} disabled={busy || review?.requiresRefresh || !snapshot}
+              aria-expanded={deletion?.status === 'confirm'} onClick={onBeginDelete} type="button">{copy.delete}</button>
+            {deletion ? <>
+              <p className="text-primary">{interactiveRunCheckpointDeleteSummary(deletion.updatedAt)}</p>
+              {deletion.status === 'confirm' || deletion.status === 'pending' ? <div className="flex flex-wrap gap-2">
+                <button className={`${CONTROL_CLASS} border-danger bg-danger-surface-strong`}
+                  aria-disabled={busy} onClick={(event) => {
+                    if (busy || !review) return;
+                    deletionFocusRef.current = { jobId: review.jobId, digest: deletion.checkpointDigest,
+                      trigger: new WeakRef(event.currentTarget) };
+                    onConfirmDelete();
+                  }} type="button">{copy.confirmDelete}</button>
+                <button className={CONTROL_CLASS} aria-disabled={busy}
+                  onClick={() => {
+                    if (busy) return;
+                    deletionRegionRef.current?.querySelector('button')?.focus({ preventScroll: true });
+                    onCancelDelete();
+                  }} type="button">{copy.cancelDelete}</button>
+              </div> : null}
+              <p className="text-primary" role="status">{deletionFeedback}</p>
+              {checkedFeedback ? <p className="text-secondary" role="status">{checkedFeedback}</p> : null}
+            </> : null}
+          </section> : null}
           {snapshot ? <>
             <section aria-label={copy.prerequisites} className="space-y-2 rounded border border-border p-3">
               <h3 className="font-medium">{copy.prerequisites}</h3>

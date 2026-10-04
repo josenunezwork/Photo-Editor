@@ -17,6 +17,7 @@ import {
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 
 export interface InteractiveRunCheckpointReviewState {
+  readonly captureOwner: object;
   readonly jobId: string;
   readonly snapshot: InteractiveRunCheckpointReviewSnapshot | null;
   readonly loading: boolean;
@@ -24,6 +25,12 @@ export interface InteractiveRunCheckpointReviewState {
   readonly unavailable: boolean;
   readonly requiresRefresh: boolean;
   readonly feedback: string | null;
+  readonly deletion: Readonly<{
+    status: 'confirm' | 'pending' | 'deleted' | 'missing' | 'conflict' | 'corrupt' | 'unconfirmed';
+    checkpointDigest: string;
+    updatedAt: number;
+    checked: 'loaded' | 'missing' | 'corrupt' | 'failed' | null;
+  }> | null;
 }
 
 interface ReviewRequest {
@@ -31,6 +38,7 @@ interface ReviewRequest {
   readonly visit: object;
   readonly session: object;
   pending: boolean;
+  confirmation: string | null;
 }
 
 type RecoveryHandoff = (
@@ -45,6 +53,7 @@ export function useInteractiveRunCheckpointReview(
   getVisit: () => object | null,
   handoff: RecoveryHandoff,
   onDelivered: () => void,
+  onDeleted?: () => void,
 ) {
   const sessionRef = useRef<object | null>(null);
   const requestRef = useRef<ReviewRequest | null>(null);
@@ -71,14 +80,16 @@ export function useInteractiveRunCheckpointReview(
     const session = sessionRef.current;
     const visit = getVisit();
     if (session === null || visit === null) return null;
-    const request = { jobId, session, visit, pending: true };
+    const request = { jobId, session, visit, pending: true, confirmation: null };
     requestRef.current = request;
     return request;
   }, [getVisit]);
 
   const read = useCallback(async (request: ReviewRequest, keepCaptured: boolean) => {
-    setReview((current) => isCurrent(request) ? ({ jobId: request.jobId, loading: true, handoffPending: false,
+    setReview((current) => isCurrent(request) ? ({ captureOwner: request, jobId: request.jobId, loading: true, handoffPending: false,
       unavailable: false, requiresRefresh: false, feedback: null,
+      deletion: keepCaptured && current?.jobId === request.jobId && current.deletion && current.deletion.status !== 'confirm'
+        ? current.deletion : null,
       snapshot: keepCaptured && current?.jobId === request.jobId ? current.snapshot : null }) : current);
     try {
       const loaded = await automationJobsDatabase.loadInteractiveRunJob(request.jobId);
@@ -86,12 +97,14 @@ export function useInteractiveRunCheckpointReview(
       const snapshot = loaded.status === 'loaded'
         ? projectInteractiveRunCheckpointReview(loaded.run, request.jobId, Date.now()) : null;
       setReview((current) => isCurrent(request) ? {
-        jobId: request.jobId, loading: false, handoffPending: false,
+        captureOwner: request, jobId: request.jobId, loading: false, handoffPending: false,
         snapshot, unavailable: snapshot === null, requiresRefresh: false, feedback: null,
+        deletion: current?.deletion ? { ...current.deletion, checked: loaded.status } : null,
       } : current);
     } catch {
       if (isCurrent(request)) setReview((current) => isCurrent(request) && current?.jobId === request.jobId
         ? { ...current, loading: false, feedback: INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.readFailed,
+          deletion: current.deletion ? { ...current.deletion, checked: 'failed' } : null,
           requiresRefresh: true } : current);
     } finally { if (isCurrent(request)) request.pending = false; }
   }, [isCurrent]);
@@ -129,10 +142,58 @@ export function useInteractiveRunCheckpointReview(
     if (request) void read(request, true);
   }, [beginRequest, read, review]);
 
+  const beginDelete = useCallback(() => {
+    const request = requestRef.current;
+    const snapshot = review?.snapshot;
+    if (!request || !isCurrent(request) || request.pending || !review || !snapshot || review.captureOwner !== request || review.requiresRefresh
+      || review.loading || review.handoffPending) return;
+    request.confirmation = snapshot.checkpointDigest;
+    setReview((current) => isCurrent(request) && current?.snapshot === snapshot ? {
+      ...current, deletion: { status: 'confirm', checkpointDigest: snapshot.checkpointDigest,
+        updatedAt: snapshot.updatedAt, checked: null },
+    } : current);
+  }, [isCurrent, review]);
+
+  const cancelDelete = useCallback(() => {
+    const request = requestRef.current;
+    if (!request || request.pending || !isCurrent(request) || review?.captureOwner !== request) return;
+    request.confirmation = null;
+    setReview((current) => isCurrent(request) && current?.deletion?.status === 'confirm'
+      ? { ...current, deletion: null } : current);
+  }, [isCurrent, review]);
+
+  const confirmDelete = useCallback(async () => {
+    const request = requestRef.current;
+    const snapshot = review?.snapshot;
+    if (!request || !isCurrent(request) || request.pending || !review || !snapshot || review.captureOwner !== request || review.requiresRefresh
+      || review.deletion?.status !== 'confirm' || request.confirmation !== snapshot.checkpointDigest
+      || review.deletion.checkpointDigest !== snapshot.checkpointDigest) return;
+    request.confirmation = null;
+    request.pending = true;
+    let deleted = false;
+    setReview((current) => isCurrent(request) && current?.deletion
+      ? { ...current, deletion: { ...current.deletion, status: 'pending' }, feedback: null } : current);
+    try {
+      const result = await automationJobsDatabase.deleteInteractiveRunJob(snapshot.jobId, snapshot.checkpointDigest);
+      if (!isCurrent(request)) return;
+      setReview((current) => isCurrent(request) && current?.deletion ? {
+        ...current, requiresRefresh: true,
+        deletion: { ...current.deletion, status: result.status },
+      } : current);
+      deleted = result.status === 'deleted';
+    } catch {
+      if (isCurrent(request)) setReview((current) => isCurrent(request) && current?.deletion ? {
+        ...current, requiresRefresh: true, deletion: { ...current.deletion, status: 'unconfirmed' },
+      } : current);
+    } finally { if (isCurrent(request)) request.pending = false; }
+    if (deleted && isCurrent(request)) onDeleted?.();
+  }, [isCurrent, onDeleted, review]);
+
   const openRecovery = useCallback(async () => {
     const snapshot = review?.snapshot;
     if (!review || !snapshot || !snapshot.canOpenRecovery || review.requiresRefresh
       || review.loading || review.handoffPending || requestRef.current?.pending) return;
+    if (review.deletion?.status === 'confirm') return;
     const request = beginRequest(snapshot.jobId);
     if (!request) return;
     const token = beginInteractiveAgentRunRecoveryRequest();
@@ -192,5 +253,6 @@ export function useInteractiveRunCheckpointReview(
   const snapshot = review?.snapshot;
   const currentJob = snapshot ? jobs.find((job) => job.id === snapshot.jobId) : null;
   const stale = Boolean(snapshot && (!currentJob || currentJob.updatedAt !== snapshot.updatedAt));
-  return { review, stale, openReview, closeReview, retire, refresh, openRecovery, restoreFocus };
+  return { review, stale, openReview, closeReview, retire, refresh, openRecovery, restoreFocus,
+    beginDelete, cancelDelete, confirmDelete };
 }

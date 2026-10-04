@@ -442,6 +442,7 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-saved-earlier-progress'
   | 'checkpoint-save-refused'
   | 'checkpoint-save-failed'
+  | 'checkpoint-missing'
   | 'checkpoint-resumed-redacted'
   | 'checkpoint-resumed-with-goal'
   | 'keep-result-ineligible'
@@ -471,6 +472,15 @@ export type CheckpointStatusCodeV1 =
 export const AGENT_GOAL_LOCKED_BY_LIVE_RUN_COPY =
   'A run is going. The goal and these choices stay locked until it ends or you Stop it.';
 
+export const AGENT_CHECKPOINT_REPLACEMENT_COPY = Object.freeze({
+  save: 'Save Checkpoint to Jobs',
+  replace: 'Save New Recovery Checkpoint',
+  missing: 'The saved checkpoint is missing. Save a new recovery checkpoint explicitly to keep this open run’s current recovery progress. Your document edits stay unchanged.',
+  pending: 'Saving a new recovery checkpoint… Automatic saving and Park cannot replace the missing record.',
+  consumed: 'This replacement attempt did not confirm complete saved coverage. It will not be retried automatically. Keep this run open and review Jobs before deciding how to recover.',
+  unavailable: 'A new recovery checkpoint can be saved only while this run is at a safe boundary and the previous checkpoint writer has settled.',
+});
+
 /**
  * Each sentence leads with what happened to the person's image, then what that
  * means, then what to do next. What was *checked* and what was merely
@@ -497,6 +507,8 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The recovery checkpoint was not saved: the local Jobs store turned the write down. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
   'checkpoint-save-failed':
     'The recovery checkpoint could not be saved. The save attempt made no additional change to your document and the run is still here, but closing this tab now would lose its progress.',
+  'checkpoint-missing':
+    'The saved recovery checkpoint is missing. Your document edits and this open run remain here. In Run Settings & Privacy, choose Save New Recovery Checkpoint at a safe boundary to save recovery progress again. Automatic saving and Park will not recreate the missing record.',
   'checkpoint-resumed-redacted':
     "Your document was not changed. Only the interrupted run's redacted progress was loaded — no goal text, no proposal, and no permission to change anything came back with it. Re-enter the matching goal and prepare a new exact source preview to carry on.",
   // AX9: the rehydrating sibling of the sentence above. The run itself still

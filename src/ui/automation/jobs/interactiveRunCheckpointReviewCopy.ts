@@ -19,6 +19,21 @@ export const INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY = Object.freeze({
   handoffUnconfirmed: 'The recovery handoff could not be confirmed. Check Agent Run before opening this checkpoint again.',
   openRecovery: 'Open Recovery in Agent Run',
   opening: 'Verifying Recovery…',
+  delete: 'Delete Recovery Checkpoint…',
+  deleteSection: 'Delete Recovery Checkpoint',
+  confirmDelete: 'Delete This Checkpoint',
+  cancelDelete: 'Cancel Deletion',
+  deleteDescription: 'Delete this exact saved recovery checkpoint and its job history from this device. Document edits and native Undo history stay unchanged. This cannot be undone.',
+  deleting: 'Deleting the reviewed recovery checkpoint…',
+  deleted: 'The reviewed recovery checkpoint and its job history were deleted. Document edits were preserved.',
+  deleteMissing: 'The recovery checkpoint was already absent. This attempt did not delete a record.',
+  deleteConflict: 'The checkpoint changed after capture. Nothing was deleted by this attempt. Refresh Checkpoint and review the new facts before confirming deletion again.',
+  deleteCorrupt: 'The stored job and checkpoint could not be validated. This attempt did not delete them. Refresh Checkpoint to inspect availability.',
+  deleteUnconfirmed: 'Deletion could not be confirmed. Refresh Checkpoint to read current availability before considering another deletion.',
+  checkedMissing: 'The explicit refresh found no saved job or checkpoint. This shows current absence; it does not prove that the earlier deletion attempt succeeded.',
+  checkedLoaded: 'The explicit refresh found a saved checkpoint. Review the refreshed facts before confirming another deletion.',
+  checkedCorrupt: 'The explicit refresh could not validate the stored job and checkpoint.',
+  checkedFailed: 'The explicit refresh failed. Current checkpoint availability remains unknown.',
   prerequisites: 'Recorded Recovery Prerequisites',
   sourceReopen: 'Reopen the source in Agent Run, bind the current role, and review an exact fresh preview before any edit.',
   roleRebind: 'Bind the current role in Agent Run and review an exact fresh preview before any edit.',
@@ -26,7 +41,7 @@ export const INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY = Object.freeze({
   recoveryRequired: 'A recorded outcome needs manual recovery. Inspect the document and its history before starting a fresh Agent Run.',
   receiptNotice: 'Proven mutation receipts count recorded settlement evidence, including reversals. They do not count edits kept in the current document.',
   noAuthority: 'Opening recovery grants no execution authority. Source, role, preview and consent checks remain in Agent Run.',
-  quarantine: 'This checkpoint retains uncertain operation evidence. It stays quarantined for manual recovery.',
+  quarantine: 'This captured checkpoint contains uncertain operation evidence. Recovery from that evidence requires manual review.',
   journal: 'Recorded Journal',
   all: 'All',
   needsReview: 'Needs Review',
@@ -46,6 +61,10 @@ export const INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY = Object.freeze({
   turn: 'Turn',
   close: 'Close',
 });
+
+export function interactiveRunCheckpointDeleteSummary(updatedAt: number): string {
+  return `Delete the recovery checkpoint with stored job update ${new Date(updatedAt).toLocaleString()}?`;
+}
 
 const OPERATION_LABELS: Readonly<Record<string, string>> = Object.freeze({
   'gimpshop.get_status': 'Read Editor Status',

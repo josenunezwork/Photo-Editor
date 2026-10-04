@@ -15,6 +15,7 @@ import { AgentTrustDial } from '@/ui/automation/agentRun/AgentTrustDial';
 
 import {
   AGENT_AUTHORITY_PROFILE_LOCKED_COPY,
+  AGENT_CHECKPOINT_REPLACEMENT_COPY,
   AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY,
   AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
   AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY,
@@ -76,6 +77,8 @@ export function AgentRunSettingsDisclosure({
   bindProjectLProfile,
   budget,
   checkpointDisabled,
+  checkpointReplacementDisabled = true,
+  missingCheckpoint = null,
   documentId,
   hasActiveLease,
   intakeEntry = 'reviewed-run',
@@ -84,6 +87,7 @@ export function AgentRunSettingsDisclosure({
   onOpenProcedureSetup,
   onRecheckCompanion,
   onSaveCheckpoint,
+  onReplaceMissingCheckpoint,
   onSelectAuthorityProfile,
   onTrustPolicyChange,
   operationPolicyDegradedCode,
@@ -104,6 +108,8 @@ export function AgentRunSettingsDisclosure({
   /** The exact live segment allowance, including an approved plan allowance. */
   readonly budget: Readonly<AgentRunBudgetV1>;
   readonly checkpointDisabled: boolean;
+  readonly checkpointReplacementDisabled?: boolean;
+  readonly missingCheckpoint?: 'available' | 'pending' | 'consumed' | null;
   readonly documentId: string | undefined;
   readonly hasActiveLease: boolean;
   /**
@@ -119,6 +125,7 @@ export function AgentRunSettingsDisclosure({
   readonly onOpenProcedureSetup: () => void;
   readonly onRecheckCompanion: () => void;
   readonly onSaveCheckpoint: () => void;
+  readonly onReplaceMissingCheckpoint?: () => void;
   readonly onSelectAuthorityProfile: (next: AgentAuthorityProfileId) => void;
   readonly onTrustPolicyChange: (change: AgentTrustPolicyChangeV1) => void;
   /** ADR 0014 degraded read; present means the stored policy could not be used. */
@@ -326,8 +333,19 @@ export function AgentRunSettingsDisclosure({
                 onClick={() => onSaveCheckpoint()}
                 type="button"
               >
-                Save Checkpoint to Jobs
+                {AGENT_CHECKPOINT_REPLACEMENT_COPY.save}
               </button>
+              {missingCheckpoint ? <div className="mt-2 space-y-2 rounded border border-warn-border bg-warn-surface p-3 text-primary">
+                <p role="status">{AGENT_CHECKPOINT_REPLACEMENT_COPY[missingCheckpoint === 'available' ? 'missing' : missingCheckpoint]}</p>
+                <button
+                  className="focus-ring min-h-11 w-full rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                  disabled={checkpointReplacementDisabled || !onReplaceMissingCheckpoint}
+                  onClick={onReplaceMissingCheckpoint}
+                  type="button"
+                >{AGENT_CHECKPOINT_REPLACEMENT_COPY.replace}</button>
+                {missingCheckpoint === 'available' && checkpointReplacementDisabled
+                  ? <p className="text-secondary">{AGENT_CHECKPOINT_REPLACEMENT_COPY.unavailable}</p> : null}
+              </div> : null}
               {operationPolicyDegradedCode ? (
                 <p
                   className="mt-2 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
