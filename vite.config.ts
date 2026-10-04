@@ -44,6 +44,11 @@ import {
   layerStyleSelectionOnDemandChunkRoot,
   paletteExtractionOnDemandChunkRoot,
   cullPreviewOnDemandChunkRoot,
+  documentCloseReviewOnDemandChunkRoot,
+  layerPhotographicMergeOnDemandChunkRoot,
+  effectSettingsReuseOnDemandChunkRoot,
+  exportDeliveryReviewOnDemandChunkRoot,
+  historyReturnOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
   levelsReviewOnDemandChunkRoot,
@@ -255,6 +260,11 @@ function hostedArtifactPostBuild() {
         layerStyleSelection: emittedFiles(resolve(dist, 'layer-style-selection-lazy')),
         paletteExtraction: emittedFiles(resolve(dist, 'palette-extraction-lazy')),
         cullPreview: emittedFiles(resolve(dist, 'cull-preview-lazy')),
+        documentCloseReview: emittedFiles(resolve(dist, 'document-close-review-lazy')),
+        layerPhotographicMerge: emittedFiles(resolve(dist, 'layer-photographic-merge-lazy')),
+        effectSettingsReuse: emittedFiles(resolve(dist, 'effect-settings-reuse-lazy')),
+        exportDeliveryReview: emittedFiles(resolve(dist, 'export-delivery-review-lazy')),
+        historyReturn: emittedFiles(resolve(dist, 'history-return-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
@@ -537,6 +547,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
+  { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
+  { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
+  { chunk: 'export-delivery-review', match: 'prefix', path: 'src/ui/dialogs/export-delivery-review-lazy/' },
+  { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
@@ -1021,6 +1036,16 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
   const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
   if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
+  const documentCloseReviewRoot = documentCloseReviewOnDemandChunkRoot(chunkName);
+  if (documentCloseReviewRoot) return `${documentCloseReviewRoot}/[name]-[hash].js`;
+  const layerPhotographicMergeRoot = layerPhotographicMergeOnDemandChunkRoot(chunkName);
+  if (layerPhotographicMergeRoot) return `${layerPhotographicMergeRoot}/[name]-[hash].js`;
+  const effectSettingsReuseRoot = effectSettingsReuseOnDemandChunkRoot(chunkName);
+  if (effectSettingsReuseRoot) return `${effectSettingsReuseRoot}/[name]-[hash].js`;
+  const exportDeliveryReviewRoot = exportDeliveryReviewOnDemandChunkRoot(chunkName);
+  if (exportDeliveryReviewRoot) return `${exportDeliveryReviewRoot}/[name]-[hash].js`;
+  const historyReturnRoot = historyReturnOnDemandChunkRoot(chunkName);
+  if (historyReturnRoot) return `${historyReturnRoot}/[name]-[hash].js`;
   const paletteExtractionRoot = paletteExtractionOnDemandChunkRoot(chunkName);
   if (paletteExtractionRoot) return `${paletteExtractionRoot}/[name]-[hash].js`;
   const layerAlignmentRoot = layerAlignmentOnDemandChunkRoot(chunkName);

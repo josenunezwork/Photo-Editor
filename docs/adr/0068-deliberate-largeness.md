@@ -1914,3 +1914,17 @@ The root text-metric accessibility correction synchronizes inactive input numeri
 when its ref binds to a changed source. It adds two attribute comparisons and at most two writes
 per unowned, non-composing field binding; no closure binding, state, lifecycle or retained resource
 is added. Active drafts/composition still return before synchronization.
+
+## UX269 source prices (2026-10-03)
+
+Manual source accounting only; executable, heap, emitted and offline qualification remains deferred.
+The five admitted first-use review families add five static source pins, resolver/filename branches,
+optional-root forwards and precache exclusions across all four routing consumers. Vite's filename
+resolver and service-worker precache filter each read five additional pure functions. Each family
+adds one frozen name tuple, one pure chunk resolver, one path predicate and static budget-list
+entries. No runtime UI lifetime is added by routing. New families are document-close-review,
+layer-photographic-merge, effect-settings-reuse, export-delivery-review and history-return; all are
+charged to the existing non-Agent aggregate. Cold offline first use may fail until fetched and must
+retain a dismissible loading failure. Existing photographic kernels keep their install-precached
+residency. Approved caps stay unchanged. Package and shared-parent actual prices follow before
+product-source integration.

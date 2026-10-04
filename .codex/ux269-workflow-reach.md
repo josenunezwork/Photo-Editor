@@ -44,4 +44,27 @@ separate recorded checks. Live provider, hosted and publication evidence are not
 
 ## Admitted packages and source receipts
 
-Source discovery is pending. No product implementation is admitted yet.
+Discovery completed against `b33588b0cfa0a811e63fdadcbb55110060dfe70a`. Root admits the following
+eight isolated workflow packages. The read-only proposals in
+`/private/tmp/photo-editor-ux269/*-discovery.txt` define exact writer ownership; shared Canvas,
+Ask-host wiring, routing and documentation remain root-owned. These are implementation plans,
+not completed or qualified features.
+
+| Lane | Admitted workflow and boundaries |
+| --- | --- |
+| A — Navigation | Review a complete explicitly chosen tab set, then close each through one separate native Close This Tab gesture. Preserve native dirty-close decisions, Switch to Save, typed outcomes and final-tab Hub receipt. No batch authority or native I/O rewrite. |
+| B — Layers | Review the whole selected eligible set for Exposure Fusion or Focus Stack, then execute the existing algorithm through a narrow human-only reviewed request/outcome. Preserve isolated input semantics, insertion, native resource command and memory fences; legacy menu behavior stays available. Return a scope discovery if exact admission/publication requires a broader resource rewrite. |
+| C — Properties | Compare compatible installed effect settings in the current document and transfer an explicit parameter subset through one native draft/Undo. Support bounded registry scalar/flat-array values only; preserve stored values, source, opacity and unrelated fields. No algorithms or store changes. |
+| D — Library | Add compound saved-source, snapshot-fidelity and recorded-version filters with whole-project metadata counts. Full selection survives filtering; clear/reveal and tile-focus identity include every criterion. Counts never claim verified file readability. |
+| E — Export | Retain one bounded detached raster-delivery report, settle success into explicit Done, and offer deliberate fresh configuration. Historical inspection never restores retry authority or claims disk arrival. Preserve native encoding and Stop. |
+| F — History | Review a named return's exact command interval before an explicit existing native return. Page at most 50 rows; stale refresh targets the same surviving bookmark; retain actual return outcomes. No replay implementation or persistence changes. |
+| G — Agent | Find and tailor an exact saved procedure version with one coherent scalar draft, saved-versus-draft comparison, reset and dirty-switch review. Preserve existing verified source preparation, fresh host admission and Stop; no execution/persistence authority. |
+| H — Ask | Stage a Follow This Edit suffix before explicit native checking, retain the checked review during exploration, and explicitly restore one displaced authored note. New review IDs/tickets remain native; preserve UX191 Stop classification during direction acceptance. |
+
+Intentional deviations: E replaces automatic successful-export dismissal and retains historical
+metadata across dialog visits; H extends UX258 same-range word recovery to an explicitly restored
+note from another range on the same live History list. Neither retained metadata nor words confer
+authority. Every package must report actual state/ref/listener/closure/retention costs and pending
+readers on ownership return. Root prices protected seams before serial import and registers new
+optional families through all four routing consumers. Approved caps stay fixed and emitted fit is
+unknown. No tests, checks, builds, app/browser runs, installs, scanners or test material are admitted.
