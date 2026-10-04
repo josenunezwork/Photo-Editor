@@ -1596,3 +1596,18 @@ H's source review prices host layout observation after every commit, with possib
 and layout validation of one publication; matching scans uncapped messages. The initial source
 also invokes draft observation twice on typing/submission cleanup. Focused correction may remove
 that duplication; final cost must supersede it. No extra execution authority is admitted.
+
+- **Vector anchor geometry:** resident1state/3refs/2layouts/6callbacks; exactly1Editor and1Tabs
+  subscription while Direct Selection host is mounted. Active review adds3departure listeners
+  and1body-subtree MutationObserver over child lists/11attributes. Optional1draft state/3refs/ID,
+  no custom effect/frame/timer. Callbacks retire5/available8/close6/open8/present1/Apply8 outer
+  runtime bindings; synchronous publication observer temporarily retains before/candidate evidence
+  and clears in finally. Weak visit/native/DOM owners, one display snapshot with name≤256units,
+  address≤3coordinate pairs and2drafts≤32units each; module namespace and exact ID lengths remain.
+  Store/tab scans, canvas descendant/ancestor/style/focus queries and uncapped DOM churn are real
+  costs. Apply inherits full content validation/comparison, normalization/context/History planning
+  and rasterization. No additional pixel/mask/Blob/URL/storage/worker/GPU owner, but native
+  clear/apply rollback limitations remain. Root's optional human-only activity port adds1existing
+  callback binding to Canvas gateway and1existing actions binding to Tool Options, no root hook,
+  new callback body/listener/resource. Existing predicate reads6outer bindings; gateway assembly
+  and registry lifetimes stay. Allfour optional routing consumers are prepared, bytes unmeasured.
