@@ -136,15 +136,9 @@ async function expectCriticalStatusVisible(
   documentName: string,
 ): Promise<void> {
   const status = page.locator('footer[aria-label="Editor status"]');
-  // ARIA 1.2 prohibits naming `role=generic`, so a bare `<span aria-label=…>`
-  // was exposed unnamed and the browser threw the sentence away. Both readouts
-  // now state their sentence on an `sr-only` sibling INSIDE the visible readout
-  // span, and the old `[aria-label^=…]` locators resolve to nothing. Find the
-  // sentence node and step up to its parent: that parent is the readout box the
-  // viewport check is about, while the sr-only node itself is a 1x1 clipped
-  // rect that would measure nothing.
+  // Measure the visible zoom wrapper and the save-details action, not the clipped speech node.
   const zoom = status.getByText(/^Viewport zoom /).locator('xpath=..');
-  const saveState = status.getByText(/^Document save state: /).locator('xpath=..');
+  const saveState = status.getByRole('button', { name: /^Document save state: / });
 
   await expect(status).toContainText(documentName);
   await expectWithinViewport(page, zoom, 'status zoom');

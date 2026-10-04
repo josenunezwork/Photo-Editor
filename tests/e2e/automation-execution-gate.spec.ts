@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import type { LayerOpacityToken } from '@/state/layerOpacityDraft';
 
 import { collectBrowserErrors, getStatus, libraryApi, mainCanvas, openFreshEditor } from './helpers';
@@ -469,7 +470,7 @@ test('keeps a queued ordinary open from discarding a document draft started whil
     })).toBe(true);
 
     await releaseHeldAutomationLock(page);
-    await expect(page.getByText('Finish or cancel the active edit before changing document tabs.', { exact: true }))
+    await expect(page.getByText(LAYER_OPACITY_DRAFT_COPY.blocked, { exact: true }))
       .toBeVisible();
     await expect.poll(async () => (await getStatus(page)).document?.name ?? null)
       .toBe('Untitled');
@@ -587,7 +588,7 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
     })).toBe(true);
 
     await releaseHeldAutomationLock(page);
-    await expect(page.getByText('Finish or cancel the active edit before placing an image.', { exact: true }))
+    await expect(page.getByText(LAYER_OPACITY_DRAFT_COPY.blocked, { exact: true }))
       .toBeVisible();
     await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
 
@@ -705,7 +706,7 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
     });
 
     await queuedCommand;
-    await expect(page.getByText('Finish or cancel the active edit before placing an image.', { exact: true }))
+    await expect(page.getByText(LAYER_OPACITY_DRAFT_COPY.blocked, { exact: true }))
       .toBeVisible();
     const status = await getStatus(page);
     expect(status.document?.name).toBe('Untitled');
