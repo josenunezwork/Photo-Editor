@@ -1928,3 +1928,20 @@ charged to the existing non-Agent aggregate. Cold offline first use may fail unt
 retain a dismissible loading failure. Existing photographic kernels keep their install-precached
 residency. Approved caps stay unchanged. Package and shared-parent actual prices follow before
 product-source integration.
+
+- **Saved-source discovery:** three scalar choices extend the existing query state; one memo
+  retains a nine-counter whole-project inventory, computed O(N) on document-array changes.
+  Satellite/model add no state/ref/effect/subscription/listener/timer/async owner/resource. The
+  three existing Select wrappers add three state cells, 21 refs, three IDs, six effects and
+  18 memoized callbacks even when the parent disclosure is hidden; Radix internals are unmeasured.
+  Inventory memo reads two bindings, each field handler one, inventory renderer two, satellite
+  render body ten including props. ProjectDetail forwards from its existing photoQuery binding.
+  Module tables retain 12 option records and nine counter descriptors; bounded UI/count strings
+  and query/focus-key extensions add allocation. Existing filtering/sorting/reference arrays stay.
+  No handles, version arrays, pixels or document graphs are duplicated. Existing Project Detail
+  residency remains, with emitted fit unknown.
+
+  Root's density refinement replaces the inventory div/title with native details/summary and
+  conditionally shows structure guidance. Existing child counts remain mounted under the closed
+  disclosure; it reduces visible density, not their allocation. No hook, closure binding or native
+  authority is added. Copy is shorter; keyboard/focus/layout behavior remains runtime-unqualified.

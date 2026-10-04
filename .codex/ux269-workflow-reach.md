@@ -68,3 +68,20 @@ authority. Every package must report actual state/ref/listener/closure/retention
 readers on ownership return. Root prices protected seams before serial import and registers new
 optional families through all four routing consumers. Approved caps stay fixed and emitted fit is
 unknown. No tests, checks, builds, app/browser runs, installs, scanners or test material are admitted.
+
+### Interim source evidence
+
+Normal/default Sol registration review at `ad64df3e` finds coherent five-family routing and fixed
+356 kB / 357 kB agentic non-Agent caps. The reserved source prefixes intentionally precede their
+product import and currently fail the source-existence predicate by inspection. This temporary
+integration debt must disappear when all five bodies land; remove reservations for any declined
+package. No guard was executed or relaxed.
+
+D's nine-file implementation returns ownership with compound source/structure/version matching,
+whole-project counts, default-query clearing/reveal and complete tile-focus identity. Selection and
+project-scope source recovery are unchanged. Independent Sol source review is clear. Root places
+the nine inventory rows and secondary guidance behind a native Project Source Counts disclosure
+and shortens the filter guidance after finding five paragraphs crowded the expanded filters.
+The refinement adds no hook or mutation path; source inspection covers its markup and copy.
+Old cullFilter
+fixture assumptions and the new query/inventory fields remain pending authorized reader repair.
