@@ -210,3 +210,9 @@ descriptors while selectedreplacements remain8. Changed never-requested descript
 not-requested receipts, removing obsolete pre-handoff failure text. Requested/omitted history stays
 intact. Exact unconfirmed requests block revised continuation until explicitly omitted. No new
 lifecycle; source prices in ADR0068 before import. Existing readers and all runtime acceptance unrun.
+
+G: independent Astra source review clear. Cancellation observations intentionally do not enter the
+ordinary pending-control gate. A separate per-job identity map retains cross-job ownership; older
+completions cannot revive superseded presentation. Source cost distinguishes bounded completed
+records from uncapped pending native calls. Existing cancel-reader status and terminal-return copy
+assumptions are recorded for authorized closeout; no tests changed or run.

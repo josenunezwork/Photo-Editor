@@ -355,10 +355,12 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
-Pause, Resume, Start Now, Earliest Start, Pin and Acknowledge Alert retain their latest result in the dialog when a job changes section,
+Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert retain their latest result in the dialog when a job changes section,
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
-and Cancel keeps its independent checkpoint behavior.
+and Cancel keeps its independent checkpoint behavior, including while another control or read is
+pending. Its retained result distinguishes a recorded request, a returned cancelled record and a
+request recorded after the job already finished. None proves which request caused the saved state.
 
 If a control’s result is unconfirmed, **Check Saved State** performs one explicit local read and
 shows the saved status, pending control, pin, start floor and alert acknowledgement marker/time.

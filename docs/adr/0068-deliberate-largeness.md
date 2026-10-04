@@ -1816,3 +1816,13 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   render-scoped; admitted async frames can retain them through settlement. No pixel/Blob/URL/handle/
   documentgraph retention. Existing export graph/native encoding costs remain; byte ceilings bound
   output only. Independent Astra source review clear. Actual emitted/heap costs remain unmeasured.
+
+- **Jobs cancellation outcomes:** hook stays2states/2layouts, refs7→8, adds2memoized callbacks and
+  removes1parent state. Captures: confirmation3/opener4/rowCancel4/observation11/runner9/current5/
+  ordinaryadmission13/settlement11/ordinaryrunner10/rowlookup5. Completed retention32entries+latest,
+  O(P) pendingjob map and O(R) outstandingnativeframes remain uncapped across repeated requests.
+  Admission allocates4hook records, settlement2plusreturnprojection, read-duringCancel1copy;
+  these exclude existing announcement/presentation-retirement allocations. Ref initializer allocates
+  an empty Map each render. No new observer/subscription/listener/timer/polling/read/persistence or
+  pixel/nativejobgraph/Blob/URL/handle owner. Existing Jobs graph; no executioncap or nativechange.
+  Astra source review clear; cancellation reader labels/role expectations remain deferred.
