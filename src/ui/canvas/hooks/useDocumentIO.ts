@@ -1806,6 +1806,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'unconfirmed', code: 'failure' };
     let observationError: unknown;
+    const releaseObservedTabBusy = () => {
+      try { releaseTabBusy(); }
+      catch (error) {
+        observationError = error;
+        outcome = { ...outcome, disposition: outcome.disposition === 'completed' ? 'completed-with-cleanup' : 'unconfirmed',
+          code: 'cleanup' };
+        throw error;
+      }
+    };
     try {
       const currentTabId = activeDocumentTabIdRef.current;
 
@@ -1869,13 +1878,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: 'refused', code: 'failure' };
         showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
       } finally {
-        try { releaseTabBusy(); }
-        catch (error) {
-          observationError = error;
-          outcome = { ...outcome, disposition: outcome.disposition === 'completed' ? 'completed-with-cleanup' : 'unconfirmed',
-            code: 'cleanup' };
-          throw error;
-        }
+        releaseObservedTabBusy();
       }
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {
@@ -1990,6 +1993,27 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         useEditorStore.getState().releaseDocumentTransition(transitionToken);
         transitionToken = null;
+      };
+      const finishCloseTransition = () => {
+        let cleanupFailed = false;
+        let cleanupError: unknown;
+        try { releaseCloseTransition(); }
+        catch (error) {
+          cleanupFailed = true;
+          cleanupError = observationError = error;
+          outcome = { disposition: 'unconfirmed', code: retainedCloseFence ? 'quarantined' : 'failure' };
+        }
+        try { if (busyHeld && !retainedCloseFence) releaseTabBusy(); }
+        catch (error) {
+          cleanupFailed = true;
+          cleanupError = observationError = error;
+          outcome = { ...outcome,
+            disposition: outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup'
+              ? 'completed-with-cleanup' : 'unconfirmed',
+            code: retainedCloseFence ? 'quarantined' : 'cleanup' };
+        }
+        closeInFlightRef.current = false;
+        if (cleanupFailed) throw cleanupError;
       };
       const publishCloseStep = (publish: () => void, holds: () => boolean) => {
         let publicationError: unknown = null;
@@ -2224,24 +2248,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           code: retainedCloseFence ? 'quarantined' : 'failure' };
         showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
       } finally {
-        try { releaseCloseTransition(); }
-        catch (error) {
-          observationError = error;
-          outcome = { disposition: 'unconfirmed', code: retainedCloseFence ? 'quarantined' : 'failure' };
-          throw error;
-        }
-        finally {
-          try { if (busyHeld && !retainedCloseFence) releaseTabBusy(); }
-          catch (error) {
-            observationError = error;
-            outcome = { ...outcome,
-              disposition: outcome.disposition === 'completed' || outcome.disposition === 'completed-with-cleanup'
-                ? 'completed-with-cleanup' : 'unconfirmed',
-              code: retainedCloseFence ? 'quarantined' : 'cleanup' };
-            throw error;
-          }
-          finally { closeInFlightRef.current = false; }
-        }
+        finishCloseTransition();
       }
     } finally {
       observeDocumentTabTransition(observer, () => ({ phase: 'settled', outcome: {

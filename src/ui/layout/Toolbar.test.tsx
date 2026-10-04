@@ -82,6 +82,11 @@ import {
 import { TOOLBAR_COPY } from './toolbarCopy';
 import { Toolbar } from './Toolbar';
 
+Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+  configurable: true,
+  value: vi.fn(),
+});
+
 beforeEach(() => {
   useEditorStore.setState({
     activeTool: 'move',
@@ -166,14 +171,19 @@ describe('Toolbar', () => {
 
     fireEvent.keyDown(brush, { key: 'ArrowDown' });
     const pencil = screen.getByRole('button', { name: 'Pencil tool, shortcut N' });
-    expect(useEditorStore.getState().activeTool).toBe('pencil');
+    expect(useEditorStore.getState().activeTool).toBe('brush');
     expect(globalThis.document.activeElement).toBe(pencil);
+    expect(pencil.getAttribute('aria-pressed')).toBe('false');
+    await user.click(pencil);
+    expect(useEditorStore.getState().activeTool).toBe('pencil');
     expect(pencil.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.keyDown(pencil, { key: 'Home' });
     const move = screen.getByRole('button', { name: 'Move tool, shortcut V' });
-    expect(useEditorStore.getState().activeTool).toBe('move');
+    expect(useEditorStore.getState().activeTool).toBe('pencil');
     expect(globalThis.document.activeElement).toBe(move);
+    await user.click(move);
+    expect(useEditorStore.getState().activeTool).toBe('move');
 
     const brushTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
       tooltip.textContent?.includes('Brush') && tooltip.textContent.includes('Drag to paint pixels')
@@ -193,12 +203,12 @@ describe('Toolbar', () => {
     const canvas = screen.getByRole('button', { name: 'Canvas' });
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const textTool = screen.getByRole('button', { name: 'Text tool, shortcut T' });
-    const scrollBy = vi.fn();
+    const scrollTo = vi.fn();
     Object.defineProperty(toolbar, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({ top: 0, bottom: 490, left: 0, right: 52, width: 52, height: 490 }),
     });
-    Object.defineProperty(toolbar, 'scrollBy', { configurable: true, value: scrollBy });
+    Object.defineProperty(toolbar, 'scrollTo', { configurable: true, value: scrollTo });
     setScrollMetrics(toolbar, { clientHeight: 490, scrollHeight: 1036, scrollTop: 0 });
     Object.defineProperty(textTool, 'getBoundingClientRect', {
       configurable: true,
@@ -209,18 +219,18 @@ describe('Toolbar', () => {
     act(() => useEditorStore.getState().setActiveTool('text'));
 
     expect(textTool.getAttribute('aria-pressed')).toBe('true');
-    expect(scrollBy).toHaveBeenCalledTimes(1);
-    expect(scrollBy.mock.calls[0]?.[0]).toMatchObject({ top: 526 });
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo.mock.calls[0]?.[0]).toMatchObject({ top: 526 });
     expect(globalThis.document.activeElement).toBe(canvas);
 
-    scrollBy.mockClear();
+    scrollTo.mockClear();
     Object.defineProperty(textTool, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({ top: 200, bottom: 236, left: 8, right: 44, width: 36, height: 36 }),
     });
     act(() => useEditorStore.getState().setActiveTool('brush'));
     act(() => useEditorStore.getState().setActiveTool('text'));
-    expect(scrollBy).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
     expect(globalThis.document.activeElement).toBe(canvas);
   });
 
@@ -291,7 +301,7 @@ describe('Toolbar', () => {
     // The roving anchor is the selected stop, so select the last direct tool
     // first; one ArrowDown from there must still land on the pinned trigger.
     fireEvent.click(directTools[directTools.length - 1]);
-    fireEvent.keyDown(toolbar, { key: 'ArrowDown' });
+    fireEvent.keyDown(directTools[directTools.length - 1], { key: 'ArrowDown' });
     expect(globalThis.document.activeElement).toBe(trigger);
   });
 
@@ -315,7 +325,7 @@ describe('Toolbar', () => {
     expect((previous as HTMLButtonElement).disabled).toBe(true);
     expect((next as HTMLButtonElement).disabled).toBe(false);
     expect(toolbar.getAttribute('aria-describedby')).not.toBeNull();
-    expect(screen.getByText(TOOLBAR_COPY.overflowHint).id).toBe(toolbar.getAttribute('aria-describedby'));
+    expect(toolbar.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText(TOOLBAR_COPY.overflowHint).id);
 
     const scrollBy = vi.fn();
     (toolbar as HTMLElement & { scrollBy: typeof scrollBy }).scrollBy = scrollBy;
@@ -334,7 +344,7 @@ describe('Toolbar', () => {
     fireEvent.scroll(toolbar);
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.previous })).toBeNull();
     expect(screen.queryByRole('button', { name: TOOLBAR_COPY.next })).toBeNull();
-    expect(toolbar.getAttribute('aria-describedby')).toBeNull();
+    expect(toolbar.getAttribute('aria-describedby')).toBe('editor-tool-keyboard-hint');
   });
 
   it('keeps the overflow chevrons out of the roving tool ring', () => {

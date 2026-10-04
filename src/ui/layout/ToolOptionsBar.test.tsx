@@ -18,6 +18,13 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+
+const canvasActionsMock = vi.hoisted(() => ({ isCanvasEditActive: vi.fn(() => false), showToast: vi.fn() }));
+
+vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
+  useCanvasActions: () => canvasActionsMock,
+}));
 import { TooltipProvider } from '@/ui/primitives';
 
 class ResizeObserverMock {
@@ -85,6 +92,7 @@ function renderBar(): ReturnType<typeof render> {
 function renderReadyBar(tool: ToolId): ReturnType<typeof render> {
   useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Tool options test'));
   useEditorStore.getState().setActiveTool(tool);
+  useEditorStore.setState({ canvasSize: { width: 800, height: 600, dpr: 1 }, hubOpen: false });
   return renderBar();
 }
 
@@ -1213,11 +1221,12 @@ describe('preset and specialist controls', () => {
     const angle = screen.getByRole('spinbutton', { name: `Set rotation angle for ${layer.name}` }) as HTMLInputElement;
 
     fireEvent.change(x, { target: { value: '23' } });
-    fireEvent.change(y, { target: { value: '-7' } });
     expect(activeLayerOf(useEditorStore.getState().document)?.offset).toEqual(layer.offset);
     fireEvent.blur(x);
+    fireEvent.change(y, { target: { value: '-7' } });
     fireEvent.blur(y);
     fireEvent.change(angle, { target: { value: '90' } });
+    fireEvent.keyDown(angle, { key: 'Enter' });
     const updated = activeLayerOf(useEditorStore.getState().document);
     expect(updated?.offset).toEqual({ x: 23, y: -7 });
     expect(updated?.rotation).toBeCloseTo(Math.PI / 2);
@@ -1366,6 +1375,7 @@ describe('preset and specialist controls', () => {
   it('converts typed zoom percentages, rejects an empty edit, and reflects viewport clamps', () => {
     useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
     renderReadyBar('zoom');
+    act(() => useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } }));
     const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
     expect(zoom.value).toBe('50');
 

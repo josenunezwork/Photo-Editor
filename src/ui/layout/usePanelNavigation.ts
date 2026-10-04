@@ -114,12 +114,13 @@ export function usePanelNavigation(showToast: CanvasActions['showToast'] | undef
   }, [showToast]);
 
   useLayoutEffect(() => {
-    lifecycle.current.alive = true;
+    const lifetime = lifecycle.current;
+    lifetime.alive = true;
     return () => {
-      lifecycle.current.alive = false;
-      if (lifecycle.current.restoreFrame !== null) window.cancelAnimationFrame(lifecycle.current.restoreFrame);
-      lifecycle.current.restoreFrame = null;
-      if (lifecycle.current.owner) retire(lifecycle.current.owner);
+      lifetime.alive = false;
+      if (lifetime.restoreFrame !== null) window.cancelAnimationFrame(lifetime.restoreFrame);
+      lifetime.restoreFrame = null;
+      if (lifetime.owner) retire(lifetime.owner);
     };
   }, [retire]);
 

@@ -30,9 +30,10 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const canSave = !pending && (!repeatNeedsReview || acknowledged === attempt);
 
   useLayoutEffect(() => {
-    ownershipRef.current.mounted = true;
-    ownershipRef.current.retired = false;
-    return () => { ownershipRef.current.mounted = false; ownershipRef.current.retired = true; };
+    const ownership = ownershipRef.current;
+    ownership.mounted = true;
+    ownership.retired = false;
+    return () => { ownership.mounted = false; ownership.retired = true; };
   }, []);
 
   const isCurrentVisit = () => {

@@ -281,7 +281,8 @@ export function useShapeSelectionWorkflow(editIsActive?: () => boolean) {
   }, [available, close, retire]);
 
   useLayoutEffect(() => {
-    lifecycleRef.current.mounted = true;
+    const lifecycle = lifecycleRef.current;
+    lifecycle.mounted = true;
     const observe = (next: EditorState, previous: EditorState) => {
       const visit = ownerRef.current;
       const activity = lifecycleRef.current.activity?.deref();
@@ -309,7 +310,7 @@ export function useShapeSelectionWorkflow(editIsActive?: () => boolean) {
     });
     const state = useEditorStore.getState(); observe(state, state);
     return () => {
-      lifecycleRef.current.mounted = false;
+      lifecycle.mounted = false;
       if (ownerRef.current) { ownerRef.current.retired = true; ownerRef.current.publication = null; }
       ownerRef.current = null;
       observationRef.current?.stop(); observationRef.current = null;

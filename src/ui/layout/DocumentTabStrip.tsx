@@ -109,8 +109,9 @@ export function DocumentTabStrip() {
 
     const focusOrigin = operationFocusOriginRef.current;
     const focusedElement = globalThis.document.activeElement;
-    const focusIsInClosingDialog = focusedElement instanceof HTMLElement
-      && Boolean(focusedElement.closest('[role="alertdialog"], [role="dialog"]'));
+    const focusedDialog = focusedElement instanceof HTMLElement
+      ? focusedElement.closest('[role="alertdialog"], [role="dialog"]') : null;
+    const focusIsInClosingDialog = focusedDialog?.getAttribute('data-state') === 'closed';
     const mayRestoreFocus = focusedElement === focusOrigin
       || (focusedElement === globalThis.document.body && !focusOrigin?.isConnected)
       // Radix moves focus into a close-confirmation dialog, then removes the

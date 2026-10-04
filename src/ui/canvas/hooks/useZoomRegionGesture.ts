@@ -99,9 +99,10 @@ export function useZoomRegionGesture(ports: {
   }, []);
 
   useLayoutEffect(() => {
-    lifecycleRef.current.mounted = true;
+    const lifecycle = lifecycleRef.current;
+    lifecycle.mounted = true;
     return () => {
-      lifecycleRef.current.mounted = false;
+      lifecycle.mounted = false;
       cancel();
     };
   }, [cancel]);

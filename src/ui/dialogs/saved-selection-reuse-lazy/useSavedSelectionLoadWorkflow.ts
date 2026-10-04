@@ -239,6 +239,6 @@ export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, rene
     if (!nextClaim || !fresh) { retire(visit, COPY.renewedFailed); return; }
     visit.claim = nextClaim; visit.retired = false; renewed(fresh); watch(visit);
     publish(visit, { ...visit.view, decision: {}, ready: true });
-  }, [publish, renew, renewed, retire, surfaceRef, watch]);
+  }, [publish, renew, renewed, retire, watch]);
   return { view, change, review, apply };
 }

@@ -42,7 +42,7 @@ export function useSavedSelectionManagementWorkflow({ request, surfaceRef, admit
     visit.view = next;
     if (visitRef.current === visit) setView(next);
   }, []);
-  const retire = useCallback((visit: Visit, message = COPY.retired) => {
+  const retire = useCallback((visit: Visit, message: string = COPY.retired) => {
     visit.retired = true; visit.claim = null; visit.stop();
     publish(visit, { ...visit.view, decision: {}, ready: false, message });
   }, [publish]);

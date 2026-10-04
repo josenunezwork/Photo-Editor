@@ -43,10 +43,11 @@ export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSa
   const ownershipRef = useRef<{ mounted: boolean; latest: SaveObservation | null }>({ mounted: false, latest: null });
 
   useLayoutEffect(() => {
-    ownershipRef.current.mounted = true;
+    const ownership = ownershipRef.current;
+    ownership.mounted = true;
     return () => {
-      ownershipRef.current.mounted = false;
-      ownershipRef.current.latest = null;
+      ownership.mounted = false;
+      ownership.latest = null;
     };
   }, []);
 

@@ -374,7 +374,10 @@ describe('useDocumentIO', () => {
 });
 
 describe('useDocumentLifecycle close ordering', () => {
-  beforeEach(resetTabAndEditorStores);
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    resetTabAndEditorStores();
+  });
 
   it('restores the source after a failed open while token-authorized cleanup disposes only the detached session', async () => {
     const source = createBlankDocument(8, 8, 'Source');
@@ -804,6 +807,62 @@ describe('useDocumentLifecycle close ordering', () => {
 
     expect(useDocumentTabsStore.getState().tabs[0]?.dirty).toBe(false);
     clear.mockRestore();
+  });
+
+  it('refuses a dirty discard when the document changes during confirmation', async () => {
+    const document = createBlankDocument(8, 8, 'Original');
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const captured: { current: CloseDocumentRequest | null } = { current: null };
+    const ports = lifecyclePorts(document, vi.fn(), (request) => { captured.current = request; });
+    const observer = vi.fn();
+    const dispose = vi.spyOn(useEditorStore.getState(), 'disposeDocumentSession');
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    const closing = result.current.closeDocumentTab('source', observer);
+    const replacement = createBlankDocument(8, 8, 'Replacement');
+    useEditorStore.getState().setDocument(replacement, { dirty: true });
+    captured.current?.resolve('discard');
+    await closing;
+
+    expect(useEditorStore.getState().document).toBe(replacement);
+    expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
+    expect(dispose).not.toHaveBeenCalled();
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+    expect(observer).toHaveBeenLastCalledWith({ phase: 'settled', outcome: expect.objectContaining({ disposition: 'refused', code: 'changed' }) });
+  });
+
+  it('reports cleanup rejection after releasing the close fence and permits a later close', async () => {
+    const document = createBlankDocument(8, 8, 'Original');
+    useEditorStore.getState().setDocument(document, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const ports = lifecyclePorts(document);
+    const observer = vi.fn();
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const unsubscribe = useDocumentTabsStore.subscribe((state, previous) => {
+      if (previous.busy && !state.busy) throw new Error('busy release observer failed');
+    });
+    try {
+      await expect(result.current.closeDocumentTab('source', observer)).rejects.toThrow('busy release observer failed');
+    } finally {
+      unsubscribe();
+    }
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+    expect(useDocumentTabsStore.getState().busy).toBe(false);
+    expect(useEditorStore.getState().document).toBeNull();
+    expect(observer).toHaveBeenLastCalledWith({ phase: 'settled', outcome: expect.objectContaining({
+      disposition: 'completed-with-cleanup', code: 'cleanup', reason: 'busy release observer failed',
+    }) });
+
+    const next = createBlankDocument(8, 8, 'Next');
+    useEditorStore.getState().setDocument(next, { dirty: false });
+    const nextSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('next', nextSession)], 'next');
+    await result.current.closeDocumentTab('next', observer);
+    expect(useEditorStore.getState().document).toBeNull();
+    expect(observer).toHaveBeenLastCalledWith({ phase: 'settled', outcome: expect.objectContaining({ disposition: 'completed', code: 'none' }) });
   });
 
   it('keeps the first close dialog resolver when a second close is requested concurrently', async () => {

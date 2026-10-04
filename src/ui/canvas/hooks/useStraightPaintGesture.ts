@@ -57,7 +57,7 @@ function channels(state: EditorState): string {
 function ownerMatches(owner: Owner, state: EditorState, target: HTMLElement | null): boolean {
   const tabs = useDocumentTabsStore.getState();
   const layer = activeLayerOf(state.document);
-  const kind = state.activeEditTarget?.layerId === layer?.id && state.activeEditTarget.kind === 'mask'
+  const kind = state.activeEditTarget?.layerId === layer?.id && state.activeEditTarget?.kind === 'mask'
     && layer?.hasMask ? 'mask' : 'layer';
   return !!state.document && state.documentReplacementEpoch === owner.epoch
     && state.resourceBridge === owner.bridge.deref()
@@ -107,8 +107,9 @@ export function useStraightPaintGesture(ports: {
   }, []);
 
   useLayoutEffect(() => {
-    lifecycleRef.current.mounted = true;
-    return () => { lifecycleRef.current.mounted = false; retire(); };
+    const lifecycle = lifecycleRef.current;
+    lifecycle.mounted = true;
+    return () => { lifecycle.mounted = false; retire(); };
   }, [retire]);
   useLayoutEffect(() => {
     lifecycleRef.current.enabled = ports.enabled;

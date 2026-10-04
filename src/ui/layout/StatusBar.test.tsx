@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const canvasActionsMock = vi.hoisted(() => ({
-  current: null as null | { renderPrecision: 'float16' | 'uint8' | null },
+  current: null as null | { renderPrecision: 'float16' | 'uint8' | null; readProjectSaveDestination: () => null },
 }));
 
 vi.mock('@/ui/primitives', () => ({
@@ -22,12 +22,14 @@ import {
   DIRECT_SELECT_LAYER_REQUIRED_HINT,
   QUICK_MASK_PAINT_HINT,
   QUICK_MASK_REFUSAL_HINT,
+  toolHintText,
 } from '@/lib/shell/toolHints';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { StatusBar } from './StatusBar';
+import { PROJECT_SAVE_DETAILS_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 
 beforeEach(() => {
   canvasActionsMock.current = null;
@@ -78,6 +80,11 @@ afterEach(() => {
  * Asserting through the node is what makes these pins test what they claim.
  */
 function expectStatusField(sentence: string | RegExp, visible?: string): HTMLElement {
+  if (typeof sentence === 'string' && sentence.startsWith('Document save state:')) {
+    const control = screen.getByRole('button', { name: sentence + ' ' + PROJECT_SAVE_DETAILS_COPY.entry });
+    if (visible !== undefined) expect(control.textContent).toBe(visible);
+    return control;
+  }
   const spoken = screen.getByText(sentence);
 
   expect(spoken.className).toContain('sr-only');
@@ -165,7 +172,7 @@ describe('StatusBar', () => {
     );
     const document = { ...createBlankDocument(20, 10, 'Color study', 300), selection };
     const history = { ...createHistoryState(), estimatedMemoryBytes: 2048 };
-    canvasActionsMock.current = { renderPrecision: 'uint8' };
+    canvasActionsMock.current = { renderPrecision: 'uint8', readProjectSaveDestination: () => null };
     useEditorStore.setState({
       activeTool: 'picker',
       canvasSize: { dpr: 2, height: 300, width: 500 },
@@ -286,7 +293,7 @@ describe('StatusBar', () => {
     // structural -- a getByLabelText would pass on exactly the markup that
     // fails in a browser.
     expect(footer.querySelectorAll('span[aria-label]:not([role])')).toHaveLength(0);
-    expect(footer.querySelectorAll('[aria-label]:not([role])')).toHaveLength(0);
+    expect(footer.querySelectorAll('[aria-label]:not([role]):not(button)')).toHaveLength(0);
 
     // And the sentences are actually present, as content.
     const spoken = Array.from(footer.querySelectorAll('.sr-only'), (node) => node.textContent);
@@ -339,7 +346,7 @@ describe('StatusBar', () => {
     useEditorStore.setState({ activeTool: 'brush', document, experienceMode: 'pro', quickMaskActive: false });
     render(<StatusBar />);
 
-    expectStatusField('Tool hint: Drag to paint pixels; [/] changes brush size.');
+    expectStatusField('Tool hint: ' + toolHintText('brush', { activeLayer: document.layers[0], editingMask: false, hasDocument: true, hasSelection: false }));
   });
 
   // A shape or path layer is `type: 'raster'` with a sidecar, so the hint's

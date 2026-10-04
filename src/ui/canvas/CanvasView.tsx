@@ -305,7 +305,6 @@ import {
   type EffectSoloPreviewSummary,
   type EffectSoloTarget,
 } from '@/lib/effect/effectSoloPreview';
-import type { BlendMode } from '@/model/types';
 import {
   isGimpshopProjectFile,
   isOpenRasterFile,
@@ -1545,7 +1544,7 @@ export function CanvasView() {
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const layerBlendSessionRef = useRef<{
-    token: object; document: WeakRef<Document>; epoch: number;
+    token: object; document: WeakRef<EditorDocument>; epoch: number;
     layerIds: readonly string[]; onRetire: () => void;
   } | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
@@ -5165,17 +5164,18 @@ export function CanvasView() {
         continue;
       }
 
+      const sessionDocument = session.document;
       try {
-        const savedSelections = useEditorStore.getState().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS;
+        const savedSelections = useEditorStore.getState().savedSelections[sessionDocument.id] ?? EMPTY_SAVED_SELECTIONS;
         const result = await saveTiledRecoverySession({
-          document: session.document,
+          document: sessionDocument,
           savedSelections,
           isCurrent: () => {
             const latest = tab.id === activeDocumentTabIdRef.current
               ? useEditorStore.getState().captureDocumentSession()
               : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
-            return latest?.dirty === true && latest.document === session.document
-              && (useEditorStore.getState().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) === savedSelections;
+            return latest?.dirty === true && latest.document === sessionDocument
+              && (useEditorStore.getState().savedSelections[sessionDocument.id] ?? EMPTY_SAVED_SELECTIONS) === savedSelections;
           },
           tabId: tab.id,
           viewport: session.viewport,

@@ -89,6 +89,13 @@ function renderStrictStrip(actions: CanvasActions) {
   );
 }
 
+function tabTransitionStatus(): HTMLElement {
+  const status = screen.getByRole('button', { name: 'Create a new blank document tab' })
+    .parentElement?.querySelector<HTMLElement>('[role="status"]');
+  if (!status) throw new Error('Expected the document-tab transition status.');
+  return status;
+}
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve: () => void = () => undefined;
   const promise = new Promise<void>((finish) => {
@@ -166,7 +173,7 @@ describe('DocumentTabStrip', () => {
     expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
+    expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
     expect(screen.getByText('0 KB retained').getAttribute('data-document-tabs-memory')).toBe('true');
 
     const nextState: GatewayState = {
@@ -191,7 +198,7 @@ describe('DocumentTabStrip', () => {
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(false);
     // Quiet at rest: the region is mounted and empty so it speaks only on a
     // real transition. The figure itself stays readable on demand, non-live.
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(tabTransitionStatus().textContent).toBe('');
     expect(screen.getByText('3.0 MB retained').getAttribute('data-document-tabs-memory')).toBe('true');
   });
 
@@ -203,16 +210,16 @@ describe('DocumentTabStrip', () => {
 
     const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
     await user.click(second);
-    expect(actions.switchDocumentTab).toHaveBeenCalledWith('tab-b');
+    expect(actions.switchDocumentTab).toHaveBeenCalledWith('tab-b', undefined);
 
     await user.click(screen.getByRole('button', { name: 'Close Second draft, unsaved changes' }));
-    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-b');
+    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-b', undefined);
 
     fireEvent(
       screen.getByRole('tab', { name: 'First draft' }),
       new MouseEvent('auxclick', { bubbles: true, button: 1 }),
     );
-    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a');
+    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
 
     await user.click(screen.getByRole('button', { name: 'Create a new blank document tab' }));
     expect(actions.createNewDocument).toHaveBeenCalledWith({
@@ -235,7 +242,7 @@ describe('DocumentTabStrip', () => {
 
     fireEvent.keyDown(active, { key: 'ArrowRight' });
 
-    expect(first.switchDocumentTab).toHaveBeenCalledWith('tab-b');
+    expect(first.switchDocumentTab).toHaveBeenCalledWith('tab-b', undefined);
     expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('true');
 
     const second = makeActions({ activeDocumentTabId: 'tab-b' });
@@ -265,11 +272,11 @@ describe('DocumentTabStrip', () => {
     expect(globalThis.document.activeElement).toBe(first);
 
     fireEvent.keyDown(first, { key: 'ArrowRight' });
-    expect(externallySwitched.switchDocumentTab).toHaveBeenCalledWith('tab-b');
+    expect(externallySwitched.switchDocumentTab).toHaveBeenCalledWith('tab-b', undefined);
     await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
     first.focus();
     fireEvent.keyDown(first, { key: 'Delete' });
-    expect(externallySwitched.closeDocumentTab).toHaveBeenCalledWith('tab-a');
+    expect(externallySwitched.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
   });
 
   it('keeps focus on the committed active tab when a requested switch is refused', async () => {
@@ -297,7 +304,7 @@ describe('DocumentTabStrip', () => {
     const cleanClose = await screen.findByRole('button', { name: 'Close Second draft' });
     cleanClose.focus();
     await userEvent.setup().click(cleanClose);
-    expect(closeClean).toHaveBeenCalledWith('tab-b');
+    expect(closeClean).toHaveBeenCalledWith('tab-b', undefined);
 
     const afterCleanClose = makeActions({
       closeDocumentTab: closeClean,
@@ -328,6 +335,40 @@ describe('DocumentTabStrip', () => {
     await waitFor(() => expect(globalThis.document.activeElement).toBe(dirtyTab));
   });
 
+  it.each(['open', 'closed'] as const)('restores a detached close opener only from a %s dialog as appropriate', async (dialogState) => {
+    const completion = deferred();
+    const actions = makeActions({ closeDocumentTab: vi.fn(() => completion.promise) });
+    const view = renderStrip(actions);
+    const opener = await screen.findByRole('button', { name: 'Close First draft' });
+    opener.focus();
+    fireEvent.click(opener);
+
+    const dialog = globalThis.document.createElement('section');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('data-state', dialogState);
+    const dialogControl = globalThis.document.createElement('button');
+    dialog.append(dialogControl);
+    globalThis.document.body.append(dialog);
+    try {
+      dialogControl.focus();
+      view.rerender(
+        <TooltipProvider><CanvasActionsProvider>
+          <ActionsBridge actions={makeActions({
+            activeDocumentTabId: 'tab-b',
+            documentTabs: [actions.documentTabs[1]!],
+          })} />
+        </CanvasActionsProvider></TooltipProvider>,
+      );
+      expect(opener.isConnected).toBe(false);
+      act(() => completion.resolve());
+      await waitFor(() => expect(screen.getByRole('tablist').getAttribute('aria-busy')).toBe('false'));
+      const survivor = screen.getByRole('tab', { name: 'Second draft, unsaved changes' });
+      expect(globalThis.document.activeElement).toBe(dialogState === 'closed' ? survivor : dialogControl);
+    } finally {
+      dialog.remove();
+    }
+  });
+
   it('does not update focus after an operation settles post-unmount', async () => {
     const completion = deferred();
     const actions = makeActions({ closeDocumentTab: vi.fn(() => completion.promise) });
@@ -335,7 +376,7 @@ describe('DocumentTabStrip', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Close First draft' }));
     view.unmount();
     await act(async () => completion.resolve());
-    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a');
+    expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
   });
 
   it('does not steal focus back when a user moves away during a pending strip operation', async () => {
@@ -523,7 +564,7 @@ describe('DocumentTabStrip', () => {
     );
 
     await screen.findByRole('tab', { name: 'First draft' });
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(tabTransitionStatus().textContent).toBe('');
     expect(screen.getByText('2 tabs · 2.0 MB live session')).not.toBeNull();
 
     rerender(
@@ -535,7 +576,7 @@ describe('DocumentTabStrip', () => {
     );
 
     await screen.findByText('2 tabs · 214.6 MB live session');
-    expect(screen.getByRole('status').textContent).toBe('');
+    expect(tabTransitionStatus().textContent).toBe('');
   });
 
   it('lets the tab list own its tabs directly', async () => {
