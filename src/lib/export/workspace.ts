@@ -442,20 +442,21 @@ function parseExportWorkspacePreset(value: unknown): ExportWorkspacePreset | nul
   }
 
   if (Object.prototype.hasOwnProperty.call(record, 'delivery')) {
+    const sizes = record.sizes;
     if (Object.keys(record).some((key) => !['name', 'format', 'background', 'previewBackdrop', 'quality', 'sizes', 'scope', 'delivery'].includes(key))
       || (record.scope !== undefined && record.scope !== 'document' && record.scope !== 'selection' && record.scope !== 'active-layer')
-      || typeof record.quality !== 'number' || !Array.isArray(record.sizes)
-      || record.sizes.some((size) => !isRecord(size) || Object.keys(size).some((key) => key !== 'scale' && key !== 'suffix')
+      || typeof record.quality !== 'number' || !Array.isArray(sizes)
+      || sizes.some((size) => !isRecord(size) || Object.keys(size).some((key) => key !== 'scale' && key !== 'suffix')
         || typeof size.scale !== 'number' || typeof size.suffix !== 'string')) return null;
-    const delivery = parseExportDeliveryPreset(record.delivery, format, record.sizes.length);
+    const delivery = parseExportDeliveryPreset(record.delivery, format, sizes.length);
     if (!delivery) return null;
     const preset = createExportWorkspacePreset(record.name, {
       background, format, previewBackdrop, quality: record.quality,
-      sizes: record.sizes as ExportSizeTarget[], delivery,
+      sizes: sizes as ExportSizeTarget[], delivery,
     });
     if (!preset || preset.name !== record.name || preset.quality !== record.quality || preset.background !== background
-      || preset.sizes.some((size, index) => size.scale !== (record.sizes[index] as ExportSizeTarget).scale
-        || size.suffix !== (record.sizes[index] as ExportSizeTarget).suffix)) return null;
+      || preset.sizes.some((size, index) => size.scale !== (sizes[index] as ExportSizeTarget).scale
+        || size.suffix !== (sizes[index] as ExportSizeTarget).suffix)) return null;
     return { ...preset, ...(record.scope !== undefined ? { scope: record.scope } : {}) };
   }
 

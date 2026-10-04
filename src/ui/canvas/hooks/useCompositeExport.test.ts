@@ -167,6 +167,13 @@ describe('interactive export exact source refusal', () => {
       await expect(result.current.exportCompositeWithMetadata({
         bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1,
         sourceExpectation: expectation,
+      })).resolves.toEqual({
+        status: 'not-requested', fileName: 'Reviewed.' + (bitDepth === 16 ? 'tif' : 'png'),
+        reason: new ExportSourceChangedError().message, sourceChanged: true,
+      });
+      await expect(result.current.runCompositeExport({
+        bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', quality: 1,
+        sourceExpectation: expectation,
       })).rejects.toBeInstanceOf(ExportSourceChangedError);
       expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
       expect(compositor.readCompositePixelsSrgb16).not.toHaveBeenCalled();
@@ -179,5 +186,88 @@ describe('interactive export exact source refusal', () => {
       encode.mockRestore();
       encodeDeep.mockRestore();
     }
+  });
+});
+
+describe('native export handoff evidence and byte limits', () => {
+  function nativePorts() {
+    const source = createBlankDocument(2, 1, 'Native');
+    useEditorStore.getState().setDocument(source);
+    const compositor = {
+      deepColorReadbackSupported: vi.fn(() => true),
+      readCompositePixelsSrgb: vi.fn(() => ({ width: 2, height: 1, data: new Uint8Array(8) })),
+      readCompositePixelsSrgb16: vi.fn(() => ({ width: 2, height: 1, data: new Uint16Array(8) })),
+    };
+    const rememberRecentFile = vi.fn();
+    const showToast = vi.fn();
+    return { compositor, rememberRecentFile, showToast,
+      ports: ports({ compositorRef: { current: compositor as unknown as Compositor }, rememberRecentFile, showToast }) };
+  }
+
+  it.each([8, 16] as const)('refuses an oversized %i-bit Blob before the external fence or browser handoff', async (bitDepth) => {
+    const native = nativePorts();
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    const encodeDeep = vi.spyOn(exportEncode, 'encodeDeepPixelsToBlob').mockResolvedValue(new Blob(['12345']));
+    const beforeDownload = vi.fn();
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const receipt = await result.current.exportCompositeWithMetadata({
+        bitDepth, beforeDownload, format: bitDepth === 16 ? 'tiff' : 'png', fileName: 'final', quality: 0.82, maxBytes: 4,
+      });
+      expect(receipt).toEqual({ status: 'not-requested', fileName: bitDepth === 16 ? 'final.tif' : 'final.png',
+        reason: 'Encoded file is 5 bytes; the maximum is 4 bytes. Download was not requested. Revise the settings or limit before starting a new run.' });
+      expect(bitDepth === 16 ? encodeDeep : encode).toHaveBeenCalledTimes(1);
+      expect(beforeDownload).not.toHaveBeenCalled();
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(native.showToast).not.toHaveBeenCalled();
+    } finally { encode.mockRestore(); encodeDeep.mockRestore(); }
+  });
+
+  it.each(['encode', 'fence', 'download', 'recent', 'toast'] as const)('classifies the exact %s failure without losing native handoff evidence', async (phase) => {
+    const native = nativePorts();
+    const failure = new Error('Exact failure.');
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob');
+    if (phase === 'encode') encode.mockRejectedValue(failure);
+    else encode.mockResolvedValue(new Blob(['1234']));
+    const beforeDownload = vi.fn(async () => { if (phase === 'fence') throw failure; });
+    downloadBlob.mockReset();
+    if (phase === 'download') downloadBlob.mockImplementation(() => { throw failure; });
+    if (phase === 'recent') native.rememberRecentFile.mockImplementation(() => { throw failure; });
+    if (phase === 'toast') native.showToast.mockImplementation(() => { throw failure; });
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const { EXPORT_DELIVERY_COPY } = await import('@/lib/export/exportDeliveryOutcome');
+      const receipt = await result.current.exportCompositeWithMetadata({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
+      expect(receipt).toEqual({
+        status: phase === 'encode' || phase === 'fence' ? 'not-requested' : phase === 'download' ? 'request-unconfirmed' : 'download-requested',
+        fileName: 'final.png', reason: phase === 'recent' || phase === 'toast' ? EXPORT_DELIVERY_COPY.publicationWarning : failure.message,
+      });
+      expect(downloadBlob).toHaveBeenCalledTimes(phase === 'encode' || phase === 'fence' ? 0 : 1);
+      expect(native.rememberRecentFile).toHaveBeenCalledTimes(phase === 'recent' || phase === 'toast' ? 1 : 0);
+    } finally { encode.mockRestore(); downloadBlob.mockReset(); }
+  });
+
+  it('awaits the external fence and preserves generic rejection rather than returning a human receipt', async () => {
+    const native = nativePorts();
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['1234']));
+    let refuse!: (reason: Error) => void;
+    const fence = new Promise<void>((_resolve, reject) => { refuse = reject; });
+    const beforeDownload = vi.fn(() => fence);
+    downloadBlob.mockReset();
+    const { result } = renderHook(() => useCompositeExport(native.ports));
+    try {
+      const running = result.current.exportComposite({ format: 'png', fileName: 'final', quality: 0.82, beforeDownload });
+      const failure = new Error('The external fence retired.');
+      const rejected = expect(running).rejects.toBe(failure);
+      await vi.waitFor(() => expect(beforeDownload).toHaveBeenCalledTimes(1));
+      expect(downloadBlob).not.toHaveBeenCalled();
+      refuse(failure);
+      await rejected;
+      expect(downloadBlob).not.toHaveBeenCalled();
+      expect(native.rememberRecentFile).not.toHaveBeenCalled();
+      expect(native.showToast).toHaveBeenCalledWith(failure.message, 'error');
+    } finally { encode.mockRestore(); }
   });
 });

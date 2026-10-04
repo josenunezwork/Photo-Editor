@@ -60,7 +60,10 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import { ExportDialog } from './ExportDialog';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportQueueEditLabel } from './exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
+import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
+import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
+import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -73,7 +76,7 @@ import {
   EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL,
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
-import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, exportBatchSavedSummary, type ExportBatchControls } from './exportBatchCopy';
+import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_SINGLE_FILE_REFUSAL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
@@ -219,13 +222,24 @@ function ExportHarness({
   );
 }
 
+function requestDownloads({ targets }: ExportSubmission, controls: ExportBatchControls): Promise<void> {
+  for (const [index, target] of targets.entries()) {
+    if (controls.signal.aborted) break;
+    controls.onProgress(index, targets.length, index);
+    if (controls.signal.aborted) break;
+    controls.onDelivery(index, { status: 'download-requested', fileName: target.fileName });
+    controls.onProgress(index + 1, targets.length, null);
+  }
+  return Promise.resolve();
+}
+
 type RenderExportOptions = Partial<ExportHarnessProps>;
 
 function renderExportDialog(options: RenderExportOptions = {}) {
   const {
     actions = createCanvasActions(),
     onOpenChange = vi.fn(),
-    onSubmit = vi.fn(async () => undefined),
+    onSubmit = vi.fn(requestDownloads),
     ...rest
   } = options;
 
@@ -283,6 +297,7 @@ async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: 
 function submitControls() {
   return expect.objectContaining({
     onProgress: expect.any(Function),
+    onDelivery: expect.any(Function),
     signal: expect.objectContaining({ aborted: expect.any(Boolean) }),
   });
 }
@@ -446,7 +461,7 @@ describe('ExportDialog', () => {
 
   it('keeps a blank size draft from resetting the queue and reverts it on Escape', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
 
@@ -462,7 +477,7 @@ describe('ExportDialog', () => {
 
   it('commits a valid size draft with Enter without submitting the export form', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
 
@@ -477,51 +492,53 @@ describe('ExportDialog', () => {
 
   it('commits a width draft before submitting the canonical export target', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
     const width = screen.getByRole('spinbutton', { name: 'Width' });
 
     await user.click(width);
     fireEvent.change(width, { target: { value: '600' } });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.png', height: 400, scale: 0.5, suffix: '', width: 600 }],
+        }), targets: [{ fileName: 'campaign.png', height: 400, scale: 0.5, suffix: '', width: 600, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
       },
       submitControls(),
     ));
   });
 
-  it('submits the canonical target, scope, and bit depth, then closes on success', async () => {
+  it('submits the canonical descriptor and retains success until explicit Done', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ initialFileName: 'campaign.jpg', onOpenChange, onSubmit });
 
     fireEvent.change(screen.getByRole('textbox', { name: 'File name' }), {
       target: { value: 'campaign-final.jpg' },
     });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign-final.png', height: 800, scale: 1, suffix: '', width: 1_200 }],
+        }), targets: [{ fileName: 'campaign-final.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
       },
       submitControls(),
     ));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('forwards entered authoring metadata on a supported format', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
 
     await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
@@ -536,7 +553,7 @@ describe('ExportDialog', () => {
       }),
     ));
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit).toHaveBeenCalledWith(
       {
@@ -551,7 +568,7 @@ describe('ExportDialog', () => {
 
   it('locks 16-bit TIFF to one native-size target and forwards the deep bit depth', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({
       actions: createCanvasActions(true),
       initialFormat: 'tiff',
@@ -564,24 +581,24 @@ describe('ExportDialog', () => {
     expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.deepQueue)).toBeTruthy();
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, quality: 0.82,
         scope: 'document', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.tif', height: 800, scale: 1, suffix: '', width: 1_200 }],
+        }), targets: [{ fileName: 'campaign.tif', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, quality: undefined }],
       },
       submitControls(),
     ));
   });
 
   it('disables confirmation when there is no document size to export', () => {
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ documentHeight: null, documentWidth: null, onSubmit });
 
     expect(screen.getAllByText(EXPORT_SOURCE_REVIEW_COPY.unavailable).length).toBeGreaterThan(0);
-    const exportButton = screen.getByRole('button', { name: /^Export file/u }) as HTMLButtonElement;
+    const exportButton = screen.getByRole('button', { name: new RegExp(`^${exportSelectedActionLabel(1)}`, 'u') }) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     fireEvent.submit(exportButton.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -589,7 +606,7 @@ describe('ExportDialog', () => {
 
   it('rejects a duplicate responsive scale and keeps the invalid queue from submitting', async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ onSubmit });
 
     await user.click(screen.getByRole('button', { name: '50%' }));
@@ -597,8 +614,11 @@ describe('ExportDialog', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '1200' } });
     fireEvent.blur(screen.getByRole('spinbutton', { name: 'Width' }));
 
-    expect(screen.getByRole('alert').textContent).toBe(EXPORT_WORKSPACE_COPY.duplicateScale);
-    const exportButton = screen.getByRole('button', { name: exportActionLabel('Export 2 files', EXPORT_WORKSPACE_COPY.duplicateScale) }) as HTMLButtonElement;
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      EXPORT_WORKSPACE_COPY.duplicateScale, EXPORT_FORMAT_SET_COPY.collision,
+    ]);
+    expect(screen.getByText(EXPORT_FORMAT_SET_COPY.collision).getAttribute('role')).toBe('alert');
+    const exportButton = screen.getByRole('button', { name: exportActionLabel(exportSelectedActionLabel(2), EXPORT_WORKSPACE_COPY.duplicateScale) }) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     fireEvent.submit(exportButton.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -645,7 +665,7 @@ describe('ExportDialog', () => {
   it('captures and submits the selected export scope rather than silently using the document', async () => {
     const user = userEvent.setup();
     const actions = createCanvasActions();
-    const onSubmit = vi.fn(async () => undefined);
+    const onSubmit = vi.fn(requestDownloads);
     renderExportDialog({ actions, hasSelection: true, onSubmit });
 
     await user.click(screen.getByRole('radio', { name: 'Selection' }));
@@ -654,13 +674,13 @@ describe('ExportDialog', () => {
       expect.objectContaining({ scope: 'selection' }),
     ));
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
         scope: 'selection', sourceExpectation: expect.objectContaining({
           document: expect.any(WeakRef), replacementEpoch: useEditorStore.getState().documentReplacementEpoch, retired: false,
-        }), targets: [{ fileName: 'campaign.png', height: 800, scale: 1, suffix: '', width: 1_200 }],
+        }), targets: [{ fileName: 'campaign.png', height: 800, scale: 1, suffix: '', width: 1_200, background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: undefined }],
       },
       submitControls(),
     ));
@@ -686,10 +706,14 @@ describe('ExportDialog', () => {
     const pendingSubmit = new Promise<void>((resolve) => {
       resolveSubmit = resolve;
     });
-    const onSubmit = vi.fn(() => pendingSubmit);
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, request.targets.length, 0);
+      await pendingSubmit;
+      await requestDownloads(request, controls);
+    });
     renderExportDialog({ onOpenChange, onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     const encoding = await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) }) as HTMLButtonElement;
     // Refused mid-encode, so its name carries the reason; the visible word is still Cancel.
     const cancel = screen.getByRole('button', {
@@ -709,23 +733,26 @@ describe('ExportDialog', () => {
       resolveSubmit?.();
       await pendingSubmit;
     });
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('shows a rejected export and does not dismiss the workspace', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
-    const onSubmit = vi.fn(async () => {
-      throw new Error('Disk access was denied.');
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, targets.length, 0);
+      controls.onDelivery(0, { status: 'not-requested', fileName: targets[0]!.fileName, reason: 'Disk access was denied.' });
     });
     renderExportDialog({ onOpenChange, onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Disk access was denied.');
+    expect((await screen.findByRole('alert')).textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint));
+    expect(screen.getByText('Disk access was denied.')).toBeTruthy();
     expect(onOpenChange).not.toHaveBeenCalled();
     await waitFor(() => expect(
-      (screen.getByRole('button', { name: /^Export file/u }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining }) as HTMLButtonElement).disabled,
     ).toBe(false));
   });
 
@@ -745,26 +772,28 @@ describe('ExportDialog', () => {
     ) => {
       let completed = 0;
 
-      for (const _target of targets) {
+      for (const [index, target] of targets.entries()) {
         if (controls.signal.aborted) {
           break;
         }
 
-        controls.onProgress(completed, targets.length);
+        controls.onProgress(completed, targets.length, completed);
 
         if (completed === 2 && onSubmit.mock.calls.length === 1) {
           await paused;
         }
 
+        controls.onDelivery(index, { status: 'download-requested', fileName: target.fileName });
         completed += 1;
+        controls.onProgress(completed, targets.length, null);
       }
 
-      controls.onProgress(completed, targets.length);
+      controls.onProgress(completed, targets.length, null);
     });
 
     renderExportDialog({ onOpenChange, onSubmit });
     await fillExportQueue(user, 8);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 8 files' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(8) }));
 
     // The count names the file in flight, not the flat label it replaced.
     await screen.findByRole('button', { name: exportActionLabel(exportBatchEncodingLabel(2, 8), EXPORT_WORKSPACE_COPY.exportPending) });
@@ -781,21 +810,23 @@ describe('ExportDialog', () => {
       await paused;
     });
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchSavedSummary(3, 8)));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(3, 8, EXPORT_WORKSPACE_COPY.retainedHint)));
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeTruthy();
     await waitFor(() => expect(
       (screen.getByRole('button', { name: 'Export Remaining' }) as HTMLButtonElement).disabled,
     ).toBe(false));
-    expect(screen.getByRole('button', { name: 'Restart All' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Export Remaining' }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
     expect(onSubmit.mock.calls[1]?.[0].targets).toHaveLength(5);
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('closes after Stop arrives while the final queued file settles', async () => {
+  it('settles into Done after Stop arrives while the final queued file settles', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     let releaseFinalFile: (() => void) | undefined;
@@ -806,15 +837,17 @@ describe('ExportDialog', () => {
       { targets }: ExportSubmission,
       controls: ExportBatchControls,
     ) => {
-      controls.onProgress(0, targets.length);
-      controls.onProgress(1, targets.length);
+      controls.onProgress(0, targets.length, 0);
+      controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+      controls.onProgress(1, targets.length, 1);
       await finalFileSettled;
-      controls.onProgress(2, targets.length);
+      controls.onDelivery(1, { status: 'download-requested', fileName: targets[1]!.fileName });
+      controls.onProgress(2, targets.length, null);
     });
 
     renderExportDialog({ onOpenChange, onSubmit });
     await fillExportQueue(user, 2);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
     await screen.findByRole('button', { name: exportActionLabel(exportBatchEncodingLabel(1, 2), EXPORT_WORKSPACE_COPY.exportPending) });
 
     await user.click(screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
@@ -823,9 +856,11 @@ describe('ExportDialog', () => {
       await finalFileSettled;
     });
 
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(screen.queryByRole('button', { name: 'Export Remaining' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Restart All' })).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeNull();
   });
 
   it('leads a part-way failed queue with the count it actually wrote', async () => {
@@ -835,16 +870,18 @@ describe('ExportDialog', () => {
       { targets }: ExportSubmission,
       controls: ExportBatchControls,
     ) => {
-      controls.onProgress(0, targets.length);
-      controls.onProgress(1, targets.length);
-      controls.onProgress(2, targets.length);
+      controls.onProgress(0, targets.length, 0);
+      controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+      controls.onProgress(1, targets.length, 1);
+      controls.onDelivery(1, { status: 'download-requested', fileName: targets[1]!.fileName });
+      controls.onProgress(2, targets.length, 2);
 
       throw new Error('Disk access was denied.');
     });
 
     renderExportDialog({ onOpenChange, onSubmit });
     await fillExportQueue(user, 8);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 8 files' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(8) }));
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       exportBatchOutcomeMessage(2, 8, 'Disk access was denied.'),
@@ -858,10 +895,14 @@ describe('ExportDialog', () => {
     const pendingSubmit = new Promise<void>((resolve) => {
       resolveSubmit = resolve;
     });
-    const onSubmit = vi.fn(() => pendingSubmit);
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, request.targets.length, 0);
+      await pendingSubmit;
+      await requestDownloads(request, controls);
+    });
     renderExportDialog({ onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
     await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) });
     expect(screen.queryByRole('button', { name: EXPORT_BATCH_STOP_LABEL })).toBeNull();
@@ -929,7 +970,7 @@ describe('ExportDialog', () => {
   it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
     renderExportDialog();
 
-    for (const name of ['Cancel', 'Export file']) {
+    for (const name of ['Cancel', exportSelectedActionLabel(1)]) {
       const action = screen.getByRole('button', { name });
       expect(action.className).toContain('min-h-11');
       expect(action.className).toContain('md:min-h-8');
@@ -987,13 +1028,16 @@ describe('ExportDialog', () => {
     expect(column).toBeTruthy();
 
     const order = Array.from(column?.children ?? []).map(
-      (section) => section.querySelector('.uppercase')?.textContent,
+      (section) => section.querySelector('.uppercase, h3')?.textContent,
     );
 
     expect(order).toEqual([
+      RECEIPT_COPY.title,
       'Export scope',
       'Output',
+      EXPORT_BYTE_LIMIT_COPY.title,
       'Responsive size queue',
+      EXPORT_FORMAT_SET_COPY.title,
       'Metadata',
       'Saved preset',
     ]);
@@ -1026,10 +1070,10 @@ describe('ExportDialog', () => {
     });
     renderExportDialog({ onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe(reason);
+    expect(alert.textContent).toBe(exportBatchOutcomeMessage(0, 1, reason));
     expect(alert.className).not.toContain('truncate');
   });
 
@@ -1178,7 +1222,7 @@ describe('Export for Web keeps the preview it promises in view', () => {
  * determinate bar that owns no interactive child.
  */
 describe('Export for Web speaks its queue progress instead of writing it on the button it disabled', () => {
-  it('mounts the region empty at rest, counts the file in flight, and falls silent when a refusal speaks', async () => {
+  it('mounts the region empty, counts native requests and falls silent when a refusal speaks', async () => {
     const user = userEvent.setup();
     let release: (() => void) | undefined;
     const paused = new Promise<void>((resolve) => {
@@ -1188,7 +1232,8 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
       { targets }: ExportSubmission,
       controls: ExportBatchControls,
     ) => {
-      controls.onProgress(1, targets.length);
+      controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+      controls.onProgress(1, targets.length, 1);
       await paused;
 
       throw new Error('Disk access was denied.');
@@ -1205,7 +1250,7 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     expect(region?.getAttribute('aria-live')).toBe('polite');
     expect(region?.textContent).toBe('');
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
     await waitFor(() => expect(region?.textContent).toBe(exportBatchEncodingLabel(1, 2)));
 
     const bar = screen.getByRole('progressbar');
@@ -1224,8 +1269,6 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       exportBatchOutcomeMessage(1, 2, 'Disk access was denied.'),
     ));
-    // The refusal speaks through role="alert"; the polite region goes quiet so the
-    // two never talk over each other.
     expect(region?.textContent).toBe('');
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
@@ -1246,7 +1289,7 @@ describe('ExportDialog exact source and visit ownership', () => {
       useEditorStore.getState().setDocument(original);
     });
     expect(screen.getAllByText(EXPORT_SOURCE_REVIEW_COPY.changed).length).toBeGreaterThan(0);
-    const exportButton = screen.getByRole('button', { name: /^Export file/u }) as HTMLButtonElement;
+    const exportButton = screen.getByRole('button', { name: new RegExp(`^${exportSelectedActionLabel(1)}`, 'u') }) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     fireEvent.submit(exportButton.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -1254,7 +1297,7 @@ describe('ExportDialog exact source and visit ownership', () => {
     expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toBe('retained-name');
     await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
     await waitFor(() => expect(vi.mocked(actions.snapshotComposite).mock.calls.length).toBeGreaterThan(captures));
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     const admitted = vi.mocked(onSubmit).mock.calls[0]?.[0] as ExportSubmission;
     expect(admitted.sourceExpectation.document.deref()).toBe(original);
     expect(admitted.sourceExpectation.replacementEpoch).toBe(useEditorStore.getState().documentReplacementEpoch);
@@ -1266,9 +1309,10 @@ describe('ExportDialog exact source and visit ownership', () => {
     let settle!: () => void;
     const held = new Promise<void>((resolve) => { settle = resolve; });
     const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
-      controls.onProgress(0, request.targets.length);
+      controls.onProgress(0, request.targets.length, 0);
       await held;
-      controls.onProgress(1, request.targets.length);
+      controls.onDelivery(0, { status: 'download-requested', fileName: request.targets[0]!.fileName });
+      controls.onProgress(1, request.targets.length, 1);
       const state = useEditorStore.getState();
       if (!exportSourceMatches(request.sourceExpectation, state.document, state.documentReplacementEpoch)) {
         throw new ExportSourceChangedError();
@@ -1277,7 +1321,7 @@ describe('ExportDialog exact source and visit ownership', () => {
     });
     const { onOpenChange } = renderExportDialog({ onSubmit });
     await fillExportQueue(user, 2);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export 2 files' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
     await act(async () => { useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }); });
     await act(async () => { settle(); await held; });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(1, 2, EXPORT_SOURCE_REVIEW_COPY.stopped)));
@@ -1299,13 +1343,118 @@ describe('ExportDialog exact source and visit ownership', () => {
     const actions = createCanvasActions();
     const onOpenChange = vi.fn();
     const view = renderExportDialog({ actions, onSubmit, onOpenChange });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open={false} />);
     expect(oldControls.signal.aborted).toBe(true);
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open />);
-    await act(async () => { oldControls.onProgress(1, 1); settle(); await held; });
+    await act(async () => { oldControls.onProgress(1, 1, null); settle(); await held; });
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.queryByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) })).toBeNull();
+  });
+});
+
+describe('ExportDialog historical delivery and fresh submission', () => {
+  it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(requestDownloads);
+    const onOpenChange = vi.fn();
+    renderExportDialog({ onSubmit, onOpenChange });
+    const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
+    await clickWhenEnabled(user, primary);
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    expect(configure).toBe(primary);
+    expect(configure.getAttribute('type')).toBe('button');
+    expect(document.querySelector('[data-export-progress]')?.textContent).toBe(exportBatchOutcomeMessage(1, 1));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.submit(configure.closest('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.click(configure);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.review }).getAttribute('aria-disabled')).toBe('false');
+    await clickWhenEnabled(user, primary);
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit.mock.calls[1]?.[0].targets).toEqual(onSubmit.mock.calls[0]?.[0].targets);
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.done }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('retains detached details across close/reopen without restoring live recovery authority', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(requestDownloads);
+    const actions = createCanvasActions();
+    const onOpenChange = vi.fn();
+    const view = renderExportDialog({ actions, onSubmit, onOpenChange });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
+    view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open={false} />);
+    view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open />);
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.review }));
+    const { EXPORT_DELIVERY_RECEIPT_COPY: copy } = await import('./export-delivery-review-lazy/exportDeliveryReceiptCopy');
+    await screen.findByRole('heading', { name: copy.title });
+    expect(screen.getByText(copy.plan)).toBeTruthy();
+    expect(screen.getByText(copy.handoff)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.restart })).toBeNull();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: copy.close }));
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.clear }));
+    expect(screen.getByText(RECEIPT_COPY.empty)).toBeTruthy();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps progress observational when the submitter returns no native handoff evidence', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(targets.length, targets.length, null);
+    });
+    renderExportDialog({ onSubmit });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchOutcomeMessage(0, 1, EXPORT_WORKSPACE_COPY.retainedHint)));
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.notRequested)).toBeTruthy();
+    expect(screen.queryByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeNull();
+  });
+});
+
+describe('ExportDialog explicit uncertain delivery decisions', () => {
+  it('requires a separate retry gesture, preserves earlier uncertainty after refusal and omits without downloading', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      if (onSubmit.mock.calls.length === 1) {
+        controls.onProgress(0, targets.length, 0);
+        controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+        controls.onProgress(1, targets.length, 1);
+        controls.onDelivery(1, { status: 'request-unconfirmed', fileName: targets[1]!.fileName, reason: 'Handoff threw.' });
+      } else {
+        controls.onProgress(0, targets.length, 0);
+        controls.onDelivery(0, { status: 'not-requested', fileName: targets[0]!.fileName, reason: 'Retry refused before handoff.' });
+      }
+    });
+    renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    const first = onSubmit.mock.calls[0]![0];
+    const secondName = first.targets[1]!.fileName;
+    const retryName = exportRecoveryChoiceLabel(EXPORT_WORKSPACE_COPY.retryFile, secondName);
+    const omitName = exportRecoveryChoiceLabel(EXPORT_WORKSPACE_COPY.omitFile, secondName);
+    await screen.findByRole('button', { name: retryName });
+    expect(screen.getByRole('button', { name: exportActionLabel(EXPORT_WORKSPACE_COPY.remaining, EXPORT_WORKSPACE_COPY.chooseRecovery) }).getAttribute('disabled')).not.toBeNull();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: retryName }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining }));
+    await screen.findByText('Retry refused before handoff.');
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit.mock.calls[1]![0].targets).toEqual([first.targets[1]]);
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.earlierUnconfirmed)).toBeTruthy();
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: omitName }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(EXPORT_WORKSPACE_COPY.omitChosen)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.done })).toBeTruthy();
   });
 });

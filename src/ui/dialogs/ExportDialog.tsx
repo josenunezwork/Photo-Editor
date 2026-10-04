@@ -1678,7 +1678,7 @@ export function ExportDialog({
                     already renders a conditional `role="status"` for the scope
                     fallback, so a role query alone is ambiguous. */}
                 <span aria-atomic="true" aria-live="polite" className="sr-only" data-export-progress role="status">
-                  {exporting ? exportProgress?.stopRequested ? EXPORT_BATCH_STOP_REQUESTED_STATUS : exportEncodingLabel : runRecord?.announcement ?? ''}
+                  {exporting ? exportProgress?.stopRequested ? EXPORT_BATCH_STOP_REQUESTED_STATUS : exportEncodingLabel : exportError ? '' : runRecord?.announcement ?? ''}
                 </span>
                 {/* Stop aborts the current controller once and marks its existing
                     progress record while the current file finishes. The header

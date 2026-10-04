@@ -3751,7 +3751,7 @@ export function MenuBar() {
         format: target.format,
         ...(target.maxBytes !== undefined ? { maxBytes: target.maxBytes } : {}),
         ...(target.metadata ? { metadata: target.metadata } : {}),
-        ...(target.quality !== undefined ? { quality: target.quality } : {}),
+        quality: target.quality ?? submission.quality,
         scale: target.scale,
         scope,
         sourceExpectation,
