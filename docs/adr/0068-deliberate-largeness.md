@@ -1680,7 +1680,8 @@ native references immediately. Existing unmount cancellation rejects the pending
   Editor/Tabs subscriptions2. Active review adds1presentation observer and5departure listeners,
   installed before import. Optional1draft/3refs/ID. Callback outside-binding counts are
   retire5/available8/close6/open9/present1/Apply13; parent mount reads host+existing actions.
-  Retention is detached name≤256UTF16,5drafts≤32units, scalar geometry/IDs and9–10weak owners.
+  Retention is detached name≤256UTF16, original and edited5-field drafts≤320units combined,
+  scalar geometry/IDs and9–10weak owners.
   Full Float32 masks each cost4WH: rasterization2arrays, positive feather3+kernel, combine1or2.
   Apply totals3–4arrays without feather or6–7with it; verification adds2scalar full-mask scans
   and pure native History planning. No preview mask/storage/worker/URL owner is added.
@@ -1698,8 +1699,9 @@ native references immediately. Existing unmount cancellation rejects the pending
   Extract wrapper1. Resident1state/1runtime ref/memoized controller/2layouts, launcher1Cancel ref;
   optional body no hook or ID. Visit1Editor subscription/1observer/6departure listeners, installed
   before import and disposed at retirement. ≤8HEXvalues/8-bit subset/source label plus Saved plan
-  arrays≤24. Source/capture method weak until capture, then cleared; presentation ancestor path
-  lives until disposal. Native source buffers approximately12WHbytes plus histogram/internal cost
+  arrays≤24. Source witness clears after capture; capture-method weak references remain without
+  keeping the callback alive. Opener/ancestor DOM path lives until disposal. Native source buffers
+  approximately12WHbytes plus histogram/internal cost
   remain separate. Capture waits for successful optional import and uses the reviewed root port.
 - **Delivery presets:** Export adds1arbitration ref; no state/effect/observer/listener/timer/resource.
   Protected Apply reads22locals+8module imports=30bindings (baseline17), primary reset layout5
@@ -1721,3 +1723,7 @@ native references immediately. Existing unmount cancellation rejects the pending
 These are pre-integration source prices. Independent package E review found no actionable issue;
 F found only a copy-module placement issue, corrected in a UI-neutral sibling. All runtime, heap,
 emitted/offline and deferred reader acceptance remains UNRUN.
+
+A review identified an accessible-name override that omitted the visible Cancel/Dismiss label;
+root removed the override after ownership return. C source review found no blocking issue and
+clarified weak callback retention above. No added lifecycle or cost follows either correction.
