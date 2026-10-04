@@ -40,3 +40,21 @@ reconcile affected existing readers without weakening guards, freeze the combine
 the shared gate: types/lint/contracts/docs/build, complete unit corpus, both browser suites, UI
 census and emitted/offline budgets; add authorized native Undo/pixels/persistence/export and real
 focus/IME/speech/app smoke acceptance. Live provider, hosted and publication evidence stay separate.
+
+## Admitted packages
+
+### F — Preserve the exact recovery offer during automatic cleanup
+
+Source discovery traces restoreSessions to cleanupRecoveryCheckpoint via clear(null): the first
+cleanup can adopt a newer stored checkpoint after restoring an older offer. Suggested repair:
+capture recoveryCheckpointWitnessFromOffer before restoration; pass it to initial cleanup and every
+retry. Without a modern exact witness, restore remains compatible and automatic destructive cleanup
+is skipped. Cleanup refusal/failure must not repeat creation or change confirmed restoration.
+Own recoveryCheckpointCleanup.ts and the narrow CanvasView restoreSessions import/call seam;
+sessionRecovery/copy changes only if required. Save/Close defaults and storage writers stay intact.
+Price: one scalar witness per restoration, no added native graph/pixel/resource retention or new
+state/observers/listeners/timers. Resident helper/call bytes; native conditional transaction reused.
+Record actual closure counts before serial integration. Pending acceptance: A→B before cleanup/
+retry, same A, legacy/new tiled coexistence, cleanup exceptions, one restore, batch Stop/departure.
+Known separate risk: loadTiledRecoveryPixels currently reads reusable resource keys; exact offered
+metadata/pixel coherence needs transactional read design and is not established by this repair.
