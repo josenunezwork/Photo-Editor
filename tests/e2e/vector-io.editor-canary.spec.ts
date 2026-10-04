@@ -21,7 +21,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { exportPresetSaved } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportPresetSaved } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_BYTE_LIMIT_COPY } from '@/ui/dialogs/exportByteLimitCopy';
+import { EXPORT_FORMAT_SET_COPY } from '@/ui/dialogs/exportFormatSetCopy';
+import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
+import { VECTOR_STYLE_COPY } from '@/ui/panels/properties/vectorSectionCopy';
 import { LAYERED_EXPORT_DIALOG_COPY } from '@/ui/dialogs/layeredExportCopy';
 
 import {
@@ -454,6 +458,14 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   expect(metadataPngText).toContain('Author\0\0\0\0\0José Núñez');
   expect(metadataPngText).toContain('Copyright\0\0\0\0\0© 2026 A&B');
   expect(metadataPngText).toContain('Description\0\0\0\0\0Layered delivery\nLocal metadata only');
+  // ExportDialog retains the settled delivery for review until the operator leaves.
+  await expect(exportDialog).toBeVisible();
+  const exportDetails = exportDialog.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle, exact: true });
+  await expect(exportDetails).toContainText(EXPORT_WORKSPACE_COPY.downloadRequested);
+  await expect(exportDetails).toContainText('José Núñez');
+  await expect(exportDetails).toContainText('© 2026 A&B');
+  await expect(exportDetails).toContainText('Layered delivery\nLocal metadata only');
+  await exportDialog.getByRole('button', { name: EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done, exact: true }).click();
   await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
@@ -470,6 +482,9 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await reopenedExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(reopenedExportDialog).toBeHidden();
 
+  let layeredDownloadCount = 0;
+  const recordLayeredDownload = () => { layeredDownloadCount += 1; };
+  page.on('download', recordLayeredDownload);
   await page.getByRole('button', { name: 'File', exact: true }).click();
   const layeredInterchangeItem = page.getByRole('menuitem', { name: 'Layered Interchange', exact: true });
   await layeredInterchangeItem.hover();
@@ -480,24 +495,33 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(layeredExportDialog.getByRole('textbox', { name: LAYERED_EXPORT_DIALOG_COPY.fileName, exact: true })).toHaveValue('layered-import');
   const downloadExport = layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.download, exact: true });
   await expect(downloadExport).toHaveAttribute('aria-disabled', 'true');
+  expect(layeredDownloadCount).toBe(0);
   await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.prepare, exact: true }).click();
   await expect(layeredExportDialog.getByRole('status')).toHaveText(LAYERED_EXPORT_DIALOG_COPY.ready);
   await expect(downloadExport).toHaveAttribute('aria-disabled', 'false');
-  const preparedDetails = layeredExportDialog.locator('dl dd');
+  const preparedReport = layeredExportDialog.getByRole('region', { name: LAYERED_EXPORT_DIALOG_COPY.currentPreparedFile, exact: true });
+  const preparedDetails = preparedReport.locator('dl dd');
   await expect(preparedDetails.nth(0)).toHaveText('layered-import' + LAYERED_EXPORT_DIALOG_COPY.capturedRevision(importedStatus.document!.revision));
   await expect(preparedDetails.nth(1)).toHaveText('layered-import.psd');
   await expect(preparedDetails.nth(2)).toHaveText(LAYERED_EXPORT_DIALOG_COPY.formatName('photoshop'));
   await expect(preparedDetails.nth(3)).toHaveText(dimensionText(psd.width, psd.height));
+  // useLayeredExportWorkflow waits for this separate decision after preparation.
+  expect(layeredDownloadCount).toBe(0);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     downloadExport.click(),
   ]);
   const exportedPath = testInfo.outputPath('layered-export.psd');
+  expect(download.suggestedFilename()).toBe('layered-import.psd');
   await download.saveAs(exportedPath);
   expect(await download.failure()).toBeNull();
   const exported = new Uint8Array(await readFile(exportedPath));
   expect(String.fromCharCode(...exported.subarray(0, 4))).toBe('8BPS');
   await expect(layeredExportDialog.getByRole('status')).toHaveText(LAYERED_EXPORT_DIALOG_COPY.requested);
+  expect(layeredDownloadCount).toBe(1);
+  page.off('download', recordLayeredDownload);
+  await expect(layeredExportDialog).toBeVisible();
+  await expect(downloadExport).toHaveAttribute('aria-disabled', 'true');
   await layeredExportDialog.getByRole('button', { name: LAYERED_EXPORT_DIALOG_COPY.done, exact: true }).click();
   await expect(layeredExportDialog).toBeHidden();
 
@@ -534,16 +558,19 @@ test('Export for Web shows a four-digit dimension in full, orders the right colu
   // loading veil's geometry rather than the settled field's.
   await expect(exportDialog.locator('[data-export-preview]')).toHaveAttribute('data-export-preview', 'ready');
 
-  // G2 — the right column now reads top-to-bottom as the decision the operator
-  // is making. Pinned by DOM order rather than by pixels, so a spacing change
-  // cannot fake it and a reorder cannot hide behind one.
+  // ExportDialog places delivery history before the draft and keeps limits and
+  // companion formats beside the output and queue decisions they constrain.
+  // Pin every section in DOM order so additions cannot obscure a reordered draft.
   const sections = exportDialog.locator('div.min-w-0.space-y-3 > section');
-  await expect(sections).toHaveCount(5);
-  await expect(sections.nth(0)).toContainText('Export scope');
-  await expect(sections.nth(1)).toContainText('Output');
-  await expect(sections.nth(2)).toContainText('Responsive size queue');
-  await expect(sections.nth(3)).toContainText('Metadata');
-  await expect(sections.nth(4)).toContainText('Saved preset');
+  await expect(sections).toHaveCount(8);
+  await expect(sections.nth(0)).toContainText(EXPORT_DELIVERY_RECEIPT_OWNER_COPY.title);
+  await expect(sections.nth(1)).toContainText('Export scope');
+  await expect(sections.nth(2)).toContainText('Output');
+  await expect(sections.nth(3)).toContainText(EXPORT_BYTE_LIMIT_COPY.title);
+  await expect(sections.nth(4)).toContainText(EXPORT_WORKSPACE_COPY.queueTitle);
+  await expect(sections.nth(5)).toContainText(EXPORT_FORMAT_SET_COPY.title);
+  await expect(sections.nth(6)).toContainText('Metadata');
+  await expect(sections.nth(7)).toContainText(EXPORT_WORKSPACE_COPY.presetTitle);
 
   // G1 — three fields in the 330px track left each dimension ~99px, and a
   // four-digit width rendered as "160(". Width and Height now share their own
@@ -852,6 +879,8 @@ test('the shape tool turns one real drag into a live vector layer that re-render
     .toBe(before.history.undoCount + 1);
   await settleRender(page);
   expectCanvasArtifactsEqual(await canvasArtifact(page, testInfo, 'shape-fill-restored'), withShape);
+  await expect(page.getByText(VECTOR_STYLE_COPY.stale, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: VECTOR_STYLE_COPY.chooseFirst, exact: true }).click();
   await expect(page.getByRole('button', { name: 'Fill enabled', exact: true })).toBeVisible();
 
   await page.keyboard.press('Control+z');
