@@ -87,10 +87,10 @@ describe('Pro panel dock stack floor', () => {
     const track = stackTrack();
     // 254px of chrome sits above the list before a row is drawn; 6 x 48px rows
     // is the floor the accordion may not compress past.
-    expect(track).toContain('minmax(max(0px, min(542px, 100% - 240px))');
+    expect(track).toContain('minmax(max(0px, min(542px, 100% - 240px - var(--pro-dock-split-handle-size)))');
     // The floor only raises the minimum — the fr split, and therefore the
     // separator's drag/keyboard range, is untouched.
-    expect(track).toMatch(/fr\) 5px minmax\(0, \d+fr\)/);
+    expect(track).toMatch(/fr\) var\(--pro-dock-split-handle-size\) minmax\(0, \d+fr\)/);
     cleanup();
   });
 

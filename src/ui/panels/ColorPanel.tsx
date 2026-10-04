@@ -656,6 +656,8 @@ function ColorPanelBody() {
         readableForegroundSuggestion={readableForegroundSuggestion}
       />
 
+      <CapturedColorComparisonLauncher />
+
       <PinnedColorReadouts
         lastPickedColor={lastPickedColor}
         lastPickedColorContext={lastPickedColorContext}
@@ -667,8 +669,6 @@ function ColorPanelBody() {
         onReviewSample={reviewSampleColor}
         records={pinnedColorSamplers}
       />
-
-      <CapturedColorComparisonLauncher />
 
       <ColorSwatchGrid
         activeColor={activeColor}

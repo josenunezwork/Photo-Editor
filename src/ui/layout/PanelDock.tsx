@@ -152,7 +152,7 @@ const PRO_DOCK_STACK_FLOOR_PX =
 // keeps the track valid on a dock shorter than the reserve itself, where the
 // clamp collapses the floor and the plain fr split takes over unchanged.
 const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
-const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
+const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px - var(--pro-dock-split-handle-size)))`;
 
 function canFocusPanelDockTarget(target: HTMLButtonElement | null | undefined): target is HTMLButtonElement {
   return Boolean(
@@ -550,7 +550,7 @@ export function PanelDock({
   return (
     <aside
       aria-label="Pro workspace panel dock"
-      className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel"
+      className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel [--pro-dock-split-handle-size:24px] [@media(pointer:coarse)]:[--pro-dock-split-handle-size:44px]"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
       id="editor-panel-dock"
@@ -561,7 +561,7 @@ export function PanelDock({
         // the layer *list's* floor, so it only applies while Layers is open.
         gridTemplateRows: `minmax(${
           collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
-        }, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)`,
+        }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
       <ProDockGroup
@@ -608,7 +608,7 @@ export function PanelDock({
           aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
           aria-valuenow={proSplitPercent}
           aria-valuetext={`${proSplitPercent}% stack and history, ${100 - proSplitPercent}% Inspector and precision`}
-          className="group focus-ring relative z-10 grid cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+          className="group focus-ring relative z-10 grid touch-none cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
           data-pro-dock-split-handle="true"
           // The mirror of the dock width handle's gap (see AppShell.tsx). This
           // one owns ArrowUp/ArrowDown/Home/End, so its *horizontal* arrows fell
