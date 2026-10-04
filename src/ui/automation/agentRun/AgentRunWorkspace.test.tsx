@@ -1750,7 +1750,7 @@ describe('Agent Run operational authority', () => {
     renderWorkspace();
     await prepareAndApprove(user);
     await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
-    const approve = await screen.findByRole('button', { name: 'Approve', exact: true });
+    const approve = await screen.findByRole('button', { name: 'Approve' });
     const requestOptions = companion.requestTurn.mock.calls[0]?.[1] as {
       readonly signal: AbortSignal;
     };
@@ -1761,7 +1761,7 @@ describe('Agent Run operational authority', () => {
     });
 
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Start Over' })).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Approve', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Reject with feedback' })).toBeNull();
     expect(companion.requestTurn).toHaveBeenCalledOnce();
     expect(localExecution.execute).not.toHaveBeenCalled();

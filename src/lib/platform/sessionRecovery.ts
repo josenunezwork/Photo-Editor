@@ -5,6 +5,15 @@
  * restore support for version-1 archive records.
  */
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Recovery contracts — metadata and supported legacy migration
+// 2. Storage ownership — budgets, queues and live-window locks
+// 3. Checkpoint writing — archives and tiled snapshots
+// 4. Inventory and consumption — coherent one-use restoration snapshots
+// 5. Exact cleanup — witnessed deletion and live-owner protection
+// 6. Presentation and codecs — summaries, capture, validation and legacy reads
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
@@ -35,6 +44,8 @@ import {
   type TileResourceReadSpec,
 } from './tileStore';
 import { countNoun } from '@/lib/shell/copyFormat';
+
+// ── 1. Recovery contracts ─────────────────────────────────────────
 
 export interface SessionRecoveryMeta {
   name: string;
@@ -214,6 +225,8 @@ export interface TiledRecoverySaveResult {
   writtenTiles: number;
 }
 
+// ── 2. Storage ownership ─────────────────────────────────────────
+
 export const MAX_RECOVERY_RECORD_BYTES = 256 * 1024 * 1024;
 export const MAX_RECOVERY_AGGREGATE_BYTES = 512 * 1024 * 1024;
 /**
@@ -385,6 +398,8 @@ export function isTiledRecoverySession(session: StoredSession): session is Store
 }
 
 /** Legacy v1 writer retained for migration tests and backwards compatibility. */
+// ── 3. Checkpoint writing ─────────────────────────────────────────
+
 export async function saveRecoverySession(archive: Uint8Array, meta: SessionRecoveryMeta, tabId = KEY): Promise<void> {
   if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_RECOVERY_RECORD_BYTES) {
     return;
@@ -550,6 +565,8 @@ async function runTiledRecoverySave({
     return emptySaveResult(isQuotaExceededError(error) ? 'quota' : 'failed');
   }
 }
+
+// ── 4. Inventory and consumption ─────────────────────────────────────────
 
 export async function loadRecoverySession(tabId = KEY): Promise<StoredSession | null> {
   if (!idbAvailable()) {
@@ -923,6 +940,8 @@ export async function loadTiledRecoveryPixels(
  * failure is reported rather than retried further, because the queue this runs
  * on is shared with every other tab's checkpoint.
  */
+// ── 5. Exact cleanup ─────────────────────────────────────────
+
 async function deleteWithOneRetry(work: () => Promise<unknown>): Promise<boolean> {
   try {
     await work();
@@ -1134,6 +1153,8 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
 }
 
 /** Human summary of a recoverable session, e.g. "Untitled · 1600 × 1000 · 7 layers". */
+// ── 6. Presentation and codecs ─────────────────────────────────────────
+
 export function recoverySummary(meta: SessionRecoveryMeta): string {
   const name = meta.name.trim() || 'Untitled';
   const layers = countNoun(meta.layerCount, 'layer');
