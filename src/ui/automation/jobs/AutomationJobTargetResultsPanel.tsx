@@ -168,7 +168,7 @@ function CapturedTargetResults({ snapshot, loading, onDownloadMatching }: {
       {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
     </button>
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
-    {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} tabIndex={-1}>
+    {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring rounded" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
       <Workspace snapshot={snapshot} loading={loading} onDownloadMatching={onDownloadMatching} />
     </div> : page ? <div className="space-y-3" key="basic" ref={bindBasicReview}>
               <div aria-label={copy.filterLabel} className="flex gap-2" role="group">

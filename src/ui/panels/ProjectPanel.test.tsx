@@ -287,6 +287,25 @@ afterEach(() => {
 });
 
 describe('ProjectPanel', () => {
+  it('keeps the busy create launcher focusable and refuses keyboard or pointer resubmission', async () => {
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+    const launcher = screen.getByRole('button', { name: PROJECT_CREATE_COPY.title });
+    await user.click(launcher);
+    const dialog = screen.getByRole('dialog', { name: PROJECT_CREATE_COPY.title });
+    const input = within(dialog).getByLabelText(PROJECT_CREATE_COPY.name);
+    await user.type(input, 'Retained draft');
+    expect(launcher.getAttribute('aria-disabled')).toBe('true');
+    expect(launcher.hasAttribute('disabled')).toBe(false);
+    act(() => launcher.focus());
+    expect(document.activeElement).toBe(launcher);
+    await user.keyboard('{Enter} ');
+    await user.click(launcher);
+    expect(screen.getAllByRole('dialog', { name: PROJECT_CREATE_COPY.title })).toHaveLength(1);
+    expect((input as HTMLInputElement).value).toBe('Retained draft');
+    expect(createProject).not.toHaveBeenCalled();
+  });
+
   it('retains the requested project names and reports unconfirmed storage writes', async () => {
     const campaign = project();
     useLibraryStore.setState({ projects: [campaign] });

@@ -1286,6 +1286,7 @@ export function LayersPanel() {
   );
   const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
+  const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
   const addMaskMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
   const duplicateLayerMeta = selectionCount > 1
     ? {
@@ -2157,9 +2158,9 @@ export function LayersPanel() {
       ) : null}
 
       <Tooltip content={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}>
-        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation)}
-          onClick={photographicMergeWorkflow.open} ref={photographicMergeWorkflow.launcherRef} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}</button>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          aria-disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation) || undefined}
+          onClick={() => { if (document && selectedLayerIds.length > 0 && photographicMergeWorkflow.available && !photographicMergeWorkflow.presentation) photographicMergeWorkflow.open(); }} ref={photographicMergeWorkflow.launcherRef} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}</button>
       </Tooltip>
       {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
         <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={photographicMergeWorkflow.bindContent}>
@@ -2178,8 +2179,8 @@ export function LayersPanel() {
       ) : null}
 
       <Tooltip content={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}>
-        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={!document || selectedLayerIds.length === 0 || Boolean(namingWorkflow.presentation)} onClick={namingWorkflow.open}
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(namingWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !namingWorkflow.presentation) namingWorkflow.open(); }}
           ref={namingWorkflow.launcherRef} type="button">{LAYER_NAMING_WORKFLOW_COPY.launcher}</button>
       </Tooltip>
       {namingWorkflow.presentation && !NamingWorkspace ? (
@@ -2197,8 +2198,8 @@ export function LayersPanel() {
       ) : null}
 
       <Tooltip content={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}>
-        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation)} onClick={alignmentWorkflow.open}
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(alignmentWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !alignmentWorkflow.presentation) alignmentWorkflow.open(); }}
           ref={alignmentWorkflow.launcherRef} type="button">{LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}</button>
       </Tooltip>
       {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
@@ -2216,8 +2217,8 @@ export function LayersPanel() {
       ) : null}
 
       <Tooltip content={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}>
-        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation)} onClick={styleSelectionWorkflow.open}
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          aria-disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation) || undefined} onClick={() => { if (document && selectedLayerIds.length > 0 && !styleSelectionWorkflow.presentation) styleSelectionWorkflow.open(); }}
           ref={styleSelectionWorkflow.launcherRef} type="button">{LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}</button>
       </Tooltip>
       {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
@@ -2236,8 +2237,8 @@ export function LayersPanel() {
       ) : null}
 
       <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
-        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-          disabled={!activeLayer || Boolean(clippingWorkflow.presentation)} onClick={clippingWorkflow.open}
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          aria-disabled={!activeLayer || Boolean(clippingWorkflow.presentation) || undefined} onClick={() => { if (activeLayer && !clippingWorkflow.presentation) clippingWorkflow.open(); }}
           ref={clippingWorkflow.launcherRef} type="button">{LAYER_CLIPPING_WORKFLOW_COPY.launcher}</button>
       </Tooltip>
       {clippingWorkflow.presentation && !ClippingWorkspace ? (
@@ -2258,9 +2259,9 @@ export function LayersPanel() {
 
       {activeLayer?.hasMask ? (
         <Tooltip content={selectedLayerIds.length === 1 ? MASK_REUSE_LAUNCH_COPY.tooltip : MASK_REUSE_LAUNCH_COPY.unavailable}>
-          <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-            disabled={selectedLayerIds.length !== 1 || Boolean(maskReuseWorkflow.presentation)}
-            onClick={maskReuseWorkflow.open} ref={maskReuseWorkflow.launcherRef} type="button">
+          <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            aria-disabled={selectedLayerIds.length !== 1 || Boolean(maskReuseWorkflow.presentation) || undefined}
+            onClick={() => { if (selectedLayerIds.length === 1 && !maskReuseWorkflow.presentation) maskReuseWorkflow.open(); }} ref={maskReuseWorkflow.launcherRef} type="button">
             {MASK_REUSE_LAUNCH_COPY.launcher}
           </button>
         </Tooltip>
@@ -2480,14 +2481,24 @@ export function LayersPanel() {
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} tooltip={addLayerMeta.tooltip} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
-            <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
-              <DropdownMenu.Trigger asChild disabled={!document}>
-                <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} disabled={!document} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
+            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
+              <DropdownMenu.Trigger asChild>
+                <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
                   ref={groupingWorkflow.launcherRef} size="sm">
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
                 </IconButton>
               </DropdownMenu.Trigger>
-            </Tooltip>
+            </Tooltip> : <Tooltip content={addGroupMeta.tooltip}>
+              <span aria-disabled="true" aria-label={addGroupMeta.ariaLabel}
+                className="focus-ring inline-flex rounded" role="button" tabIndex={0}>
+                <DropdownMenu.Trigger asChild disabled>
+                  <IconButton aria-hidden="true" className="pointer-events-none" disabled label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
+                    ref={groupingWorkflow.launcherRef} size="sm" tabIndex={-1}>
+                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                  </IconButton>
+                </DropdownMenu.Trigger>
+              </span>
+            </Tooltip>}
             <DropdownMenu.Portal>
               <DropdownMenu.Content align="start" className="z-50 max-w-[calc(100vw-24px)] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
                 collisionPadding={8} data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}

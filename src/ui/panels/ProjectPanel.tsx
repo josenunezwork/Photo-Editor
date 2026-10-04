@@ -356,10 +356,10 @@ export function ProjectPanel() {
         <Tooltip content="Create a new project" side="left">
           <button
             aria-busy={creation.pending}
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11"
             data-project-create="true"
-            disabled={creation.busy}
-            onClick={event => creation.begin(event.currentTarget)}
+            aria-disabled={creation.busy || undefined}
+            onClick={event => { if (!creation.busy) creation.begin(event.currentTarget); }}
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />

@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, getRoles, logRoles, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, getRoles, logRoles, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
-import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAppearancePosition } from './vectorSectionCopy';
+import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAppearancePosition, vectorStyleToggleLabel } from './vectorSectionCopy';
 
 vi.stubGlobal('Path2D', class {
   moveTo() {}
@@ -224,7 +226,7 @@ describe('VectorSection accessible tree', () => {
  * computed once in `vectorSectionDisabledReason` and now rides the name too.
  */
 describe('VectorSection names why a locked layer refuses its style toggles', () => {
-  it('appends the refusal to the toggle name, and drops it again once unlocked', () => {
+  it('makes locked toggles keyboard reachable, refuses activation, and drops the refusal once unlocked', async () => {
     useEditorStore.getState().newDocument(80, 60, 'transparent');
     useEditorStore.getState().setHubOpen(false);
     useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
@@ -243,10 +245,25 @@ describe('VectorSection names why a locked layer refuses its style toggles', () 
       </CanvasActionsProvider>,
     );
 
-    expect(screen.getByRole('button', { name: /^Fill enabled/u }).getAttribute('aria-label'))
-      .toBe('Fill enabled. Unlock the vector layer to edit its fill and stroke');
-    expect(screen.getByRole('button', { name: /^Gradient disabled/u }).getAttribute('aria-label'))
-      .toBe('Gradient disabled. Unlock the vector layer to edit its fill and stroke');
+    const before = useEditorStore.getState();
+    const layer = before.document?.layers.find(candidate => candidate.id === layerId);
+    if (!layer) throw new Error('Missing vector fixture');
+    const reason = vectorSectionDisabledReason(layer);
+    const user = userEvent.setup();
+    for (const [label, checked] of [[VECTOR_STYLE_COPY.fill, true], [VECTOR_STYLE_COPY.stroke, true], [VECTOR_STYLE_COPY.gradient, false]] as const) {
+      const toggle = screen.getByRole('button', { name: vectorStyleToggleLabel(label, checked, reason) });
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      expect(toggle.hasAttribute('disabled')).toBe(false);
+      act(() => toggle.focus());
+      expect(document.activeElement).toBe(toggle);
+      expect((await screen.findByRole('tooltip')).textContent).toBe(reason);
+      await user.keyboard('{Enter} ');
+      fireEvent.click(toggle);
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+      expect(toggle.getAttribute('aria-pressed')).toBe(String(checked));
+      act(() => toggle.blur());
+    }
 
     cleanup();
     useEditorStore.getState().setLayerLocked(layerId, false);

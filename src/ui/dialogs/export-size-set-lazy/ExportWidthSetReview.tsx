@@ -91,13 +91,13 @@ export function ExportWidthSetReview({ context, expected, getCurrent, onApply, o
     setNotice(COPY.pending);
   };
 
-  return <section className="space-y-3 rounded border border-border-control bg-input p-3" id="export-width-set-review" ref={containerRef} aria-labelledby="export-width-set-title">
+  return <section className="space-y-3 rounded border border-control bg-input p-3" id="export-width-set-review" ref={containerRef} aria-labelledby="export-width-set-title">
     <h3 className="text-[12px] font-semibold text-primary" id="export-width-set-title">{COPY.title}</h3>
     <p className="text-[11px] leading-4 text-secondary" id="export-width-set-description">{COPY.description}</p>
     <label className="block space-y-1 text-[11px] text-primary">
       <span>{COPY.widths}</span>
       <textarea aria-describedby="export-width-set-description export-width-set-limits" aria-invalid={Boolean(plan?.error)}
-        className="focus-ring min-h-16 w-full resize-y rounded border border-border-control bg-panel px-2 py-1 font-mono text-[12px] disabled:opacity-50"
+        className="focus-ring min-h-16 w-full resize-y rounded border border-control bg-panel px-2 py-1 font-mono text-[12px] disabled:opacity-50"
         disabled={retired || applied || pending} form="" maxLength={EXPORT_WIDTH_SET_TEXT_LIMIT} placeholder={COPY.placeholder}
         ref={inputRef} rows={2} value={text}
         {...{ [DRAFT_ACTIVE_ATTRIBUTE]: textIsDraft || guardRef.current.composing ? 'true' : undefined }}

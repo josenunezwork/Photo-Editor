@@ -366,8 +366,8 @@ function VectorStyleToggle({
           checked ? 'border-accent bg-active text-primary' : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
           disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
         )}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
+        aria-disabled={disabled || undefined}
+        onClick={() => { if (!disabled) onChange(!checked); }}
         type="button"
       >
         <span>{label}</span>

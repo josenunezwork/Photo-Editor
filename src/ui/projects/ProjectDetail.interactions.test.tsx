@@ -7,6 +7,7 @@ import type { IngestSummary } from '@/lib/library/bulkIngest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -41,6 +42,8 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 }));
 
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
+import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
+import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
@@ -134,6 +137,26 @@ beforeEach(() => {
 });
 
 describe('Project Detail import ownership', () => {
+  it('makes an unavailable saved source keyboard reachable without opening it', async () => {
+    const ref: LibraryDocumentRef = { ...versionedDocument(), source: { kind: 'placeholder', reason: 'remote-pending' } };
+    renderDetail(project('project-1', [ref]));
+    const launcher = document.querySelector<HTMLButtonElement>('[data-project-doc-open="ref-1"]');
+    if (!launcher) throw new Error('Missing saved-source launcher');
+    expect(launcher.getAttribute('aria-label')).toContain(PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title));
+    expect(launcher.getAttribute('aria-disabled')).toBe('true');
+    expect(launcher.disabled).toBe(false);
+    act(() => launcher.focus());
+    expect(document.activeElement).toBe(launcher);
+    expect((await screen.findByRole('tooltip')).textContent).toBe(PROJECT_SOURCE_RECOVERY_COPY.cloudCopy);
+    const user = userEvent.setup();
+    const before = useEditorStore.getState();
+    const beforeTabs = useDocumentTabsStore.getState().tabs;
+    await user.keyboard('{Enter} ');
+    fireEvent.click(launcher);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useDocumentTabsStore.getState().tabs).toBe(beforeTabs);
+  });
+
   it('keeps a started file write visible as stopping until it settles', async () => {
     let resolveIngest!: (summary: IngestSummary) => void;
     const pending = new Promise<IngestSummary>((resolve) => { resolveIngest = resolve; });

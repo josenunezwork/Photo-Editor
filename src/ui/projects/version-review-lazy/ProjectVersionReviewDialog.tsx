@@ -32,7 +32,7 @@ export function ProjectVersionReviewDialog(props: VersionReviewBodyProps) {
   const previews = useVersionReviewPreviews(props);
   return <div className="mt-3 min-w-0 space-y-3">
     <label className="block text-[12px] text-secondary" htmlFor={chooserId}>{COPY.choose}</label>
-    <select className="focus-ring min-h-9 w-full min-w-0 rounded border border-border-control bg-input px-2 text-[12px] text-primary"
+    <select className="focus-ring min-h-9 w-full min-w-0 rounded border border-control bg-input px-2 text-[12px] text-primary"
       id={chooserId} onChange={event => previews.choose(event.currentTarget.value)} value={previews.chosen.id}>
       {props.target.versions.map(version => <option key={version.id} value={version.id}>
         {version.description + ' · ' + COPY.fidelity(version.fidelity)}

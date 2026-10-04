@@ -2027,10 +2027,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
                     <Tooltip content={ref.source.kind === 'placeholder' ? (ref.source.reason === 'remote-pending' ? PROJECT_SOURCE_RECOVERY_COPY.cloudCopy : PROJECT_SOURCE_RECOVERY_COPY.remoteHandle) : PROJECT_OPEN_SESSION_COPY.savedSourceTooltip} side="top">
                       <button
                         aria-label={refusedProjectControlName(PROJECT_OPEN_SESSION_COPY.savedSourceLabel(ref.title), working ? PROJECT_BUSY_REFUSAL : (isPlaceholder ? PROJECT_PLACEHOLDER_REFUSAL : null))}
-                        className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded border border-transparent px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                        className="focus-ring inline-flex min-h-6 items-center justify-center gap-1 rounded border border-transparent px-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                         data-project-doc-open={ref.id}
-                        disabled={working || isPlaceholder}
-                        onClick={() => void handleOpenDocument(ref)}
+                        aria-disabled={working || isPlaceholder || undefined}
+                        onClick={() => { if (!working && !isPlaceholder) void handleOpenDocument(ref); }}
                         type="button"
                       >
                         <ExternalLink aria-hidden="true" className="h-3 w-3" />

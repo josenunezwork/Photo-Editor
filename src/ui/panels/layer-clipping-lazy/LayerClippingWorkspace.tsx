@@ -99,7 +99,7 @@ export function LayerClippingWorkspace({ review, documentName, documentNameShort
             </div>
           </fieldset> : null}
           <p className="text-[12px] text-secondary">{COPY.neighborhood(review.rows.length)} · {COPY.affected(review.changedCount)}</p>
-          <div aria-label={COPY.title} className="space-y-2">
+          <div aria-label={COPY.title} className="space-y-2" role="group">
             {review.rows.map((row) => {
               const changed = !relationshipsEqual(row.before, row.after);
               return <article className={'min-w-0 rounded border p-3 ' + (changed ? 'border-accent bg-accent-surface' : 'border-border bg-input')} key={row.id}>

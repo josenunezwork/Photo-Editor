@@ -68,7 +68,7 @@ export function LocalRequestComposer({ originalGoal, retired, onUse }: LocalRequ
       <label className="block text-[12px] text-primary">
         <span className="mb-1 block">{copy.choose}</span>
         <select
-          className="focus-ring min-h-11 w-full rounded border border-border-control bg-input px-2 text-[12px] text-primary aria-disabled:opacity-45"
+          className="focus-ring min-h-11 w-full rounded border border-control bg-input px-2 text-[12px] text-primary aria-disabled:opacity-45"
           aria-disabled={retired || draft.edits.length >= LOCAL_REQUEST_MAX_EDITS || draft.composing}
           onChange={(event) => {
             if (retired || interactionRef.current.composing || draft.edits.length >= LOCAL_REQUEST_MAX_EDITS) return;
@@ -104,7 +104,7 @@ export function LocalRequestComposer({ originalGoal, retired, onUse }: LocalRequ
                           aria-describedby={rangeId}
                           aria-invalid={localRequestNumber(edit.values[field.name], field) === null}
                           autoComplete="off"
-                          className="focus-ring min-h-11 w-full rounded border border-border-control bg-input px-2 tabular-nums text-primary"
+                          className="focus-ring min-h-11 w-full rounded border border-control bg-input px-2 tabular-nums text-primary"
                           inputMode="decimal"
                           maxLength={LOCAL_REQUEST_NUMBER_CHAR_CAP}
                           onChange={(event) => {

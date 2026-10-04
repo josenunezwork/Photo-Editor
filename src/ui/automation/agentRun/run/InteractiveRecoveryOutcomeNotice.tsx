@@ -53,7 +53,7 @@ export function InteractiveRecoveryOutcomeNotice({
       <p className="mt-1">{INTERACTIVE_RECOVERY_OUTCOME_COPY.navigation}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <button
-          className="focus-ring min-h-11 rounded border border-border-control bg-panel px-3 text-primary transition-colors hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-control bg-panel px-3 text-primary transition-colors hover:bg-hover"
           onClick={(event) => {
             if (onShowSavedJob(outcome)) focusOutsideRecoveryNotice(event.currentTarget);
           }}
@@ -62,7 +62,7 @@ export function InteractiveRecoveryOutcomeNotice({
           {INTERACTIVE_RECOVERY_OUTCOME_COPY.showSavedJob}
         </button>
         <button
-          className="focus-ring min-h-11 rounded border border-border-control px-3 text-primary transition-colors hover:bg-hover"
+          className="focus-ring min-h-11 rounded border border-control px-3 text-primary transition-colors hover:bg-hover"
           onClick={(event) => {
             if (!onDismiss(outcome)) return;
             focusOutsideRecoveryNotice(event.currentTarget);

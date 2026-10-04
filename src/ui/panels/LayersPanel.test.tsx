@@ -21,6 +21,13 @@ import { LAYER_MASK_REVIEW_COPY as MASK_COPY } from '@/ui/dialogs/layerMaskRevie
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
+import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
+import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
+import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
+import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
+import { LAYER_CLIPPING_WORKFLOW_COPY as CLIPPING_COPY } from './layerClippingWorkflowCopy';
+import { MASK_REUSE_LAUNCH_COPY as MASK_REUSE_COPY } from './maskReuseCopy';
+import { layerPanelFooterActionMeta } from '@/lib/layer/layerMeta';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupReview, confirmLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 
@@ -320,7 +327,8 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('searchbox', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to copy layer stack summary' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: GROUP_COPY.launcher }).hasAttribute('disabled')).toBe(true);
+    const groupMeta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
+    expect(screen.getByRole('button', { name: groupMeta.ariaLabel }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Select a layer to lock or unlock' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
   });
@@ -1630,6 +1638,54 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
 });
 
 describe('LayersPanel accessible names', () => {
+  it('opens unavailable workflow tooltips from keyboard focus and refuses activation', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY, CLIPPING_COPY]) {
+      const launcher = screen.getByRole('button', { name: copy.launcher });
+      expect(launcher.getAttribute('aria-disabled')).toBe('true');
+      expect(launcher.hasAttribute('disabled')).toBe(false);
+      act(() => launcher.focus());
+      expect(document.activeElement).toBe(launcher);
+      expect((await screen.findByRole('tooltip')).textContent).toBe(copy.unavailable);
+      await user.keyboard('{Enter} ');
+      fireEvent.click(launcher);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(useEditorStore.getState().document).toBeNull();
+      act(() => launcher.blur());
+    }
+    const meta = layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false });
+    const grouping = screen.getByRole('button', { name: meta.ariaLabel });
+    act(() => grouping.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe(meta.tooltip);
+    expect(grouping.querySelector('button')?.disabled).toBe(true);
+    await user.keyboard('{Enter} ');
+    fireEvent.click(grouping);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(useEditorStore.getState().document).toBeNull();
+  });
+
+  it('keeps an unavailable merge and multi-selection mask reuse focusable without opening a review', async () => {
+    const fixture = installStandardDocument();
+    useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
+    const before = useEditorStore.getState();
+    renderPanel();
+    const user = userEvent.setup();
+    for (const copy of [MERGE_COPY, MASK_REUSE_COPY]) {
+      const launcher = screen.getByRole('button', { name: copy.launcher });
+      expect(launcher.getAttribute('aria-disabled')).toBe('true');
+      act(() => launcher.focus());
+      expect(document.activeElement).toBe(launcher);
+      expect(await screen.findByRole('tooltip')).toBeTruthy();
+      await user.keyboard('{Enter} ');
+      fireEvent.click(launcher);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(useEditorStore.getState().document).toBe(before.document);
+      expect(useEditorStore.getState().history).toBe(before.history);
+      act(() => launcher.blur());
+    }
+  });
+
   /**
    * ARIA 1.2 maps a roleless div/span/p/pre to role=generic, where naming is
    * PROHIBITED: the browser discards the label and exposes the element unnamed.

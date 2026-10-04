@@ -68,14 +68,14 @@ export function TargetReviewWorkspace({ snapshot, loading, onDownloadMatching }:
     <p className="text-[11px] leading-4 text-secondary" id={`${id}-scope`}>{copy.scope}</p>
     <label className="block space-y-1">
       <span>{copy.search}</span>
-      <input aria-describedby={`${id}-scope`} className="focus-ring min-h-11 w-full rounded border border-border-control bg-input px-3 text-primary"
+      <input aria-describedby={`${id}-scope`} className="focus-ring min-h-11 w-full rounded border border-control bg-input px-3 text-primary"
         maxLength={TARGET_REVIEW_QUERY_LIMIT} onChange={(event) => changeCriteria({ ...criteria, query: event.currentTarget.value })}
         placeholder={copy.searchPlaceholder} type="search" value={criteria.query} />
     </label>
     <div className="flex flex-wrap items-end gap-2">
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.filter}</span>
-        <select aria-describedby={`${id}-outcomes`} className="focus-ring min-h-11 max-w-full rounded border border-border-control bg-input px-3 text-primary"
+        <select aria-describedby={`${id}-outcomes`} className="focus-ring min-h-11 max-w-full rounded border border-control bg-input px-3 text-primary"
           onChange={(event) => {
             const filter = TARGET_REVIEW_FILTERS.find((candidate) => candidate === event.currentTarget.value);
             if (filter) changeCriteria({ ...criteria, filter });
@@ -90,7 +90,7 @@ export function TargetReviewWorkspace({ snapshot, loading, onDownloadMatching }:
     <div className="flex flex-wrap items-end gap-2">
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
-        <input aria-describedby={`${id}-ordinal-help`} className="focus-ring min-h-11 w-48 max-w-full rounded border border-border-control bg-input px-3 tabular-nums text-primary"
+        <input aria-describedby={`${id}-ordinal-help`} className="focus-ring min-h-11 w-48 max-w-full rounded border border-control bg-input px-3 tabular-nums text-primary"
           inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
