@@ -578,6 +578,18 @@ Existing text, including whitespace, active composition, pending incoming text o
 staging unavailable. A changed saved record must be inspected again. Staging alone neither includes
 context nor resolves a choice, changes a candidate, saves a preference or starts an assignment.
 
+**Edit Saved Words…** compares the original and proposed wording of a saved question or written
+veto. It preserves the record's kind, reference, origin, assignment and resolved status. Cancel or
+unchanged Save writes nothing. Changed Save withdraws included context before storage settles;
+even a refused write does not reinstall it, and the current candidate may be lost. Review Context
+before including it again.
+
+If the record changes or storage refuses the update, your proposal remains an inert draft.
+**Review Updated Record** reads the current version for another explicit comparison; it neither
+merges words nor retries Save. Feedback distinguishes storage acknowledgement from observing the
+saved revision in refreshed Context. Leaving the review retires its controls while an already-issued
+storage write can still finish. Editing saved words does not send a request or resolve a question.
+
 **Inspect** a record for the rest: **Rename Direction…**, **Mark Resolved** for a choice you have
 settled, **Delete Reference and Dependent Context**, **Close Inspection**, and
 **Use as Project Instruction…**. That last one promotes a line into the project brief and shows a

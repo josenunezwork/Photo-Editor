@@ -1406,6 +1406,17 @@ explicit queue action, exactly as for any hand-written recipe. The draft carries
 no document identity — only the closed recipe steps themselves; layer-scoped edits replay on each
 batch image's active layer.
 
+**Save Recipe & Open Automate Project** reports recipe storage separately from adding the photo
+and opening the project. **Check Saved Recipe** compares the exact retained ID and full recipe;
+**Retry Saving This Recipe** keeps that identity. A confirmed retry requires an explicit Continue
+before the first photo handoff. The existing photo-addition path can return without a durable
+storage acknowledgement, so its result remains labelled unconfirmed.
+
+When the project identity is known, recovery opens that project without adding the photo again or
+creating another recipe. Otherwise use the retained recipe details and Projects. Departure, Stop,
+Clear or source/History changes retire the attempt; already-issued native work may still finish.
+None of these recovery controls queues a job or repeats the photo handoff automatically.
+
 Mint-only steps exist *only* because this mint saved them: they are valid in your recipe library
 and the project batch lane when the recipe carries the mint tag, and every import or
 provider-plan path — pasted recipe JSON, agent commands, Full Project plans, AI-treatment

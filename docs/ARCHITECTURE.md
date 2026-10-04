@@ -1814,6 +1814,40 @@ leaves recovery to native draft controls, with no automatic rollback. The one-tr
 Undo helper stays unchanged. The optional recipe body has allfour routing consumers; its resident
 owner and inherited normalization/LUT/History/render costs are priced separately in ADR0068.
 
+## Complete workflow additions (UX267)
+
+Positioned shape selection, selected style application and extracted-palette review each separate
+resident ownership from an optional dialog/model family. The new shape-selection,
+layer-style-selection and palette-extraction families are routed in Vite, chunk-policy, the service
+worker and bundle-budget policy. All caps remain unchanged; emitted and offline acceptance is
+deferred. The Marquee host uses the existing private activity predicate. Styles compose through
+the native document command port, with complete membership and exact append/History witnesses.
+Palette capture is a human-only Canvas action sharing existing readback and median-cut math;
+the review receives detached HEX values and calls the existing palette mutation once.
+
+Tiled crash checkpoints add optional Blob-backed named selections. Capture binds exact per-document
+array identity, including parked tabs. Serialized bytes count against checkpoint limits; descriptor
+admission precedes materialization and native complete-set hydration. An absent field is legacy,
+while malformed present data refuses restoration and preserves the checkpoint. History starts empty;
+Library tile snapshots retain their prior omission. Native compressed-memory and replay caps remain.
+
+Export presets add a versioned delivery record for companions, inclusion, authored matte and byte
+limit. Original serialized witnesses preserve untouched legacy rows. The existing read/write
+storage sequence remains observational across windows. It grants no native export authority.
+
+Project archive receipts retain bounded scalar evidence from returned manifests within one Detail
+visit. Prepared bytes belong only to the delivery attempt; detached details can request existing
+source recovery or a fresh export. Download requests never establish disk persistence. Native
+sources are read sequentially, so no atomic project checkpoint is claimed. Selective Library-version
+deletion is held because existing transactions cannot protect pending cross-window restore intents.
+
+Agent recipe handoff separates exact recipe persistence, one photo handoff and navigation-only
+recovery. Ask saved-word review passes captured revisions through existing native context writes;
+storage acknowledgement differs from refreshed observation. Both retain bounded detached records,
+retire presentation ownership and allow already-issued native work to settle. No provider, Jobs,
+Cloud, Undo or execution authority is widened. Actual manual prices and review corrections are in
+ADR0068 and `.codex/ux267-complete-workflows.md`; runtime qualification remains deferred.
+
 ## Verification Checklist
 
 Before handing off a documentation-adjacent code change, run:
