@@ -22,6 +22,9 @@ import { useProjectContextSelectionReview } from './useProjectContextSelectionRe
 import { SavedContextDraftAction } from './SavedContextDraftAction';
 import { useOpenQuestionsProjectChooser, useProjectOpenQuestions } from './useProjectOpenQuestions';
 import type { AskOpenQuestion, ObserveAskOpenQuestions } from '@/ui/automation/agentRun/creative/partner/activity/openQuestionTypes';
+import { useSavedContextWordsReview } from './useSavedContextWordsReview';
+import { SavedContextWordsReview } from './SavedContextWordsReview';
+import { SAVED_CONTEXT_WORDS_COPY } from './savedContextWordsCopy';
 
 export interface ProjectContextWorkspaceAdapterProps {
   readonly controller: ProjectContextController;
@@ -44,6 +47,8 @@ export interface ProjectContextWorkspaceAdapterProps {
   readonly localDraft?: ProjectContextLocalDraft;
   readonly onLocalDraftChange?: (draft: ProjectContextLocalDraft) => void;
   readonly onOpenQuestions?: ObserveAskOpenQuestions;
+  /** The host retires this detached review when Context leaves the foreground. */
+  readonly savedWordsReviewActive?: boolean;
 }
 
 export interface ProjectContextLocalDraft {
@@ -254,6 +259,7 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
       </select>
     </label>
     {selected ? <SelectedProjectContextWorkspace key={selected.id} {...props} showStartFresh={!upperOwnsFresh} projectId={selected.id}
+      savedWordsOperationPending={recovery.busy}
       localDraft={localDraftFromRetained(retainedDraft)}
       draftConnection={{ projectId: selected.id, fields: retainedDraft, dispatch: dispatchDrafts }} />
       : <><p className="text-[12px] text-secondary">{COPY.noProject}</p>
@@ -261,12 +267,15 @@ export function ProjectContextWorkspaceMount(props: ProjectContextWorkspaceMount
   </div>;
 }
 
-function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery: _recovery, captureDirection, handoff, localDraft, draftConnection, ...presentation }:
-  ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly draftConnection: DraftConnection }) {
+function SelectedProjectContextWorkspace({ projectId, assignmentId, installContext, invalidateContext, admission, recovery, captureDirection, handoff, localDraft, draftConnection,
+  savedWordsOperationPending, ...presentation }:
+  ProjectContextWorkspaceMountProps & { readonly projectId: string; readonly draftConnection: DraftConnection; readonly savedWordsOperationPending: boolean }) {
   const { controller } = useProjectContextController({ projectId, assignmentId, installContext, invalidateContext, admission,
     captureDirection: captureDirection ? () => captureDirection(projectId) : undefined });
   return <ProjectContextWorkspaceAdapterView {...presentation} controller={controller} localDraft={localDraft} draftConnection={draftConnection}
     selectionOwner={admission}
+    savedWordsOperationBusy={() => recovery.getView().busy}
+    savedWordsOperationPending={savedWordsOperationPending}
     handoffReview={handoff?.projectId === projectId ? <ProjectContextHandoffReview key={handoff.id} controller={controller} handoff={handoff}
       consumedManifest={presentation.consumedManifest} consumedDependencies={presentation.consumedDependencies} /> : undefined} />;
 }
@@ -278,8 +287,10 @@ export function ProjectContextWorkspaceAdapter(props: ProjectContextWorkspaceAda
 
 function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, consumedDependencies, canCaptureDirection, captureUnavailableReason, sharing,
   onReturnToConversation, showStartFresh = true, allowGlobalErase = false, allowProjectForget = true, onUseWrittenIntentionForEdit,
-  onUseWrittenIntentionAsDraft, requestDraftDisabledReason = null, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner, onOpenQuestions }:
-  ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection; readonly handoffReview?: ReactNode; readonly selectionOwner?: object }) {
+  onUseWrittenIntentionAsDraft, requestDraftDisabledReason = null, localDraft, onLocalDraftChange, draftConnection, handoffReview, selectionOwner, onOpenQuestions,
+  savedWordsReviewActive = true, savedWordsOperationBusy, savedWordsOperationPending = false }:
+  ProjectContextWorkspaceAdapterProps & { readonly draftConnection?: DraftConnection; readonly handoffReview?: ReactNode; readonly selectionOwner?: object;
+    readonly savedWordsOperationBusy?: () => boolean; readonly savedWordsOperationPending?: boolean }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [editingBrief, setEditingBrief] = useState(false);
   const closeBrief = useCallback(() => {
@@ -462,6 +473,12 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       include: record.disposition === 'usable' || record.disposition === 'unresolved' ? available : { enabled: false, reason: 'stale-context' },
       remove: available, delete: available }];
   }) : [];
+  const savedWords = useSavedContextWordsReview({ controller, state, inspectedRecordId, foreground: savedWordsReviewActive,
+    sessionOwner: selectionOwner ?? controller, root: contextRootRef, fallback: refreshContextRef,
+    competingOperation: savedWordsOperationPending,
+    competingForm: (): boolean => selection.active || editingBrief || state.direction !== null || note !== null || choice !== null
+      || renaming !== null || instruction !== null || confirmingForget || savedWordsOperationBusy?.() === true });
+  const retireSavedWords = savedWords.retire;
   useLayoutEffect(() => {
     const lifetime: DraftLifetime = { controller };
     draftLifetimeRef.current = lifetime;
@@ -483,13 +500,14 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       const target = event.target;
       if (target instanceof Element && target.isConnected && target !== document.body && target !== document.documentElement) retire();
     };
-    const visibility = () => { if (document.hidden) retire(); };
+    const departure = () => { retire(); retireSavedWords(); };
+    const visibility = () => { if (document.hidden) departure(); };
     document.addEventListener('focusin', focus, true);
     document.addEventListener('pointerdown', retire, true);
     document.addEventListener('keydown', retire, true);
     document.addEventListener('wheel', retire, true);
     document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('blur', retire);
+    window.addEventListener('blur', departure);
     return () => {
       retire();
       document.removeEventListener('focusin', focus, true);
@@ -497,9 +515,9 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       document.removeEventListener('keydown', retire, true);
       document.removeEventListener('wheel', retire, true);
       document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('blur', retire);
+      window.removeEventListener('blur', departure);
     };
-  }, [controller, projectId]);
+  }, [controller, projectId, retireSavedWords]);
   useLayoutEffect(() => {
     const request = deleteFocusRequestRef.current;
     if (!request) return;
@@ -543,15 +561,15 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
   }, [controller, inspectedRecordId, presentInspectionId, retireInstructionRequest]);
   const canUseChoice = onUseWrittenIntentionForEdit !== undefined;
   const selection = useProjectContextSelectionReview(controller, state,
-    editingBrief || state.direction !== null || note !== null || choice !== null || renaming !== null || instruction !== null || confirmingForget, selectionOwner);
+    savedWords.active || editingBrief || state.direction !== null || note !== null || choice !== null || renaming !== null || instruction !== null || confirmingForget, selectionOwner);
   const questionInspectionTarget = useCallback((question: AskOpenQuestion) => {
     const heading = contextRootRef.current?.querySelector<HTMLElement>('[data-open-question-inspection]');
     return heading?.dataset.openQuestionInspection === question.recordId ? heading : null;
   }, []);
   useProjectOpenQuestions({ controller, state, observe: onOpenQuestions, getTarget: questionInspectionTarget,
-    competingForm: selection.active || editingBrief || state.direction !== null || note !== null || choice !== null
+    competingForm: savedWords.active || selection.active || editingBrief || state.direction !== null || note !== null || choice !== null
       || renaming !== null || instruction !== null || confirmingForget });
-  const formOpen = selection.active || state.direction !== null || note !== null || choice !== null || renaming !== null;
+  const formOpen = savedWords.active || selection.active || state.direction !== null || note !== null || choice !== null || renaming !== null;
   const brief = state.inventory?.code === 'ready' ? state.inventory.brief : null;
   const includedBrief = state.includedManifest?.dependencies.find(item => item.kind === 'project-brief'
     && item.id === projectId && item.revision === brief?.updatedAt);
@@ -583,6 +601,8 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     if (!parentOwnsDraft) localDraftChangeRef.current?.({ note, choice, choiceScope, renaming, instruction, inspectedRecordId });
   }, [choice, choiceScope, instruction, inspectedRecordId, note, parentOwnsDraft, renaming]);
   return <div ref={contextRootRef} className="space-y-3" data-testid="project-context-workspace-adapter">
+    {savedWords.active && <SavedContextWordsReview workflow={savedWords} />}
+    <fieldset disabled={savedWords.active} className="min-w-0 space-y-3">
     {handoffReview && <fieldset disabled={selection.active} className="min-w-0">{handoffReview}</fieldset>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={ASK_CONTROL_CLASS} disabled={!canCaptureDirection || state.busy || !available.enabled || formOpen}
@@ -655,6 +675,11 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       </p>}
       {inspected.payload.kind === 'direction' && <button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || formOpen}
         onClick={() => { const dependency = state.dependencies[inspected.id]; if (dependency && inspected.payload.kind === 'direction') replaceRenaming({ dependency, name: inspected.payload.name }); }}>{COPY.renameDirection}</button>}
+      {(inspected.payload.kind === 'unresolved-choice' || inspected.payload.kind === 'veto' && inspected.payload.origin === 'written')
+        && <button type="button" className={ASK_CONTROL_CLASS}
+          disabled={!available.enabled || formOpen || editingBrief || instruction !== null || confirmingForget || !savedWordsReviewActive || savedWordsOperationPending
+            || !(inspected.disposition === 'usable' || inspected.disposition === 'unresolved')}
+          onClick={event => savedWords.begin(event.currentTarget)}>{SAVED_CONTEXT_WORDS_COPY.launch}</button>}
       {renaming && <form className="space-y-2" aria-label={COPY.renameDirection} onSubmit={event => { event.preventDefault();
         if (!state.busy && renaming.name.trim().length > 0 && renaming.name.length <= 80) submitRenaming(renaming); }}>
         <label className="block text-[12px] text-primary">{COPY.directionName}<input className={CONTEXT_FIELD_CLASS} value={renaming.name} readOnly={state.busy}
@@ -721,5 +746,6 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     {allowGlobalErase && <details className="rounded border border-border p-3"><summary className="focus-ring min-h-11 cursor-pointer text-[12px] text-primary">{COPY.eraseAllTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.eraseAllMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={state.busy || selection.active}
         onClick={() => { if (!selection.active) void controller.eraseAllCompanionContext(); }}>{COPY.eraseAllAction}</button></details>}
+    </fieldset>
   </div>;
 }

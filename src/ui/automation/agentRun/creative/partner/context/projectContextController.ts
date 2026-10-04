@@ -102,6 +102,52 @@ export interface ProjectContextSubmittedRenameReceiptV1 {
   readonly recordRevision: number;
 }
 
+export type SavedContextWordsPayloadV1 = Extract<ProjectContextPayloadV1,
+  { kind: 'unresolved-choice' } | { kind: 'veto'; origin: 'written' }>;
+
+/** Detached scalar preimage; no inventory, preview or native execution owner is retained. */
+export interface SavedContextWordsBasisV1 {
+  readonly projectId: string;
+  readonly projectCreatedAt: number;
+  readonly projectRevision: number;
+  readonly fenceEpoch: string | null;
+  readonly fenceRevision: number | null;
+  readonly id: string;
+  readonly assignmentId: string | null;
+  readonly createdAt: number;
+  readonly revision: number;
+  readonly digest: string;
+  readonly kind: SavedContextWordsPayloadV1['kind'];
+  readonly status: 'unresolved' | 'resolved' | null;
+  readonly referenceId: string | null;
+  readonly referenceDigest: string | null;
+  readonly originalText: string;
+}
+
+export interface SavedContextWordsAcknowledgementV1 {
+  readonly dispatched: boolean;
+  readonly contextWithdrawn: boolean;
+  readonly outcome: ProjectContextWriteResultV1 | null;
+}
+
+/** The dependency digest and every written payload field must still name this exact preimage. */
+export function savedContextWordsBasisIsCurrent(basis: SavedContextWordsBasisV1, state: ProjectContextControllerSnapshot): boolean {
+  const inventory = state.inventory, dependency = state.dependencies[basis.id];
+  const record = inventory?.code === 'ready' ? inventory.records.find(item => item.id === basis.id) : null;
+  const payload = record?.payload;
+  return state.project?.id === basis.projectId && state.project.createdAt === basis.projectCreatedAt
+    && inventory?.code === 'ready' && inventory.projectId === basis.projectId && inventory.projectRevision === basis.projectRevision
+    && !inventory.paused && (inventory.fence?.epoch ?? null) === basis.fenceEpoch && (inventory.fence?.revision ?? null) === basis.fenceRevision
+    && state.inspectedRecordId === basis.id && dependency?.id === basis.id && dependency.kind === basis.kind
+    && dependency.revision === basis.revision && dependency.digest === basis.digest
+    && record?.projectId === basis.projectId && record.assignmentId === basis.assignmentId && record.createdAt === basis.createdAt
+    && record.revision === basis.revision && (record.disposition === 'usable' || record.disposition === 'unresolved')
+    && payload !== undefined && (payload.kind === 'unresolved-choice' || payload.kind === 'veto' && payload.origin === 'written')
+    && payload.version === 'project-context-payload-v1' && payload.scope === 'project' && payload.kind === basis.kind
+    && payload.text === basis.originalText && (payload.kind === 'unresolved-choice' ? payload.status : null) === basis.status
+    && (payload.reference?.exampleId ?? null) === basis.referenceId && (payload.reference?.previewDigest ?? null) === basis.referenceDigest;
+}
+
 /** One mounted project owner. Persistence and private admission use the real Library APIs. */
 export function createProjectContextController(options: ProjectContextControllerOptions) {
   const projectId = options.projectId;
@@ -516,6 +562,43 @@ export function createProjectContextController(options: ProjectContextController
         catch { confirm(null, null); return false; }
       })();
       void settled.then(() => confirm(null, null), () => confirm(null, null));
+      return Object.freeze({ acknowledgement, settled });
+    },
+    updateSavedWords(basis: SavedContextWordsBasisV1, text: string, isCurrent: () => boolean) {
+      let resolveAcknowledgement!: (value: SavedContextWordsAcknowledgementV1) => void;
+      const acknowledgement = new Promise<SavedContextWordsAcknowledgementV1>(resolve => { resolveAcknowledgement = resolve; });
+      let acknowledged = false, dispatched = false, writing = false;
+      const confirm = (outcome: ProjectContextWriteResultV1 | null) => {
+        if (acknowledged) return;
+        acknowledged = true;
+        resolveAcknowledgement({ dispatched, contextWithdrawn: writing && snapshot.needsContextReset, outcome });
+      };
+      const settled = (async () => {
+        try {
+          if (disposed || !active || snapshot.busy || localOwner || snapshot.direction !== null || basis.projectId !== projectId || !isCurrent()
+            || !savedContextWordsBasisIsCurrent(basis, snapshot)) {
+            confirm({ code: 'refused', reason: 'stale' }); return false;
+          }
+          if (!text.trim() || text.length > 240) { confirm({ code: 'refused', reason: 'invalid' }); return false; }
+          if (text === basis.originalText) {
+            confirm({ code: 'unchanged', projectRevision: basis.projectRevision, revision: basis.revision }); return true;
+          }
+          const record = snapshot.inventory?.code === 'ready' ? snapshot.inventory.records.find(item => item.id === basis.id) : null;
+          if (!record || !(record.payload.kind === 'unresolved-choice' || record.payload.kind === 'veto' && record.payload.origin === 'written')) {
+            confirm({ code: 'refused', reason: 'stale' }); return false;
+          }
+          const payload: SavedContextWordsPayloadV1 = { ...record.payload, text };
+          writing = true;
+          return await write(() => {
+            if (disposed || !active || localOwner || snapshot.direction !== null || !isCurrent()
+              || !savedContextWordsBasisIsCurrent(basis, snapshot)) return Promise.resolve({ code: 'refused', reason: 'stale' } as const);
+            dispatched = true;
+            return saveProjectContextRecordV1({ projectId, assignmentId: basis.assignmentId, id: basis.id,
+              expectedProjectRevision: basis.projectRevision, expectedRevision: basis.revision, payload });
+          }, confirm);
+        } catch { confirm(null); return false; }
+      })();
+      void settled.then(() => confirm(null), () => confirm(null));
       return Object.freeze({ acknowledgement, settled });
     },
     async delete(dependency: ContextDependencyV1) {
