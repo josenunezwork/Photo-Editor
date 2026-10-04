@@ -110,32 +110,66 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
   const stateRef = useRef(state);
   stateRef.current = state;
   const focusFrameRef = useRef<number | null>(null);
+  const settlingDialogRef = useRef<WeakRef<HTMLElement> | null>(null);
+  const stopFocusRef = useRef<(() => void) | null>(null);
 
   const focusAfter = useCallback((dialog?: WeakRef<HTMLElement> | null, opener?: WeakRef<HTMLElement> | null) => {
+    stopFocusRef.current?.();
     if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
     const active = globalThis.document.activeElement;
     const origin = active instanceof HTMLElement ? new WeakRef(active) : null;
     const fromNativeDialog = !!dialog?.deref()?.contains(active);
-    focusFrameRef.current = requestAnimationFrame(() => {
+    let observer: MutationObserver | null = null;
+    const stop = () => {
+      observer?.disconnect();
+      globalThis.document.removeEventListener('pointerdown', gesture, true);
+      globalThis.document.removeEventListener('focusin', focus, true);
+      if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
+      focusFrameRef.current = null;
+      settlingDialogRef.current = null;
+      stopFocusRef.current = null;
+    };
+    const gesture = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !dialog?.deref()?.contains(event.target)) stop();
+    };
+    const focus = (event: FocusEvent) => {
+      if (event.target !== opener?.deref() && (!(event.target instanceof Node) || !dialog?.deref()?.contains(event.target))) stop();
+    };
+    const schedule = () => {
+      if (dialog?.deref()?.isConnected || focusFrameRef.current !== null) return;
+      focusFrameRef.current = requestAnimationFrame(restore);
+    };
+    const restore = () => {
       focusFrameRef.current = null;
       const current = globalThis.document.activeElement;
       const prior = origin?.deref();
-      const nativeDialog = dialog?.deref();
       // Native restore may reach its exact opener before this settlement frame.
-      const nativeRestore = fromNativeDialog && (current === opener?.deref() || !!nativeDialog?.contains(current));
+      const nativeRestore = fromNativeDialog && current === opener?.deref();
+      stop();
       if (!controllerRef.current.mounted || globalThis.document.visibilityState !== 'visible'
         || globalThis.document.querySelector(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR)
         || (current !== prior && current !== globalThis.document.body && current !== globalThis.document.documentElement && !nativeRestore)
-        || (prior?.isConnected && !container.current?.contains(prior)
+        || (prior?.isConnected && !container.current?.contains(prior) && !nativeRestore
           && !prior.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]'))) return;
       const own = container.current;
       const target = own?.querySelector<HTMLElement>('[data-close-review-inspected="true"]')
         ?? own?.querySelector<HTMLElement>('input') ?? own?.querySelector<HTMLElement>('[data-close-review-primary="true"]');
       if (target && !target.matches(':disabled')) target.focus({ preventScroll: true });
-    });
+    };
+    stopFocusRef.current = stop;
+    if (dialog?.deref()?.isConnected) {
+      // The exact native portal owns focus and hidden ancestors until its exit cleanup.
+      settlingDialogRef.current = dialog;
+      observer = new MutationObserver(schedule);
+      observer.observe(globalThis.document.body, { childList: true, subtree: true });
+      globalThis.document.addEventListener('pointerdown', gesture, true);
+      globalThis.document.addEventListener('focusin', focus, true);
+      schedule();
+    } else focusFrameRef.current = requestAnimationFrame(restore);
   }, [container]);
 
   const retire = useCallback((notice = COPY.retired) => {
+    stopFocusRef.current?.();
     const controller = controllerRef.current;
     controller.source = null;
     controller.targets = [];
@@ -147,6 +181,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
   const nativeSurface = useCallback((element: Element): boolean => {
     const attempt = controllerRef.current.attempt;
     const surface = element.closest<HTMLElement>('[role="alertdialog"][data-gimpshop-focus-layer="true"]');
+    if (surface && settlingDialogRef.current?.deref() === surface && surface.getAttribute('data-state') === 'closed') return true;
     if (!attempt || !surface) return false;
     if (attempt.dialog?.deref() === surface) return true;
     if (!nativeCloseDialogOpen() || surface.getAttribute('data-state') !== 'open') return false;
@@ -190,7 +225,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
 
   const fresh = useCallback(() => {
     const controller = controllerRef.current;
-    if (!controller.mounted || controller.attempt || controller.composing || stateRef.current.uncertain
+    if (!controller.mounted || controller.attempt || settlingDialogRef.current || controller.composing || stateRef.current.uncertain
       || stateRef.current.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS
       || !container.current?.contains(globalThis.document.activeElement)
       || !presented(controller.observer?.takeRecords()) || editIsActive()) return;
@@ -211,6 +246,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
 
   const review = useCallback(() => {
     const controller = controllerRef.current;
+    if (settlingDialogRef.current) return;
     if (controller.composing || controller.attempt || !presented(controller.observer?.takeRecords()) || !validate()) { retire(); return; }
     const source = controller.source;
     if (!source || stateRef.current.phase !== 'choose') return;
@@ -229,7 +265,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
   const closeThisTab = useCallback(async () => {
     const controller = controllerRef.current;
     const view = stateRef.current;
-    if (controller.attempt || controller.composing || view.phase !== 'review' || view.pending
+    if (controller.attempt || settlingDialogRef.current || controller.composing || view.phase !== 'review' || view.pending
       || view.attempts >= MODEL.MAX_CLOSE_REVIEW_ATTEMPTS
       || !container.current?.contains(globalThis.document.activeElement)) return;
     if (!presented(controller.observer?.takeRecords()) || !validate()) { retire(); return; }
@@ -341,7 +377,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
     controller.source = initial ? source : null;
     if (!initial) retire();
     const check = () => {
-      if (controller.source && (!presented(controller.observer?.takeRecords(), !!controller.attempt) || !validate())) retire();
+      if (controller.source && (!presented(controller.observer?.takeRecords(), !!controller.attempt || !!settlingDialogRef.current) || !validate())) retire();
     };
     const stopEditor = MODEL.closeReviewStores.editor.subscribe((next, previous) => {
       if (controller.source) { validate(previous); validate(next); check(); }
@@ -360,11 +396,11 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
     const focus = (event: FocusEvent) => {
       const target = event.target;
       if (target instanceof Element && (container.current?.contains(target) || target.hasAttribute('data-radix-focus-guard')
-        || (controller.attempt && nativeSurface(target)))) return;
+        || ((controller.attempt || settlingDialogRef.current) && nativeSurface(target)))) return;
       retire();
     };
     const observer = new MutationObserver((records) => {
-      if (controller.source && !presented(records, !!controller.attempt)) retire();
+      if (controller.source && !presented(records, !!controller.attempt || !!settlingDialogRef.current)) retire();
     });
     controller.observer = observer;
     const canvas = visit.canvas.deref();
@@ -394,6 +430,7 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
       controller.source = null;
       controller.targets = [];
       controller.stop?.(); controller.stop = null; controller.observer = null;
+      stopFocusRef.current?.();
       if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
       focusFrameRef.current = null;
     };
