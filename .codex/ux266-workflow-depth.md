@@ -45,6 +45,16 @@ Native Undo/pixels/resources, persistence/export, concurrency, IME/focus/speech 
 interactions keep their own acceptance scope. Live-provider, hosted backend and publication remain
 separate evidence. No acceptance or new test material is produced in this improvement batch.
 
+## Source accounting and handoffs
+
+F and E returned frozen ownership after implementation; independent source reviewers are active.
+Their actual capture/lifecycle/resource inventories are recorded in ADR0068 before import. F's
+controller stays1state/1ref/10callbacks/1layout/1effect, dialog gains2refs, and Canvas needs only the
+named callback substitution. E adds1state only; its Clear handler captures4 rather than the
+estimated1–2 to retain exact visit admission and shared copy. Reference replacement may overlap
+old/new bounded metadata, and the current report/native encoder costs remain separate. No material
+design deviation beyond the admissions is reported. Source review is not runtime qualification.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set

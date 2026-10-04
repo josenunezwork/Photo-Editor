@@ -1483,3 +1483,30 @@ reuses state without skipping owner validation. This replaces the initial zero-l
 Final A readback counts Canvas intake at13local bindings through4ports after checkpoint/Space
 guards, superseding11/3. The keyboard handler additionally captures spacePressedRef. Independent
 source readback cleared the corrections; emitted size and runtime latency remain unmeasured.
+
+## UX266 source prices (2026-10-03)
+
+Manual source inventories precede product import; independent review and all runtime/emitted
+acceptance remain separate. The owner still defers every check and test. Approved caps stay.
+
+- **Exact recovery deletion:** Canvas replaces one callback forwarding member, adding no body,
+  hook or captured owner. The controller remains1state/1ref/10callbacks/1layout/1effect; shared
+  deletion admission captures4 and each selected/all wrapper2. Restore run captures8 rather
+  than12; nested presentation/progress/continuation/publication4/10/4/11. Dialog adds2refs for a
+  total6, retaining1layout and no state; focus layout captures8 and deletion clicks2 each.
+  No new subscription/listener/observer/timer/frame/worker/storage read/native resource. Exact
+  deletion retains O(N) scalar rows/witnesses and one review identity shared with state;
+  displayed strings are reused, no session/archive/pixels cloned. Admission validates/projects
+  rows; unsupported disclosure adds one traversal per deletion render. Inventory has no universal
+  24-record cap. Inherited restoration retains session references and O(N) progress projections,
+  potentially O(N²) aggregate work. The native serial deletion implementation stays unchanged.
+- **Layered export reference:** workflow adds1state only, now4states/4refs/2callbacks/1layout.
+  Keep/Replace captures6, Clear4, publication3, setup8/cleanup2/dismiss3; unchanged retire/prepare/
+  settings/download2/12/6/5. Two new click bindings capture2 each; no extra application lifecycle,
+  loading boundary or protected-parent change. One detached frozen metadata report retains at
+  most256warnings and65536UTF16codeunits across all strings (128KiB payload excluding overhead).
+  Count-before-copy stops on refusal; success traverses warnings twice and reference rendering
+  once. Replacement can temporarily retain old/new bounded reports. Existing current warnings,
+  native encoding and release work remain unbounded by this metadata cap; native prepared-file
+  cap remains512MiB. No document/pixels/Blob/handle/URL/callback/token/native delivery owner is
+  copied. Existing lazy dialog residency stays; emitted/offline bytes remain unmeasured.
