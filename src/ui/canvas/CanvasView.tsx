@@ -8812,6 +8812,7 @@ export function CanvasView() {
     renderPrecision,
     register: setCanvasActions,
     commands: {
+      isCanvasEditActive: guideWorkflowEditIsActive,
       createCreativeSession,
       createCreativePartnerSession,
       createCreativeStudioReview,

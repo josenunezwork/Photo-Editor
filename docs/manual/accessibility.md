@@ -644,9 +644,11 @@ image", and the pointer target meets WCAG 2.2 SC 2.5.8's 24×24 px floor.
 
 ## Current local workflow additions
 
-The current local improvement round adds named controls for layer criteria, effect-color review,
-export formats, existing-project collection review, recovery batch stopping, checkpoint deletion
-and saved Ask questions. They use the existing form, dialog and focus patterns. Their keyboard,
+The current local improvement round adds named controls for layer criteria and alignment,
+effect-color and Channel Mixer recipe review, export formats and report references, collection and
+import-result review, recovery batch stopping and exact deletion, job earliest-start review,
+checkpoint lifecycle and saved Ask questions/draft recovery. They use the existing form, dialog
+and focus patterns. Their keyboard,
 focus, composition, screen-reader and layout behavior has source review only; browser and
 assistive-technology acceptance remains deferred until the owner authorizes closeout.
 

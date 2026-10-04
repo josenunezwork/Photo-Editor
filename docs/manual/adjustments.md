@@ -411,6 +411,24 @@ gesture. Review History before undoing earlier edits; **Save Project As…** may
 separate copy. This decision does not reconstruct old History or silently retry a gesture. Saving
 or changing tabs waits for an explicit decision, then requires a new user attempt.
 
+### Reviewing a complete Channel Mixer recipe
+
+Select a Channel Mixer and choose **Edit Channel Mix…**. The review keeps all nine input weights
+visible with original/candidate values and descriptive output totals. Monochrome uses the Red
+output row as the grayscale recipe; Green and Blue stay stored for later color output. Totals do
+not normalize the weights. **Reset Output Row** restores that row's identity mix, while **Restore
+Original** restores the captured recipe. Drafting and cancelling do not edit the document.
+
+**Apply Channel Mix** applies changed weights and Monochrome through one native adjustment draft
+and one ordinary Undo edit. An unchanged recipe adds no command. Existing finite values outside
+the normal input range, including Auto White Balance gains of 2.5, remain intact when untouched;
+new weights use the normal −2 to 2 bounds. Effect strength and enabled state are preserved.
+
+The consumed review keeps its result until Close; open a fresh review for another edit. If the
+native result cannot be confirmed, inspect the effect and History and use **Finish Adjustment**,
+**Cancel Adjustment** or **Keep Current State** when a native draft remains. The review does not
+automatically roll back or retry. Ordinary Edit Undo/Redo remains the reversal path.
+
 ### Control types
 
 | Control | Behaviour |

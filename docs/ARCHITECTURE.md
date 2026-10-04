@@ -1799,6 +1799,14 @@ No planner/provider/Keep/native Undo/storage authority is added; current Agent r
 These are source-reviewed local changes. Runtime, browser/accessibility and emitted/offline
 qualification are deferred until the owner authorizes closeout.
 
+Channel Mixer review stages nine finite scalar weights and Monochrome, then owns one native
+parameter-draft token across changed-field previews and one commit. Exact source/notification/live
+evidence checks every transition; the final receipt also binds a fresh History command/publication
+witness and permits legitimate front trimming. Uncertainty can follow actual preview changes and
+leaves recovery to native draft controls, with no automatic rollback. The one-transition contextual
+Undo helper stays unchanged. The optional recipe body has allfour routing consumers; its resident
+owner and inherited normalization/LUT/History/render costs are priced separately in ADR0068.
+
 ## Verification Checklist
 
 Before handing off a documentation-adjacent code change, run:

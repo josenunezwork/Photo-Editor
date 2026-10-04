@@ -1579,6 +1579,12 @@ overlap old/new snapshots. Report/review state rerenders existing Projects sorti
 derivation. The row-text cap is neither a total-heap bound nor a render-cost bound. A focused
 loading-review eviction focus correction is pending and will be priced before import.
 
+D's focused correction adds one layout callback (owner total2layouts), capturing2bindings. It
+consumes the existing non-ready pending focus descriptor after removal and preserves every surviving
+connected control. It runs per committed render, doing constant-time ownership checks and conditional
+weak/active-element reads; no added state/ref/retention/observation/listener/timer/resource or parent
+closure. Existing ready-dialog Radix focus remains separate. Independent readback is pending.
+
 - **Channel Mixer recipe:** protected mount7locals plus launcher import, preview callback2refs.
   Resident1state/6refs/2layouts/8callbacks; visit1Editor observation/1MutationObserver/4temporary
   departure listeners and≤1focus frame. Optional2states/3refs/layout/ID with9mounted inputs.
