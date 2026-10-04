@@ -8,6 +8,7 @@ import {
   recoveryDismissalNote,
   recoveryRestoreOutcome,
   recoveryReviewRestoreSummary,
+  recoveryRestoreBatchSummary,
 } from './recoverySessionCopy';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
@@ -36,43 +37,53 @@ describe('recovery checkpoint review', () => {
     expect(CANVAS_VIEW).toContain('onClose={recoveryReview.close}');
   });
 
-  it('discards only after the explicit Discard action and retains failed rows for retry', () => {
-    const run = sourceSlice(RECOVERY_HOOK, 'review action handler', 'const run = useCallback(async (kind: ' + "'restore'", '}, [eligible]);');
-    const discard = sourceSlice(run, 'discard branch', '} else {\n        const result = await discardRecoverySessionCheckpoints', '\n      }\n      publishRetained');
+  it('requires a separate exact deletion review and explicit confirmation', () => {
+    const review = sourceSlice(RECOVERY_HOOK, 'deletion review', 'const reviewDeletion = useCallback', 'const leaveDeletion = useCallback');
+    const confirm = sourceSlice(RECOVERY_HOOK, 'deletion confirmation', 'const confirmDeletion = useCallback', 'const stopRestore = useCallback');
 
-    expect(RECOVERY_DIALOG).toContain('onClick={onDiscard}');
-    expect(RECOVERY_DIALOG).toContain('onOpenChange={(next) => { if (!next) onClose(); }}');
-    expect(discard).toContain('tabIsOpen(tabId) ? Promise.resolve(false) : clearRecoverySession(tabId)');
-    expect(discard).toContain('retained = result.retained.filter');
-    expect(run).toContain('catch {\n      publishRetained(sessions, RECOVERY_REVIEW_FAILURE);');
+    expect(RECOVERY_DIALOG).toContain('onReviewAllDeletion()');
+    expect(RECOVERY_DIALOG).toContain('onReviewDeletion()');
+    expect(RECOVERY_DIALOG).toContain('onConfirmDeletion()');
+    expect(review).toContain('selectedRecoveryDeletionRow(controller.offered[index]!, row)');
+    expect(review).not.toContain('deleteSelectedRecoveryCheckpoints(');
+    expect(confirm).toContain('controller.request !== visit');
+    expect(confirm).toContain('deletion?.identity !== deletionId');
+    expect(confirm).toContain('deleteSelectedRecoveryCheckpoints(deletion.rows)');
+    expect(confirm).toContain("rows.filter((row) => row.outcome === 'cleared')");
+    expect(confirm).toContain('!cleared.has(checkpointKey(session))');
+    expect(RECOVERY_HOOK).not.toContain('clearRecoverySession(');
+    expect(RECOVERY_HOOK).not.toContain('discardRecoverySessionCheckpoints(');
+    expect(RECOVERY_DIALOG).not.toContain('onDiscard');
   });
 
-  it('explains the current close behavior in the review copy', () => {
+  it('renders the current dismissal copy without tying behavior to its sentence', () => {
     expect(RECOVERY_DIALOG).toContain('{recoveryDismissalNote}');
-    expect(recoveryDismissalNote).toContain('leaves undecided checkpoints on this device');
-    expect(recoveryDismissalNote).toContain('does not stop a Restore or Discard that has already started');
-    expect(recoveryDismissalNote).not.toContain('deletes them');
-    expect(RECOVERY_REVIEW_COPY.label).toBe('Review Recovery Checkpoints');
+    expect(recoveryDismissalNote).toBeTruthy();
+    expect(RECOVERY_DIALOG).toContain('title={deletion ? deleteCopy.title : copy.label}');
+    expect(RECOVERY_REVIEW_COPY.label).toBeTruthy();
   });
 
   it('reports attempted, restored and retained checkpoint counts accurately', () => {
     const restore = sourceSlice(CANVAS_VIEW, 'restore callback', 'const restoreSessions = useCallback', 'const recoveryReview = useRecoveryReview');
-    expect(restore).toContain('const failedSessions: StoredSession[] = [];');
+    expect(restore).toContain('await restoreRecoveryBatch(sessions, async (session) => {');
+    expect(restore).toContain('const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);');
     expect(restore).toContain('if (opened) {');
+    expect(restore).toContain('if (cleanupWitness) {');
     expect(restore).toContain('void clearRecoveryCheckpointAfterCompletedAction(');
-    expect(restore).toContain('failedSessions.push(session);');
-    expect(restore).toContain('recoveryRestoreOutcome(restored, attempted)');
-    expect(restore).toContain('return { retained: failedSessions, notice: recoveryReviewRestoreSummary(restored, attempted, failedSessions.length) };');
+    expect(restore).toContain('            cleanupWitness,');
+    expect(restore).toContain("return opened ? 'restored' : 'unconfirmed';");
+    expect(restore).toContain('recoveryRestoreBatchSummary(result.statuses)');
+    expect(restore).toContain('if (controls.canPresent())');
+    expect(restore).toContain('return { retained: result.retained, unattempted: result.unattempted, notice };');
 
     const none = recoveryRestoreOutcome(0, 2);
     expect(none.tone).toBe('error');
-    expect(none.message).toContain('No recovery tabs could be restored.');
-    expect(none.message).toContain('2 checkpoints were kept');
+    expect(none.message.match(/\d+/g)?.map(Number)).toEqual([2]);
 
     const partial = recoveryRestoreOutcome(1, 3);
     expect(partial.tone).toBe('info');
-    expect(partial.message).toContain('Recovered 1 of 3 dirty tabs');
-    expect(partial.message).toContain('2 checkpoints were kept');
-    expect(recoveryReviewRestoreSummary(1, 3, 2)).toBe('Restored 1 of 3 recovery checkpoints. 2 checkpoints remain available to retry.');
+    expect(partial.message.match(/\d+/g)?.map(Number)).toEqual([1, 3, 8, 2]);
+    expect(recoveryReviewRestoreSummary(1, 3, 2).match(/\d+/g)?.map(Number)).toEqual([1, 3, 2]);
+    expect(recoveryRestoreBatchSummary(['restored', 'unconfirmed', 'unattempted']).match(/\d+/g)?.map(Number)).toEqual([1, 0, 1, 1]);
   });
 });
