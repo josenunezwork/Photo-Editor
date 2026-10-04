@@ -98,6 +98,17 @@ remove their owned regressions without changing the scanner or baseline. Combine
 qualification is still required. These presentation changes add no effect, observer, listener,
 timer, or persistent state. The source review and focused checks remain scoped evidence.
 
+The combined census exposes one phone scroll-edge regression after narrowing coarse-pointer
+gaps. The 2 px gap now applies only above the existing narrow-dock breakpoint; phones retain
+their 4 px scrolling row. The unchanged phone/tablet census, 24 focused tests, 107 changed tests
+and native touch-scroll checks pass. Desktop sample/Pro/Ask visual inspection reports no console
+errors. Independent final layout source review is scope-clear.
+
+The third gate at `61e3f9a83` passes verify and 20,551 unit tests, with one stale skeleton source
+pin and 32 existing skips. The Pro dock's added handle-size variable follows `bg-panel`, so the
+pin now includes that exact following utility instead of a closing quote. Whole-token background,
+border, dimension and placeholder assertions remain unchanged; no product behavior is altered.
+
 Pending the combined frozen-tree gate, production-artifact suites, privacy inspections and
 publication. Focused tests and source review above must not be presented as their substitutes.
 OS VoiceOver, real OS IME, paid live-provider calls and hosted backend execution remain separate
