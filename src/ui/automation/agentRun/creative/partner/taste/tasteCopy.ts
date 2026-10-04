@@ -9,9 +9,14 @@ export const TASTE_COPY = Object.freeze({
   currentWarmth: (value: number) => `Whole-photo warmth: ${value / 1000}`,
   warmth: 'Choose the Warmth', light: 'Choose the Light',
   description: 'Compare the treatments, then choose what feels closer',
+  nativeViews: 'View a treatment on the photo',
+  viewOnPhoto: (label: string) => `View ${label} on Photo`,
+  viewMeaning: 'View A or B on the photo, then choose a preference. Viewing does not answer the question.',
   preferA: 'Prefer A', preferB: 'Prefer B', neither: 'Neither', similar: 'Too Similar',
   done: 'Done Comparing', stop: 'Stop', a: 'A', b: 'B',
   preparing: 'Preparing two treatments…', unavailable: 'This comparison is unavailable. Return to your current draft.',
+  viewing: 'Showing the treatment on the photo…',
+  previewUnavailable: 'A comparison preview could not be loaded. Use Done Comparing to return to your draft.',
   finished: 'You have answered three questions. Return to your choice or start another comparison.',
   noDifference: 'These settings do not produce a clear difference on this photo.',
   sourceUnavailable: 'The source comparison is no longer available.',
@@ -20,4 +25,4 @@ export const TASTE_COPY = Object.freeze({
   temperature: (value: number) => `Temperature adjustment: ${value / 1000}`,
   exposure: (value: number) => `Exposure adjustment: ${(value / 1000).toFixed(2)} EV`,
 });
-export const TASTE_BUTTON = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50';
+export const TASTE_BUTTON = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
