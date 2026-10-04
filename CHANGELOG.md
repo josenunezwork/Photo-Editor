@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Workflow reach (2026-10-03, UX269)
+
+- Find Library documents by saved source, snapshot structure and recorded versions while keeping
+  the complete selection intact. Inspect project source counts in a compact disclosure.
+
+This round is in progress locally. Source review is recorded per package in
+`.codex/ux269-workflow-reach.md`; tests, builds, browser acceptance and publication remain deferred.
+
 ### Editing and recovery continuity (2026-10-03, UX268)
 
 - Settle Move and Transform coordinates with Enter or blur, with Escape to discard a draft.

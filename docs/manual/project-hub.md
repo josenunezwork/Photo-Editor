@@ -577,6 +577,18 @@ Cloud backup.
 
 ## Cull mode
 
+### Find saved sources
+
+Expand **Filters** and use **Saved Sources** to combine source type, snapshot structure and
+recorded-version criteria with the other photo filters. Snapshot structure applies only to saved
+snapshots. **Project Source Counts** shows counts for the whole project, including hidden documents.
+These counts describe saved metadata; opening a source or version still performs its native checks.
+
+Filtering preserves selected documents, including hidden members. To prepare a new selection from
+the results, use **Clear Selection**, then **Select Shown**. **Clear Filters** and **Reveal Hidden**
+reset the source criteria as well. **Recover Sources** continues to review the whole project.
+
+
 The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
 a translucent overlay you can see the editor through. It is laid out in three rows.
 
