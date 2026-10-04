@@ -5,7 +5,6 @@ import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hoo
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   RECOVERY_REVIEW_COPY as copy,
-  recoveryDiscardPendingLabel,
   recoveryDismissalNote,
   RECOVERY_SELECTED_DELETE_COPY as deleteCopy,
   RECOVERY_RESTORE_BATCH_COPY as batchCopy,
@@ -14,7 +13,7 @@ import { canRetryRecoveryDeletion, type SelectedRecoveryDeletionReview } from '@
 
 interface RecoveryReviewDialogProps {
   open: boolean;
-  phase: 'loading' | 'ready' | 'restoring' | 'discarding' | 'deleting';
+  phase: 'loading' | 'ready' | 'restoring' | 'deleting';
   inventory: RecoveryReviewInventory;
   rows: readonly RecoveryReviewRow[];
   notice: string | null;
@@ -25,30 +24,35 @@ interface RecoveryReviewDialogProps {
   restoreBatch?: RecoveryRestoreBatchReview;
   onStopRestore: () => void;
   onSelectionChange: (keys: readonly string[]) => void;
-  onDiscard: () => void;
+  onReviewAllDeletion: () => void;
   deletion?: SelectedRecoveryDeletionReview;
   onReviewDeletion: () => void;
   onLeaveDeletion: () => void;
   onConfirmDeletion: () => void;
 }
 
-export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onDiscard, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
+export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onReviewAllDeletion, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
   const busy = phase !== 'ready';
   const actionable = !busy && inventory === 'read';
   const previousResults = rows.length > 0 && (phase === 'loading' || inventory !== 'read');
   const selectedCount = rows.filter((row) => row.selected).length;
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
+  const deleteAllTriggerRef = useRef<HTMLButtonElement>(null);
+  const deletionOpenerRef = useRef<'selected' | 'all-offered'>('selected');
   const backRef = useRef<HTMLButtonElement>(null);
   const inventoryRef = useRef<HTMLDivElement>(null);
   const previousDeletionRef = useRef<object | undefined>(undefined);
   const deletionId = deletion?.identity;
   useLayoutEffect(() => {
     if (previousDeletionRef.current === deletionId) return;
-    if (deletionId) backRef.current?.focus();
-    else if (deleteTriggerRef.current && !deleteTriggerRef.current.disabled) deleteTriggerRef.current.focus();
-    else inventoryRef.current?.focus();
+    if (open) {
+      const opener = deletionOpenerRef.current === 'all-offered' ? deleteAllTriggerRef.current : deleteTriggerRef.current;
+      if (deletionId) backRef.current?.focus();
+      else if (opener?.isConnected && !opener.disabled) opener.focus();
+      else inventoryRef.current?.focus();
+    }
     previousDeletionRef.current = deletionId;
-  }, [deletionId]);
+  }, [deletionId, open]);
   const attempted = deletion?.rows.some((row) => row.outcome !== 'ready' && row.outcome !== 'unsupported') ?? false;
   const canConfirm = deletion?.rows.some(canRetryRecoveryDeletion) ?? false;
   return (
@@ -56,6 +60,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
       <div className="space-y-3">
         {deletion ? <div aria-busy={busy} className="max-h-[40vh] overflow-y-auto rounded border border-border bg-input p-2">
           <p className="mb-2 text-[12px] text-secondary">{deleteCopy.scope(deletion.rows.length, deletion.rows.filter((row) => row.witness !== null).length)}</p>
+          {deletion.rows.some((row) => row.witness === null) ? <p className="mb-2 text-[12px] leading-5 text-secondary">{deleteCopy.unsupportedHelp}</p> : null}
           <ul aria-label={copy.identities} className="space-y-2">
             {deletion.rows.map((row) => <li className="rounded border border-border bg-panel px-2 py-1.5" key={row.key}>
               <span className="numeric block break-words text-[12px] text-primary">{row.summary}</span>
@@ -120,7 +125,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         </div>
         </>}
         <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">
-          {phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'discarding' ? recoveryDiscardPendingLabel : phase === 'deleting' ? deleteCopy.pending : notice}
+          {phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'deleting' ? deleteCopy.pending : notice}
         </p>
         <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
         <div className={DIALOG_FOOTER_CLASS + ' flex-wrap'}>
@@ -129,8 +134,8 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
             <button aria-disabled={busy || !canConfirm} className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-danger-action bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
           </> : <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || rows.length === 0} onClick={onDiscard} type="button">{copy.discard}</button>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || selectedCount === 0} onClick={onReviewDeletion} ref={deleteTriggerRef} type="button">{deleteCopy.open}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || rows.length === 0} onClick={() => { deletionOpenerRef.current = 'all-offered'; onReviewAllDeletion(); }} ref={deleteAllTriggerRef} type="button">{deleteCopy.openAll}</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || selectedCount === 0} onClick={() => { deletionOpenerRef.current = 'selected'; onReviewDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.open}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={!actionable || rows.length === 0} onClick={onRestore} type="button">{copy.restore}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!actionable || selectedCount === 0} onClick={onRestoreSelected} type="button">{copy.restoreSelected}</button>
           </>}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
-  clearRecoverySession,
   isTiledRecoverySession,
   readRecoveryInventory,
   MAX_RECOVERY_SESSION_RECORDS,
@@ -13,8 +12,7 @@ import {
 } from '@/lib/platform/sessionRecovery';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { discardRecoverySessionCheckpoints } from '@/ui/canvas/recoverySessionDiscard';
-import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, recoveryReviewDiscardSummary, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY as copy, RECOVERY_REVIEW_FAILURE, RECOVERY_REVIEW_NONE_AVAILABLE, RECOVERY_SELECTED_DELETE_COPY, RECOVERY_RESTORE_BATCH_COPY, recoveryRestoreBatchSummary } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryRestoreBatchControls, RecoveryRestoreBatchReview, RecoveryRestoreStatus } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   canRetryRecoveryDeletion,
@@ -45,7 +43,7 @@ export interface RecoveryRestoreReviewResult {
   notice: string | null;
 }
 
-type ReviewPhase = 'loading' | 'ready' | 'restoring' | 'discarding' | 'deleting';
+type ReviewPhase = 'loading' | 'ready' | 'restoring' | 'deleting';
 export type RecoveryReviewInventory = RecoveryInventoryReadResult['status'] | 'unread' | 'reading';
 type ReviewState = { open: boolean; phase: ReviewPhase; inventory: RecoveryReviewInventory; notice: string | null; rows: RecoveryReviewRow[]; visit: object | null; deletion?: SelectedRecoveryDeletionReview; restoreBatch?: RecoveryRestoreBatchReview };
 const CLOSED_REVIEW: ReviewState = { open: false, phase: 'ready', inventory: 'unread', notice: null, rows: [], visit: null };
@@ -261,10 +259,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     return !tabIsOpen(checkpoint.recordKey) && (!handled || !sameCheckpoint(handled, checkpoint));
   }, []);
 
-  const reviewDeletion = useCallback((visit: object | null) => {
+  const reviewDeletion = useCallback((visit: object | null, presentedRows: readonly RecoveryReviewRow[], scope: 'selected' | 'all-offered') => {
     const controller = controllerRef.current;
     if (controller.operation || controller.deletion || controller.inventory !== 'read' || !controller.lifetime || !visit || controller.request !== visit) return;
-    const rows = rowsFor(controller.offered).flatMap((row, index) => controller.selected.has(row.key)
+    if (presentedRows.length !== controller.offered.length
+      || presentedRows.some((row, index) => row.key !== checkpointKey(controller.offered[index]!)
+        || row.selected !== controller.selected.has(row.key))) return;
+    const rows = presentedRows.flatMap((row, index) => scope === 'all-offered' || row.selected
       ? [selectedRecoveryDeletionRow(controller.offered[index]!, row)] : []);
     if (rows.length === 0) return;
     const deletion = { identity: {}, rows };
@@ -318,7 +319,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       ? { ...current, restoreBatch: { ...current.restoreBatch, stopRequested: true } } : current);
   }, []);
 
-  const run = useCallback(async (kind: 'restore' | 'restore-selected' | 'discard', visit: object | null) => {
+  const run = useCallback(async (kind: 'restore' | 'restore-selected', visit: object | null) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || controllerRef.current.inventory !== 'read' || !visit || controllerRef.current.request !== visit || !controllerRef.current.lifetime) return;
     const lifetime = controllerRef.current.lifetime;
     const request = controllerRef.current.request;
@@ -337,15 +338,15 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       setState((current) => ({ ...current, open: true, phase: 'ready', inventory: 'read', rows: pendingRows, notice: null, visit: request }));
       return;
     }
-    const batch = kind === 'discard' ? null : { identity: operation, stopRequested: false };
+    const batch = { identity: operation, stopRequested: false };
     controllerRef.current.restoreBatch = batch;
-    const batchRows = kind === 'discard' ? [] : rowsFor(sessions).map(({ key, summary, age }) => ({ key, summary, age }));
+    const batchRows = rowsFor(sessions).map(({ key, summary, age }) => ({ key, summary, age }));
     const canPresent = () => controllerRef.current.lifetime === lifetime
       && controllerRef.current.request === request && controllerRef.current.operation === operation;
     let lastProgress: readonly RecoveryRestoreStatus[] = [];
     const onProgress = (statuses: readonly RecoveryRestoreStatus[]) => {
       lastProgress = statuses;
-      if (!batch || !canPresent() || controllerRef.current.restoreBatch !== batch) return;
+      if (!canPresent() || controllerRef.current.restoreBatch !== batch) return;
       const updates = new Map(batchRows.map((row, index) => [row.key, statuses[index] ?? 'unattempted']));
       const restoring = batchRows[statuses.indexOf('restoring')];
       const summary = (restoring ? RECOVERY_RESTORE_BATCH_COPY.current(restoring.summary) + ' ' : '') + recoveryRestoreBatchSummary(statuses);
@@ -364,9 +365,9 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         nextByKey.delete(row.key);
         return next ?? row;
       });
-      return { ...current, open: true, phase: kind === 'discard' ? 'discarding' : 'restoring', inventory: 'read', rows: pendingRows, notice: null, visit: request,
-        restoreBatch: batch ? { identity: operation, rows: [...combined, ...nextByKey.values()], stopRequested: false,
-          settled: false, summary: recoveryRestoreBatchSummary(nextRows.map((row) => row.status)) } : current.restoreBatch };
+      return { ...current, open: true, phase: 'restoring', inventory: 'read', rows: pendingRows, notice: null, visit: request,
+        restoreBatch: { identity: operation, rows: [...combined, ...nextByKey.values()], stopRequested: false,
+          settled: false, summary: recoveryRestoreBatchSummary(nextRows.map((row) => row.status)) } };
     });
     const publishRetained = (failures: readonly StoredSession[], notice: string | null) => {
       if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request) return;
@@ -390,33 +391,21 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         restoreBatch: current.restoreBatch?.identity === operation ? { ...current.restoreBatch, settled: true } : current.restoreBatch } : current);
     };
     try {
-      let retained: StoredSession[];
-      let notice: string | null;
-      if (kind !== 'discard') {
-        const result = await controllerRef.current.restoreSessions(sessions, {
-          shouldContinue: () => controllerRef.current.lifetime === lifetime && controllerRef.current.operation === operation
-            && controllerRef.current.restoreBatch === batch && batch !== null && !batch.stopRequested,
-          canPresent,
-          onProgress,
-        });
-        retained = [...result.retained, ...result.unattempted];
-        notice = result.notice;
-      } else {
-        const result = await discardRecoverySessionCheckpoints(sessions, (tabId) => (
-          tabIsOpen(tabId) ? Promise.resolve(false) : clearRecoverySession(tabId)
-        ));
-        retained = result.retained.filter((session) => !tabIsOpen(session.tabId ?? 'current'));
-        notice = recoveryReviewDiscardSummary(result.discarded.length, retained.length);
-      }
-      publishRetained(retained, notice);
+      const result = await controllerRef.current.restoreSessions(sessions, {
+        shouldContinue: () => controllerRef.current.lifetime === lifetime && controllerRef.current.operation === operation
+          && controllerRef.current.restoreBatch === batch && !batch.stopRequested,
+        canPresent,
+        onProgress,
+      });
+      publishRetained([...result.retained, ...result.unattempted], result.notice);
     } catch {
-      if (batch && canPresent()) setState((current) => current.visit === request && current.restoreBatch?.identity === operation ? {
+      if (canPresent()) setState((current) => current.visit === request && current.restoreBatch?.identity === operation ? {
         ...current,
         restoreBatch: { ...current.restoreBatch,
           rows: current.restoreBatch.rows.map((row) => ({ ...row,
             status: row.status === 'restoring' ? 'unconfirmed' : row.status === 'waiting' ? 'unattempted' : row.status })) },
       } : current);
-      publishRetained(batch ? sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped') : sessions, RECOVERY_REVIEW_FAILURE);
+      publishRetained(sessions.filter((_, index) => lastProgress[index] !== 'restored' && lastProgress[index] !== 'skipped'), RECOVERY_REVIEW_FAILURE);
     } finally {
       if (controllerRef.current.operation === operation) controllerRef.current.operation = null;
       if (controllerRef.current.restoreBatch === batch) controllerRef.current.restoreBatch = null;
@@ -432,8 +421,8 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     restoreSelected: () => { void run('restore-selected', state.visit); },
     restore: () => { void run('restore', state.visit); },
     stopRestore: () => stopRestore(state.visit, state.restoreBatch?.identity),
-    discard: () => { void run('discard', state.visit); },
-    reviewDeletion: () => reviewDeletion(state.visit),
+    reviewAllDeletion: () => reviewDeletion(state.visit, state.rows, 'all-offered'),
+    reviewDeletion: () => reviewDeletion(state.visit, state.rows, 'selected'),
     leaveDeletion: () => leaveDeletion(state.visit, state.deletion?.identity),
     confirmDeletion: () => { void confirmDeletion(state.visit, state.deletion?.identity); },
     observeHandled,

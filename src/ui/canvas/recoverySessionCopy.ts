@@ -1,9 +1,7 @@
 /**
- * What a restore attempt and a dismissal actually did to the checkpoints on
- * disk. `clearRecoverySession` runs only for a tab that opened, so a failed or
- * dismissed row survives — and `restoreSessions` puts those rows back on the
- * offer list, so the summary can name the surface that still holds them instead
- * of promising the next launch.
+ * Recovery presentation names confirmed outcomes and retained offers. Reviewed
+ * deletion uses exact offered identities; restoration and dismissal do not
+ * promise checkpoint cleanup. See sessionRecovery's conditional deletion.
  */
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
@@ -58,7 +56,7 @@ export function recoveryRestoreOutcome(restored: number, total: number): { messa
 
 /** Said in the prompt, because closing it is the one action with no label. */
 export const recoveryDismissalNote =
-  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore, Discard or confirmed Delete that has already started.';
+  'Closing this review leaves undecided checkpoints on this device. It does not stop a Restore or confirmed Delete that has already started.';
 
 export function recoveryDiscardFailureMessage(count: number): string {
   return `Could not discard ${count.toString()} recovery ${count === 1 ? 'checkpoint' : 'checkpoints'}. Try again.`;
@@ -113,7 +111,6 @@ export const RECOVERY_REVIEW_COPY = {
   restoring: RECOVERY_REVIEW_RESTORING,
   empty: RECOVERY_REVIEW_EMPTY,
   restore: RECOVERY_REVIEW_RESTORE,
-  discard: RECOVERY_REVIEW_DISCARD,
   count: recoveryReviewCount,
   autosave: recoveryReviewAutosave,
   identities: 'Recovered checkpoint identities',
@@ -138,9 +135,11 @@ export const recoveryCleanupRetryLabel = 'Retry Cleanup';
 
 export const RECOVERY_SELECTED_DELETE_COPY = {
   open: 'Delete Selected…',
-  title: 'Delete Selected Recovery Checkpoints',
+  openAll: 'Delete All Offered…',
+  title: 'Delete Recovery Checkpoints',
   boundary: 'Delete only the reviewed checkpoints from this device. This cannot be undone. Saved project files and Library snapshots are unchanged. A separately stored older checkpoint may still appear on a later review.',
-  unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted with Delete Selected.',
+  unsupported: 'This checkpoint has no exact version identity. It stays on this device and cannot be deleted through this review.',
+  unsupportedHelp: 'Legacy archives and older tiled checkpoints without an exact version identity remain available to restore, but this review cannot delete them. Restoring a checkpoint does not guarantee its deletion from this device.',
   ready: 'Ready for deletion after confirmation.',
   cleared: 'This reviewed checkpoint was deleted.',
   superseded: 'This reviewed checkpoint changed or is no longer available. No replacement was deleted. Return to Checkpoints, then use Refresh Checkpoints to inspect the current inventory.',
@@ -151,10 +150,10 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   back: 'Back to Checkpoints',
   retry: 'Retry Unconfirmed or Skipped',
   confirm: 'Delete Reviewed Checkpoints',
-  inventoryNotice: 'The selected-deletion results were reviewed. Any remaining offers still refer to their original checkpoints. Use Refresh Checkpoints to read the current inventory.',
-  scope: (selected: number, admitted: number) => countNoun(selected, 'selected checkpoint') + ': '
+  inventoryNotice: 'The deletion results were reviewed. Any remaining offers still refer to their original checkpoints. Use Refresh Checkpoints to read the current inventory.',
+  scope: (reviewed: number, admitted: number) => countNoun(reviewed, 'reviewed checkpoint') + ': '
     + countNoun(admitted, 'checkpoint') + ' with an exact version identity, '
-    + countNoun(selected - admitted, 'unsupported checkpoint') + ' retained.',
+    + countNoun(reviewed - admitted, 'unsupported checkpoint') + ' retained.',
   settled: (deleted: number, total: number) => 'Confirmed deletion of ' + countNoun(deleted, 'reviewed checkpoint')
-    + ' from ' + countNoun(total, 'selected checkpoint') + '. Review the individual outcomes.',
+    + ' from ' + countNoun(total, 'reviewed checkpoint') + '. Review the individual outcomes.',
 } as const;
