@@ -12,6 +12,7 @@ export async function clearRecoveryCheckpointAfterCompletedAction<TWitness>(
   tabId: string,
   cleanup: (tabId: string, previousWitness: TWitness | null) => Promise<RecoveryCleanupAttempt<TWitness>>,
   reportFailure: (retry: (() => void) | null) => void,
+  initialWitness: TWitness | null = null,
 ): Promise<'cleared' | 'failed' | 'superseded'> {
   const clear = async (previousWitness: TWitness | null): Promise<'cleared' | 'failed' | 'superseded'> => {
     let result: RecoveryCleanupAttempt<TWitness> = { outcome: 'failed', witness: previousWitness };
@@ -23,10 +24,12 @@ export async function clearRecoveryCheckpointAfterCompletedAction<TWitness>(
     }
 
     if (result.outcome === 'failed') {
-      reportFailure(result.witness ? () => { void clear(result.witness); } : null);
+      // An explicit offer remains the deletion target; the result decides whether retry is safe.
+      const retryWitness = initialWitness ?? result.witness;
+      reportFailure(result.witness ? () => { void clear(retryWitness); } : null);
     }
     return result.outcome;
   };
 
-  return clear(null);
+  return clear(initialWitness);
 }

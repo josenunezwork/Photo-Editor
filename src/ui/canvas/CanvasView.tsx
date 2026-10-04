@@ -82,6 +82,7 @@ import {
   isTiledRecoverySession,
   loadTiledRecoveryPixels,
   migrateRecoveryDocumentMetadata,
+  recoveryCheckpointWitnessFromOffer,
   saveTiledRecoverySession,
   type StoredSession,
   type StoredTiledSession,
@@ -5281,6 +5282,7 @@ export function CanvasView() {
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+      const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       const opened = await runAsNewDocumentTab(session.name, async (transitionToken) => {
         if (isTiledRecoverySession(session)) {
           await restoreTiledSession(session, transitionToken);
@@ -5299,11 +5301,14 @@ export function CanvasView() {
 
       if (opened) {
         recoverySuccessObserverRef.current?.(session);
-        void clearRecoveryCheckpointAfterCompletedAction(
-          session.tabId ?? 'current',
-          cleanupRecoveryCheckpoint,
-          (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
-        );
+        if (cleanupWitness) {
+          void clearRecoveryCheckpointAfterCompletedAction(
+            session.tabId ?? 'current',
+            cleanupRecoveryCheckpoint,
+            (retry) => showToast(recoveryCleanupFailureMessage(), 'error', retry ? { label: recoveryCleanupRetryLabel, run: retry } : undefined),
+            cleanupWitness,
+          );
+        }
       }
       return opened ? 'restored' : 'unconfirmed';
     }, controls);
