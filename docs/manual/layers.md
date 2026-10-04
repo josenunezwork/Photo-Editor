@@ -822,8 +822,9 @@ includes its count. The **X** beside Filters clears every criterion and remains 
 disclosure is collapsed. Clearing only the search field preserves the other choices. The disclosure
 reports active criteria; the clear action is unavailable when none are active.
 
-When nothing matches, the list shows **No matching layers** with a body naming the query and label,
-and a **Clear filters** button.
+When nothing matches, the list shows **No matching layers** and a **Clear filters** button.
+Search and label filters alone name those values in the explanation. If a type or state filter is
+active, the explanation refers to the combined criteria in general.
 
 While any filter is active, groups are force-expanded and drag-reordering is disabled. Clearing
 filters restores each group's stored expansion state and returns keyboard focus to **Filters**.

@@ -1,9 +1,10 @@
 # UX265 — Workflow Reach and Control
 
 **Current status:** all eight packages are integrated locally through `82a9f240c` after independent
-package source review and focused correction readbacks. The root is freezing product and manuals
-for combined source review. Earlier pending-review entries below are chronological. Every runtime
-acceptance item remains pending; source review is not qualification or publication.
+package source review and focused correction readbacks. Combined source review at `4ed633ed1`
+found no actionable product issue; its one manual finding is corrected. Earlier pending-review
+entries below are chronological. Every runtime acceptance item remains pending; source review
+is not qualification or publication.
 
 ## Read first and baseline
 
@@ -571,6 +572,7 @@ All eight complete package reviews and A/D/G/H focused readbacks are source-only
 review follows; it does not satisfy type/runtime/native/browser/a11y/persistence/emitted/offline
 acceptance. Preserve the known Ungroup fixture filterKey debt and other package reader expectations
 for the owner's closeout. Tests and new test material remain deferred; published main is unchanged.
+
 ### A focused correction readback
 
 Independent Astra readback cleared all five concrete findings on the frozen seven-file package.
@@ -579,3 +581,32 @@ the keyboard handler also captures spacePressedRef. These prices supersede the e
 The full package is449added/21removed lines including new modules. The writer's35net correction
 delta is a report only, not independently reconstructed without a pre-correction snapshot.
 All typing, browser, native Undo/resource, geometry and emitted/offline acceptance remains pending.
+
+## Combined source receipt
+
+Frozen tree: `4ed633ed14caccdb227d0f3d008ef181bcb7a622`, compared with
+`f65a809b6925077fd5fec7a35cd142fd819a1a35`. Independent normal/default GPT-6 Astra reviewed native
+editing, storage, authority, shared Canvas integration and four-consumer optional routing. It found
+no concrete actionable issue. Independent normal/default GPT-6.1 Sol reviewed the eight workflows,
+copy, documentation, UX ownership and recorded costs. It found no actionable product issue and one
+P3 manual overstatement: when layer type/state criteria are active, empty-state prose is general,
+not query/label-specific. Root inspected layerListEmptyState and its caller, corrected that paragraph,
+and kept product source frozen. No additional material source-cost omission was found.
+
+All isolated writers and reviewers returned ownership. The eight isolated trees were clean after
+their exact commits; the integration tree was clean at the shared review. Only source/Git operations
+and documentation work ran. Leaf routing explicitly used service_tier="default" with Sol or Astra;
+no priority, Luna, Terra, recursive agent or global setting change was used. Temporary reports live
+under /private/tmp/photo-editor-ux265; the decisions and evidence are retained in this receipt.
+
+No test, quick check, type/lint/docs/whitespace check, build, browser/app run, automated scanner,
+dependency install, new test material or landing gate was run or created. Native race behavior,
+Undo/pixels/GPU rollback, persistence/export, focus/IME/screen readers, performance and emitted/offline
+budgets remain unqualified. Preserve all UX255–UX265 acceptance and reader debt, including the
+required Ungroup filterKey fixtures. At the next authorized closeout, freeze the combined tree and
+run the shared gate; live-provider and publication evidence stay separate.
+
+This package batch is complete locally after source review. It does not end the broader improvement
+round or authorize main integration. The heartbeat remains active, with the owner's testing deferral
+and normal/default Sol/Astra routes unchanged. Primary main remains at the last qualified
+`94eb32eaf2e58707d911c5d3901d878ed872cf7e`; no fetch, push or deployment occurred.
