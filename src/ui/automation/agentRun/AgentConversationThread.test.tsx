@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 
 import { AGENT_CONVERSATION_VERSION, type AgentConversationInputV1 } from '@/lib/automation/agent/run/agentConversation';
 import {
@@ -9,7 +10,16 @@ import {
   agentRunProposalFeedbackDetailSentenceV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 
-import { AgentConversationThread } from './AgentConversationThread';
+import { AgentConversationThread, type AgentConversationThreadProps } from './AgentConversationThread';
+import { useProposalFeedbackDraft } from '@/ui/automation/agentRun/proposal/useProposalFeedbackDraft';
+
+const feedbackIdentity = { reviewIdentity: Symbol(), proposalVersion: Symbol() };
+
+function FeedbackConversation(props: AgentConversationThreadProps) {
+  const { begin, bind } = useProposalFeedbackDraft();
+  useEffect(() => begin(feedbackIdentity), [begin]);
+  return <AgentConversationThread {...props} feedbackDraft={bind(feedbackIdentity, () => true)} />;
+}
 
 const conversation: AgentConversationInputV1 = {
   version: AGENT_CONVERSATION_VERSION,
@@ -103,7 +113,7 @@ describe('AgentConversationThread', () => {
       ...conversation,
       state: { phase: 'proposal-review', hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
     };
-    const { unmount } = render(<AgentConversationThread conversation={proposalReview} feedbackNotice={null} feedbackRecipientLabel="OpenAI" onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
+    const { unmount } = render(<FeedbackConversation conversation={proposalReview} feedbackNotice={null} feedbackRecipientLabel="OpenAI" onApprove={vi.fn()} onRevise={vi.fn()} onSendFeedback={sendFeedback} onStop={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Start Over' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Revise' })).toBeNull();
     const input = screen.getByRole('textbox', { name: 'Reject with feedback' }) as HTMLTextAreaElement;
@@ -145,7 +155,7 @@ describe('AgentConversationThread', () => {
       capabilityGap: null,
       state: { phase: 'proposal-review', hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
     };
-    render(<AgentConversationThread conversation={proposalReview} feedbackNotice="No Gemini turns remain in this run for feedback." onApprove={vi.fn()} onSendFeedback={vi.fn()} />);
+    render(<FeedbackConversation conversation={proposalReview} feedbackNotice="No Gemini turns remain in this run for feedback." onApprove={vi.fn()} onSendFeedback={vi.fn()} />);
     const notice = screen.getByText('No Gemini turns remain in this run for feedback.');
     expect(notice.getAttribute('role')).toBe('status');
   });

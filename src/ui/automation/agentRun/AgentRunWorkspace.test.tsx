@@ -1741,6 +1741,32 @@ describe('Agent Run operational authority', () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
   });
 
+  it('removes an aborted review before a retained Approve callback can execute it', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)),
+    );
+    renderWorkspace();
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const approve = await screen.findByRole('button', { name: 'Approve', exact: true });
+    const requestOptions = companion.requestTurn.mock.calls[0]?.[1] as {
+      readonly signal: AbortSignal;
+    };
+
+    act(() => {
+      requestOptions.signal.dispatchEvent(new Event('abort'));
+      fireEvent.click(approve);
+    });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Start Over' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Approve', exact: true })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Reject with feedback' })).toBeNull();
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
   it('retires a prior read receipt when Start Over resets the next proposal', async () => {
     const user = userEvent.setup();
     installDocument();

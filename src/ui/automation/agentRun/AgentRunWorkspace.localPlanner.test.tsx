@@ -2068,6 +2068,14 @@ const workspaceSource = readFileSync(
   join(import.meta.dirname ?? __dirname, 'AgentRunWorkspace.tsx'),
   'utf8',
 );
+const planReviewSource = readFileSync(
+  join(process.cwd(), 'src/ui/automation/agentRun/plan/useAgentPlanReviewCandidate.ts'),
+  'utf8',
+);
+const planCandidateSource = readFileSync(
+  join(process.cwd(), 'src/ui/automation/agentRun/plan/agentPlanReviewCandidate.ts'),
+  'utf8',
+);
 
 function canvasReplyFixture(): Document {
   const raster = createRasterLayer({ id: 'raster-layer', name: 'Photo', width: 20, height: 20 });
@@ -2193,26 +2201,30 @@ describe('local-planner canvas route wiring', () => {
 
   // ── CR2b: the plan card's seat on the same route ────────────────────────
   it('clears the exact plan frame before the unchanged plan resolver answers', () => {
-    const resolver = workspaceSource.slice(
-      workspaceSource.indexOf('const resolvePendingPlanReview = useCallback('),
-      workspaceSource.indexOf('const awaitPlanReview = useCallback('),
+    expect(workspaceSource).toContain('} = useAgentPlanReviewCandidate({');
+    expect(workspaceSource).toContain('clearCanvasRef: clearCanvasReplyFrameRef,');
+    const resolver = planReviewSource.slice(
+      planReviewSource.indexOf('const finish = (decision: AgentPlanReviewResultV1)'),
+      planReviewSource.indexOf('const abort ='),
     );
     expect(resolver.length, 'the plan resolver must be found').toBeGreaterThan(200);
     // `indexOf` returns -1 for an absent needle, and -1 is less than every
     // real index — so "before" must be asserted on a needle proven present,
     // or deleting the clear outright would read as ordering it first.
-    const clearAt = resolver.indexOf('clearCanvasReplyFrameRef.current()');
-    const resolveAt = resolver.indexOf('pending.resolve(decision)');
+    const clearAt = resolver.indexOf('clearCanvasRef.current()');
+    const resolveAt = resolver.indexOf('resolve(decision)');
     expect(clearAt, 'the plan resolver must end the frame').toBeGreaterThan(-1);
     expect(resolveAt, 'the plan resolver must still answer').toBeGreaterThan(-1);
     expect(clearAt).toBeLessThan(resolveAt);
-    // The decision itself is untouched: clearing never resolves anything.
-    expect(resolver).toContain('pending.resolve(decision);');
+    expect(resolver).toContain('if (pendingRef.current?.resolve === finish)');
+    expect(resolver).toContain('resolve(decision);');
+    expect(planReviewSource).toContain('resolve: finish,');
+    expect(planReviewSource).toContain('pending.resolve(');
   });
 
   it('builds the plan owner token from local fields only, and never persists it', () => {
     expect(workspaceSource).toContain(
-      '`canvas-reply-plan:${runIdRef.current ?? \'no-run\'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}`',
+      "ownerToken: `canvas-reply-plan:${runIdRef.current ?? 'no-run'}:${plan.actionId}:${plan.document.id}:${plan.document.revision.toString()}${pendingPlanReview?.candidate ? `:candidate-${pendingPlanReview.candidateRevision}` : ''}`",
     );
   });
 
@@ -2245,11 +2257,11 @@ describe('local-planner canvas route wiring', () => {
   });
 
   it('keeps every provider plan card byte-identical by gating the frame twice', () => {
-    // Once where the staging is built …
     expect(workspaceSource).toContain(
-      "runSourceRef.current === 'local-planner'\n              ? agentPlanCanvasStagingV1(",
+      "runSourceRef.current === 'local-planner' && instantGrantRef.current !== null\n              ? agentPlanCanvasStagingV1(",
     );
-    // … and once at the workspace's one keyless fork, which the offer reads.
+    expect(workspaceSource).toContain("stageCanvas: runSourceRef.current === 'local-planner',");
+    expect(planCandidateSource).toContain('const staged = source.stageCanvas\n    ? agentPlanCanvasStagingV1(');
     expect(workspaceSource).toContain("if (runSourceLive !== 'local-planner') return null;");
   });
 

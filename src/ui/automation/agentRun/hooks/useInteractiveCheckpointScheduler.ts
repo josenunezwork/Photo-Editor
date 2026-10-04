@@ -277,7 +277,7 @@ export function useInteractiveCheckpointScheduler(
     // AgentRunWorkspace already observes document identity. Its restoration
     // commit wakes only retained requests, so a failed write cannot be retried.
     if (!writer && pendingRef.current) void request();
-  });
+  }, [callbacks, request]);
 
   const ownedMissing = missing && callbacks.isCurrent(missing.owner) ? missing : null;
   return { request, coversCurrent, replaceMissing, missing: ownedMissing?.phase ?? null,

@@ -3394,7 +3394,13 @@ export function AgentRunWorkspace({
           resolve(decision);
           return true;
         };
-        const abort = () => finish('stop');
+        const abort = () => {
+          if (pendingProposalReviewRef.current?.resolve === finish) {
+            resolvePendingProposalReview('stop');
+          } else {
+            finish('stop');
+          }
+        };
         // Install this before rendering the actionable review UI. Abort/Stop wins
         // even if a click and a late provider completion occur in the same tick.
         signal.addEventListener('abort', abort, { once: true });
@@ -3422,7 +3428,7 @@ export function AgentRunWorkspace({
         setPreauthorizeRepairChecked(false);
         setPendingProposalReview(pending);
       }),
-    [beginProposalFeedbackDraft, retireCircleItReview, retireProposalFeedbackDraft, retireProposalOptionFocusIntent],
+    [beginProposalFeedbackDraft, resolvePendingProposalReview, retireCircleItReview, retireProposalFeedbackDraft, retireProposalOptionFocusIntent],
   );
 
   /** ADR 0062 — the opt-in's onChange; consumed at approve time, below. */
@@ -10629,10 +10635,11 @@ export function AgentRunWorkspace({
     effectivePreviewBindingKey, goalLocked, candidateGenerating, instantAdmitting,
     procedureRecoveryBlocksAcquisition, procedureRecoveryBusy]);
   useLayoutEffect(() => {
-    localRequestBridgeRef.current.lifetime = localRequestLifetime;
+    const bridge = localRequestBridgeRef.current;
+    bridge.lifetime = localRequestLifetime;
     return () => {
-      localRequestBridgeRef.current.lifetime = null;
-      localRequestBridgeRef.current.write = null;
+      bridge.lifetime = null;
+      bridge.write = null;
     };
   }, [localRequestLifetime]);
   useLayoutEffect(() => {
@@ -10641,13 +10648,14 @@ export function AgentRunWorkspace({
   useLayoutEffect(() => {
     // Store transitions can leave and return before React commits. Keep only
     // an epoch, so observing source identity never retains a document graph.
+    const bridge = localRequestBridgeRef.current;
     const stopEditor = useEditorStore.subscribe((state, previous) => {
       if (state.document !== previous.document ||
         state.document?.revision !== previous.document?.revision ||
         state.documentReplacementEpoch !== previous.documentReplacementEpoch ||
         state.automationIsolationQuarantine !== previous.automationIsolationQuarantine ||
         automationTransientBranchActive(state) !== automationTransientBranchActive(previous)) {
-        localRequestBridgeRef.current.sourceGeneration += 1;
+        bridge.sourceGeneration += 1;
       }
     });
     const stopWorkspace = useAgentWorkspaceStore.subscribe((state, previous) => {
@@ -10655,11 +10663,11 @@ export function AgentRunWorkspace({
         state.editorPanelsVisible !== previous.editorPanelsVisible ||
         state.focusRequest !== previous.focusRequest ||
         state.autopilotPreparationCount !== previous.autopilotPreparationCount) {
-        localRequestBridgeRef.current.sourceGeneration += 1;
+        bridge.sourceGeneration += 1;
       }
     });
     return () => {
-      localRequestBridgeRef.current.sourceGeneration += 1;
+      bridge.sourceGeneration += 1;
       stopEditor();
       stopWorkspace();
     };

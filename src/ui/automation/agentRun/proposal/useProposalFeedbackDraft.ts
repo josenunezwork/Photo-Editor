@@ -68,10 +68,11 @@ export function useProposalFeedbackDraft() {
   }, []);
 
   useEffect(() => {
-    ownerRef.current.live = true;
+    const owner = ownerRef.current;
+    owner.live = true;
     return () => {
-      ownerRef.current.live = false;
-      ownerRef.current.draft = null;
+      owner.live = false;
+      owner.draft = null;
     };
   }, []);
 
