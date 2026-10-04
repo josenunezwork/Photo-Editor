@@ -106,6 +106,8 @@ import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
 import { useLayerStyleSelectionWorkflow } from './useLayerStyleSelectionWorkflow';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkflowCopy';
+import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
+import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
@@ -1117,6 +1119,8 @@ export function LayersPanel() {
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
+  const photographicMergeWorkflow = useLayerPhotographicMergeWorkflow(panelRef, layerFilterKey, actions, filteredLayerIdSet);
+  const PhotographicMergeWorkspace = photographicMergeWorkflow.presentation?.workspace;
   const selectedOutsideFilteredViewCount = layerFilterActive
     ? selectedLayerIds.filter((layerId) => !filteredLayerIdSet.has(layerId)).length
     : 0;
@@ -2150,6 +2154,27 @@ export function LayersPanel() {
           matchingLayerIds={layerSearchResult.matchingLayerIds}
           setLayerSelection={setLayerSelection}
         />
+      ) : null}
+
+      <Tooltip content={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          disabled={!document || selectedLayerIds.length === 0 || !photographicMergeWorkflow.available || Boolean(photographicMergeWorkflow.presentation)}
+          onClick={photographicMergeWorkflow.open} ref={photographicMergeWorkflow.launcherRef} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}</button>
+      </Tooltip>
+      {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={photographicMergeWorkflow.bindContent}>
+          <p role="status">{photographicMergeWorkflow.presentation.loadFailed ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loadFailed
+            : photographicMergeWorkflow.presentation.message || LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-9 rounded border border-control px-2 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={photographicMergeWorkflow.close} type="button">{LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {PhotographicMergeWorkspace && photographicMergeWorkflow.presentation?.review ? (
+        <PhotographicMergeWorkspace bindContent={photographicMergeWorkflow.bindContent} documentName={photographicMergeWorkflow.presentation.documentName}
+          key={photographicMergeWorkflow.presentation.id}
+          message={photographicMergeWorkflow.presentation.message} onApply={photographicMergeWorkflow.apply} onClose={photographicMergeWorkflow.close}
+          onPresent={photographicMergeWorkflow.onPresent} onRefresh={photographicMergeWorkflow.refresh}
+          phase={photographicMergeWorkflow.presentation.phase} review={photographicMergeWorkflow.presentation.review} />
       ) : null}
 
       <Tooltip content={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}>
