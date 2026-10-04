@@ -1445,3 +1445,9 @@ automated closure accounting and emitted-size measurement remain owner-deferred.
   scratch/replay, drawable backup, symmetry and tilepairs/fullsnapshotfallback retain their costs.
   Eager satellite emitted cost remains unmeasured. Exact command witness confirmation adds
   native identity reads, with no additional pixel comparison/capture.
+
+H's source-review correction adds one constant-time boolean latch guard and no lifetime/capture
+cost. Existing projection/currentness may visit up to24inventory records, not only3displayed
+questions. Every observed snapshot/form change can allocate a bridge/descriptors and publish host
+state even while Activity is hidden; cleanup conditionally clears that state. No render count or
+emitted measurement is claimed.

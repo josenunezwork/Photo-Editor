@@ -477,3 +477,11 @@ This replaces the estimated zero-listener allowance because sampling current foc
 away-and-back. Existing keyboard dispatch may forward preview hiding before its default-prevented
 return without changing keyboard mutation authority; retain text/IME gates. No paint math changes.
 Also avoid unchanged hidden-preview state updates and record native DOM geometry reads.
+
+H's correction latches unavailable retained inventory until a newly published ready inventory.
+Independent focused Sol readback cleared the reported issue across refresh, prepare, capture and
+cancel transitions. The guard adds no hook/ref/capture/resource or traversal. Hidden projection
+still visits up to24native records, emits at most3descriptors, allocates a bridge and publishes host
+state on each observed snapshot/form change; cleanup also queues conditional host clearing.
+React batching/render cost remains unmeasured. Preserve this controller-identity/read-evidence
+coupling and its repeated-failure/StrictMode acceptance debt.
