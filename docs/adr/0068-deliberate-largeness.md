@@ -1765,3 +1765,11 @@ Both subscriptions release on retirement; issued native work may retain its atte
 Hook outside bindings11→12 and perform7→8; retire4/each observer1/combined cleanup2; other reported
 counts stay. Stable Retry/Continue/Open button preserves DOM identity. Independent Astra focused
 readback cleared all three corrections; browser behavior and every executable gate remain UNRUN.
+
+D2's return correction keeps its existing3subscriptions for the identity-scoped mounted lifecycle,
+including periods with no active Detail visit. On re-entry it creates a fresh empty owner. Each
+notification while inactive may allocate1transient candidate and perform the project/presentation
+lookup. No additional state/ref/subscription/timer/resource; layout10/retire5/synchronize8/cleanup4
+manual outer bindings. Old native settlement retains its inherited inputs but cannot publish to
+the fresh visit. Native reservation finish checks exact owner identity and cannot release a later
+reservation. Restore-point guidance uses the existing arrowText formatter. Readback is pending.
