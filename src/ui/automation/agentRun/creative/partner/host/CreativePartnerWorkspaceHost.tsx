@@ -200,6 +200,10 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
   const libraryProjects = useLibraryStore(state => state.projects);
   const [messages, setMessages] = useState<readonly AskMessage[]>([]);
   const [peekRequested, setPeekRequested] = useState(false);
+  const demonstrationForeground = active && !peekRequested
+    && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
+  const demonstrationForegroundRef = useRef(demonstrationForeground);
+  demonstrationForegroundRef.current = demonstrationForeground;
   const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
   const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
   const [retry, setRetry] = useState(0);
@@ -475,6 +479,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     const generation = initialRequest.captureDraftGeneration();
     if (input.type === 'submit' || input.type === 'steer') retireInitialRequest();
     const result = live.client.dispatch(input);
+    if (input.type === 'stop' && result.code === 'accepted') {
+      live.demonstration.retireStagingForStop();
+    }
     if (result.code === 'accepted' && input.type === 'continue' && notice?.session === live && sessionRef.current === live) {
       setFailure(current => current === notice ? null : current);
     }
@@ -684,6 +691,8 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           session={session} view={view} foreground={active && !peekRequested && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
           presentation={presentation} observer={reviewedAreasObserver} onInput={onInput} />
           <ProtectedAreaControls controls={session.protection} /></> : null}{session && <DemonstrationHistoryPanel controller={session.demonstration}
+          foreground={demonstrationForeground}
+          isForeground={() => mounted.current && sessionRef.current === session && demonstrationForegroundRef.current}
           onDirectionReady={() => { adoptDemonstratedDirection(session); }} />}{view.brief ? <TasteComparisonLauncher view={view}
           onStart={(binding, instanceId) => {
             if (!session || sessionRef.current !== session || !tasteComparisonBindingMatchesView(binding, session.client.getView())) {
