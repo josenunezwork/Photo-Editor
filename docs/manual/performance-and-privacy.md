@@ -327,9 +327,12 @@ plainly:
 
 **Review Recovery Checkpoints** appears on load when no document is open and eligible checkpoints
 are found. You can reopen it from **Open Documents** or the Hub while documents are open. **Restore
-Selected** attempts only checked rows; **Restore All** attempts every offered row. **Discard All**
-deletes all offered checkpoints, regardless of selection. Failed restore rows remain checked;
-failed discard rows remain available to retry. The review shows an inline result count. Closing
+Selected** attempts only checked rows; **Restore All** attempts every offered row. **Delete All
+Offered…** reviews every offered row and **Delete Selected…** reviews checked rows. Both require
+**Delete Reviewed Checkpoints**. Only exact supported checkpoint versions can be deleted; legacy
+archives and older tiled records without that identity remain restorable. Restoration does not
+guarantee cleanup. Failed restore rows remain checked; unconfirmed or skipped deletion attempts
+retain their original identities for explicit retry. The review shows an inline result count. Closing
 leaves undecided checkpoints stored and does not stop an operation already admitted. Unchosen rows
 remain available and do not count as failed attempts. Closing releases their held review payloads
 while admitted restoration finishes.

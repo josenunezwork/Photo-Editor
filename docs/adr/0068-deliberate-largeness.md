@@ -1494,12 +1494,14 @@ acceptance remain separate. The owner still defers every check and test. Approve
   deletion admission captures4 and each selected/all wrapper2. Restore run captures8 rather
   than12; nested presentation/progress/continuation/publication4/10/4/11. Dialog adds2refs for a
   total6, retaining1layout and no state; focus layout captures8 and deletion clicks2 each.
-  No new subscription/listener/observer/timer/frame/worker/storage read/native resource. Exact
+  No new subscription/listener/observer/timer/frame/worker/UI storage-read call site/native resource. Exact
   deletion retains O(N) scalar rows/witnesses and one review identity shared with state;
   displayed strings are reused, no session/archive/pixels cloned. Admission validates/projects
   rows; unsupported disclosure adds one traversal per deletion render. Inventory has no universal
   24-record cap. Inherited restoration retains session references and O(N) progress projections,
-  potentially O(N²) aggregate work. The native serial deletion implementation stays unchanged.
+  potentially O(N²) aggregate work. The native serial deletion implementation stays unchanged;
+  bulk deletion now invokes that guarded path per retryable row, including transaction reads,
+  available owner probes and success bookkeeping readback. Bulk I/O/latency are not unchanged.
 - **Layered export reference:** workflow adds1state only, now4states/4refs/2callbacks/1layout.
   Keep/Replace captures6, Clear4, publication3, setup8/cleanup2/dismiss3; unchanged retire/prepare/
   settings/download2/12/6/5. Two new click bindings capture2 each; no extra application lifecycle,

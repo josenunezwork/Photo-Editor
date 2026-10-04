@@ -417,7 +417,9 @@ offers; native results contain failed attempts only, so its controller merges th
 offers. Closing releases unchosen payloads immediately; admitted restoration may finish. This is
 separate from live tab switching and its full session state.
 
-Selected recovery deletion captures scalar per-write witnesses from the offered modern records.
+Selected and all-offered recovery deletion share one review that captures scalar per-write witnesses
+from the displayed modern records. Bulk review does not modify checkbox selection or call tab-wide
+cleanup. Legacy records without exact identity remain restorable and unsupported for deletion.
 `selectedRecoveryDeletion.ts` never adopts newer storage identities or falls back to tab-wide
 deletion. The guarded `clearRecoverySessionIfCurrent` overload rechecks same-window admission at
 the synchronous conditional tile-transaction decision and distinguishes confirmed, protected,
@@ -1431,6 +1433,10 @@ and filename at Prepare, and Change Export Settings revokes delivery and awaits 
 before admitting another. The settlement promise survives presentation retirement and close/reopen.
 Download resolves only the existing prepared decision; requested/unconfirmed delivery is terminal for
 the visit. Codecs, native bytes and resource ownership remain in the existing canvas I/O path.
+An explicitly retained reference copies only frozen scalar report metadata, bounded to256warnings
+and65536UTF16codeunits before allocation. It survives settings/preparation failure within the visit,
+has no delivery owner, and clears on visit retirement. Old/new references may overlap during
+replacement; current warnings and native encoding retain their separate costs.
 
 History discovery joins current resolved bookmark names with the existing command/kind projection.
 Matching targets are deduplicated; bookmark retention remains native-owned. Show State in Timeline

@@ -166,6 +166,11 @@ Retain scan-limit notices and preserve duplicate filenames. Unexpected failure r
 do not fabricate tail or per-file facts. Publish before optional toast feedback. Leaving Hub retires
 presentation/load/focus; within-visit grid/detail navigation preserves it. No modal auto-open/focus.
 
+> **DEVIATION (source discovery):** ProjectHub unmounts ProjectsSection when switching to Start,
+> Recents or Review. Root accepts a Projects-visit lifetime: grid/detail changes preserve reports;
+> leaving Projects or Hub retires them. Copy must say Projects visit. No new root host or broader
+> retention is admitted merely to keep the initial Hub-wide estimate.
+
 > **DEVIATION (admission, 2026-10-03):** the older importer intentionally used toast-only output.
 > Root admits optional retained filename diagnostics for partial/stopped imports. Native added counts
 > are not exact durable-write evidence: addDocumentToProject discards a typed result and cache can

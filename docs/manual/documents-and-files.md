@@ -682,8 +682,9 @@ preserves visible 8-bit pixels, masks and selection, but not undo history or ful
 It also restores viewport and document metadata. Checkpoints belonging to currently open tabs are
 excluded. Check the documents you need and choose **Restore Selected**, or use **Restore All**.
 Fresh review starts with none selected; Select All and Clear Selection help adjust the set.
-**Discard All** deletes every offered checkpoint regardless of selection. Closing leaves undecided
-checkpoints stored; it does not stop a Restore, Discard or confirmed deletion already started.
+**Delete All Offered…** reviews every offered checkpoint regardless of selection. Deletion starts
+only after **Delete Reviewed Checkpoints**. Closing leaves undecided checkpoints stored; it does
+not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped
 because its source tab is open, unconfirmed, or unattempted. **Stop After Current** lets the active
@@ -702,16 +703,18 @@ are unchanged. Replaced, missing or legacy entries require another selection. A 
 lists eligible recognized records; it does not validate every stored record or all checkpoint pixels.
 Closing retires a pending read so its result cannot reopen the review.
 
-To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Review the names
-and supported subset before confirming. Older checkpoints without an exact saved identity remain
-stored and are explained in the review. The result distinguishes deleted checkpoints, changed or
+To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Both deletion
+entries show the names and supported subset before confirmation. Cancelling an all-offered review
+preserves your checked selection. Legacy archives and older tiled checkpoints without an exact
+saved identity remain restorable, but this review cannot delete them. Restoration does not guarantee
+their deletion. The result distinguishes deleted checkpoints, changed or
 unavailable checkpoints, open-document protection and unconfirmed storage outcomes. A retry uses
 the original saved identity; it cannot delete a newer autosave. Unselected checkpoints remain.
 Deleting a modern checkpoint can leave a separate older recovery archive, which may appear in a
 later review. This action deletes the reviewed checkpoint, not the project or every recovery copy.
 
-The review keeps an inline count of actual restored or discarded checkpoints. Failed restore rows
-stay checked; failed discard rows remain available to retry, including with a document open.
+The review keeps an inline count of restored or confirmed-deleted checkpoints. Failed restore rows
+stay checked; unconfirmed or skipped deletions retain their original identities for explicit retry.
 Unchosen checkpoints remain available and are not counted as failed attempts. Restoring also reports that
 Undo history is unavailable and float precision may have been reduced. A restored document is
 usable even if deleting its older checkpoint later fails; the cleanup warning describes that
@@ -723,7 +726,7 @@ Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB
 24 session records), it normally clears when you save that tab's project or close its tab, and it
 never leaves your device. If cleanup fails, the completed save or close still stands and a warning
 explains that a checkpoint remains. Retry is offered only when the editor can identify that exact
-checkpoint; older checkpoints without this identity stay stored for explicit handling in the
+checkpoint; older checkpoints without this identity stay stored and available to restore in the
 recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not
 interchangeable.
 

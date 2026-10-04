@@ -363,10 +363,12 @@ It offers **Copy diagnostic details** and **Reload**. The diagnostics are local;
 **The previous session ended with unsaved tabs.** On the next boot, **Review Recovery Checkpoints**
 offers eligible stored checkpoints over the Hub. It explains that visible 8-bit pixels, masks and
 selection survive, while Undo history and full float precision do not. Choose checkpoints for
-**Restore Selected**, use **Restore All**, or delete all offered checkpoints with **Discard All**.
+**Restore Selected**, use **Restore All**, or review **Delete All Offered…** before confirming
+**Delete Reviewed Checkpoints**. Older records without an exact saved identity stay available to
+restore but cannot be deleted here.
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
 or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop
-a Restore or Discard already started.
+a Restore or confirmed Delete already started.
 While restoring, **Stop After Current** lets the active checkpoint finish and leaves the remaining
 choices unattempted. Per-checkpoint results distinguish those choices from unconfirmed restores.
 

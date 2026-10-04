@@ -188,6 +188,11 @@ Agent Run disabled, it only reveals Automation and keeps the normal menu focus r
   while newer navigation controls whether focus follows it.
 - Layered Export keeps its action buttons mounted through preparation and review. **Change Export
   Settings** releases the prepared file before restoring editable settings; Download is explicit.
+  Current and reference reports have distinct region and warning-list labels. Comparison stacks
+  on narrow screens, and reference feedback uses the existing polite status.
+- Recovery's **Delete Selected…** and **Delete All Offered…** enter the same exact-checkpoint
+  confirmation. Cancel receives initial focus; leaving returns to the originating control when
+  available, otherwise the checkpoint inventory. Cancelling preserves the checked selection.
 
 ### The Layers panel is a treegrid
 

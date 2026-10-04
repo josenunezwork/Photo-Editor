@@ -26,9 +26,11 @@ already clicked a section yourself.
 If the previous session left unsaved tabs, **Review Recovery Checkpoints** offers eligible stored
 checkpoints over the Hub. It warns that recovery preserves visible 8-bit pixels, masks and selection,
 but not Undo history or full float precision. Select the documents you need and use **Restore Selected**,
-or choose **Restore All**. **Discard All** deletes all offered checkpoints regardless of selection.
+or choose **Restore All**. **Delete All Offered…** reviews every offered checkpoint before
+**Delete Reviewed Checkpoints** confirms deletion; **Delete Selected…** reviews only checked rows.
+Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
-undecided checkpoints stored and does not stop a Restore or Discard already started.
+undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
 During restore, the review identifies the current checkpoint and each result. **Stop After Current**
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close

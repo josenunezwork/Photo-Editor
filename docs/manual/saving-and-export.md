@@ -546,6 +546,18 @@ without requesting a download. Closing during preparation cancels delivery and l
 release its document controls. The review holds at most one prepared file, limited to **512 MiB**
 in each format.
 
+Choose **Keep Report as Reference** before changing settings to retain one historical metadata
+report. **Replace Reference** replaces it explicitly and **Clear Reference** removes it. It stays
+available through another preparation or a preparation failure, and clears when this dialog visit
+ends. **Current Prepared File** and **Reference Report** each show their own captured source,
+revision, format, size, fidelity and warnings. They may describe different document states; equal
+dimensions or fewer warnings do not establish equivalent output. Only the current file can be
+downloaded. The reference contains no prepared file or image pixels.
+
+A reference accepts up to 256 warnings and 65,536 UTF-16 code units across its retained text.
+Larger reports remain complete in the current review; retaining them is refused and an existing
+reference stays available. This metadata limit does not bound encoding memory.
+
 A completed download action means **Download requested**. Check browser downloads to confirm the
 file arrived. An unconfirmed request also asks you to check downloads before preparing another
 export, so retrying does not silently produce duplicate files. Format warnings remain available in
