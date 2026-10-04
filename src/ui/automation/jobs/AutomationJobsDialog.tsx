@@ -90,12 +90,10 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
-  AUTOMATION_JOB_LATE_CANCEL_COPY,
   automationJobInterruptedMessage,
   automationJobLateCancelNotice,
   automationJobLiveStatus,
   automationJobUncertaintyMessage,
-  automationJobControlError,
   automationJobActiveElapsedMs,
   automationJobBatchProgress,
   automationJobBatchProgressLabel,
@@ -123,10 +121,7 @@ import {
   formatAutomationJobRate,
   interactiveAgentRunJobPresentation,
 } from './automationJobsViewModel';
-import {
-  useAutomationJobCoordinator,
-  type AutomationJobRunnerState,
-} from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
 } from './automationJobTargetResults';
@@ -919,13 +914,10 @@ function MissionScopeDetails({
 
 // ── 4. Job Row Orchestration ──────────────────────────────────────────────────
 
-const AUTOMATION_JOB_CONTROL_SAVE_FAILED = AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed;
-
 type JobSummaryCopyKind = 'copy-report' | 'copy-model-activity';
 type JobSummaryCopyResult = { readonly text: string };
 
 function JobRow({
-  cancelNotice,
   controlPending,
   controlOutcome,
   onRunJobControl,
@@ -960,8 +952,6 @@ function JobRow({
   scopeProjects,
   scopeRevalidationStatus,
 }: {
-  /** R107: the cancel sentence is held by the dialog, not by this row. */
-  cancelNotice: string | null;
   controlPending: AutomationJobControlKind | null;
   controlOutcome: AutomationJobControlOutcomeRecord | null;
   onRunJobControl: (jobId: string, jobName: string, command: AutomationJobControlCommand) => Promise<void>;
@@ -992,7 +982,7 @@ function JobRow({
   onContinueInteractiveAgentRun: (job: AutomationJobRecord) => Promise<void>;
   onResumeJob: (jobId: string, jobName: string, trigger: HTMLElement) => Promise<void>;
   onRetireRowGesturePresentation: () => void;
-  onRequestCancel: (jobId: string, copy: AutomationJobCancelCopy) => void;
+  onRequestCancel: (jobId: string, jobName: string, copy: AutomationJobCancelCopy) => void;
   onAcknowledgeJob: (jobId: string, jobName: string, trigger: HTMLElement) => Promise<void>;
   queuePosition?: number;
   runner?: AutomationJobRunnerState;
@@ -1528,7 +1518,7 @@ function JobRow({
               rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'
             }
-            onClick={() => onRequestCancel(job.id, cancelCopy)}
+            onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
             type="button"
           >
             <Square className="h-3.5 w-3.5" />
@@ -1659,20 +1649,13 @@ function JobRow({
       {job.control.kind !== 'none' ? (
         <p className="mt-2 text-[11px] text-secondary">
           {job.control.kind === 'cancel'
-            ? // R107 — a cancel on a terminal job is a request the runner
-              // outran. This row is the durable place that says so; the
-              // press-time acknowledgement is transient component state.
+            ? // The stored control remains independent of the historical request outcome.
               (automationJobLateCancelNotice(job) ??
               'Cancel request pending at the next safe checkpoint.')
             : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}
       {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
-      {cancelNotice ? (
-        <p className="mt-2 text-[11px] text-secondary" role="status">
-          {cancelNotice}
-        </p>
-      ) : null}
       {feedback ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
           {feedback}
@@ -1805,75 +1788,20 @@ export function AutomationJobsDialog({
     corruptCount,
     refreshError !== null,
   );
-  const { requestJobControl } = useAutomationJobCoordinator();
   useEffect(() => {
     if (exactTargetRequestToken !== null) setHistoryQuery('');
   }, [exactTargetRequestToken]);
-  // R107 — the Cancel confirmation and its sentence live HERE, not on the row.
-  // A row is re-parented when its job changes section, which unmounts it: a
-  // batch that settles while the confirmation is open would take the whole
-  // confirmation away mid-decision, and the press that follows would land on
-  // nothing. Held at the dialog, the decision stays answerable and the sentence
-  // survives the reclassification that answering it causes.
+  // Dialog ownership keeps the confirmation answerable when its row changes section.
   const [cancelConfirmation, setCancelConfirmation] = useState<{
     copy: AutomationJobCancelCopy;
     jobId: string;
-  } | null>(null);
-  const [cancelNotice, setCancelNotice] = useState<{
-    attempt: object;
-    jobId: string;
-    text: string;
+    jobName: string;
   } | null>(null);
   useLayoutEffect(() => {
     if (!open) {
       setCancelConfirmation(null);
-      setCancelNotice(null);
     }
   }, [open]);
-  const confirmCancel = useCallback(() => {
-    if (!cancelConfirmation) return;
-    const { jobId } = cancelConfirmation;
-    const attempt = {};
-    setCancelConfirmation(null);
-    // The durable record queues behind the runner's own IndexedDB transactions
-    // on a live batch (14.1 s measured on the shipped artifact). Nothing here
-    // waits on that write: the request is acknowledged now, no control is left
-    // pending, and the settled record replaces the sentence with what actually
-    // happened. Pressing again meanwhile is harmless — a repeated cancel is
-    // idempotent in the ledger.
-    setCancelNotice({
-      attempt,
-      jobId,
-      text: AUTOMATION_JOB_LATE_CANCEL_COPY.requested,
-    });
-    void requestJobControl(jobId, 'cancel').then(
-      (result) => {
-        setCancelNotice((current) =>
-          current?.attempt === attempt
-            ? {
-                attempt,
-                jobId,
-                text:
-                  result.status === 'updated'
-                    ? (automationJobLateCancelNotice(result.job) ??
-                      'Cancel request recorded.')
-                    : automationJobControlError(result.status),
-              }
-            : current,
-        );
-      },
-      () =>
-        setCancelNotice((current) =>
-          current?.attempt === attempt
-            ? {
-                attempt,
-                jobId,
-                text: AUTOMATION_JOB_CONTROL_SAVE_FAILED,
-              }
-            : current,
-        ),
-    );
-  }, [cancelConfirmation, requestJobControl]);
   const planningReceipts = useMemo(
     () => automationJobPlanningReceiptsSummary(jobs),
     [jobs],
@@ -2108,11 +2036,11 @@ export function AutomationJobsDialog({
     retirePresentation();
   }, [retirePresentation]);
   const requestCancel = useCallback(
-    (jobId: string, copy: AutomationJobCancelCopy) => {
+    (jobId: string, jobName: string, copy: AutomationJobCancelCopy) => {
       retirePresentation();
       retireHistoryReview();
       retireStartReview();
-      setCancelConfirmation({ copy, jobId });
+      setCancelConfirmation({ copy, jobId, jobName });
     },
     [retireHistoryReview, retirePresentation, retireStartReview],
   );
@@ -2195,6 +2123,13 @@ export function AutomationJobsDialog({
   const controlOutcomes = useAutomationJobControlOutcomes(
     open, getTargetResultsVisit, retireControlGesturePresentation, announceDialog,
   );
+  const runCancel = controlOutcomes.runCancel;
+  const confirmCancel = useCallback(() => {
+    if (!cancelConfirmation) return;
+    const { jobId, jobName } = cancelConfirmation;
+    setCancelConfirmation(null);
+    void runCancel(jobId, jobName);
+  }, [cancelConfirmation, runCancel]);
   const retireControlPresentation = controlOutcomes.retirePresentation;
   const pendingControlFor = controlOutcomes.pendingFor;
   const openBatchHistory = useCallback((jobId: string, trigger: HTMLElement) => {
@@ -3354,11 +3289,6 @@ export function AutomationJobsDialog({
                           <div className="space-y-3">
                             {section.jobs.map((job, index) => (
                               <JobRow
-                                cancelNotice={
-                                  cancelNotice?.jobId === job.id
-                                    ? cancelNotice.text
-                                    : null
-                                }
                                 controlPending={controlOutcomes.pendingFor(job.id)}
                                 controlOutcome={controlOutcomes.outcomeFor(job.id)}
                                 onRunJobControl={controlOutcomes.runControl}
@@ -3608,11 +3538,6 @@ export function AutomationJobsDialog({
                             ) : null}
                             {visibleHistoryJobs.map((job) => (
                               <JobRow
-                                cancelNotice={
-                                  cancelNotice?.jobId === job.id
-                                    ? cancelNotice.text
-                                    : null
-                                }
                                 controlPending={controlOutcomes.pendingFor(job.id)}
                                 controlOutcome={controlOutcomes.outcomeFor(job.id)}
                                 onRunJobControl={controlOutcomes.runControl}

@@ -9,6 +9,7 @@ import {
 } from './automationJobControlOutcomeCopy';
 
 export type AutomationJobControlCommand =
+  | { readonly kind: 'cancel'; readonly requested: 'cancel' }
   | { readonly kind: 'pause'; readonly requested: 'pause' }
   | { readonly kind: 'resume'; readonly requested: 'resume' }
   | { readonly kind: 'start-now'; readonly requested: null }
@@ -71,6 +72,11 @@ export function automationJobReturnedControl(
   };
   if (result.job.id !== jobId) return {
     command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed,
+  };
+  if (command.kind === 'cancel' && result.job.status !== 'cancelled'
+    && !((result.job.status === 'running' || result.job.status === 'succeeded' || result.job.status === 'failed')
+      && result.job.control.kind === 'cancel')) return {
+    command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelUnconfirmed,
   };
   if (command.kind === 'acknowledge' && result.job.attentionReviewedAt === undefined) return {
     command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.acknowledgementUnconfirmed,

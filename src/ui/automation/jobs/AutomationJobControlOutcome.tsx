@@ -19,6 +19,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
   const uncertain = acknowledgement?.phase === 'unconfirmed';
   return (
     <section
+      aria-busy={acknowledgement?.phase === 'pending' || inspection?.phase === 'pending'}
       aria-label={latest ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.latestHeading : undefined}
       className={`mt-3 rounded border p-3 text-[11px] leading-4 ${uncertain ? 'border-warn-border bg-warn-surface' : 'border-border bg-input'}`}
       data-automation-job-control-outcome={outcome.jobId}

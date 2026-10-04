@@ -16,6 +16,13 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   corrupt: 'This read found an unreadable job record.',
   readUnavailable: 'This job’s saved state could not be read. The prior control result remains unchanged.',
   unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
+  cancelPending: 'Cancel requested. Its saved result is pending; a running job must reach a safe checkpoint before it can stop.',
+  cancelPendingAtRead: 'The Cancel call was still pending when this read began. Its result remains unconfirmed by this read.',
+  cancelUnconfirmed: 'The returned record does not show a cancelled state or a recorded Cancel request. The result remains unconfirmed. Check Saved State before deciding what to do next.',
+  cancelRecorded: 'The returned record is still running and contains a Cancel request for a safe checkpoint. This return does not confirm that the job has stopped.',
+  cancelSettled: 'The returned record is cancelled. This return does not establish which request cancelled it or whether earlier effects occurred.',
+  cancelAfterSuccess: 'The returned record succeeded before cancellation could apply. The Cancel request is recorded; it did not prevent that completion.',
+  cancelAfterFailure: 'The returned record failed before cancellation could apply. The Cancel request is recorded; it did not prevent that failure or undo earlier effects.',
   acknowledgementUnconfirmed: 'The returned record does not contain an alert acknowledgement. The acknowledgement result remains unconfirmed. Check Saved State before deciding what to do next.',
   earliestStartUnconfirmed: 'The returned record does not contain the requested earliest start. The result remains unconfirmed. Check Saved State before deciding what to do next.',
   priorUnconfirmed: 'The earlier control result remains unconfirmed; this read does not confirm that request.',
@@ -39,6 +46,7 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
 } as const;
 
 export function automationJobControlPendingText(command: AutomationJobControlCommand): string {
+  if (command.kind === 'cancel') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelPending;
   if (command.kind === 'pause') return 'Saving the Pause request.';
   if (command.kind === 'resume') return 'Saving the Resume request.';
   if (command.kind === 'start-now') return 'Removing the queued job’s start time floor.';
@@ -51,6 +59,15 @@ export function automationJobControlReturnedText(
   command: AutomationJobControlCommand,
   state: AutomationJobSavedControlState,
 ): string {
+  if (command.kind === 'cancel') {
+    if (state.status === 'cancelled') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelSettled;
+    if (state.control === 'cancel') {
+      if (state.status === 'running') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelRecorded;
+      if (state.status === 'succeeded') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelAfterSuccess;
+      if (state.status === 'failed') return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelAfterFailure;
+    }
+    return AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelUnconfirmed;
+  }
   if (command.kind === 'resume') return AUTOMATION_JOBS_RESUME_SAVED_COPY;
   if (command.kind === 'earliest-start') return state.notBeforeAt === command.requested
     ? `The returned record contains an earliest start of ${automationJobEarliestStartTime(command.requested)}. ${command.requested <= Date.now()

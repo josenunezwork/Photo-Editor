@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import { automationJobsDatabase, type AutomationJobMutationResult } from '@/lib/automation/project/jobs/database';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 
 import {
@@ -21,6 +21,7 @@ import {
 } from './automationJobControlOutcomeCopy';
 
 interface ControlRequest {
+  superseded: boolean;
   readonly jobId: string;
   readonly jobName: string;
   readonly kind: AutomationJobControlKind;
@@ -52,6 +53,7 @@ export function useAutomationJobControlOutcomes(
   const mountedRef = useRef(false);
   const sessionRef = useRef<object | null>(null);
   const requestsRef = useRef(new Map<string, ControlRequest>());
+  const cancellationsRef = useRef(new Map<string, ControlRequest>());
   const completedRef = useRef(new Map<string, AutomationJobControlOutcomeRecord>());
   const latestRef = useRef<AutomationJobControlOutcomeRecord | null>(null);
   const sequenceRef = useRef(0);
@@ -67,6 +69,7 @@ export function useAutomationJobControlOutcomes(
     sessionRef.current = null;
     intentRef.current += 1;
     completedRef.current.clear();
+    cancellationsRef.current.clear();
     latestRef.current = null;
     if (mountedRef.current) setLatest(null);
     update();
@@ -74,7 +77,7 @@ export function useAutomationJobControlOutcomes(
 
   useLayoutEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; sessionRef.current = null; };
+    return () => { mountedRef.current = false; sessionRef.current = null; cancellationsRef.current.clear(); };
   }, []);
   useLayoutEffect(() => {
     retireVisit();
@@ -83,8 +86,9 @@ export function useAutomationJobControlOutcomes(
     return () => { if (sessionRef.current === session) sessionRef.current = null; };
   }, [open, retireVisit]);
 
-  const isCurrent = useCallback((request: ControlRequest) => mountedRef.current
-    && requestsRef.current.get(request.jobId) === request
+  const isCurrent = useCallback((request: ControlRequest, includeSuperseded = false) => mountedRef.current
+    && (includeSuperseded || !request.superseded)
+    && (request.kind === 'cancel' ? cancellationsRef.current : requestsRef.current).get(request.jobId) === request
     && sessionRef.current === request.session && getVisit() === request.visit, [getVisit]);
 
   const begin = useCallback((jobId: string, jobName: string, command: AutomationJobControlCommand | null) => {
@@ -93,16 +97,23 @@ export function useAutomationJobControlOutcomes(
     if (!session || !visit || requestsRef.current.has(jobId)) return null;
     onGesture();
     const sequence = ++sequenceRef.current;
+    const cancellation = cancellationsRef.current.get(jobId);
     // The latest summary can outlive its bounded per-job cache entry.
     const prior = latestRef.current?.jobId === jobId
-      ? latestRef.current : completedRef.current.get(jobId);
+      ? latestRef.current : cancellation && !cancellation.superseded
+        ? cancellation.outcome : completedRef.current.get(jobId);
+    const priorAcknowledgement = prior?.acknowledgement;
     const outcome: AutomationJobControlOutcomeRecord = {
       sequence, jobId, jobName,
-      acknowledgement: command ? automationJobPendingControl(command) : prior?.acknowledgement ?? null,
+      acknowledgement: command ? automationJobPendingControl(command)
+        : priorAcknowledgement?.phase === 'pending' && priorAcknowledgement.command.kind === 'cancel'
+          ? { ...priorAcknowledgement, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelPendingAtRead }
+          : priorAcknowledgement ?? null,
       inspection: command ? null : { phase: 'pending', state: null, text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checkPending },
     };
-    const request: ControlRequest = { jobId, jobName, kind: command?.kind ?? 'check',
+    const request: ControlRequest = { superseded: false, jobId, jobName, kind: command?.kind ?? 'check',
       visit, session, intent: ++intentRef.current, outcome };
+    if (cancellation) cancellation.superseded = true;
     requestsRef.current.set(jobId, request);
     latestRef.current = outcome;
     setLatest(outcome);
@@ -110,22 +121,47 @@ export function useAutomationJobControlOutcomes(
     return request;
   }, [getVisit, onGesture, update]);
 
+  const beginCancellation = useCallback((jobId: string, jobName: string, command: AutomationJobControlCommand) => {
+    const session = sessionRef.current;
+    const visit = getVisit();
+    if (!session || !visit) return null;
+    try { onGesture(); } catch {
+      // Optional presentation retirement cannot veto a confirmed cancellation.
+    }
+    const outcome: AutomationJobControlOutcomeRecord = { sequence: ++sequenceRef.current, jobId, jobName,
+      acknowledgement: automationJobPendingControl(command), inspection: null };
+    const request: ControlRequest = { superseded: false, jobId, jobName, kind: 'cancel',
+      visit, session, intent: ++intentRef.current, outcome };
+    const ordinary = requestsRef.current.get(jobId);
+    if (ordinary) ordinary.superseded = true;
+    // Replacing observation identity never replaces or limits an outstanding native call.
+    cancellationsRef.current.set(jobId, request);
+    latestRef.current = outcome;
+    try { setLatest(outcome); update(); } catch {
+      // The observation token still returns to its native settlement owner.
+    }
+    return request;
+  }, [getVisit, onGesture, update]);
+
   const settle = useCallback((request: ControlRequest, outcome: AutomationJobControlOutcomeRecord, presentationAnnounced = false) => {
     let announcement: string | null = null;
     let resumeSaved = false;
     let alertAcknowledged = false;
-    if (isCurrent(request)) {
-      completedRef.current.delete(request.jobId);
-      completedRef.current.set(request.jobId, outcome);
-      while (completedRef.current.size > AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT) {
-        const oldest = completedRef.current.keys().next().value;
-        if (oldest === undefined) break;
-        completedRef.current.delete(oldest);
+    if (isCurrent(request, true)) {
+      if (!request.superseded) {
+        completedRef.current.delete(request.jobId);
+        completedRef.current.set(request.jobId, outcome);
+        while (completedRef.current.size > AUTOMATION_JOB_CONTROL_OUTCOME_LIMIT) {
+          const oldest = completedRef.current.keys().next().value;
+          if (oldest === undefined) break;
+          completedRef.current.delete(oldest);
+        }
+        if (latestRef.current?.sequence === request.outcome.sequence) {
+          latestRef.current = outcome;
+          setLatest(outcome);
+        }
       }
-      if (latestRef.current?.sequence === request.outcome.sequence) {
-        latestRef.current = outcome;
-        setLatest(outcome);
-      }
+      // Confirmed Resume and alert acknowledgement remain historical facts after a newer Cancel.
       resumeSaved = request.kind === 'resume' && outcome.acknowledgement?.phase === 'acknowledged';
       alertAcknowledged = request.kind === 'acknowledge' && outcome.acknowledgement?.phase === 'acknowledged';
       if ((intentRef.current === request.intent || resumeSaved || alertAcknowledged) && !presentationAnnounced) {
@@ -133,7 +169,8 @@ export function useAutomationJobControlOutcomes(
         if (text) announcement = resumeSaved ? text : automationJobControlAnnouncement(request.jobName, text);
       }
     }
-    if (requestsRef.current.get(request.jobId) === request) requestsRef.current.delete(request.jobId);
+    const requests = request.kind === 'cancel' ? cancellationsRef.current : requestsRef.current;
+    if (requests.get(request.jobId) === request) requests.delete(request.jobId);
     update();
     if (announcement) {
       try {
@@ -146,12 +183,46 @@ export function useAutomationJobControlOutcomes(
     }
   }, [announce, isCurrent, update]);
 
+  const runCancel = useCallback(async (jobId: string, jobName: string) => {
+    const command: AutomationJobControlCommand = Object.freeze({ kind: 'cancel', requested: 'cancel' });
+    let request: ControlRequest | null = null;
+    try { request = beginCancellation(jobId, jobName, command); } catch {
+      // Observation is optional; the confirmed native dispatch remains independent.
+    }
+    if (request) {
+      try { announce(automationJobControlAnnouncement(jobName, AUTOMATION_JOB_CONTROL_OUTCOME_COPY.cancelPending)); } catch {
+        // The dialog's speech channel cannot suppress cancellation.
+      }
+    }
+    let result: AutomationJobMutationResult | null = null;
+    try { result = await requestJobControl(jobId, 'cancel'); } catch {
+      // A rejected native call leaves persistence uncertain, including after a write.
+    }
+    if (!request) return;
+    try {
+      const acknowledgement: AutomationJobControlAcknowledgement = result
+        ? automationJobReturnedControl(command, jobId, result)
+        : { command, phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed };
+      settle(request, { ...request.outcome, acknowledgement });
+    } catch {
+      // Presentation failures never reinterpret a returned native result as rejection.
+    } finally {
+      if (cancellationsRef.current.get(jobId) === request) {
+        cancellationsRef.current.delete(jobId);
+        try { update(); } catch {
+          // Pending observation ownership ends even when presentation is unavailable.
+        }
+      }
+    }
+  }, [announce, beginCancellation, requestJobControl, settle, update]);
+
   const runControl = useCallback(async (
     jobId: string,
     jobName: string,
     input: AutomationJobControlCommand,
     capturePresentation?: () => ControlPresentation,
   ) => {
+    if (input.kind === 'cancel') return runCancel(jobId, jobName);
     const command: AutomationJobControlCommand = Object.freeze({ ...input });
     const request = begin(jobId, jobName, command);
     if (!request) return;
@@ -186,7 +257,7 @@ export function useAutomationJobControlOutcomes(
     try { presentation?.settle(); } catch {
       // Presentation cleanup has no authority over the settled control result.
     }
-  }, [begin, isCurrent, markJobReviewed, requestJobControl, setJobNotBefore, setJobPinned, settle]);
+  }, [begin, isCurrent, markJobReviewed, requestJobControl, runCancel, setJobNotBefore, setJobPinned, settle]);
 
   const checkSavedState = useCallback(async (jobId: string, jobName: string) => {
     const request = begin(jobId, jobName, null);
@@ -206,11 +277,12 @@ export function useAutomationJobControlOutcomes(
 
   const pendingFor = useCallback((jobId: string): AutomationJobControlKind | null => requestsRef.current.get(jobId)?.kind ?? null, []);
   const outcomeFor = useCallback((jobId: string) => {
-    const request = requestsRef.current.get(jobId);
-    return request && sessionRef.current === request.session && getVisit() === request.visit
+    const cancellation = cancellationsRef.current.get(jobId);
+    const request = cancellation && !cancellation.superseded ? cancellation : requestsRef.current.get(jobId);
+    return request && !request.superseded && sessionRef.current === request.session && getVisit() === request.visit
       ? request.outcome : completedRef.current.get(jobId) ?? null;
   }, [getVisit]);
 
-  return { latest: open ? latest : null, pendingFor, outcomeFor, runControl, checkSavedState,
+  return { latest: open ? latest : null, pendingFor, outcomeFor, runControl, runCancel, checkSavedState,
     retirePresentation, retireVisit };
 }
