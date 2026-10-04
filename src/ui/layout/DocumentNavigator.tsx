@@ -16,12 +16,13 @@ interface DocumentNavigatorProps {
   busy: boolean;
   onActivate: (tabId: string, isCurrentRequest: () => boolean) => Promise<boolean>;
   onReviewRecovery?: () => void;
+  onReviewTabsToClose?: (opener: HTMLElement) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   showTrigger?: boolean;
 }
 
-export function DocumentNavigator({ tabs, activeTabId, busy, onActivate, onReviewRecovery,
+export function DocumentNavigator({ tabs, activeTabId, busy, onActivate, onReviewRecovery, onReviewTabsToClose,
   open: controlledOpen, onOpenChange, showTrigger = true }: DocumentNavigatorProps) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -222,6 +223,13 @@ export function DocumentNavigator({ tabs, activeTabId, busy, onActivate, onRevie
             </div>
             <p className="min-h-4 text-[11px] text-secondary">{pending ? copy.switching : selectionLost ? copy.selectionLost : notice}</p>
             <p aria-atomic="true" aria-live="polite" className="sr-only" role="status">{announcement}</p>
+            {onReviewTabsToClose ? <button disabled={busy || pending || composing || documentCount === 0}
+              className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              onClick={(event) => {
+                if (composingRef.current || requestRef.current || latestRef.current.busy) return;
+                changeOpen(false);
+                onReviewTabsToClose(event.currentTarget);
+              }} type="button">{copy.reviewTabsToClose}</button> : null}
             {onReviewRecovery ? <button className="focus-ring min-h-9 rounded border border-control px-3 text-[12px] text-primary hover:bg-hover" onClick={() => {
               if (composingRef.current) return;
               changeOpen(false);

@@ -34,6 +34,7 @@ export function DocumentNavigatorHost({ visit, onClose }: {
         }
         return true;
       }}
-      onReviewRecovery={actions?.reviewRecoveryCheckpoints} />
+      onReviewRecovery={actions?.reviewRecoveryCheckpoints}
+      onReviewTabsToClose={actions?.reviewOpenDocumentClose} />
   );
 }

@@ -3,6 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const DOCUMENT_NAVIGATOR_COPY = {
   title: 'Open Documents',
   menuLabel: 'Open Documents…',
+  reviewTabsToClose: 'Review Tabs to Close…',
   loading: 'Opening document finder…',
   loadFailure: 'The document finder could not load.',
   dismissLoadFailure: 'Dismiss document finder notice',

@@ -344,7 +344,8 @@ export function DocumentTabStrip() {
             const published = useDocumentTabsStore.getState();
             return published.activeTabId === tabId && published.tabs.some((tab) => tab.id === tabId);
           }}
-          onReviewRecovery={actions?.reviewRecoveryCheckpoints} />
+          onReviewRecovery={actions?.reviewRecoveryCheckpoints}
+          onReviewTabsToClose={actions?.reviewOpenDocumentClose} />
         <button
           aria-label="Create a new blank document tab"
           className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
