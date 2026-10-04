@@ -199,3 +199,8 @@ publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All exec
 F cleanup: isolated commit c0475afc, independent Astra source review clear. Exact offered identity
 is retained on first cleanup and every admitted retry; Save/Close defaults unchanged. Actual
 closure/lifetime price is in ADR0068 before import. No runtime acceptance performed.
+
+H: Sol independent source review clear; exact-label Taste reader remains pending. Review corrected
+transient allocation accounting: eager useState initializer allocates each render and key reset
+rerenders. Root additionally makes Done truthfully aria-disabled/guarded while native preparation
+is busy, preserving focus and Stop. Isolated commit45e46607; no authority/native work changes.

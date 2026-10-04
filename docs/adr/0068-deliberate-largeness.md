@@ -1796,3 +1796,13 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   listener/timer/worker/storage read or document/pixel/History/GPU retention. Existing Save/Close
   defaults retain current-checkpoint cleanup. Modern restore requires its captured offer; legacy
   no-ID offers skip automatic deletion. Independent Astra source review is clear. Runtime unrun.
+
+- **Ask A/B native view:** keeps2statecells, replaces readiness array with fixed2slot tuple; no
+  newrefs/effects/observers/listeners/timers/capture/URL/pixelowners. Both images remain mounted in
+  compact mode, one hidden. Every render eagerly allocates readiness initializer record/tuple;
+  question-key reset schedules another render and repeats existing PNGkey serialization/frame
+  validation. Changed readiness allocates1record+tuple; duplicate/retiredcallbacks preserve state.
+  View map5/click4/figuremap7/load-error2captures; cardanswer5/readiness3/updater3. Done adds1guarded
+  callback with2bindings and usesaria-disabled during preparation to preserve focus. At most2image
+  nodes remount on question/assets replacement; decodeoverlapunmeasured. Every nativeview still pays
+  transientinstall/framewait/proof; three-candidate and3MPbounds unchanged. ExistingAgentgraph.

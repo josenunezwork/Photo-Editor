@@ -374,7 +374,10 @@ The card is titled **Choose the Warmth** or **Choose the Light**, and reads *Com
 then choose what feels closer*.
 
 - The two candidates are labelled **A** and **B**, each captioned with the exact adjustment it
-  carries. On a narrow layout you switch between them with the **A** and **B** buttons.
+  carries. **View A on Photo** and **View B on Photo** switch the native preview in every layout.
+  Desktop keeps both thumbnails visible; a narrow layout shows the viewed thumbnail. Viewing does
+  not choose a preference. While a switch is preparing, the view controls and Done remain focusable
+  but unavailable; Stop remains available. A failed preview explains how to leave the comparison.
 - Answer with **Prefer A**, **Prefer B**, **Neither** or **Too Similar**. A counter tracks
   *n of 3 questions answered*.
 - **Done Comparing** ends the comparison; **Stop** stops it while it is still preparing.
