@@ -105,6 +105,8 @@ import { useLayerNamingWorkflow } from './useLayerNamingWorkflow';
 import { LAYER_NAMING_WORKFLOW_COPY } from './layerNamingWorkflowCopy';
 import { useLayerAlignmentWorkflow } from './useLayerAlignmentWorkflow';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY } from './layerAlignmentWorkflowCopy';
+import { useLayerStyleSelectionWorkflow } from './useLayerStyleSelectionWorkflow';
+import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 
@@ -1138,6 +1140,8 @@ export function LayersPanel() {
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
   const alignmentWorkflow = useLayerAlignmentWorkflow(panelRef, layerFilterKey);
   const AlignmentWorkspace = alignmentWorkflow.presentation?.workspace;
+  const styleSelectionWorkflow = useLayerStyleSelectionWorkflow(panelRef, layerFilterKey);
+  const StyleSelectionWorkspace = styleSelectionWorkflow.presentation?.workspace;
   // Filtered rows include descendants even when their groups are collapsed, so
   // an absent selected ID is outside the filter rather than hidden by collapse.
   const filteredLayerIdSet = useMemo(() => new Set(layers.map((layer) => layer.id)), [layers]);
@@ -2244,6 +2248,26 @@ export function LayersPanel() {
         <AlignmentWorkspace bindContent={alignmentWorkflow.bindContent} documentName={alignmentWorkflow.presentation.documentName}
           message={alignmentWorkflow.presentation.message} onApply={alignmentWorkflow.apply} onClose={alignmentWorkflow.close}
           onPresent={alignmentWorkflow.onPresent} phase={alignmentWorkflow.presentation.phase} review={alignmentWorkflow.presentation.review} />
+      ) : null}
+
+      <Tooltip content={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}>
+        <button className="focus-ring min-h-8 w-full rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation)} onClick={styleSelectionWorkflow.open}
+          ref={styleSelectionWorkflow.launcherRef} type="button">{LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}</button>
+      </Tooltip>
+      {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
+        <div className="rounded border border-border bg-input p-2 text-[12px] text-secondary" ref={styleSelectionWorkflow.bindContent}>
+          <p role="status">{styleSelectionWorkflow.presentation.loadFailed ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.loadFailed
+            : styleSelectionWorkflow.presentation.message || LAYER_STYLE_SELECTION_WORKFLOW_COPY.loading}</p>
+          <button className="focus-ring mt-2 min-h-9 rounded border border-control bg-input px-2 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11"
+            onClick={styleSelectionWorkflow.close} type="button">{LAYER_STYLE_SELECTION_WORKFLOW_COPY.close}</button>
+        </div>
+      ) : null}
+      {StyleSelectionWorkspace && styleSelectionWorkflow.presentation?.review ? (
+        <StyleSelectionWorkspace bindContent={styleSelectionWorkflow.bindContent} documentName={styleSelectionWorkflow.presentation.documentName}
+          message={styleSelectionWorkflow.presentation.message} onApply={styleSelectionWorkflow.apply} onChoose={styleSelectionWorkflow.choose}
+          onClose={styleSelectionWorkflow.close} onPresent={styleSelectionWorkflow.onPresent}
+          phase={styleSelectionWorkflow.presentation.phase} review={styleSelectionWorkflow.presentation.review} />
       ) : null}
 
       <Tooltip content={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}>
