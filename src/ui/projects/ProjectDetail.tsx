@@ -1643,7 +1643,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         <div>
           <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
             dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-            total={project.documents.length} titleInputRef={photoQuery.titleInputRef}
+            total={project.documents.length} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
             onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
             onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion} />
           <div className="mt-2 flex items-center justify-end gap-1.5" data-doc-sort="true">

@@ -8,6 +8,8 @@ import {
 import {
   PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
+import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
+import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 
 const FLAG_OPTIONS = [
   { value: 'any', label: COPY.anyFlag }, { value: 'pick', label: COPY.pick },
@@ -31,6 +33,7 @@ interface ProjectPhotoFilterBarProps {
   dateError: ProjectPhotoDateError;
   resetVersion: number;
   cameraOptions: ProjectPhotoCameraOption[];
+  sourceInventory: ProjectSourceInventory;
   shown: number;
   total: number;
   titleInputRef: RefObject<HTMLInputElement>;
@@ -39,7 +42,7 @@ interface ProjectPhotoFilterBarProps {
   onExpandedChange: (expanded: boolean) => void;
 }
 
-export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, shown, total,
+export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total,
   titleInputRef, onChange, onClear, onExpandedChange }: ProjectPhotoFilterBarProps) {
   const disclosureId = useId();
   const dateHelpId = useId();
@@ -107,6 +110,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           </div>
           <p className="mt-2 text-[11px] leading-4 text-secondary" id={dateHelpId}>{COPY.dateHelp}</p>
           <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.metadataHelp}</p>
+          <ProjectSourceFilterFields query={query} inventory={sourceInventory} onChange={onChange} />
         </div>
       </div>
     </div>

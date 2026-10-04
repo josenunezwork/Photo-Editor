@@ -6,6 +6,7 @@ import {
   projectPhotoCameraOptions, projectPhotoDateError, projectPhotoQueryActive,
   type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
+import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 /** Ephemeral project-scoped discovery; switching projects retires criteria before projecting the new grid. */
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder) {
@@ -26,6 +27,7 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
   const visibleDocuments = useMemo(() => sortDocuments(filterProjectPhotos(documents, query), sort), [documents, query, sort]);
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
-  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, titleInputRef, resetVersion: scope.resetVersion,
+  const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
+  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
     active: projectPhotoQueryActive(query), dateError: projectPhotoDateError(query) };
 }

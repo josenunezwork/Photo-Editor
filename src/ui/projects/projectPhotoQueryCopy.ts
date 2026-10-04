@@ -1,5 +1,9 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
+import {
+  PROJECT_SOURCE_DISCOVERY_COPY, PROJECT_SAVED_SOURCE_LABELS, PROJECT_SNAPSHOT_STRUCTURE_LABELS,
+  PROJECT_RECORDED_VERSION_LABELS,
+} from './projectSourceDiscoveryCopy';
 
 export const PROJECT_PHOTO_QUERY_COPY = {
   titleLabel: 'Filter document titles', titlePlaceholder: 'Find a document in this project…',
@@ -37,6 +41,9 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
   if (query.capture !== 'any') parts.push(query.capture === 'known' ? copy.knownCapture : copy.unknownCapture);
   if (query.from) parts.push(`From ${query.from}`);
   if (query.to) parts.push(`To ${query.to}`);
+  if (query.source !== 'any') parts.push(`${PROJECT_SOURCE_DISCOVERY_COPY.source}: ${PROJECT_SAVED_SOURCE_LABELS[query.source]}`);
+  if (query.structure !== 'any') parts.push(`${PROJECT_SOURCE_DISCOVERY_COPY.structure}: ${PROJECT_SNAPSHOT_STRUCTURE_LABELS[query.structure]}`);
+  if (query.versions !== 'any') parts.push(PROJECT_RECORDED_VERSION_LABELS[query.versions]);
   return parts.join(' · ');
 }
 

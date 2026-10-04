@@ -51,5 +51,5 @@ export function projectTileCullNeighbor(target: ProjectTileCullTarget, shown: re
 
 export function projectTileCullViewKey(query: ProjectPhotoQuery, sort: string, reset: number): string {
   return JSON.stringify([query.title, query.flag, query.rating, query.camera, query.capture,
-    query.from, query.to, query.fromInvalid, query.toInvalid, sort, reset]);
+    query.from, query.to, query.fromInvalid, query.toInvalid, query.source, query.structure, query.versions, sort, reset]);
 }

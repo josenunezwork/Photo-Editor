@@ -1,5 +1,6 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentCamera, documentCapturedAt, documentFlag, documentRating } from './browserModel';
+import { matchesProjectSource, type ProjectSourceCriteria } from './projectSourceDiscoveryModel';
 
 export const PROJECT_PHOTO_TITLE_LIMIT = 512;
 export type ProjectPhotoFlag = 'any' | 'pick' | 'reject' | 'unflagged';
@@ -7,7 +8,7 @@ export type ProjectPhotoRating = 'any' | 'unrated' | 1 | 2 | 3 | 4 | 5;
 export type ProjectPhotoCapture = 'any' | 'known' | 'unknown';
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
-export interface ProjectPhotoQuery {
+export interface ProjectPhotoQuery extends ProjectSourceCriteria {
   title: string;
   flag: ProjectPhotoFlag;
   rating: ProjectPhotoRating;
@@ -22,6 +23,7 @@ export interface ProjectPhotoQuery {
 export const EMPTY_PROJECT_PHOTO_QUERY: Readonly<ProjectPhotoQuery> = {
   title: '', flag: 'any', rating: 'any', camera: 'any', capture: 'any',
   from: '', to: '', fromInvalid: false, toInvalid: false,
+  source: 'any', structure: 'any', versions: 'any',
 };
 
 export interface ProjectPhotoCameraOption { value: string; label: string }
@@ -59,7 +61,7 @@ export function projectPhotoDateError(query: ProjectPhotoQuery): ProjectPhotoDat
 export function projectPhotoQueryActive(query: ProjectPhotoQuery): boolean {
   return query.title.trim().length > 0 || query.flag !== 'any' || query.rating !== 'any'
     || query.camera !== 'any' || query.capture !== 'any' || query.from !== '' || query.to !== ''
-    || query.fromInvalid || query.toInvalid;
+    || query.fromInvalid || query.toInvalid || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
 }
 
 function capturedTime(ref: LibraryDocumentRef): number | null {
@@ -70,6 +72,7 @@ function capturedTime(ref: LibraryDocumentRef): number | null {
 function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, title: string,
   bounds: ReturnType<typeof dateBounds>): boolean {
   if (bounds.error !== null) return false;
+  if (!matchesProjectSource(ref, query)) return false;
   if (title && !ref.title.toLocaleLowerCase().includes(title)) return false;
   const flag = documentFlag(ref);
   if (query.flag !== 'any' && flag !== (query.flag === 'unflagged' ? null : query.flag)) return false;
