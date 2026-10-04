@@ -46,5 +46,125 @@ hosted services and publication retain separate evidence. Source reviews are not
 
 ## Admitted packages
 
-Discovery is in progress. No implementation package is admitted yet.
+Root admits the following packages from the independent source reports. Reports are retained under
+`/private/tmp/photo-editor-ux267/<lane>-discovery.txt`; measured acceptance remains deferred.
+
+### B — Apply a complete style preset to selected layers
+
+Evidence: Inspector applyLayerStylePresetDefinition appends only to activeLayerOf(document), while
+the existing selection workspace can collect a complete set. Suggested design: Style Selected
+Layers opens an optional review, selects an existing built-in/custom preset, shows complete target
+membership/ancestry and appended style metadata, then applies once in one native Undo command.
+Preserve append semantics, existing styles/IDs/params/order/enabled flags and fresh IDs per target.
+No replacing styles, editing presets, automatic preview or repeated-apply loop. Include filtered,
+hidden and collapsed explicit members; group/adjustment refuses the entire set. Preserve existing
+style-metadata lock policy (do not import geometry restrictions blindly). Bind exact document,
+epoch/revision/History/bridge, selection/edit targets, native methods and preset definition.
+Validate exact appended successor with fresh publication witness and legitimate History trimming;
+reject unrelated normalization. No-op/cancel write nothing, uncertainty has no blind retry.
+Ownership: LayersPanel narrow mount, new useLayerStyleSelectionWorkflow/copy, layer-style-selection-lazy
+workspace/model/copy, lib/layer/layerStyleSelection and state/slices/layerStyleSelectionSlice.
+Root owns editorStore composition and four-consumer optional routing. Inspector/preset storage/
+shaders/Canvas/automation stay read-only. Estimate resident aggregate state/3–4refs/2layouts,
+one visit subscription and presentation ownership; optional choice/search states/focus refs.
+Retain selected scalar rows plus chosen preset, weak native owners; paginate without dropping
+membership. Uncapped native names/stacks/preset lists and O(targets × styles) native work remain.
+Price captures/lifecycles before import; all public store, atomic Undo/Redo/style IDs, normalization,
+race/focus/IME/speech/layout/residency acceptance and new reader material remain deferred.
+
+### D — Delete one exact saved Library version
+
+Evidence: agentRunRestorePoint tells a full five-slot inventory to delete a version, but the
+Projects version menu offers only Open Copy/Restore/Review. Suggested design: Delete Saved Version
+reviews one exact dated state and confirms logical removal, retains typed outcome and offers View
+Versions. Existing visual review is the pixel-inspection path. No claimed physical byte saving.
+Use existing mutateProjectTileReferences, with fresh transaction preimage and detached expectations
+binding project incarnation, ref identity, current head, complete inventory and version fields.
+Preserve current head/all other versions/metadata/collections/live tabs/Undo. Refuse ambiguous or
+changed identity and preserve-head duplicates. Respect existing work/version reservations and
+automation isolation; source-inspect every native reservation boundary before coding. No physical
+snapshot deletion from UI. Storage exception may follow write: report unconfirmed and observation
+separately, never infer this attempt succeeded solely from later absence or replay blindly.
+Ownership: libraryVersionActions.ts planner/types; libraryDb.ts narrow facade; libraryStore.ts typed
+action/cache acknowledgement; new projects hook/copy and version-review-lazy body; ProjectDetail.tsx
+entry/mount/modal/busy/reservation/focus wiring. Writer also corrects agentRunRestorePoint destination
+copy only if needed. Root owns docs/costs. No schema/Cloud/provider/native editor changes.
+Estimate 2states/3–4refs/lifecycle and attempt-scoped observations/departure listeners; one target
+with at most five scalar version records, weak opener. Existing Library whole-row/reference
+traversal, cleanup journal and refresh costs stay explicit. Existing version-review optional route.
+Defer version/tile/public API readers, native transactions/reservation/race/cleanup/quota/persistence/
+focus/IME/speech/layout/offline qualification. If reservation protection cannot be established from
+existing native boundaries, return that fact before widening or silently bypassing it.
+
+### E — Reusable export delivery presets
+
+Evidence: presetCandidate/fingerprint/Modified omit companions, inclusion and byte limit;
+applyPreset clears companions/includes all and preserves ambient byteLimitDraft; saved JPEG-normalized
+background loses authored transparency relevant to companion formats. Suggested design: extend
+named presets with a versioned bounded delivery record covering companion formats, every retained
+size's inclusion, authored background and normalized maxBytes|null. Existing save/replace/apply
+flows review and restore the complete setup; validate eight selected file bound and format support
+before publication. Invalid extended records refuse intact, no lossy repair. Preserve exact legacy
+witnesses until an explicit write; legacy meaning is primary-only/all-sizes/unlimited. Restore byte
+limit in Bytes and clear editing/composition state. Coordinate primary reset effect so applying a
+preset does not erase restored companions. All fields affect Modified/replacement retirement.
+> **DEVIATION (admission, 2026-10-03):** previous rounds intentionally left companions/inclusion/limit
+> outside presets. This round includes those settings to make repeat delivery coherent; width sets
+> remain relative scales/suffixes, not saved absolute-width intent.
+Ownership: lib/export/workspace preset types/factory/parser only; exportPresetInventory;
+new exportDeliveryPreset; dialogs ExportDialog narrow wiring, exportWorkspaceModel, ExportPresetPanel,
+exportWorkspaceCopy/exportFormatSetCopy and new delivery summary. Existing useExportPresetInventory
+may be adjusted only if needed for same bounded persistence contract. No encoders/pixels/source
+admission/Save authority changes. Root owns docs. Existing lazy graph, no new family or caps.
+Estimate no new lifetime except possible apply-arbitration ref; 12stored+12session records, ≤8flags
+and2companions each, retained 64KiB inventory-read ceiling. Full naming/format planning/manifest,
+Remaining/Stop/source correspondence remain unchanged. Price actual data/lifetimes. Defer schema/
+legacy/unknown/conflict/session fallback/reset ordering/transparency/byte limits/selection/IME/
+focus/speech/runtime/budget readers and UX266's scoped PSD report canary repair.
+
+### G — Recoverable settled-run recipe handoff
+
+Evidence: ordinary ApplyRunToProject uses forgiving inventory/void persistence, generates another
+recipe ID per press and repeats addCurrentDocument when navigation fails. Suggested design:
+Save Recipe & Open Automate Project retains one detached attempt, uses strict inventory/append
+acknowledgement and separates recipe persistence, photo-addition report and project navigation.
+Explicit Check Saved Recipe reads exact ID/full content. A deliberate storage retry preserves
+identity and never replaces unreadable/conflicting inventory. Parent returns typed known project
+identity/navigation status; navigation-only recovery never adds the document or remints a recipe.
+If no project identity is obtained, retain recipe details and ordinary Hub navigation. Existing
+Library append discards durable acknowledgement: describe this honestly rather than claiming photo
+durability. Bind settled run/ledger and current visit, retire Stop/Clear/departure/replacement/
+Undo invalidation; issued native work settles. Preserve UX220 monotonic close/reopen, project
+target locking, canary/explicit queue, all-or-refuse provenance/expression and no automatic retry.
+Ownership: workspace ApplyRunToProject ordinary ADR0028 bridge only; new handoff hook/types/copy/
+result; AgentRunWorkspace typed parent handler/navigation-only seam and run/AgentRunDecisionRegion
+forwarding. Root owns docs/ADR cost. Recipe native storage/minting, addCurrentDocument, Library,
+Jobs/coordinator, Ask and CR9/Series stay read-only. Existing Agent residency, no new family/cap.
+Estimate1state/~3refs/retirement layout, reuse pending close observation. ≤64Ki UTF16 aggregate
+detached recipe/comparison text, checked before copy; no pixels/native graph/handle/URL retention.
+Native inventory parsing/serialization and snapshot cost remain separate. Price parent captures.
+Defer strict storage/conflict/duplicate stages/late settlement/retirement/native resource/focus/IME/
+speech/residency readers, including old tests expecting void writes and a second save per choice.
+
+### H — Edit saved written questions and vetoes
+
+Evidence: Context inspection can reuse/stage/resolve records but cannot revise saved words, while
+native saveProjectContextRecordV1 already supports revision-bound updates; three question slots
+make delete/recreate harmful. Suggested design: Edit Saved Words shows original and proposed text,
+240code-unit native limit, exact kind/reference/origin/resolved status preserved. Save changes one
+record; cancel and unchanged Save do not write or invalidate context. Refusal/drift keeps inert
+authored words and requires explicit re-review, no merge or retry. Use controller's existing write
+path and preserve original assignmentId. It invalidates installed context before storage settles:
+disclose withdrawal after refusal and do not promise candidate preservation/reinstallation.
+Bind exact controller/project/record and project/dependency revisions/digest/payload; revalidate
+ownership, inventory and competing operations; pass captured revisions to native transaction.
+Storage acknowledgement differs from refresh. Departure retires UI/actions, not issued IDB work.
+Ownership: context ProjectContextWorkspaceAdapter launcher/mount/form predicates;
+projectContextController narrow update/acknowledgement; new useSavedContextWordsReview/
+SavedContextWordsReview/copy. Storage/parser/inclusion/composer/host/Activity/runtime/regions/
+Series/provider stay read-only. Root owns records/manuals/capture price. Existing Agent graph.
+Estimate1aggregate state/2refs/layout and dialogID/compositionref, reuse controller observation
+without new subscriber. ≤480textunits original+proposal plus scalar IDs; old refresh preview-URL
+cost remains. Price actual counts. Defer controller/Adapter/Context/Activity/native CAS/capacity
+readers and persistence/no-op/refusal/race/IME/Undo/Escape/focus/speech/budget acceptance.
 
