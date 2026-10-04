@@ -74,7 +74,7 @@ export const RECOVERY_REVIEW_RESTORE = 'Restore All';
 export const RECOVERY_REVIEW_DISCARD = 'Discard All';
 export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
 export const RECOVERY_REVIEW_BOUNDARY =
-  'Recovery checkpoints preserve visible 8-bit pixels, masks, and selection. They do not preserve undo history or full float precision.';
+  'Recovery checkpoints preserve visible 8-bit pixels, masks, and the active selection. New tiled checkpoints also preserve named selections; older checkpoints may omit them. Recovery starts with empty undo history and does not preserve full float precision.';
 export const RECOVERY_REVIEW_EXCLUSION = 'Checkpoints belonging to currently open tabs are excluded.';
 
 export function recoveryReviewCount(count: number): string {

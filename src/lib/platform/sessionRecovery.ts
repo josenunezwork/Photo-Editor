@@ -10,12 +10,18 @@ import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } fro
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { cloneTextContent, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
+import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
 import type { Viewport } from '@/model/EditorValueTypes';
 
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
+import {
+  captureRecoverySavedSelections,
+  recoverySavedSelectionsBytes,
+  type RecoverySavedSelectionDescriptor,
+} from './recoverySavedSelections';
 
 import {
   DEFAULT_TILE_SIZE,
@@ -146,6 +152,8 @@ export interface StoredTiledSession extends SessionRecoveryMeta {
   kind: 'tiled-v2';
   document: RecoveryDocumentMetadata;
   layerResources: RecoveryLayerTileReferences[];
+  /** Absent on older checkpoints; present payloads must restore as a complete set. */
+  savedSelections?: readonly RecoverySavedSelectionDescriptor[];
   selectionResource: RecoveryTileReference | null;
   tabId: string;
   tileDocumentId: string;
@@ -177,7 +185,9 @@ export interface RecoveryReadbackPixels {
 
 export interface SaveTiledRecoverySessionOptions {
   document: Document;
-  /** Revalidated immediately before synchronous GPU readbacks. */
+  /** Exact document-keyed native array, including for parked tabs. */
+  savedSelections?: readonly SavedSelection[];
+  /** Revalidate both document and saved-selection array identity before capture/readback. */
   isCurrent?: () => boolean;
   readLayerPixels: (layer: Layer) => RecoveryReadbackPixels | null;
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null;
@@ -219,7 +229,10 @@ const KEY = 'current';
 const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
 const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore();
-const lastSavedDocumentByTab = new Map<string, Document>();
+const lastSavedDocumentByTab = new Map<string, {
+  document: Document;
+  savedSelections: WeakRef<readonly SavedSelection[]>;
+}>();
 let recoveryMutationQueue: Promise<void> = Promise.resolve();
 
 function idbAvailable(): boolean {
@@ -425,6 +438,7 @@ export async function saveTiledRecoverySession(
 
 async function runTiledRecoverySave({
   document,
+  savedSelections = EMPTY_SAVED_SELECTIONS,
   isCurrent,
   readLayerPixels,
   readMaskPixels,
@@ -444,10 +458,12 @@ async function runTiledRecoverySave({
         return emptySaveResult('superseded');
       }
 
+      const previousCapture = lastSavedDocumentByTab.get(tabId);
       if (
         previousRecord
         && tiledSessionFromRecord(previousRecord)
-        && lastSavedDocumentByTab.get(tabId) === document
+        && previousCapture?.document === document
+        && previousCapture.savedSelections.deref() === savedSelections
       ) {
         return {
           estimatedBytes: previousRecord?.estimatedBytes ?? 0,
@@ -468,6 +484,7 @@ async function runTiledRecoverySave({
         kind: TILED_PAYLOAD_KIND,
         document: documentMetadata,
         layerResources,
+        savedSelections: captureRecoverySavedSelections(savedSelections),
         selectionResource,
         tabId,
         tileDocumentId,
@@ -509,7 +526,7 @@ async function runTiledRecoverySave({
         version: 1,
       };
       const result = await tileStore.saveDocument(record, resources);
-      lastSavedDocumentByTab.set(tabId, document);
+      lastSavedDocumentByTab.set(tabId, { document, savedSelections: new WeakRef(savedSelections) });
       // A checkpoint now exists and this context is the live editor of it, so
       // a second window must not be offered — or allowed to discard — the
       // record underneath us.
@@ -1107,7 +1124,8 @@ function estimateTiledSessionBytes(session: StoredTiledSession): number {
     return Number.POSITIVE_INFINITY;
   }
 
-  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes;
+  const savedSelectionBytes = recoverySavedSelectionsBytes(session.savedSelections ?? []);
+  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes + savedSelectionBytes;
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 
