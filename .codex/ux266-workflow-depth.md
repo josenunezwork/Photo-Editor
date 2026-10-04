@@ -44,3 +44,71 @@ unit corpus, both browser suites, UI census, automation/artifact/docs and emitte
 Native Undo/pixels/resources, persistence/export, concurrency, IME/focus/speech and real browser
 interactions keep their own acceptance scope. Live-provider, hosted backend and publication remain
 separate evidence. No acceptance or new test material is produced in this improvement batch.
+
+## Admitted packages
+
+### B — Align the complete selected layer set
+
+Evidence: Layers Align & Snap and MenuBar align the row/active layer only; layerPlacementSlice
+publishes one target per command. Native layerAlignTargetBounds/alignedLayerOffset and
+layerMovedToOffset already supply stored-box geometry and translated quads; runDocumentCommand
+and updateLayerSet can publish one metadata projection. UX263–265 grouping/naming/criteria do not
+provide batch arrangement.
+
+Suggested design: Align Selected Layers opens an optional review over complete explicit selection
+in stack order, including filtered/collapsed members. Choose Canvas or Current Selection Bounds and
+one of six native alignment positions; show current/proposed offsets, ancestry and changed members.
+Stage scalars only, then dispatch one native command. Entire no-op dispatches nothing. A group,
+adjustment, locked member/ancestor or invalid geometry refuses the complete proposal; never skip,
+descend or unlock silently. Disclose stored-box rather than rotated/perspective silhouette alignment
+and selection bounding rectangle rather than coverage contour. Preserve native rounding/math.
+
+Ownership: LayersPanel narrow launch/mount, new useLayerAlignmentWorkflow/layerAlignmentWorkflowCopy,
+layer-alignment-lazy/LayerAlignmentWorkspace/review model/copy, lib/layer/layerAlignment and
+state/slices/layerAlignmentSlice. Root owns editorStore additive slice import/interface/composition,
+four-consumer optional routing, docs and ADR costs. Existing placement slice and its fixture contract
+remain unchanged. No command ID/automation capability/persistence/resource algorithm change.
+
+Admission binds exact document/revision/replacement, History/resource bridge, complete selection,
+active/edit/effect target, native methods/draft/isolation and presentation; retire away-and-back.
+Consume before dispatch, reject unrelated normalization and confirm exact successor/fresh native
+command/publication witness with legitimate History trimming. Uncertain results offer no blind
+retry or compensating Undo. Weak owners and scalar descriptors only; no retained native graphs.
+
+Estimated cost: two resident states/three–four refs, optional two choice states/one–two focus refs;
+one editor observation and scoped presentation/departure ownership, at most one focus-return frame.
+O(selected) scalar retention with uncapped native names/stack; normalization/ancestry/History/render
+costs remain. Actual capture/lifecycle price required before import; caps unchanged. Deferred
+readers: store public API, multi-selection/placement/Undo, Layers/focus/width, quad and routing.
+Defer all native Undo/normalization/no-op/geometry/persistence/race/IME/focus/speech/offline acceptance.
+
+### F — One exact review for recovery deletion
+
+Evidence: Discard All directly uses tab-key clearRecoverySession, whereas Delete Selected uses
+deleteSelectedRecoveryCheckpoints and guarded clearRecoverySessionIfCurrent. Inventory merges two
+formats into the newest offer; bulk deletion can remove a newer replacement or an older record
+not displayed. This is a source-supported race risk, not a runtime reproduction.
+
+Suggested design: replace Discard All with Delete All Offered, opening the existing exact offered
+review; retain Delete Selected. Both require Delete Reviewed Checkpoints and preserve individual
+outcomes/retry-original witnesses. Opening/cancelling all-offered review preserves checkboxes.
+Restore progress/Stop/close semantics remain; focus returns to the correct opener or inventory.
+Use neutral review copy and preserve existing serial native deletion without a new scope schema.
+
+> **DEVIATION (admission, 2026-10-03):** UX259 deliberately retained direct Discard All. Root now
+> retires that bypass. Legacy archives and older tiled records without checkpointId remain
+> restorable but cannot use this reviewed deletion path; disclose the unsupported count before
+> confirmation. No tab-wide fallback or invented identity. Restoring does not promise cleanup.
+> Existing foreign-window probing remains best effort, not a held deletion lock.
+
+Ownership: useRecoveryReview, RecoveryReviewDialog, recoverySessionCopy. Root owns CanvasView's
+single callback forwarding change. Storage, selectedRecoveryDeletion, native restore/cleanup,
+History, bookmarks and Agent jobs remain read-only. Unused old helper/tests stay for deferred
+reader reconciliation. No authority/schema/pixel/GL/History/upload/new optional routing.
+
+Estimated cost: controller remains one state/ref with existing effects; dialog adds at most two
+refs and reuses focus layout. O(N) scalar review/witnesses, no StoredSession/pixel/archive clone.
+Native inventory/display size is not bounded by the writer's24record policy. Price actual captures;
+Canvas prop substitution adds no callback/hook. Defer exact deletion race/unsupported/mixedformat/
+queued local tab/foreign owner/original retry/reentry/focus and UX265 restore acceptance, plus old
+discard wiring/dismissal fixture reconciliation. All checks and new test material remain deferred.
