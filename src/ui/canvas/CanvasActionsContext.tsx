@@ -217,9 +217,18 @@ export interface ToastAction {
   run: () => void;
 }
 
+export interface CapturedImagePalette {
+  readonly colors: readonly string[];
+  readonly documentId: string;
+  readonly documentName: string;
+  readonly revision: number;
+}
+
 export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only activity admission; reads current private edits/previews without granting mutation. */
   isCanvasEditActive?: () => boolean;
+  /** Human-only detached palette capture; the caller revokes queued readback when its visit ends. */
+  captureImagePalette?: (options: Readonly<{ isCurrent: () => boolean }>) => Promise<CapturedImagePalette | null>;
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */
   renderPrecision: 'float16' | 'uint8' | null;
   /** Canvas-owned compositor generation; read-only evidence for Studio recovery. */

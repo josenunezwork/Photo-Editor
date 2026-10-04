@@ -1650,3 +1650,22 @@ Combined source review at da1f66c7 cleared A's final observer/settlement changes
 ownership correction, H's Stop/current-method changes and the recorded native/routing boundaries.
 These results supersede the pending source-readback notes above. All source prices remain estimates;
 runtime, heap, emitted/offline sizes and every acceptance gate remain owner-deferred.
+
+## UX267 source prices (2026-10-03)
+
+All prices below are manual source accounting. Automated measurement and every executable gate
+remain owner-deferred; approved caps are unchanged.
+
+- **Human image palette capture:** Canvas adds1callback with11outer runtime bindings (compositor
+  ref, Editor/Tabs stores, deferred-work ref, tab-transition ref, edit predicate, window, native
+  deferral, busy copy, shared readback helper and Object). Its currentness closure reads10bindings
+  including the request predicate and exact source/epoch/tab/compositor witnesses. The shared
+  module-local helper reads4globals/imports and retains the original median-cut/readback/HEX math.
+  Existing direct extraction uses that helper without changing its palette mutation or result.
+  Gateway adds1callback binding; context adds an optional human-only port, no automation exposure.
+  No new state/ref/effect/subscription/listener/timer/worker. Existing native deferral retains source
+  and compositor until its two-frame/250ms-fallback settlement, with currentness checked before
+  readback and before publishing at most8HEXstrings plus ID/revision/name≤256UTF16. Native composite,
+  input copy, median-cut output and histogram costs remain; no UI pixel or native-owner retention.
+  Queued work refuses when its visit or exact source/compositor changes; quantization itself is
+  synchronous. Emitted, heap and runtime costs remain unmeasured.

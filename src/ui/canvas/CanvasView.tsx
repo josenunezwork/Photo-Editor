@@ -227,6 +227,7 @@ import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pix
 import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
+import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
@@ -1307,6 +1308,20 @@ export function LayerPickerMenu({ layers, onClose, onSelectLayer, openerRef, pic
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
+}
+
+function readImagePalette(compositor: Compositor, document: EditorDocument): string[] {
+  compositor.invalidate();
+  const composite = readPixelOnlyDocumentOutput(
+    'editor-composite-readback', document, (target) => compositor.readCompositePixelsSrgb(target),
+  );
+  const { palette } = medianCut({
+    width: composite.width,
+    height: composite.height,
+    data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
+  }, { colors: 8 });
+  return palette.map(([r, g, b]) => '#' + [r, g, b]
+    .map((value) => Math.round(value).toString(16).padStart(2, '0')).join(''));
 }
 
 export function CanvasView() {
@@ -8118,6 +8133,35 @@ export function CanvasView() {
     [cancelContentAwareScale, commitCompletedDocumentResourceCommand, deferHeavyWork, showToast, sourceDocumentEditIsActive],
   );
 
+  const captureImagePalette: NonNullable<AgentCanvasGatewayCommands['captureImagePalette']> = useCallback(async ({ isCurrent }) => {
+    const compositor = compositorRef.current;
+    const { document: source, documentReplacementEpoch: epoch } = useEditorStore.getState();
+    const tabId = useDocumentTabsStore.getState().activeTabId;
+    if (!compositor || !source || deferHeavyWorkRef.current.size > 0) return null;
+    const current = () => {
+      try {
+        const state = useEditorStore.getState(), tabs = useDocumentTabsStore.getState();
+        return isCurrent() && compositorRef.current === compositor && !compositor.isContextLost()
+          && state.document === source && state.documentReplacementEpoch === epoch
+          && tabs.activeTabId === tabId && !tabs.busy && !tabs.transitioning && !tabs.automationLease && !tabs.automationIsolation
+          && !tabTransitionRef.current && !state.hubOpen && !state.quickMaskActive
+          && !state.automationDocumentIsolationActive && !state.automationIsolationQuarantine
+          && !state.studioPublicationTransitionQuarantine && !guideWorkflowEditIsActive()
+          && !window.document.hidden && window.document.hasFocus();
+      } catch { return false; }
+    };
+    if (!current()) return null;
+    let colors: readonly string[] | null = null;
+    await deferHeavyWork(IMAGE_PALETTE_COPY.busy, () => {
+      if (!current()) return;
+      const captured = readImagePalette(compositor, source);
+      if (current()) colors = Object.freeze(captured);
+    });
+    return colors !== null && current() ? Object.freeze({
+      colors, documentId: source.id, documentName: source.name.slice(0, 256), revision: source.revision,
+    }) : null;
+  }, [deferHeavyWork, guideWorkflowEditIsActive, tabTransitionRef]);
+
   const extractImagePalette = useCallback(async (): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -8131,31 +8175,15 @@ export function CanvasView() {
 
     let noOpReason: string | null = null;
 
-    await deferHeavyWork('Extract palette', () => {
-      compositor.invalidate();
-      const composite = readPixelOnlyDocumentOutput(
-        'editor-composite-readback',
-        currentDocument,
-        (target) => compositor.readCompositePixelsSrgb(target),
-      );
-      const { palette } = medianCut(
-        {
-          width: composite.width,
-          height: composite.height,
-          data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
-        },
-        { colors: 8 },
-      );
+    await deferHeavyWork(IMAGE_PALETTE_COPY.busy, () => {
+      const hexes = readImagePalette(compositor, currentDocument);
 
-      if (palette.length === 0) {
+      if (hexes.length === 0) {
         noOpReason = 'This image has no opaque pixels to sample.';
         showToast(noOpReason, 'info');
         return;
       }
 
-      const hexes = palette.map(
-        ([r, g, b]) => '#' + [r, g, b].map((value) => Math.round(value).toString(16).padStart(2, '0')).join(''),
-      );
       useEditorStore.getState().addSavedColors(hexes);
       showToast('Extracted ' + hexes.length.toString() + ' colors to swatches', 'success');
     });
@@ -8892,6 +8920,7 @@ export function CanvasView() {
       ...wholeLayerFilterActions,
       matchColorToBelow,
       extractImagePalette,
+      captureImagePalette,
       previewLayerBlendMode,
       previewLookPreset,
       previewEffectSolo,
