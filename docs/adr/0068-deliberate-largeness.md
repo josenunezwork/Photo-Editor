@@ -1806,3 +1806,13 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   callback with2bindings and usesaria-disabled during preparation to preserve focus. At most2image
   nodes remount on question/assets replacement; decodeoverlapunmeasured. Every nativeview still pays
   transientinstall/framewait/proof; three-candidate and3MPbounds unchanged. ExistingAgentgraph.
+
+- **Revised remaining exports:** no new state/ref/effect/subscription/listener/timer/resource.
+  Submit reads34component locals (was33),11module imports and AbortController global; recovery choice
+  8locals+1copy import, formsubmit3locals. Ownership4/progress8/delivery8local bindings unchanged.
+  Exact correspondence parses and projects up to24prepared descriptors, not only8selected files;
+  ≤8change/frozenreplacement records and metadata copies. Admission adds2arrays≤8 and changed-file
+  receipts; other target/receipt identities remain. Manifest lookup≤64comparisons. Proposals are
+  render-scoped; admitted async frames can retain them through settlement. No pixel/Blob/URL/handle/
+  documentgraph retention. Existing export graph/native encoding costs remain; byte ceilings bound
+  output only. Independent Astra source review clear. Actual emitted/heap costs remain unmeasured.

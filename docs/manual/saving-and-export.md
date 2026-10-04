@@ -463,8 +463,12 @@ omitted files are excluded. Omission remains visible and does not claim delivery
 also remains visible after a later attempt because a duplicate may have been requested.
 
 Remaining uses the originally included, unfinished files while the exact reviewed source generation,
-settings, delivery formats and file inclusion still match. Changing them makes that route unavailable. **Restart
-Selected** uses the current subset, settings and a valid reviewed source, and warns that previously
+settings, delivery formats and file inclusion still match. Changing only quality or the maximum
+size can offer **Export Revised Remaining**, with the proposed changes shown for each unfinished
+file. Requested and omitted files keep their historical settings and outcomes. Unconfirmed requests
+must be explicitly omitted before revised continuation; restore unchanged settings to retry them.
+Changing the source, file plan, inclusion or other settings still requires **Restart Selected**.
+It uses the current subset, settings and a valid reviewed source, and warns that previously
 requested files may download again. Excluded queue sizes never appear as failed or unrequested
 files in that run's receipts. Single-file, first-file and final-file failures retain recovery choices.
 The dialog closes after ordinary complete success; warnings, omissions and historical uncertainty

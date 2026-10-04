@@ -204,3 +204,9 @@ H: Sol independent source review clear; exact-label Taste reader remains pending
 transient allocation accounting: eager useState initializer allocates each render and key reset
 rerenders. Root additionally makes Done truthfully aria-disabled/guarded while native preparation
 is busy, preserving focus and Stop. Isolated commit45e46607; no authority/native work changes.
+
+E: independent Astra source review clear. Corrected estimate: correspondence reads24prepared
+descriptors while selectedreplacements remain8. Changed never-requested descriptors receive clean
+not-requested receipts, removing obsolete pre-handoff failure text. Requested/omitted history stays
+intact. Exact unconfirmed requests block revised continuation until explicitly omitted. No new
+lifecycle; source prices in ADR0068 before import. Existing readers and all runtime acceptance unrun.
