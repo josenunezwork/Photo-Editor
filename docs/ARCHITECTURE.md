@@ -1367,6 +1367,31 @@ Preset replacement is explicit, and new presets refuse capacity rather than evic
 
 ### Reviewed workflow ownership
 
+The workflow-reach surfaces compose existing native operations through human-owned review. Their
+source boundaries are:
+
+| Workflow | Presentation owner and native boundary |
+| --- | --- |
+| Review Tabs to Close | `useOpenDocumentCloseLauncher` and `document-close-review-lazy` retain a complete chosen roster, one in-flight attempt and detached outcomes. `OpenDocumentCloseReviewHost` belongs beside Hub in CanvasView, so the final-tab receipt survives tab-chrome removal. Each gesture consumes one target before `closeDocumentTab`; native dirty-close, Switch to Save, disposal and quarantine remain authoritative. One visit permits at most 24 attempts over its original roster. |
+| Photographic Merge | `useLayerPhotographicMergeWorkflow` and `layer-photographic-merge-lazy` project the entire selected set, with at most 50 rendered rows per page. The human-only capture/reviewed-execution ports in `useLayerMergeActions` also require live canvas-work availability. Hidden or unsupported selected members refuse the whole reviewed set. Existing kernels and isolated-input semantics remain: 8-bit sRGB, no parent-group/clipping backdrop, no alignment or deghosting. Native command, History and exact model publication support confirmation; they do not prove GPU pixel equivalence or inherited temporary-allocation cleanup. Legacy immediate-menu filtering stays available. |
+| Use Settings From | `properties/useEffectSettingsReuse` owns the visit; `effect-settings-reuse-lazy` bounds supported registry scalar/flat-array capture and retains 11 page sources plus one off-page choice. Pure native projection checks normalization and LUT pruning before one native draft/preview/commit. Selected parameter changes preserve source, destination opacity/enabled state, unselected fields and unrelated identities. No-op transfer opens no draft. |
+| Saved Sources | `projectSourceDiscoveryModel` composes source kind, snapshot fidelity and recorded-version criteria into the existing query and complete tile-focus key. Whole-project inventory is nine scalar counters, not file/Cloud/snapshot-readability evidence. Clear/reveal resets include every criterion; selected actions preserve hidden IDs and source recovery retains project scope. These satellites stay in the existing Project Detail graph. |
+| Last Delivery | `useExportDeliveryReceipt` retains one detached terminal plan, limited to 8 detailed rows and 65,536 UTF-16 units of metadata. `export-delivery-review-lazy` receives metadata and a close callback, with no live retry record, controller or submission authority. Complete export keeps its primary control mounted as Configure New Delivery and offers Done. Fresh configuration ends live recovery without encoding. Report retention spans dialog visits until replacement, clearing or workspace unload; nothing persists. Keeping the dialog open extends existing preview snapshot/Blob/object-URL lifetime independently of receipt bounds. |
+| Review Return | `useHistoryBookmarkReturnReview` and `history-return-lazy` bind the exact surviving bookmark, native timeline and methods. One page retains at most 50 detached labels in Undo/Redo replay order. Explicit refresh follows the same surviving bookmark; one consumed decision calls the existing native return adapter. Settlement distinguishes refusal, partial/unconfirmed replay and observed arrival; additional document publication within a replay step invalidates confirmation. Current-state reveal owns bounded cancellable focus, without another replay. |
+| Saved Procedure Draft | `useProcedureSkillDraft`, `procedureSkillDraftModel` and `ProcedureSkillDraftReview` hold one exact-artifact draft with at most 16 scalar slots and bounded percentage text. Dirty version changes require an exact re-resolved switch decision. One issued preparation latch survives retirement until settlement, and publication remains generation/host bound. Instantiation verifies saved source, while the host independently re-admits it. Draft assignments affect Load for Review only; exports use original saved source. These modules remain under the existing Agent Run family. |
+| Follow This Edit | `demonstrationWorkspaceController` separates staged, checked and note-origin ranges, each with at most 8 command-ID references. Staging and returning to checked steps do no native capture. Explicit checking retains existing capture/hash limits and one in-flight settlement barrier. One displaced note of at most 2,000 UTF-16 units can be explicitly restored into a fresh empty review on the same live History list, including another range; only words transfer. Host foreground forwarding remains independent of the Ask body, and accepted global Stop calls `retireStagingForStop` synchronously while preserving the native ticket for an issued direction acceptance's stopped classification. Outside gestures retire pending check-focus intent only. These modules remain in the existing Agent Run family. |
+
+Five optional review families are configured across `vite.config.ts`, `scripts/chunk-policy.ts`,
+`scripts/sw-build.ts` and `scripts/check-bundle-budget.ts`: `document-close-review-lazy/`,
+`layer-photographic-merge-lazy/`, `effect-settings-reuse-lazy/`, `export-delivery-review-lazy/` and
+`history-return-lazy/`. Configuration assigns separate first-use output roots, excludes them from
+install precache and includes them in the unchanged non-Agent aggregate budget. Resident launchers,
+existing photographic kernels, Project Detail and Agent Run keep their separately declared
+residency. Dynamic import or configured routing alone proves neither emitted placement nor byte
+fit. Cold first use without a cached module can fail offline; presentation failures grant no native
+operation. Final host/source integration, emitted/offline behavior and runtime acceptance require
+their own evidence; this architectural description provides none of those qualification claims.
+
 Selection refinement is a human-only CanvasActions launcher with an eager owner and mount, a
 first-use panel, and an explicitly loaded installed compact fallback. The owner keeps four radii
 and weak exact document/selection/History/presentation witnesses. Each Apply consumes one decision;
@@ -1415,9 +1440,9 @@ scrub presentation without another traversal. Named snapshot return remains sepa
 
 Foreground checkpoint recovery retains only bounded job identity and a closed refusal code,
 independently from checkpoint-save feedback. Exact saved-job navigation grants no execution.
-Follow This Edit rechecks an eligible stopped range with new native proof; optional note restoration
-and direction adoption remain separate. Abort retains a scalar settlement barrier until existing
-capture work resolves. Neither UI adds durable authority or native resource ownership.
+Follow This Edit's staged-range, explicit-check and word-recovery boundaries are described above.
+Abort retains a scalar settlement barrier until existing capture work resolves. Neither UI adds
+durable authority or native resource ownership.
 
 Navigator view memory is a visit-owned scalar camera record. Return reconstructs the remembered
 centre against the measured canvas and uses the existing viewport setter; it does not capture an

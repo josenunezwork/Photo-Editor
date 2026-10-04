@@ -109,6 +109,32 @@ Under the stack the Inspector also offers collapsible **Position & transform**, 
 the Adjustments & Filters card, not below it. Layer Styles are a separate stack with their own
 presets; they are not adjustment nodes.
 
+### Reusing selected settings from an installed effect
+
+Select the destination effect and choose **Use Settings From…** where available. The review finds
+compatible installed effects of the same type in the current document, including other layers.
+Source labels identify both layer and effect-stack positions. Search and paging show 11 source
+candidates at a time; a separately chosen source stays available when it is off the current page.
+
+Choose a source, then compare **Current**, **Source** and **Result** for each parameter. Changed
+parameters start selected; clear any **Reuse** checkbox whose current value you want to keep.
+**Apply Settings** changes only the chosen subset in the existing destination through one native
+adjustment and one Undo edit. An unchanged result creates no adjustment or History step. This
+comparison has no separate image preview.
+
+The source, overall **effect opacity**, enabled state and unselected settings stay unchanged.
+A parameter named Strength can still be transferred when selected; it is distinct from effect
+opacity. Supported values are registered finite numbers, booleans, choices, opaque HEX colors and
+short flat numeric arrays. Stored finite numbers beyond a slider's range remain exact. Missing,
+malformed or unsupported settings are not filled with defaults. A transfer that would normalize
+unselected fields or prune unrelated LUT assets is refused before the adjustment starts.
+
+Applied, Unchanged, Refused and Unconfirmed outcomes stay available until **Close**. Source or
+context changes retire the decision; close and reopen from the destination before applying again.
+The review loads on first use. Loading does not apply settings, and failure leaves the ordinary
+effect editor available. Finish composing search text before choosing or applying settings; if
+the search exceeds its limit, shorten it or use text Undo before continuing.
+
 ---
 
 ## Two ways to apply an operation

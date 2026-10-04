@@ -525,20 +525,39 @@ across tabs and never overwrites an existing row. Messages you may see:
 - "That exact procedure is already saved as “*slug*” version *N*."
 - "The skill could not be saved locally. No review authority was retained."
 
-**To reuse a skill**, pick an entry from **Saved local version** (entries read
-`slug · vN`). The panel lists the version's bounded scalar parameters — each one
-is an opacity percentage, a blend mode, or a visibility toggle — and lets you set
-them. **Advanced artifact details** shows the immutable digest and internal slot
-names. Then choose **Load for Review**: "Fresh source admitted. Continue with role
-binding, review schedule acknowledgement, and an exact preview." Loading
-instantiates fresh source and re-admits it from scratch; it does not restore a
-binding, a preview, a schedule approval, or any execution authority, and it does
-not run anything.
+**To reuse a skill**, search **Find a Saved Procedure** by local name or procedure title, then pick
+an entry from **Saved local version**. Entries include `slug · vN · procedure title`, with matching
+and total version counts. Search does not select a version, prepare source or discard the current
+draft; a selected version remains below even when the filter hides it.
+
+**Tailor for Fresh Review** shows the procedure title, declared roles and up to 16 bounded scalar
+parameters: opacity percentages, blend modes and visibility toggles. Actual layer binding happens
+later in the fresh review. Compare **Saved** and **Draft**, use an individual **Reset**, or choose
+**Reset All Parameters**. Percentage controls are decimal text fields, preserving incomplete input
+until you finish it; they accept 0–100% with up to two decimal places and have no browser spinner.
+An unfinished percentage blocks loading. **Advanced artifact details** shows the immutable digest
+and internal slot names.
+
+Choosing another exact version while the draft has changes opens **Review Version Change**.
+**Keep Editing** preserves the draft; **Discard Changes and Switch** rechecks that exact destination
+before switching. A changed or missing saved artifact retires the draft and requires a fresh choice.
+There is one active draft, not a draft cache for each version. Saving the reviewed procedure does
+not persist these tailored assignments; a dirty draft survives Save and requires the same explicit
+decision before switching to a different saved version.
+
+**Load for Review** verifies the saved artifact and instantiates fresh source using the draft values.
+**Preparing Source…** remains single-flight until preparation settles. You can edit meanwhile, but
+that retires the earlier pending handoff; load again after it settles. Preparation failure leaves
+the draft available. A source handoff is not proof that the destination admitted or ran it: continue
+there with fresh source admission, role binding, schedule review and an exact preview. No saved
+binding, preview, schedule approval or execution authority is restored, and loading runs no edits.
 
 If the stored row no longer verifies: "This saved version is stale, corrupt, or
 has invalid parameters. It was not loaded."
 
-**Export Source** downloads the authored procedure JSON as
+**Export Source** and **Export with Provenance** use the saved source and its original parameter
+values; tailored draft values are used only by **Load for Review**. **Export Source** downloads the
+authored procedure JSON as
 `<slug>-v<N>.procedure.json`, with the caveat: "Exported authored procedure
 source. It can contain your local role labels; no run authority was exported."
 

@@ -269,6 +269,45 @@ The Open Documents finder can be reached through Search Commands. Its search fie
 inspected result, supports arrows and Enter, and preserves text-editing keys and composition.
 Inventory updates preserve result identity; a disappearing result requires a deliberate new choice.
 
+### Workflow review controls
+
+- **Review Tabs to Close…** uses labeled checkboxes and a separate complete chosen set. Search and
+  Unsaved only do not hide membership from that review. Inspecting a row is separate from **Close
+  This Tab**; every native close has its own decision. Results remain readable after the last tab
+  returns to Hub. Finish composition before choosing or closing; source/context retirement ends
+  close admission while keeping earlier results available for dismissal.
+- **Photographic Merge…** reviews all selected members, with named eligibility reasons and paged
+  membership. **Create Result**, **Close** and **Review Current Selection** are explicit controls;
+  an unavailable or stale decision does not dispatch from a later loading completion.
+- **Use Settings From…** labels source positions and presents **Current / Source / Result** values
+  with individual Reuse checkboxes. Composition and an unfinished search own Escape before dialog
+  dismissal. Oversized composed text remains intact, with shortening/text-Undo guidance. Overall
+  effect opacity is distinct from a transferable parameter labelled Strength.
+- **Saved Sources** groups three labeled filter controls. **Project Source Counts** is a disclosure;
+  its metadata counts remain independent of the shown grid. Filter changes cancel a pending tile
+  focus handoff and preserve hidden selections.
+- Raster export keeps the primary button mounted when complete delivery changes it to **Configure
+  New Delivery**, with **Done** alongside. Configuration moves to the visible filename field only
+  while its originating control still owns focus. Detail loading never claims focus when it settles;
+  historical-review close uses a guarded return to its connected opener.
+- **Review Return** keeps Close available while loading and preserves the Return control's focus
+  seat after settlement with `aria-disabled`. Command paging does not replay History. **Show Current
+  State** is a separate guarded focus action, and repeated reveal failures change the polite status
+  announcement without moving focus.
+- **Find a Saved Procedure** retains the selected draft when search hides its version. Percentages
+  are decimal textboxes that preserve incomplete input, without number spinners. **Saved / Draft**,
+  per-parameter Reset and **Reset All Parameters** precede Load for Review. **Keep Editing** and
+  **Discard Changes and Switch** make draft loss explicit. Exact-artifact retirement and deletion
+  use guarded library focus recovery; they do not select replacement source automatically.
+- **Follow This Edit** radios stage a chronological range; **Check Selected Steps** starts checking.
+  **Return to Checked Steps** and **Use Previous Note** remain separate controls. Restore cannot
+  overwrite a new explanation. Composition guards protect checking, returning, restoring and
+  adopting. A newer outside pointer, wheel or keyboard gesture retires pending check-focus intent,
+  while the native check can still settle normally.
+
+These describe source behavior for the workflow-reach changes. Real keyboard, IME, speech,
+assistive-technology, narrow-layout and focus acceptance are separate qualification work.
+
 **Escape and an uncommitted numeric draft.** A numeric field commits on blur or `Enter`, and while it
 is holding an uncommitted edit the first `Escape` belongs to the field: it reverts to the committed
 value and leaves the dialog open, so a stray keypress cannot discard every other value you had set

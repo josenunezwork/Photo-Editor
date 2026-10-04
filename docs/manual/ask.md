@@ -401,8 +401,10 @@ Ask.
 1. Choose **Follow This Edit…** in the status band.
 2. The panel — **Choose Your Manual Edit** — asks you to *Choose the first manual step since your
    last kept result or accepted direction. Every newer step is included, up to eight.* Each option
-   reads *Start with “…” · N steps*.
-3. **Follow This Edit** then shows the values you changed, **Before** and **After**, with an
+   reads *Start with “…” · N steps*. Choosing it stages the complete chronological suffix under
+   **Selected Steps**, oldest to newest. Staging does not capture pixels or check the direction.
+3. Choose **Check Selected Steps** to request fresh native evidence for that exact range.
+   **Follow This Edit** then shows the values you changed, **Before** and **After**, with an
    optional note (*Optional note for this review*). The important sentence is *This uses the final
    values as a direction. It does not apply your edit twice or save a preference.*
 4. **Use This Direction** turns it into a direction in Ask: *Your direction is ready in Ask. Your
@@ -413,11 +415,26 @@ you picked cannot become a reusable direction, Ask says which reason applies (Hi
 span includes changes that cannot be reused, the values are outside the supported range, and so
 on) and leaves your edit exactly where it is.
 
+You can stage another starting step while the checked review and its note remain below.
+**Use This Direction** is unavailable while the staged range differs. **Return to Checked Steps**
+restores that selection without another capture; **Check Selected Steps** instead replaces it with
+fresh evidence for the new range.
+
 After a stopped check or a temporary inability to verify the direction, **Recheck Selected Steps**
 requests fresh evidence for the same range once the earlier check settles. It cannot restore an
-expired History range or bypass a recovery requirement. If a new review is available, **Use
-Previous Note** copies your retained note into that review; **Use This Direction** remains a
-separate decision. Choosing another range or closing the workflow clears the retained note.
+expired History range or bypass a recovery requirement.
+
+When a check displaces your authored note, **Previous Note** retains one note of up to 2,000 UTF-16
+units with its originating steps, including after a failed check. The note may come from another
+range on the same live History list. **Use Previous Note** restores
+only those words into an eligible fresh checked review, with its steps selected, no work pending
+and its new note empty. It cannot overwrite new words or restore earlier proof, review identity or
+permission. **Use This Direction** remains a separate choice.
+
+Closing, foreground departure, History invalidation or accepted global Stop retires the staged
+choices and retained note. Stop revokes a pending check; an already-issued direction acceptance
+still settles through the native stopped-outcome classification. A later canvas pointer, wheel or
+keyboard gesture cancels a pending focus return from checking without cancelling the check itself.
 
 ---
 

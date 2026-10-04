@@ -760,19 +760,39 @@ raster layer from the current visible composite while leaving every source layer
 style, and hidden layer intact. It is disabled with "Show at least one layer first" when nothing is
 visible.
 
-**Photographic merges** take 2–8 selected visible raster layers:
+**Photographic merges** combine 2–8 visible raster inputs. The existing immediate menu paths are:
 
 - **Layer ▸ Selected Layers ▸ Merge Selected as HDR (Exposure Fusion)** combines an exposure
   bracket into one well-exposed frame.
 - **Layer ▸ Selected Layers ▸ Focus Stack Selected Layers** combines a focus bracket into one frame
   sharp throughout.
 
-Both read their inputs exactly as they render — offsets, rotations, masks, and live effects included
-— and write one new raster layer above the topmost input. Source layers are never changed or
-reordered, and one Undo removes the result and restores the selection. Both assume the inputs are
-already aligned: they do not register, scale-correct, or de-ghost a hand-held bracket. Outside the
-2–8 bound the menu entry explains the requirement rather than failing silently, and a very large
-document with many inputs is refused with a memory estimate rather than attempted.
+These menu paths keep their existing eligibility filtering. To review every selected member before
+merging, use **Photographic Merge…** in the Layers panel. It includes members hidden by the list
+filter or inside collapsed groups, with ancestry, eligibility and bottom-to-top native input order.
+The entire reviewed selection must contain 2–8 visible raster layers. Hidden or unsupported members,
+or ambiguous ancestry, block this reviewed merge instead of silently reducing it to a subset.
+
+Choose **Exposure Fusion** or **Focus Stack**, then inspect **Result** for the generated name,
+parent, placement and document-sized dimensions. The memory estimates show existing admission
+limits; they are not measured peak usage. GPU textures, browser overhead and History add costs.
+**Create Result** requests one native merge. Sources keep their positions, the result is inserted
+directly above the topmost input in the reported parent, and only the result becomes selected.
+One native History command supports Undo and Redo; Undo removes the result and restores selection.
+
+Each input is rendered **alone in document space**, including its transform, enabled mask, opacity,
+blend mode, enabled styles and effects. Other layers, parent-group compositing and clipping to a
+lower layer are absent. A raster inside a hidden parent can therefore still be an eligible isolated
+input. This is not the current whole-stack appearance. Inputs and output use **8-bit sRGB**; Exposure
+Fusion is not a radiance HDR or float-output workflow. Both algorithms assume aligned frames and
+do not align, scale-correct or remove motion ghosts.
+
+Refusal, retirement and unconfirmed outcomes remain visible. **Review Current Selection** opens a
+fresh review after source or context changes. If creation is unconfirmed, inspect Layers and History
+before making another result; no automatic retry or compensating Undo occurs. Closing retires work
+that has not started, but the pixel calculation cannot be interrupted once it starts. The review
+loads on first use, separately from the existing photographic kernels; loading failure starts no
+pixel work.
 
 ## Visibility, locking, and colour labels
 

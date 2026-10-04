@@ -300,6 +300,8 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
 - **Show State in Timeline**: focus and reveal the snapshot’s currently retained target without
   returning to it or changing the document. Use the focused row’s Enter/Space action for a separate
   return. If that target is no longer available in the current timeline, the panel explains it.
+- **Review Return**: inspect the intended command interval before making a separate native return,
+  as described below. The ordinary row-click return remains available.
 - **Rename**: the pencil button opens **Rename History Snapshot**; the submit button reads **Save
   Name**. Toast: *Renamed history snapshot to “Before regrade”.*
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history snapshot “Before
@@ -307,6 +309,28 @@ raises the toast *History snapshot limit reached.* An empty name raises *Enter a
 
 Newest snapshots are listed first. With none created, the section reads *No named snapshots. Create
 one to return to a retained timeline state quickly.*
+
+### Reviewing a named return
+
+Choose **Review Return** beside a snapshot to see **Reviewed current state**, **Named destination**
+and **Commands in return order**. Undo lists newest commands first; Redo lists them in replay order.
+Pages show at most 50 command labels. An already-current destination needs no replay. This is an
+intended sequence, not an image comparison or a guarantee that every command can complete.
+
+**Return to This State** issues one existing native return. Finish an active effect draft first.
+Native History can refuse or stop before the destination; the retained result distinguishes reaching
+the named state from a refused/stopped or unconfirmed return. No automatic retry or compensating
+Undo follows uncertainty. Inspect the actual state before reviewing another return.
+
+If History or the bookmark changes before submission, **Review Current History** refreshes the same
+surviving bookmark. A removed or replaced bookmark requires another explicit choice; a replacement
+with the same identifier is not silently adopted. Document or presentation departure retires review.
+
+After settlement, **Show Current State** reveals and focuses the current timeline state without
+another replay. When filters hide it, the action becomes **Clear Filters and Show Current State**.
+Later edits can change that state; the retained result describes the attempt, not a permanent
+destination. A failed reveal leaves guidance for inspecting the timeline directly. The interval
+surface loads on first use; loading or dismissal does not replay commands or restore pixels.
 
 ### When snapshots disappear
 

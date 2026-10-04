@@ -471,9 +471,38 @@ Changing the source, file plan, inclusion or other settings still requires **Res
 It uses the current subset, settings and a valid reviewed source, and warns that previously
 requested files may download again. Excluded queue sizes never appear as failed or unrequested
 files in that run's receipts. Single-file, first-file and final-file failures retain recovery choices.
-The dialog closes after ordinary complete success; warnings, omissions and historical uncertainty
-retain Export details for inspection. If export cannot start, the footer explains the refusal and
-the dialog stays open.
+
+Complete delivery now **stays open** with **Done** and **Configure New Delivery**. **Done** returns
+to editing with the latest report retained. **Configure New Delivery** ends the live recovery plan,
+keeps the current settings as a fresh draft and returns to configuration. That gesture starts no
+encoding or download. A later export can request previously requested or uncertain files again,
+so check browser downloads first. Warnings, omissions and earlier uncertainty remain inspectable.
+If export cannot start, the footer explains the refusal and the dialog stays open.
+
+### Inspecting the last delivery
+
+**Last Delivery** retains one detached report for the latest settled plan, including continuations.
+It survives closing and reopening Export while the Export workspace remains loaded. It is replaced
+by the next settled plan, removed by **Clear Last Delivery**, or lost when that workspace unloads;
+nothing is written to browser storage.
+
+Choose **Review Last Delivery…** to load **Historical Delivery Details** on demand. The report shows
+captured source metadata, submitted scope and per-file settings, planned dimensions and names,
+native returned names where available, latest statuses, omissions and earlier uncertainty. It
+describes a plan, not a complete attempt history or a frozen batch of pixels. A requested download
+records browser handoff; an unconfirmed request may already have downloaded a file. Neither proves
+disk arrival or correspondence to the photo currently open.
+
+Detailed retention is limited to **8 files and 65,536 UTF-16 units** of copied metadata. When details
+cannot be retained, the latest counts and an explicit unavailable-details explanation replace the
+older report; the app does not substitute old details. If the detail surface fails to load, the
+summary remains and **Try Loading Delivery Details Again…** retries presentation only.
+
+Historical review offers no retry or export action. **Export Remaining** and uncertainty decisions
+belong only to the original live export visit; reopening or inspecting a report cannot restore
+them. Clearing a report does not cancel browser requests. Keeping Export open after success also
+keeps its existing live preview resources until dismissal or normal retirement; the small report
+limit does not bound those preview resources.
 
 ## What each format preserves and loses
 

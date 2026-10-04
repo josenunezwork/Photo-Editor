@@ -222,6 +222,30 @@ query and filters, and closing or leaving the originating view retires delayed n
 If the finder's dialog cannot load, a dismissible notice leaves the editor available. It does not
 reload the app or retry the navigation automatically.
 
+### Reviewing tabs to close
+
+In **Open Documents**, choose **Review Tabs to Close…**. Search full names or use **Unsaved only**,
+then choose the tabs you intend to close. Nothing is selected automatically. Filtering leaves
+chosen tabs in **Complete Chosen Set**, including tabs hidden by the filter.
+
+Choose **Review Chosen Tabs**, inspect a target, then use **Close This Tab** for that target. Each
+close requires its own gesture and passes through the ordinary native close decision. An inactive
+dirty tab may offer **Switch to Save**; **Save and Close** requires that tab's exact writable file.
+A browser download alone does not establish a saved file. Closing releases the tab's live editing
+session and Undo history, so Undo cannot reopen it.
+
+**Skip This Tab** leaves that tab open. **Done** or **Stop Review** ends future close gestures;
+an already admitted Close or Save finishes normally. Results distinguish confirmed closure,
+cleanup trouble, cancellation, refusal and an unconfirmed close. Uncertainty suspends further
+closing from that review: inspect the editor's recovery guidance before proceeding. When the final
+tab is confirmed closed, the results remain available in Project Hub until **Dismiss Results**.
+
+Changed source or foreground context retires the review. **Review Remaining Tabs Again** requires
+a fresh choice from the original visit's surviving roster and preserves earlier outcomes. New
+tabs require a new visit. One visit retains at most 24 close attempts; dismiss it and reopen the
+workflow to continue beyond that limit. The review loads on first use; a loading failure leaves
+the editor available and never starts a close automatically.
+
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
@@ -616,7 +640,10 @@ The preset panel distinguishes stored setups from session-only ones and offers *
 or **Retry Reading** without changing your export settings. Save and Delete use a fresh inventory;
 changed targets require a new decision. Simultaneous writes in other windows can still conflict.
 
-Every successful export downloads and reports `Exported <file>`.
+Export records the browser download request rather than confirming arrival on disk. Complete
+delivery stays open with **Done** and **Configure New Delivery**; the latest detached report can
+be inspected on a later Export visit. See [Running the export](saving-and-export.md#running-the-export)
+for live recovery controls and historical-report limits.
 
 ### What each output format carries
 

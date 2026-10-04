@@ -407,11 +407,12 @@ Deliberate details worth knowing:
 - A navigation with no cache and no network falls back to the cached shell. With neither, the
   worker returns `Offline` with HTTP 503.
 
-### Three payloads are fetched on first use, not at install
+### Optional payloads are fetched on first use, not at install
 
-Precaching everything would charge every visitor for features they may never open. These segments
-are excluded from the install manifest and cached by the ordinary fetch handler after their first
-real use — so they work offline *afterwards*:
+Precaching everything would charge every visitor for features they may never open. Build policy
+excludes these optional segments from the install manifest. The ordinary fetch handler caches
+successful requests; a retained runtime-cache entry can support later offline use, while installation
+alone does not fetch every feature:
 
 | Segment | Why it is deferred |
 | --- | --- |
@@ -419,10 +420,16 @@ real use — so they work offline *afterwards*:
 | `agent-lazy/` | Agent Run's workspace and local planner (ADR 0024). It ships, but only downloads when you open it. |
 | `raw-wasm/` | Reserved for a RAW decoder. RAW containers (CR2, NEF, ARW, DNG) are **not currently a shipped format** — see ADR 0011. |
 | The Batch Treatment local matcher | AI Treatment's **Start Batch Treatment** matcher downloads on its first successful use and is then available offline from the runtime cache. |
+| Workflow review surfaces | Review Tabs to Close, Photographic Merge review, Use Settings From, Historical Delivery Details and named History return review have separate configured first-use families. Their small launchers and existing native operations retain their own loading paths. |
 
 Practical consequence: if you install the app, go offline, and *then* open Local Region Treatment,
 Agent Run, or Batch Treatment for the first time, that surface will not load. Open each once while
-online if you plan to rely on it offline.
+online if you plan to rely on it offline. The workflow review surfaces also need their optional
+modules available on first use. A loading failure leaves the existing editor paths available and
+does not start a close, merge, adjustment, export or History return. Their source routing is
+configured; emitted placement, cache behavior and offline availability still need separate
+qualification evidence. Saved-source filters stay in the existing Project Detail graph, while
+saved-procedure tailoring and Follow This Edit stay in the existing Agent Run graph.
 
 ### The "new version available" banner
 

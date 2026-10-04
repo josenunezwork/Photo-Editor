@@ -466,8 +466,8 @@ Changing filters, moving focus elsewhere or leaving the project prevents that ha
 keeps your current filters, sort order and selected documents.
 
 **Filter and sort.** Search document titles above the grid, then open **Filters** to combine
-flag, rating, camera and capture-date criteria. Ratings are minimums, with a separate Unrated
-choice. Unknown camera and capture dates are explicit choices. Date ranges include both local
+flag, rating, camera, capture-date and **Saved Sources** criteria. Ratings are minimums, with a
+separate Unrated choice. Unknown camera and capture dates are explicit choices. Date ranges include both local
 calendar days; incomplete or inverted dates keep results empty until corrected. A camera that
 no longer has matching documents remains selected until you change it. **Clear Filters** clears
 the criteria while keeping sort order. **Sort documents** orders by:
@@ -481,6 +481,22 @@ the criteria while keeping sort order. **Sort documents** orders by:
 
 An empty result says that no documents match the filters. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
+
+Within **Saved Sources**, combine three more choices:
+
+- **Source**: any source, saved snapshot, linked file, Cloud-copy placeholder or file on another
+  device.
+- **Snapshot Structure**: any structure, editable, flattened or legacy/unspecified. A specific
+  structure matches saved snapshots only; a legacy record is not assumed to be editable.
+- **Saved Versions**: any saved-version state, has recorded versions or no recorded versions.
+  This reads recorded metadata rather than opening the version's saved tiles.
+
+**Project Source Counts** expands to show every document in the project, independently of the
+current filters. Source, snapshot-structure and version counts describe saved records; they do not
+prove file readability, snapshot integrity or Cloud availability. Open the document or version to
+check it. Choices remain selected even when nothing matches. **Clear Filters** and **Reveal Hidden**
+also clear these criteria while keeping sort order. Filters preserve the complete selected set,
+including hidden members; **Recover Sources** still reviews the whole project.
 
 **Batch actions.** While a filter is narrowing the grid, a bar appears showing *"N
 documents shown"* plus two actions:

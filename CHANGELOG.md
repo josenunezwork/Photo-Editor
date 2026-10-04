@@ -16,11 +16,26 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Workflow reach (2026-10-03, UX269)
 
+- Choose a complete tab set in **Review Tabs to Close…**, then close each with a separate native
+  decision. Retain close outcomes, including the final return to Project Hub.
+- Review the complete selected layer set in **Photographic Merge…** before creating an Exposure
+  Fusion or Focus Stack result with the existing algorithm and native Undo.
+- Compare compatible installed effects with **Use Settings From…** and transfer an explicit
+  parameter subset into the selected effect through one native adjustment.
 - Find Library documents by saved source, snapshot structure and recorded versions while keeping
   the complete selection intact. Inspect project source counts in a compact disclosure.
+- Keep successful raster exports open with **Done** and **Configure New Delivery**. Inspect one
+  bounded historical delivery report across Export visits without restoring retry authority.
+- Use **Review Return** beside a named History snapshot to inspect the exact Undo/Redo interval,
+  refresh stale review and retain the actual native return outcome.
+- Find and tailor an exact saved procedure version with saved-versus-draft comparison, parameter
+  resets and an explicit decision before discarding a draft to switch versions.
+- Stage a **Follow This Edit** range before **Check Selected Steps**, retain the checked review
+  while exploring, and explicitly reuse one displaced note in a fresh empty review.
 
-This round is in progress locally. Source review is recorded per package in
-`.codex/ux269-workflow-reach.md`; tests, builds, browser acceptance and publication remain deferred.
+Implementation and source-review records are in `.codex/ux269-workflow-reach.md`. These entries
+describe the UX269 source workflows; runtime qualification, emitted/offline measurements and
+publication are not claimed by this documentation update.
 
 ### Editing and recovery continuity (2026-10-03, UX268)
 
