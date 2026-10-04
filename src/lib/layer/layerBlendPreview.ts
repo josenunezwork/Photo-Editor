@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import { findLayerById, type Layer } from '@/model/Layer';
+import type { Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
 /**
@@ -14,6 +14,8 @@ export interface LayerBlendPreview {
   documentId: string;
   baseRevision: number;
   layerId: string;
+  layerIds?: readonly string[];
+  source?: WeakRef<Document>;
   blendMode: BlendMode;
   renderRevision: number;
 }
@@ -24,24 +26,21 @@ export function isTransientRenderRevision(revision: number): boolean {
 
 function previewTarget(
   document: Document,
-  layerId: string,
+  layerIds: readonly string[],
   blendMode: BlendMode,
-): Layer | null {
-  if (document.activeLayerId !== layerId) {
+): Layer[] | null {
+  const ids = new Set(layerIds);
+  if (!document.activeLayerId || !ids.has(document.activeLayerId)
+    || layerIds.length === 0 || ids.size !== layerIds.length) {
     return null;
   }
-
-  const layer = findLayerById(document.layers, layerId);
-  if (
-    !layer
-    || layer.type === 'adjustment'
-    || layer.blendMode === blendMode
-    || (blendMode === 'pass-through' && layer.type !== 'group')
-  ) {
+  const targets = document.layers.filter((layer) => ids.has(layer.id));
+  if (targets.length !== ids.size || targets.some((layer) => layer.type === 'adjustment'
+    || (blendMode === 'pass-through' && layer.type !== 'group'))) {
     return null;
   }
-
-  return layer;
+  const changed = targets.filter((layer) => layer.blendMode !== blendMode);
+  return changed.length > 0 ? changed : null;
 }
 
 /**
@@ -64,13 +63,13 @@ export const nextLayerBlendPreviewRevision = nextTransientRenderRevision;
 
 export function createLayerBlendPreview(
   document: Document,
-  layerId: string,
+  layerId: string | readonly string[],
   blendMode: BlendMode,
   renderRevision: number,
 ): LayerBlendPreview | null {
   if (
     !isTransientRenderRevision(renderRevision)
-    || !previewTarget(document, layerId, blendMode)
+    || !previewTarget(document, typeof layerId === 'string' ? [layerId] : layerId, blendMode)
   ) {
     return null;
   }
@@ -78,7 +77,8 @@ export function createLayerBlendPreview(
   return {
     documentId: document.id,
     baseRevision: document.revision,
-    layerId,
+    layerId: typeof layerId === 'string' ? layerId : document.activeLayerId!,
+    ...(typeof layerId === 'string' ? {} : { layerIds: [...layerId], source: new WeakRef(document) }),
     blendMode,
     renderRevision,
   };
@@ -87,16 +87,19 @@ export function createLayerBlendPreview(
 export function layerBlendPreviewMatches(
   preview: LayerBlendPreview | null,
   document: Document,
-  layerId: string,
+  layerId: string | readonly string[],
   blendMode: BlendMode,
 ): boolean {
   return preview !== null
     && preview.documentId === document.id
     && preview.baseRevision === document.revision
-    && preview.layerId === layerId
+    && (typeof layerId === 'string'
+      ? preview.layerId === layerId && preview.layerIds === undefined
+      : preview.source?.deref() === document && preview.layerIds?.length === layerId.length
+        && preview.layerIds.every((id, index) => id === layerId[index]))
     && preview.blendMode === blendMode
     && isTransientRenderRevision(preview.renderRevision)
-    && previewTarget(document, layerId, blendMode) !== null;
+    && previewTarget(document, typeof layerId === 'string' ? [layerId] : layerId, blendMode) !== null;
 }
 
 /**
@@ -111,19 +114,20 @@ export function documentForLayerBlendPreview(
     preview === null
     || preview.documentId !== document.id
     || preview.baseRevision !== document.revision
+    || (preview.source !== undefined && preview.source.deref() !== document)
     || !isTransientRenderRevision(preview.renderRevision)
   ) {
     return document;
   }
 
-  const target = previewTarget(document, preview.layerId, preview.blendMode);
-  if (!target) {
+  const targets = previewTarget(document, preview.layerIds ?? [preview.layerId], preview.blendMode);
+  if (!targets) {
     return document;
   }
 
-  const targetIndex = document.layers.indexOf(target);
-  const layers = [...document.layers];
-  layers[targetIndex] = { ...target, blendMode: preview.blendMode };
+  const targetIds = new Set(targets.map((layer) => layer.id));
+  const layers = document.layers.map((layer) => targetIds.has(layer.id)
+    ? { ...layer, blendMode: preview.blendMode } : layer);
 
   return {
     ...document,

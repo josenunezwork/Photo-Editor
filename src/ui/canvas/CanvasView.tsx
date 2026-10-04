@@ -325,7 +325,7 @@ import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult 
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -1540,6 +1540,10 @@ export function CanvasView() {
     strokeRevision: number | null;
   } | null>(null);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
+  const layerBlendSessionRef = useRef<{
+    token: object; document: WeakRef<Document>; epoch: number;
+    layerIds: readonly string[]; onRetire: () => void;
+  } | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
   // CR1 — the one caller-neutral speculative-document lease. A ref alone
   // cannot truthfully drive the DOM attribute, the chip, or the live text, so
@@ -2285,6 +2289,17 @@ export function CanvasView() {
     return true;
   }, []);
 
+  const clearLayerBlendSession = useCallback((notify = true) => {
+    const session = layerBlendSessionRef.current;
+    layerBlendSessionRef.current = null;
+    if (layerBlendPreviewRef.current) {
+      layerBlendPreviewRef.current = null;
+      dirtyRef.current = true;
+    }
+    try { if (notify) session?.onRetire(); }
+    catch { /* Presentation teardown cannot block the incoming preview. */ }
+  }, []);
+
   const activateEffectSoloPreview = useCallback((target: EffectSoloTarget, updateStore: boolean) => {
     const editorState = useEditorStore.getState();
     const currentDocument = editorState.document;
@@ -2309,7 +2324,7 @@ export function CanvasView() {
     }
 
     clearLookPresetPreview();
-    layerBlendPreviewRef.current = null;
+    clearLayerBlendSession();
     transientRenderRevisionRef.current = renderRevision;
     effectSoloPreviewRef.current = nextPreview;
     const summary = effectSoloPreviewSummary(nextPreview);
@@ -2334,7 +2349,7 @@ export function CanvasView() {
     }
 
     return true;
-  }, [clearLookPresetPreview, setEffectSoloTarget]);
+  }, [clearLayerBlendSession, clearLookPresetPreview, setEffectSoloTarget]);
 
   const previewEffectSolo = useCallback((target: EffectSoloTarget | null): boolean => {
     if (target === null) {
@@ -2345,47 +2360,75 @@ export function CanvasView() {
     return activateEffectSoloPreview(target, true);
   }, [activateEffectSoloPreview, clearEffectSoloPreview, setEffectSoloTarget]);
 
-  const previewLayerBlendMode = useCallback((layerId: string, blendMode: BlendMode | null) => {
+  const blendExplorationWorkAvailable = useCallback((): boolean => (
+    !sourceDocumentEditIsActive() && !renderHaltedRef.current
+    && !!compositorRef.current && !compositorRef.current.isContextLost()
+    && !tabTransitionRef.current && !wholeLayerWorkerHostRef.current?.busy
+    && contentAwareScaleOperationRef.current === null && deferHeavyWorkRef.current.size === 0
+  ), [sourceDocumentEditIsActive, tabTransitionRef]);
+
+  const blendExplorationAvailable = useCallback((): boolean => {
+    const state = useEditorStore.getState();
+    return !!state.document && !state.hubOpen && !state.quickMaskActive
+      && !state.compareEffectsEnabled && !state.compareEffectsPeek
+      && !state.automationDocumentIsolationActive && !state.automationIsolationQuarantine
+      && !state.studioPublicationTransitionQuarantine && !state.effectSoloTarget
+      && blendExplorationWorkAvailable() && !lookPresetPreviewRef.current
+      && !effectSoloPreviewRef.current && !transientDocumentPreviewRef.current
+      && !historyScrubPreviewRef.current && !transientComparisonCheckpointShowingRef.current;
+  }, [blendExplorationWorkAvailable]);
+
+  const previewLayerBlendMode = useCallback((request: LayerBlendModePreviewRequest): boolean => {
+    const session = layerBlendSessionRef.current;
+    if (request.kind === 'end') {
+      if (session?.token !== request.token) return false;
+      clearLayerBlendSession(false);
+      return true;
+    }
+    const state = useEditorStore.getState();
+    if (request.kind === 'begin') {
+      if (session || !blendExplorationAvailable() || state.document !== request.document
+        || state.documentReplacementEpoch !== request.epoch || !state.activeLayerId
+        || request.document.activeLayerId !== state.activeLayerId
+        || request.layerIds.length === 0 || !request.layerIds.includes(state.activeLayerId)
+        || new Set(request.layerIds).size !== request.layerIds.length
+        || request.layerIds.some((id) => !state.selectedLayerIds.includes(id)
+          || !findLayerById(request.document.layers, id)
+          || findLayerById(request.document.layers, id)?.type === 'adjustment')
+        || request.layerIds.length !== state.selectedLayerIds.length) return false;
+      layerBlendSessionRef.current = {
+        token: request.token, document: new WeakRef(request.document), epoch: request.epoch,
+        layerIds: request.layerIds, onRetire: request.onRetire,
+      };
+      return true;
+    }
+    if (!session || session.token !== request.token) return false;
+    if (!blendExplorationAvailable() || state.document !== session.document.deref()
+      || state.documentReplacementEpoch !== session.epoch) {
+      clearLayerBlendSession();
+      return false;
+    }
+    if (request.kind === 'current') return true;
+    const currentDocument = state.document;
+    if (!currentDocument) return false;
+    if (request.blendMode === 'pass-through'
+      && session.layerIds.some((id) => findLayerById(currentDocument.layers, id)?.type !== 'group')) {
+      clearLayerBlendSession();
+      return false;
+    }
     const currentPreview = layerBlendPreviewRef.current;
-
-    if (blendMode === null) {
-      // A Select unmount can run after another layer has already started a
-      // preview. Target-guard the clear so stale cleanup cannot erase it.
-      if (currentPreview?.layerId === layerId) {
-        layerBlendPreviewRef.current = null;
-        dirtyRef.current = true;
-      }
-      return;
+    if (request.blendMode === null) {
+      if (currentPreview) { layerBlendPreviewRef.current = null; dirtyRef.current = true; }
+      return true;
     }
-
-    const currentDocument = useEditorStore.getState().document;
-    if (!currentDocument) {
-      return;
-    }
-
-    if (layerBlendPreviewMatches(currentPreview, currentDocument, layerId, blendMode)) {
-      return;
-    }
-
+    if (layerBlendPreviewMatches(currentPreview, currentDocument, session.layerIds, request.blendMode)) return true;
     const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
-    const nextPreview = createLayerBlendPreview(currentDocument, layerId, blendMode, renderRevision);
-
-    if (!nextPreview) {
-      if (currentPreview?.layerId === layerId) {
-        layerBlendPreviewRef.current = null;
-        dirtyRef.current = true;
-      }
-      return;
-    }
-
-    setEffectSoloTarget(null);
-    clearEffectSoloPreview();
-    clearLookPresetPreview();
-    clearActiveTransientDocumentPreview('replaced');
-    transientRenderRevisionRef.current = renderRevision;
+    const nextPreview = createLayerBlendPreview(currentDocument, session.layerIds, request.blendMode, renderRevision);
+    if (nextPreview) transientRenderRevisionRef.current = renderRevision;
     layerBlendPreviewRef.current = nextPreview;
     dirtyRef.current = true;
-  }, [clearActiveTransientDocumentPreview, clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
+    return true;
+  }, [blendExplorationAvailable, clearLayerBlendSession]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
@@ -2423,13 +2466,13 @@ export function CanvasView() {
     clearEffectSoloPreview();
     clearLookPresetPreview();
     clearActiveTransientDocumentPreview('replaced');
-    layerBlendPreviewRef.current = null;
+    clearLayerBlendSession();
     transientRenderRevisionRef.current = renderRevision;
     lookPresetPreviewRef.current = nextPreview;
     setLookPresetPreviewState(lookPresetPreviewSummary(nextPreview));
     dirtyRef.current = true;
     return true;
-  }, [clearActiveTransientDocumentPreview, clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
+  }, [clearActiveTransientDocumentPreview, clearEffectSoloPreview, clearLayerBlendSession, clearLookPresetPreview, setEffectSoloTarget]);
 
   /**
    * CR1 — the one neutral speculative-document action. The caller supplies an
@@ -2449,6 +2492,7 @@ export function CanvasView() {
     const compositor = compositorRef.current;
     if (!compositor || compositor.isContextLost()) {
       clearActiveTransientDocumentPreview('renderer-unavailable');
+      clearLayerBlendSession();
       return { code: 'unavailable' };
     }
 
@@ -2472,7 +2516,7 @@ export function CanvasView() {
     setEffectSoloTarget(null);
     clearEffectSoloPreview(false);
     clearLookPresetPreview();
-    layerBlendPreviewRef.current = null;
+    clearLayerBlendSession();
     clearActiveTransientDocumentPreview('replaced');
     // Effect update/toggle/remove reuse a committed node id with different
     // semantics, so cleanup cannot be limited to freshly minted ids: the
@@ -2491,6 +2535,7 @@ export function CanvasView() {
     clearEffectSoloPreview,
     clearLookPresetPreview,
     clearTransientDocumentPreview,
+    clearLayerBlendSession,
     setEffectSoloTarget,
   ]);
 
@@ -2657,12 +2702,13 @@ export function CanvasView() {
     });
     if (live !== record.bindingKey) return false;
 
+    clearLayerBlendSession();
     clearActiveTransientDocumentPreview('replaced');
     transientComparisonCheckpointShowingRef.current = true;
     setTransientComparisonCheckpointShowing(true);
     dirtyRef.current = true;
     return true;
-  }, [clearActiveTransientDocumentPreview]);
+  }, [clearActiveTransientDocumentPreview, clearLayerBlendSession]);
 
   const releaseTransientComparisonCheckpoint = useCallback((
     handle: TransientComparisonCheckpointHandleV1,
@@ -2867,20 +2913,8 @@ export function CanvasView() {
       setHistoryScrubPreview(null);
     }
 
-    const blendPreview = layerBlendPreviewRef.current;
-
-    if (
-      blendPreview
-      && (
-        !document
-        || blendPreview.documentId !== document.id
-        || blendPreview.baseRevision !== document.revision
-        || blendPreview.layerId !== document.activeLayerId
-      )
-    ) {
-      layerBlendPreviewRef.current = null;
-      dirtyRef.current = true;
-    }
+    const blendSession = layerBlendSessionRef.current;
+    if (blendSession && blendSession.document.deref() !== document) clearLayerBlendSession();
 
     const lookPreview = lookPresetPreviewRef.current;
     if (
@@ -2942,7 +2976,7 @@ export function CanvasView() {
 
     clearLookPresetPreview();
     clearActiveTransientDocumentPreview('replaced');
-    layerBlendPreviewRef.current = null;
+    clearLayerBlendSession();
     transientRenderRevisionRef.current = renderRevision;
     effectSoloPreviewRef.current = rebasedPreview;
     setEffectSoloPreviewState(effectSoloPreviewSummary(rebasedPreview));
@@ -2950,6 +2984,7 @@ export function CanvasView() {
   }, [
     clearActiveTransientDocumentPreview,
     clearEffectSoloPreview,
+    clearLayerBlendSession,
     clearLookPresetPreview,
     document,
     effectSoloTarget,
@@ -2964,7 +2999,8 @@ export function CanvasView() {
     renderHaltedRef.current = true;
     revokeAllDisplayedTransientFrames();
     clearActiveTransientDocumentPreview('renderer-unavailable');
-  }, [canvasGeneration, clearActiveTransientDocumentPreview, revokeAllDisplayedTransientFrames]);
+    clearLayerBlendSession();
+  }, [canvasGeneration, clearActiveTransientDocumentPreview, clearLayerBlendSession, revokeAllDisplayedTransientFrames]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -5630,11 +5666,14 @@ export function CanvasView() {
     if (current?.dataUrl === preview?.dataUrl && current?.label === preview?.label) return;
     // A History scrub is a human-owned view of different pixels; the
     // speculative frame yields before it installs.
-    if (preview) clearActiveTransientDocumentPreview('replaced');
+    if (preview) {
+      clearLayerBlendSession();
+      clearActiveTransientDocumentPreview('replaced');
+    }
     historyScrubPreviewRef.current = preview;
     historyScrubPreviewDocumentRef.current = preview ? useEditorStore.getState().document : null;
     setHistoryScrubPreview(preview);
-  }, [clearActiveTransientDocumentPreview]);
+  }, [clearActiveTransientDocumentPreview, clearLayerBlendSession]);
 
   /**
    * Color Range is deliberately computed on the Canvas side: a provider picks

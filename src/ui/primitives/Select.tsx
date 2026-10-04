@@ -25,9 +25,9 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export type SelectOption = SelectMetaOption;
+export type SelectOption = SelectMetaOption & { disabled?: boolean };
 
-export type SelectOptionGroup = SelectMetaOptionGroup;
+export type SelectOptionGroup = Omit<SelectMetaOptionGroup, 'options'> & { options: SelectOption[] };
 
 export interface SelectPreviewConfig {
   description: string;
@@ -43,6 +43,8 @@ interface SelectProps {
   disabled?: boolean;
   disabledTooltip?: ReactNode;
   onChange?: (value: string) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   preview?: SelectPreviewConfig;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
@@ -66,6 +68,8 @@ export function Select({
   disabled = false,
   disabledTooltip,
   onChange,
+  open,
+  onOpenChange,
   preview,
   tooltip,
   triggerRef,
@@ -162,8 +166,9 @@ export function Select({
         clearPreview();
         inputModalityRef.current = null;
       }
+      onOpenChange?.(open);
     },
-    [clearPreview],
+    [clearPreview, onOpenChange],
   );
 
   const handleValueChange = useCallback(
@@ -175,10 +180,14 @@ export function Select({
   );
 
   useEffect(() => {
-    if (!previewEnabled || disabled) {
+    if (!previewEnabled || disabled || open === false) {
       clearPreview();
     }
-  }, [clearPreview, disabled, previewEnabled]);
+    if (open === false) {
+      previewOpenRef.current = false;
+      inputModalityRef.current = null;
+    }
+  }, [clearPreview, disabled, open, previewEnabled]);
 
   useEffect(
     () => () => {
@@ -265,6 +274,7 @@ export function Select({
       {previewDescription}
       <SelectPrimitive.Root
         disabled={disabled}
+        open={open}
         onOpenChange={handleOpenChange}
         onValueChange={
           disabled ? undefined : previewEnabled ? handleValueChange : onChange
@@ -368,6 +378,7 @@ function SelectItem({
 }) {
   return (
     <SelectPrimitive.Item
+      disabled={option.disabled}
       className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       value={option.value}

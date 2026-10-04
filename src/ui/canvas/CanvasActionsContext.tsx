@@ -224,6 +224,13 @@ export interface CapturedImagePalette {
   readonly revision: number;
 }
 
+/** Human blend exploration owns one exact session; ending it cannot clear another preview. */
+export type LayerBlendModePreviewRequest =
+  | { kind: 'begin'; token: object; document: Document; epoch: number; layerIds: readonly string[]; onRetire: () => void }
+  | { kind: 'show'; token: object; blendMode: BlendMode | null }
+  | { kind: 'current'; token: object }
+  | { kind: 'end'; token: object };
+
 export interface CanvasActions extends AutomationCanvasActions {
   /** Human-only activity admission; reads current private edits/previews without granting mutation. */
   isCanvasEditActive?: () => boolean;
@@ -481,7 +488,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   equalizeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   matchColorToBelow: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
-  previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
+  previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   /**

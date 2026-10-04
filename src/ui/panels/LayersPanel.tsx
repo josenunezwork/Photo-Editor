@@ -28,7 +28,6 @@ import {
   X,
 } from 'lucide-react';
 
-import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/open';
 import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
@@ -73,13 +72,13 @@ import {
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import type { BlendMode } from '@/model/types';
 import { normalizeLayerOperationIds, useEditorStore, type ActiveEditTarget, type LayerAnchor } from '@/state/editorStore';
 import { parentForNewLayer } from '@/state/layerStateHelpers';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
+import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex, type LayerTreeRowIndex } from './layerTreeIndex';
@@ -183,7 +182,6 @@ function layerConfirmationIsCurrent(
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
-const MIXED_BLEND_MODE_VALUE = '__mixed_blend_mode__';
 /**
  * Why reordering is refused while a layer filter is on. The drag path has always
  * said this; the arrange buttons now say the same thing rather than a second
@@ -1021,38 +1019,12 @@ export function LayersPanel() {
     const targetIds = normalizeLayerOperationIds(document, selectedLayerIds, 'property');
     return document.layers.filter((layer) => targetIds.includes(layer.id));
   }, [activeLayer, document, selectedLayerIds]);
-  const canEditSelectedBlendMode = blendTargetLayers.length > 0
-    && blendTargetLayers.every((layer) => layer.type !== 'adjustment');
-  const selectedBlendTargetsAreGroups = blendTargetLayers.length > 0
-    && blendTargetLayers.every((layer) => layer.type === 'group');
-  const selectedBlendModeMixed = blendTargetLayers.some((layer) => (
-    layer.blendMode !== blendTargetLayers[0]?.blendMode
-  ));
   const selectedOpacityMixed = blendTargetLayers.some((layer) => (
     layer.opacity !== blendTargetLayers[0]?.opacity
   ));
   const selectedLockMixed = blendTargetLayers.some((layer) => (
     layer.locked !== blendTargetLayers[0]?.locked
   ));
-  const blendGroups = useMemo<SelectOptionGroup[]>(
-    () => [
-      ...(selectedBlendModeMixed
-        ? [{
-            label: 'Selection',
-            options: [{ disabled: true, label: 'Mixed', value: MIXED_BLEND_MODE_VALUE }],
-          }]
-        : []),
-      ...blendModeOptionGroupsForLayerType(activeLayer?.type ?? null)
-        .map((group) => ({
-          ...group,
-          options: selectedBlendTargetsAreGroups
-            ? group.options
-            : group.options.filter((option) => option.value !== 'pass-through'),
-        }))
-        .filter((group) => group.options.length > 0),
-    ],
-    [activeLayer?.type, selectedBlendModeMixed, selectedBlendTargetsAreGroups],
-  );
   const adjustmentScopeOptions = useMemo(() => {
     if (!document || activeLayer?.type !== 'adjustment') {
       return [];
@@ -1283,18 +1255,9 @@ export function LayersPanel() {
     ? findLayerById(document.layers, parentForNewLayer(document)) ?? null
     : null;
   const footerActionContext = { activeLayer, hasDocument: Boolean(document), newLayerParent };
-  const blendControlMeta = layerPanelHeaderControlMeta('blend-mode', activeLayer);
   const opacityControlMeta = layerPanelHeaderControlMeta('opacity', activeLayer);
   const lockActionMeta = layerPanelLockActionMeta(activeLayer);
   const selectionCount = selectedLayerIds.length;
-  const blendControlLabel = selectionCount > 1
-    ? 'Blend mode for ' + selectionCount.toString() + ' selected layers'
-    : blendControlMeta.ariaLabel;
-  const blendControlTooltip = selectionCount > 1
-    ? canEditSelectedBlendMode
-      ? 'Apply one blend mode to ' + selectionCount.toString() + ' selected layers'
-      : 'Remove adjustment layers from the selection before changing blend mode'
-    : blendControlMeta.tooltip;
   const opacityControlLabel = selectionCount > 1
     ? 'Opacity for ' + selectionCount.toString() + ' selected layers'
     : opacityControlMeta.ariaLabel;
@@ -1928,31 +1891,8 @@ export function LayersPanel() {
     <div className="flex min-h-0 flex-col gap-1 p-2" data-layer-search-query={layerSearch} data-layer-color-filter={layerColorFilter} data-layer-filter-key={layerFilterKey} ref={panelRef}>
       <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
         <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
-          <div className="min-w-0">
-            <Select
-              className="w-full"
-              disabled={!activeLayer || !canEditSelectedBlendMode}
-              groups={blendGroups}
-              key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer') + ':' + selectedBlendTargetsAreGroups.toString() + ':' + selectedBlendModeMixed.toString()}
-              label={blendControlLabel}
-              onChange={(value) => {
-                if (activeLayer && value !== MIXED_BLEND_MODE_VALUE) {
-                  setLayerBlendMode(activeLayer.id, value as BlendMode);
-                }
-              }}
-              preview={activeLayer && selectedLayerIds.length === 1 && activeLayer.type !== 'adjustment' && actions
-                ? {
-                    description: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
-                    onChange: (value) => actions.previewLayerBlendMode(
-                      activeLayer.id,
-                      value as BlendMode | null,
-                    ),
-                  }
-                : undefined}
-              tooltip={blendControlTooltip}
-              value={selectedBlendModeMixed ? MIXED_BLEND_MODE_VALUE : activeLayer?.blendMode ?? 'normal'}
-            />
-          </div>
+          <LayerBlendModeControl document={document} activeLayer={activeLayer}
+            selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
           <LayerOpacityControl layerId={activeLayer?.id ?? null} value={opacity} mixed={selectedOpacityMixed}
             label={opacityControlLabel} tooltip={opacityControlTooltip} />
         </div>
