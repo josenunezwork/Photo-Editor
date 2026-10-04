@@ -1846,3 +1846,31 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   Existing codec families and caps stay. Emitted residency, offline first use and peak memory
   remain unmeasured. The inherited permission helper can finish queryPermission after departure
   and then prompt; subsequent file work/publication is fenced, but the prompt is not cancelled.
+
+- **Settled text metrics:** replaces the Size state/ref/effect and twelve immediate bindings with
+  one aggregate state, two refs, two layouts, one memoized controller and one ID. Thirteen stateless
+  adapters allocate 91 callbacks per render; the controller retains 16 functions. Factory reads
+  15 outside bindings; parent content-settlement callback 3, observer 6, native callbacks 7/7/9.
+  State/runtime initializer objects, context, memo factory and callback refs allocate each render.
+  One focused visit owns at most one editor subscription, one observer watching every ancestor,
+  one WeakSet and three departure listeners; it remains observed after a settled Enter. Dispatch
+  replaces the subscription temporarily. One composition-blur microtask may remain queued.
+  Owner holds at most 32 draft UTF-16 units and 9–11 weak witnesses. Per-ancestor observer options
+  and mutation traversal are additional costs. Two preflight normalization records precede the
+  native normalization/raster work; changed Box fields needing a companion add a third. Successor
+  and History confirmation repeatedly traverse layers/History. Native stepping allocates one
+  temporary detached input and scalar strings per action, without retaining the node. No new pixel,
+  Blob, URL, worker or persistence owner. Existing Properties residency; emitted costs unmeasured.
+
+- **Complete blend preview:** workflow adds one aggregate state, two refs and two layouts; the
+  active visit owns one editor subscription, one MutationObserver and three departure listeners.
+  Canvas adds one ref and three callbacks and replaces its existing blend callback. Select adds
+  no hook lifetime; the control adds two memos. Canvas callbacks read 3/7/7/11 outside bindings;
+  workflow retirement/open/preview/apply read 3/20/5/10. The 20-port open coordinator is explicitly
+  priced here. Seven visit callbacks and two initial placeholders stay scoped to exploration.
+  Ownership holds K scalar target IDs shared with Canvas; preview copies K IDs. The owner allocates
+  6–7 WeakRefs, Canvas one and preview metadata one. A valid projection allocates four arrays,
+  two Sets, one document wrapper and C changed-layer wrappers (C ≤ K); confirmation adds metadata
+  and History-plan arrays. No pixels, readbacks, Blobs, URLs, timers or persistence are added.
+  Existing compositor/FBO/History cost remains separate. Panels retain EditorChrome residency;
+  Canvas and shared helper affect the eager graph. Byte and offline costs remain unmeasured.
