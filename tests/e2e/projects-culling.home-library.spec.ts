@@ -3,8 +3,11 @@ import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { cullTooltip } from '@/ui/projects/detailModel';
+import { photoQueryCullTooltip } from '@/ui/projects/detailModel';
 import { addFolderTooltip, importFolderTooltip } from '@/ui/projects/folderScanCopy';
+import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { PROJECT_PHOTO_QUERY_COPY, projectPhotoShownCount } from '@/ui/projects/projectPhotoQueryCopy';
+import { EMPTY_PROJECT_PHOTO_QUERY } from '@/ui/projects/projectPhotoQueryModel';
 
 import {
   collectBrowserErrors,
@@ -145,18 +148,25 @@ test('rates and flags documents by real click, filters to picks, exports them, a
 
   // UX4 E3-2, copy half — the Cull trigger names the set the lightbox will walk.
   // With no filter on it keeps its shipped sentence, unchanged…
-  await expectTooltip(page, page.locator('[data-cull-open]'), cullTooltip('all', 3));
+  await expectTooltip(page, page.locator('[data-cull-open]'), photoQueryCullTooltip(EMPTY_PROJECT_PHOTO_QUERY, 3));
 
   // Filter to Picks: the batch bar (and "Export picks") appears only once a
   // filter narrows the grid.
-  await page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="picks"]').click();
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
+  const flagFilter = page.getByRole('group', { name: PROJECT_PHOTO_QUERY_COPY.group })
+    .getByRole('combobox', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.flag });
+  await flagFilter.click();
+  await page.getByRole('option', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.pick }).click();
+  await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.pick);
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await expect(tile(docs[1].id)).toBeVisible();
+  await expect(page.locator('[data-project-photo-count]')).toHaveText(projectPhotoShownCount(1, 3));
   await expect(page.locator('[data-doc-batch-bar]')).toBeVisible();
 
   // …and once a filter narrows the grid the trigger counts what it will actually
   // walk, because "Cull this project" is a promise the overlay no longer keeps.
   // The sentence comes from the product's own constant — never retyped here.
-  await expectTooltip(page, page.locator('[data-cull-open]'), cullTooltip('picks', 1));
+  await expectTooltip(page, page.locator('[data-cull-open]'), photoQueryCullTooltip({ ...EMPTY_PROJECT_PHOTO_QUERY, flag: 'pick' }, 1));
 
   // UX4 E3-2, behaviour half: the walk is the FILTERED set. Before round 4 this
   // same click opened "1 of 3" on the oldest photo and walked both hidden tiles.
@@ -171,13 +181,20 @@ test('rates and flags documents by real click, filters to picks, exports them, a
   await expect(page.locator('[data-cull-mode]')).toBeHidden();
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
 
-  // Export picks → assert the download fires (runProjectExport downloads each
-  // filtered doc through the same anchor-download path as per-document export).
+  // The settled export receipt and actual download must name only the shown pick.
+  const downloadedNames: string[] = [];
+  page.on('download', download => downloadedNames.push(download.suggestedFilename()));
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.locator('[data-doc-batch-export]').click(),
+    page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.exportPicks }).click(),
   ]);
-  expect(download.suggestedFilename().length).toBeGreaterThan(0);
+  expect(download.suggestedFilename()).toBe('bravo.png');
+  expect(await download.failure()).toBeNull();
+  const exportStatus = page.getByRole('region', { exact: true, name: PROJECT_BATCH_EXPORT_COPY.status });
+  await expect(exportStatus.getByRole('button', { exact: true, name: PROJECT_BATCH_EXPORT_COPY.completed })).toBeVisible();
+  await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.scope(project.name, PROJECT_PHOTO_QUERY_COPY.exportPicks, 1));
+  await expect(exportStatus).toContainText(PROJECT_BATCH_EXPORT_COPY.result(1, 0, 0));
+  await expect.poll(() => downloadedNames).toEqual(['bravo.png']);
 
   // Reload (localStorage cleared by the init script; IndexedDB — and the rating /
   // flag — persist) → both editorial decisions survive.
@@ -537,10 +554,14 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await flagToggle.click();
   await expect(tile(docs[0].id)).toHaveAttribute('data-project-doc-flag', 'reject');
 
-  const rejectsChip = page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="rejects"]');
-  await rejectsChip.click();
-  await expect(rejectsChip).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.filters }).click();
+  const flagFilter = page.getByRole('group', { name: PROJECT_PHOTO_QUERY_COPY.group })
+    .getByRole('combobox', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.flag });
+  await flagFilter.click();
+  await page.getByRole('option', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.reject }).click();
+  await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.reject);
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(1);
+  await expect(tile(docs[0].id)).toBeVisible();
   await expect(tile(docs[1].id)).toHaveCount(0);
 
   // The hit flash is transient — the hub clears it after a beat — so a retrying
@@ -570,11 +591,11 @@ test('a hub-search jump inside the open project reveals a document the active fi
   await expect(page.locator('[data-hub-search-result]').first()).toContainText('hidden-cove');
   await search.press('Enter');
 
-  // Nothing re-keys the detail, so the filter itself has to step aside — and the
-  // chips are the only announcement that needs to be, so they carry it.
-  await expect(
-    page.locator('[data-doc-cull-filter] [data-doc-cull-filter-value="all"]'),
-  ).toHaveAttribute('aria-pressed', 'true');
+  // The search reveal clears obstructing criteria within the same project detail.
+  await expect(flagFilter).toHaveText(PROJECT_PHOTO_QUERY_COPY.anyFlag);
+  await expect(page.getByRole('button', { exact: true, name: PROJECT_PHOTO_QUERY_COPY.clear })).toBeHidden();
+  await expect(page.locator('[data-project-photo-summary]')).toHaveCount(0);
+  await expect(page.locator('[data-project-photo-count]')).toHaveText(projectPhotoShownCount(3, 3));
   await expect(page.locator('[data-project-doc-tile]')).toHaveCount(3);
   await expect(tile(docs[1].id)).toBeVisible();
   await expect
