@@ -1538,3 +1538,27 @@ acceptance remain separate. The owner still defers every check and test. Approve
   reads/coordinator work remain; inherited32completed outcomes/latest summary do not bound
   distinct pending requests. The inline editor uses existing Jobs ownership and exact optional
   agent-project pins. Two resident layouts/two optional refs supersede discovery's lower estimate.
+- **Retained import results:** resident2states/1ref/layout and2scoped Editor/Library observations;
+  optional1page state/1button ref, no application effect; notice has no hooks. Lifecycle6,
+  capture4/publication6/open3/close3/dismiss3/focus2 outer bindings. Projects Stop9/card-drop15/
+  ingest17; Detail begin7/Stop12/ingest9/files17/folder15/drop19. Parent integrations add no direct
+  hook. Four reports hold≤100rows each,≤50rendered/page, names≤256/reasons≤512UTF16units, up to
+  614400bytes row text plus2048bytes project titles, failure text and object/React overhead.
+  One per-native-request ticket adds a bounded title and scan-limit Boolean; native concurrent
+  owner maps remain uncapped. Projection≤100rows/page≤50, slots≤4; capture/publication lookup
+  O(projects). Existing native source arrays, directory traversal/decode/writes are separate.
+  Review retains≤2weakDOMrefs, no Files/handles/graphs/thumbnails/pixels/Blobs/URLs/native owner.
+  No new global listeners/timers/frames/workers/storage operation; private Radix lifecycle still
+  applies. Projects unmount on another Hub section ends retention; grid/detail navigation does not.
+  Existing organization optional residency stays; protected parent closures above are accepted.
+- **Ask replacement recovery:** controller1state/2refs/layout; dialog1focus ref/ID; no Conversation/
+  Experience hooks. Existing session/host observations reused; no added subscription/global
+  listener/observer/timer/frame/async job. Radix close-focus uses synchronous ownership guards.
+  Host live-read13locals/15with ingress store/global document; transition3/publication3/navigation3/
+  peek2/refusal5. Controller begin8/confirm7/observe6/cancel5/discard5/focus3 includes imports.
+  The host port exceeds the initial8–12estimate. One displaced draft and mutually exclusive
+  review hold≤4000distinct text units during review/focus,≤2000settled plus compact metadata;
+  weak session/draft/message/opener identities, no native graph/grant/resource. Message/ordinal
+  lookup and active review validation add O(M) work on existing observations/renders; restoration
+  O(1). Conversation traversal remains uncapped. Visibility admission performs DOM queries and
+  focus return reads computed style. Existing Agent residency/caps stay; emitted costs unknown.

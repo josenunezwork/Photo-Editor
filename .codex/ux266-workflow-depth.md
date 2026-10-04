@@ -70,6 +70,14 @@ loader slot reads current ownership. Its inline review keeps Cancel accessible; 
 closed-visit write limitations remain. Root's B store composition and all runtime acceptance are
 still pending; G exact optional routing is already recorded below.
 
+D and H returned frozen ownership; independent source review is active. ADR0068 prices actual
+parent closures and bounded retention before import. D's Projects-only lifetime is admitted below;
+four report rows consume up to614400bytes of text plus titles/failure/object overhead, while native
+request/source retention remains separate. H's live-read port uses13locals/15including store and
+document, exceeding the8–12estimate; synchronous guarded Radix close-focus keeps zero new frames.
+All root forwarding for D/H is present in their owned product changes. Runtime and reader
+acceptance remains unrun; no new test material exists.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set
