@@ -124,7 +124,7 @@ exportWorkspaceCopy/exportFormatSetCopy and new delivery summary. Existing useEx
 may be adjusted only if needed for same bounded persistence contract. No encoders/pixels/source
 admission/Save authority changes. Root owns docs. Existing lazy graph, no new family or caps.
 Estimate no new lifetime except possible apply-arbitration ref; 12stored+12session records, ≤8flags
-and2companions each, retained 64KiB inventory-read ceiling. Full naming/format planning/manifest,
+and2companions each, retained 65536UTF16-unit inventory-read ceiling. Full naming/format planning/manifest,
 Remaining/Stop/source correspondence remain unchanged. Price actual data/lifetimes. Defer schema/
 legacy/unknown/conflict/session fallback/reset ordering/transparency/byte limits/selection/IME/
 focus/speech/runtime/budget readers and UX266's scoped PSD report canary repair.
@@ -278,3 +278,30 @@ Estimate receipt/presentation states,3–4refs/lifecycle and narrowparenthandler
 organization optional family, no new caps. Price actual captures/lifetimes. Defer archive permissions,
 partial/empty/request uncertainty/rename/departure/retry/release/roundtrip/focus/speech/layout/offline
 and native/ProjectDetail/resultmodel/restorepoint/routing readers, preserving every prior debt.
+
+## Source handoffs and deviations
+
+A/B/C/E/F writers have returned ownership. Their actual lifecycle, retention and protected-parent
+prices are recorded in ADR0068 before serial import. All qualification remains deferred.
+
+- A: launcher eligibility needs two host-scoped subscriptions. Native identical coverage still
+  records History; confirmation allows native depth/memory trimming. Verification scans scalar
+  coverage twice, without allocating a prediction mask. Only initial origin seeding is bounded;
+  authored geometry refuses intact.
+- B: native style metadata permits locked layers and ancestors; this is preserved. Whole-set
+  review additionally refuses adjustments, matching the Inspector's raster-family presentation.
+  Complete retained stacks/preset lists remain uncapped; pagination limits mounted presentation.
+- C: median-cut returns up to eight colors and skips alpha-zero pixels only. Smaller results are
+  accepted. Capture starts after successful optional loading, with ownership already installed.
+  The existing planner's internal sample category is reused without claiming picker provenance.
+- E: the inherited inventory ceiling is65536UTF16units, not64KiB; writes also respect it. Legacy
+  witness fields stay absent on untouched records. Independent Astra review found no actionable
+  source issue; exact new byte-limit copy is root-owned integration work.
+- F: absent payload alone means legacy; present undefined/null is malformed. Recovery sums Blob
+  bytes rather than deduplicating shared native buffers, so shared collections can be refused
+  intact at64MiB. Library tile snapshots still omit named selections. Independent Sol review found
+  no blocking persistence issue and one copy-module defect; root moved the sentence to a neutral
+  sibling module after ownership return. Native Canvas forwarding remains root-owned.
+
+Do not infer runtime, type, persistence, rendering, keyboard or emitted-size qualification from
+any source handoff. Prior UX255–UX266 reader and acceptance debt remains open.

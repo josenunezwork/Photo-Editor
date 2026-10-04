@@ -1675,3 +1675,49 @@ count above. The caller predicate and currentness closure also live through nati
 The two-frame/250ms fallback describes scheduling, not a guaranteed lifetime or wall-clock bound;
 revocation suppresses later work but does not cancel that inherited scheduler or release its
 native references immediately. Existing unmount cancellation rejects the pending promise.
+
+- **Positioned shape selection:** resident1aggregate state/3refs/6callbacks/2layouts; host-scoped
+  Editor/Tabs subscriptions2. Active review adds1presentation observer and5departure listeners,
+  installed before import. Optional1draft/3refs/ID. Callback outside-binding counts are
+  retire5/available8/close6/open9/present1/Apply13; parent mount reads host+existing actions.
+  Retention is detached name≤256UTF16,5drafts≤32units, scalar geometry/IDs and9–10weak owners.
+  Full Float32 masks each cost4WH: rasterization2arrays, positive feather3+kernel, combine1or2.
+  Apply totals3–4arrays without feather or6–7with it; verification adds2scalar full-mask scans
+  and pure native History planning. No preview mask/storage/worker/URL owner is added.
+- **Selected layer style preset:** Layers invocation/JSX/combined seam3/6/9bindings, no new parent
+  handler. Resident1state/3refs/2layouts; active visit1subscription/1observer/6listeners. Close
+  focus temporarily adds1subscription/6listeners/≤1frame after visit disposal. Optional3states/
+  2refs/ID plus up to11style-list pager states. Mounted pages10targets/12presets/8styles each;
+  complete membership remains retained. Open11/close8/bind2/present6/admit6/choose5/Apply12,
+  native action10/buildNext10 outside bindings. Root composition3bindings and forwarding1.
+  Full detached selected stacks/ancestry/preset descriptors and chosen definition are uncapped;
+  native names/styles/preset inventory remain uncapped. O(targets×styles) metadata, ID collision
+  scans, ancestry, normalization and History-plan work are retained. Weak native owners, no new
+  pixel/resource/Blob/URL storage. Native commands keep before/after documents and normal billing.
+- **Curated extraction review:** ColorPanel zero-argument hook plus host uses2existing bindings;
+  Extract wrapper1. Resident1state/1runtime ref/memoized controller/2layouts, launcher1Cancel ref;
+  optional body no hook or ID. Visit1Editor subscription/1observer/6departure listeners, installed
+  before import and disposed at retirement. ≤8HEXvalues/8-bit subset/source label plus Saved plan
+  arrays≤24. Source/capture method weak until capture, then cleared; presentation ancestor path
+  lives until disposal. Native source buffers approximately12WHbytes plus histogram/internal cost
+  remain separate. Capture waits for successful optional import and uses the reviewed root port.
+- **Delivery presets:** Export adds1arbitration ref; no state/effect/observer/listener/timer/resource.
+  Protected Apply reads22locals+8module imports=30bindings (baseline17), primary reset layout5
+  (baseline2), panel mount14, admission3, queue update3, new validator/default/equality4/0/0,
+  summary mapper4, inventory choose/save4/11. Export totals18states/11refs/4layouts/6passive effects.
+  Up to12stored+12session records with8flags/2companions; inventory ceiling remains65536UTF16units
+  (not64KiB) and writes now respect it. Full original witnesses remain for untouched legacy rows;
+  24planned descriptors/admit8files and frozen native encoding/manifest costs stay unchanged.
+- **Named selections in recovery:** no React lifetime/observation/resource is added. At most8
+  descriptor/Blob pairs and64MiB captured compressed coverage; restore may overlap64MiB materialized
+  arrays, plus foreign-backing-store temporary copies. RLE validation scans compressed data without
+  expanding float masks. The queued save holds exact array until settlement; successful cache is
+  weak for that array. Recovery charges each serialized Blob, so shared native buffers may fit
+  native accounting but exceed serialized64MiB and refuse intact. Existing256MiBcheckpoint and
+  512MiBaggregate caps remain. Canvas save gains array local+canonical empty fallback; currentness
+  closure adds2bindings, outer callback adds1import. Restore adds1helper/import and materialized
+  local forwarded through native transition-token complete-set admission before pixel uploads.
+
+These are pre-integration source prices. Independent package E review found no actionable issue;
+F found only a copy-module placement issue, corrected in a UI-neutral sibling. All runtime, heap,
+emitted/offline and deferred reader acceptance remains UNRUN.
