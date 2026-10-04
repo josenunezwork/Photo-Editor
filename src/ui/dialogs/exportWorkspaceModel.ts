@@ -91,9 +91,9 @@ export interface ExportSubmission {
   readonly targets: readonly ExportFileDescriptor[];
 }
 
-/** IDs and inclusion belong to the editable draft; presets and admitted targets contain only export settings. */
-export function seedExportQueue(sizes: readonly ExportSizeTarget[] = [{ scale: 1, suffix: '' }], nextId = 1): ExportQueueDraft {
-  const items = sizes.map(({ scale, suffix }, index) => ({ scale, suffix, id: nextId + index, included: true }));
+/** IDs belong to the draft; preset application supplies inclusion already validated with its complete delivery record. */
+export function seedExportQueue(sizes: readonly ExportSizeTarget[] = [{ scale: 1, suffix: '' }], nextId = 1, included?: readonly boolean[]): ExportQueueDraft {
+  const items = sizes.map(({ scale, suffix }, index) => ({ scale, suffix, id: nextId + index, included: included?.[index] ?? true }));
   return { activeId: items[0]?.id ?? nextId, items, nextId: nextId + items.length };
 }
 

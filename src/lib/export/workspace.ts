@@ -2,6 +2,8 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
+import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
+import { isRecord } from '@/lib/guards';
 
 export type ExportPreviewBackdrop = 'transparent' | 'white' | 'black';
 
@@ -17,6 +19,8 @@ export interface ExportDownloadTarget extends ExportSizeTarget {
 }
 
 export interface ExportWorkspacePreset {
+  delivery?: ExportDeliveryPreset;
+  scope?: 'document' | 'selection' | 'active-layer';
   background: ExportBackground;
   format: ExportFormat;
   name: string;
@@ -26,6 +30,7 @@ export interface ExportWorkspacePreset {
 }
 
 export interface ExportWorkspacePresetDraft {
+  delivery?: ExportDeliveryPreset;
   background: ExportBackground;
   format: ExportFormat;
   previewBackdrop: ExportPreviewBackdrop;
@@ -289,15 +294,22 @@ export function createExportWorkspacePreset(
     return null;
   }
 
+  const sizes = normalizeExportSizes(draft.sizes);
+  const delivery = draft.delivery === undefined ? undefined : parseExportDeliveryPreset(draft.delivery, draft.format, sizes.length);
+  if (delivery === null || (delivery !== undefined && sizes.length !== draft.sizes.length)) return null;
+  const opaque = draft.format === 'jpeg' || draft.format === 'bmp';
+  const background = opaque && draft.background === 'transparent' ? 'white' : draft.background;
+  if (delivery !== undefined && background !== (opaque && delivery.authoredBackground === 'transparent'
+    ? 'white' : delivery.authoredBackground)) return null;
+
   return {
-    background: (draft.format === 'jpeg' || draft.format === 'bmp') && draft.background === 'transparent'
-      ? 'white'
-      : draft.background,
+    ...(delivery !== undefined ? { delivery } : {}),
+    background,
     format: draft.format,
     name: safeName,
     previewBackdrop: draft.previewBackdrop,
     quality: safeQuality(draft.quality),
-    sizes: normalizeExportSizes(draft.sizes),
+    sizes,
   };
 }
 
@@ -427,6 +439,24 @@ function parseExportWorkspacePreset(value: unknown): ExportWorkspacePreset | nul
 
   if (typeof record.name !== 'string' || !record.name.trim() || !format || !background || !previewBackdrop) {
     return null;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(record, 'delivery')) {
+    if (Object.keys(record).some((key) => !['name', 'format', 'background', 'previewBackdrop', 'quality', 'sizes', 'scope', 'delivery'].includes(key))
+      || (record.scope !== undefined && record.scope !== 'document' && record.scope !== 'selection' && record.scope !== 'active-layer')
+      || typeof record.quality !== 'number' || !Array.isArray(record.sizes)
+      || record.sizes.some((size) => !isRecord(size) || Object.keys(size).some((key) => key !== 'scale' && key !== 'suffix')
+        || typeof size.scale !== 'number' || typeof size.suffix !== 'string')) return null;
+    const delivery = parseExportDeliveryPreset(record.delivery, format, record.sizes.length);
+    if (!delivery) return null;
+    const preset = createExportWorkspacePreset(record.name, {
+      background, format, previewBackdrop, quality: record.quality,
+      sizes: record.sizes as ExportSizeTarget[], delivery,
+    });
+    if (!preset || preset.name !== record.name || preset.quality !== record.quality || preset.background !== background
+      || preset.sizes.some((size, index) => size.scale !== (record.sizes[index] as ExportSizeTarget).scale
+        || size.suffix !== (record.sizes[index] as ExportSizeTarget).suffix)) return null;
+    return { ...preset, ...(record.scope !== undefined ? { scope: record.scope } : {}) };
   }
 
   return createExportWorkspacePreset(record.name, {

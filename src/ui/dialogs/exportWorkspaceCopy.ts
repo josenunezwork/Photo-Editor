@@ -1,6 +1,8 @@
 import type { ExportFormat } from '@/lib/export/encode';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import type { ExportWorkspacePreset } from '@/lib/export/workspace';
+import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 
 export const EXPORT_WORKSPACE_COPY = {
   queueTitle: 'Responsive size queue',
@@ -27,8 +29,10 @@ export const EXPORT_WORKSPACE_COPY = {
   duplicateScale: 'Each queued export must use a different scale.',
   duplicateName: 'Each queued export must resolve to a unique file name.',
   invalidPreset: 'Fix the retained size queue before saving this preset.',
+  invalidDeliveryPreset: 'Choose at least one retained size and at most ' + countNoun(8, 'selected file') + ', with supported formats and a valid byte limit, before saving this preset.',
+  unavailableDeliveryPreset: 'This preset’s complete delivery settings are invalid or its format is unavailable. The current settings were kept.',
   presetTitle: 'Saved preset',
-  presetEmpty: 'Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings',
+  presetEmpty: 'Save a named export preset to reuse scope, delivery formats, matte, quality, backdrop, selected sizes, and byte limit',
   presetName: 'Export preset name',
   presetPlaceholder: 'Name this setup',
   save: 'Save',
@@ -37,7 +41,11 @@ export const EXPORT_WORKSPACE_COPY = {
   replacementStale: 'Preset settings changed. Save again to review the replacement.',
   nameRequired: 'Enter a preset name before saving.',
   capacity: 'All ' + countNoun(12, 'preset slot') + ' are in use. Delete a saved preset or use an existing name to review a replacement.',
-  presetExclusions: 'Presets store scope, primary format, matte, quality, preview backdrop, scales, and suffixes for the full queue. Companion formats, file names, metadata, bit depth, and file inclusion are not stored. Applying a preset uses 8-bit output with every size included and clears companion choices.',
+  presetExclusions: 'Presets store scope, primary and companion formats, authored matte, quality, preview backdrop, every retained scale and suffix, size inclusion, and the per-file byte limit. File names, metadata, bit depth, and absolute-width intent are not stored. Applying uses 8-bit output. Older presets use only the primary format, include every size, and have no byte limit.',
+  savedDelivery: 'Saved delivery settings',
+  replacementDelivery: 'Replacement delivery settings',
+  deliveryIncluded: 'Included',
+  deliveryExcluded: 'Not included',
   retainedQueue: 'Retained 8-bit queue saved with this preset',
   retainedRepair: 'Switch to 8-bit to repair this queue. The native 16-bit export remains available.',
   exportPending: 'Wait for the current export to finish',
@@ -105,6 +113,21 @@ export const exportSettingSummary = (scope: string, format: ExportFormat, backgr
     + ' · Matte: ' + background;
 };
 export const exportBackdropSummary = (backdrop: string) => 'Preview backdrop: ' + backdrop;
+export const exportPresetDeliveryFormatSummary = (preset: ExportWorkspacePreset) => {
+  const delivery = exportPresetDelivery(preset);
+  const formats = [preset.format, ...delivery.companions].map((format) => format === 'webp' ? 'WebP' : format.toUpperCase());
+  return 'Delivery formats: ' + formats.join(', ') + ' · Authored matte: ' + delivery.authoredBackground;
+};
+export const exportPresetDeliveryCountSummary = (preset: ExportWorkspacePreset) => {
+  const delivery = exportPresetDelivery(preset);
+  const included = delivery.included.filter(Boolean).length;
+  return countNoun(included, 'selected size') + ' / ' + countNoun(preset.sizes.length, 'retained size')
+    + ' · ' + countNoun(included * (delivery.companions.length + 1), 'selected file');
+};
+export const exportPresetDeliveryLimitSummary = (preset: ExportWorkspacePreset) => {
+  const maxBytes = exportPresetDelivery(preset).maxBytes;
+  return maxBytes === null ? 'Per-file byte limit: Unlimited' : 'Per-file byte limit: ' + countNoun(maxBytes, 'byte');
+};
 export const exportSuffixSummary = (scale: string, suffix: string) => scale + ' · ' + (suffix ? 'Suffix: “' + suffix + '”' : 'Automatic suffix');
 
 export const exportUnavailableDimensionLabel = (label: string, reason: string) => label + '. ' + reason;

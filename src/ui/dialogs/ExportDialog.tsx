@@ -8,6 +8,7 @@ import { clsx } from 'clsx';
 import { errorMessage } from '@/lib/platform/errors';
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { exportDeliveryReason } from '@/lib/export/exportDeliveryOutcome';
+import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { blobMatchesExportFormat, decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type ExportFormat } from '@/lib/export/encode';
 import {
   EXPORT_METADATA_CHARACTER_LIMITS,
@@ -231,6 +232,7 @@ export function ExportDialog({
   const comparisonOwnerRef = useRef<ExportComparisonOwner>(null);
   const comparisonCommitRef = useRef<{ encodingKey: string; visit: ExportDialogVisit } | null>(null);
   const widthSetCommitRef = useRef<ExportWidthSetContext | null>(null);
+  const presetFormatApplyRef = useRef<{ visit: ExportDialogVisit; primary: ExportFormat } | null>(null);
   const retirePreview = useCallback(() => {
     comparisonOwnerRef.current?.retire();
     previewRequestRef.current += 1;
@@ -410,18 +412,29 @@ export function ExportDialog({
     : effectiveQueueRows;
   const presetQueueError = retainedRows.find((row) => row.error)?.error ?? null;
   const displayedPresetQueueError = displayedRetainedRows.find((row) => row.error)?.error ?? null;
+  const deliveryDraft = {
+    version: 1 as const, companions: deliveryFormats.filter((format): format is 'png' | 'jpeg' | 'webp' =>
+      format !== exportFormat && supportsExportFormatSet(format)),
+    included: queue.items.map((item) => item.included), authoredBackground: exportBackground,
+    maxBytes: byteLimit.maxBytes ?? null,
+  };
+  const presetDelivery = parseExportDeliveryPreset(deliveryDraft, exportFormat, sizeTargets.length);
+  const presetDeliveryError = byteLimit.error ?? (avifExportBlocked ? EXPORT_AVIF_PENDING_COPY.actionReason
+    : !presetDelivery ? EXPORT_WORKSPACE_COPY.invalidDeliveryPreset : null);
   const basePresetCandidate = createExportWorkspacePreset(presetName, {
-    background: backgroundForFormat, format: exportFormat, previewBackdrop, quality: exportQuality, sizes: sizeTargets,
+    background: exportBackground, format: exportFormat, previewBackdrop, quality: exportQuality, sizes: sizeTargets,
+    ...(presetDelivery ? { delivery: presetDelivery } : {}),
   });
-  const presetCandidate: ScopedExportWorkspacePreset | null = basePresetCandidate
+  const presetCandidate: ScopedExportWorkspacePreset | null = basePresetCandidate && !presetDeliveryError
     ? { ...basePresetCandidate, scope: exportScope } : null;
   const presetDraftFingerprint = JSON.stringify({
-    name: presetName, background: backgroundForFormat, format: exportFormat, previewBackdrop,
-    quality: exportQuality, scope: exportScope, sizes: sizeTargets,
+    name: presetName, background: exportBackground, format: exportFormat, previewBackdrop,
+    quality: exportQuality, scope: exportScope, sizes: sizeTargets, delivery: deliveryDraft,
+    deliveryError: presetDeliveryError,
   });
   const presetInventory = useExportPresetInventory(open, visit, presetDraftFingerprint,
-    presetQueueError ? displayedPresetQueueError ? EXPORT_WORKSPACE_COPY.invalidPreset
-      : scopedDimensionsReason ?? EXPORT_WORKSPACE_COPY.invalidPreset : null);
+    presetDeliveryError ?? (presetQueueError ? displayedPresetQueueError ? EXPORT_WORKSPACE_COPY.invalidPreset
+      : scopedDimensionsReason ?? EXPORT_WORKSPACE_COPY.invalidPreset : null));
   const presetOptions = [
     { value: EXPORT_PRESET_NONE, label: presetInventory.entries.length > 0 ? EXPORT_PRESET_INVENTORY_COPY.choose
       : presetInventory.inventory.kind === 'readable' ? EXPORT_PRESET_INVENTORY_COPY.empty : EXPORT_PRESET_INVENTORY_COPY.unknown },
@@ -430,7 +443,8 @@ export function ExportDialog({
   const selectedPreset = presetInventory.selected?.preset ?? null;
   const selectedPresetIsModified = selectedPreset !== null && (
     selectedPreset.format !== exportFormat
-    || selectedPreset.background !== backgroundForFormat
+    || presetDeliveryError !== null
+    || !sameExportPresetDelivery(exportPresetDelivery(selectedPreset), deliveryDraft)
     || selectedPreset.quality !== exportQuality
     || selectedPreset.previewBackdrop !== previewBackdrop
     || selectedPreset.scope !== exportScope
@@ -532,6 +546,9 @@ export function ExportDialog({
   }, [open, visit]);
 
   useLayoutEffect(() => {
+    const applied = presetFormatApplyRef.current;
+    presetFormatApplyRef.current = null;
+    if (open && visit.active && applied?.visit === visit && applied.primary === exportFormat) return;
     setFormatSet({ primary: exportFormat, companions: [] });
   }, [exportFormat, open, visit]);
 
@@ -834,16 +851,25 @@ export function ExportDialog({
     setPreviewRetryGeneration((current) => current + 1);
   };
   const applyPreset = (id: string) => {
-    if (id === EXPORT_PRESET_MODIFIED) return;
-    const preset = presetInventory.choose(id);
-    if (!preset) return;
+    if (id === EXPORT_PRESET_MODIFIED || !open || !visit.active || !mountedRef.current || exporting || exportAbortRef.current) return;
+    const preset = presetInventory.choose(id, (candidate) =>
+      parseExportDeliveryPreset(exportPresetDelivery(candidate), candidate.format, candidate.sizes.length) !== null
+      && (candidate.format !== 'avif' || avifSupported === true));
+    if (!preset) {
+      if (id !== EXPORT_PRESET_NONE) presetInventory.announce(EXPORT_WORKSPACE_COPY.unavailableDeliveryPreset);
+      return;
+    }
 
-    setFormatSet({ primary: preset.format, companions: [] });
+    const delivery = exportPresetDelivery(preset);
+    presetFormatApplyRef.current = preset.format !== exportFormat ? { visit, primary: preset.format } : null;
+    setFormatSet({ primary: preset.format, companions: delivery.companions });
     onFormatChange(preset.format);
-    onBackgroundChange(preset.background);
+    onBackgroundChange(delivery.authoredBackground);
     onQualityChange(preset.quality);
     setPreviewBackdrop(preset.previewBackdrop);
-    setQueue((current) => seedExportQueue(preset.sizes, current.nextId));
+    setQueue((current) => seedExportQueue(preset.sizes, current.nextId, delivery.included));
+    setByteLimitDraft({ enabled: delivery.maxBytes !== null, value: delivery.maxBytes?.toString() ?? '',
+      unit: 'bytes', editing: false, composing: false });
     setBitDepth(8);
     const scopeResolution = availableExportScope(preset.scope, hasSelection, activeLayerExportable);
     setExportScope(scopeResolution.scope);
@@ -1528,7 +1554,8 @@ export function ExportDialog({
                   actions={{ apply: applyPreset, delete: presetInventory.remove, name: setPresetName,
                     save: () => presetInventory.save(presetCandidate), replace: () => presetInventory.save(presetCandidate, true),
                     cancel: presetInventory.cancel, refresh: presetInventory.refresh }}
-                  candidate={presetCandidate} deepColor={deepColor} error={displayedPresetQueueError} name={presetName}
+                  candidate={presetCandidate} selectedPreset={selectedPreset} deepColor={deepColor}
+                  error={presetDeliveryError ?? displayedPresetQueueError} name={presetName}
                   picker={{ options: presetPickerOptions, value: presetPickerValue,
                     selectedName: presetInventory.selectedAvailable ? selectedPreset?.name ?? null : null,
                     empty: presetInventory.entries.length === 0 }}

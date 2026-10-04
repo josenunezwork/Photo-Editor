@@ -11,10 +11,12 @@ import {
 import {
   EXPORT_PRESET_INVENTORY_COPY as INVENTORY_COPY, exportPresetInventoryNotice, exportPresetReviewPrompt,
 } from './exportPresetInventoryCopy';
+import { ExportPresetDeliverySummary } from './ExportPresetDeliverySummary';
 
 interface ExportPresetPanelProps {
   picker: { options: { value: string; label: string }[]; value: string; selectedName: string | null; empty: boolean };
   candidate: ScopedExportWorkspacePreset | null;
+  selectedPreset: ScopedExportWorkspacePreset | null;
   retainedRows: ExportQueueRow[];
   deepColor: boolean;
   dimensionsUnavailableReason: string | null;
@@ -29,7 +31,7 @@ interface ExportPresetPanelProps {
   actions: { apply: (name: string) => void; delete: () => void; name: (name: string) => void; save: () => void; replace: () => void; cancel: () => void; refresh: () => void };
 }
 
-export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, dimensionsUnavailableReason, error, name, status, inventory, replacement, sessionSelected, conflict, previousSelection, actions }: ExportPresetPanelProps) {
+export function ExportPresetPanel({ picker, candidate, selectedPreset, retainedRows, deepColor, dimensionsUnavailableReason, error, name, status, inventory, replacement, sessionSelected, conflict, previousSelection, actions }: ExportPresetPanelProps) {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const notice = exportPresetInventoryNotice(inventory);
   const deleteLabel = exportPresetDeleteLabel(picker.selectedName, sessionSelected);
@@ -55,6 +57,10 @@ export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, 
       </div>
       {conflict ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.conflict}</p> : null}
       {previousSelection ? <p className="text-[10px] leading-4 text-secondary">{INVENTORY_COPY.previous}</p> : null}
+      {selectedPreset ? <div className="space-y-1 rounded border border-border bg-panel p-2">
+        <p className="text-[10px] font-medium text-primary">{COPY.savedDelivery}</p>
+        <ExportPresetDeliverySummary preset={selectedPreset} />
+      </div> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
         {/* No form owner: composition cannot implicitly submit an export. */}
         <input ref={nameInputRef} aria-label={COPY.presetName} className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted [@media(pointer:coarse)]:h-9"
@@ -70,19 +76,19 @@ export function ExportPresetPanel({ picker, candidate, retainedRows, deepColor, 
       {candidate ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
         <p>{exportSettingSummary(candidate.scope, candidate.format, candidate.background, candidate.quality)}</p>
         <p>{exportBackdropSummary(candidate.previewBackdrop)}</p>
+        <ExportPresetDeliverySummary preset={candidate} />
         {deepColor ? <p className="font-medium text-primary">{COPY.retainedQueue}</p> : null}
-        <ul>{retainedRows.map((row) => <li className="break-all" key={row.id}>
-          {exportSuffixSummary(exportScaleLabel(row.scale), row.suffix)}
-          {row.error ? <span className="block text-primary">{row.error}</span> : null}
-        </li>)}</ul>
+        {retainedRows.filter((row) => row.error).map((row) => <p className="break-all text-primary" key={row.id}>{row.error}</p>)}
       </div> : deepColor ? <div className="space-y-1 rounded border border-border bg-panel p-2 text-[10px] leading-4 text-secondary">
         <p>{COPY.retainedQueue}</p>
         <ul>{retainedRows.map((row) => <li className="break-all" key={row.id}>{exportSuffixSummary(exportScaleLabel(row.scale), row.suffix)}{row.error ? <span className="block text-primary">{row.error}</span> : null}</li>)}</ul>
       </div> : null}
       {dimensionsUnavailableReason ? <p className="text-[10px] leading-4 text-secondary">{dimensionsUnavailableReason}</p> : null}
-      {error ? <p className="text-[10px] leading-4 text-primary">{COPY.invalidPreset} {deepColor ? COPY.retainedRepair : ''}</p> : null}
+      {error ? <p className="text-[10px] leading-4 text-primary">{error} {deepColor ? COPY.retainedRepair : ''}</p> : null}
       {replacement ? <div className="space-y-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] text-primary">
         <p>{exportPresetReviewPrompt(replacement.candidate.name, Boolean(replacement.stored), replacement.session !== null)}</p>
+        <p className="text-[10px] font-medium">{COPY.replacementDelivery}</p>
+        <ExportPresetDeliverySummary preset={replacement.candidate} />
         <div className="flex flex-wrap gap-2">
           <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.replace)} type="button">{COPY.replace}</button>
           <button className="focus-ring min-h-8 rounded border border-border bg-panel px-2 hover:bg-hover [@media(pointer:coarse)]:min-h-11" onClick={(event) => finishDecision(event.currentTarget, actions.cancel)} type="button">{COPY.cancel}</button>

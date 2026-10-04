@@ -8,7 +8,7 @@ export const EXPORT_FORMAT_SET_COPY = {
   plan: 'Planned Files',
   hint: 'The primary format is always included. Choose companions for every selected size, then review the exact files before exporting. Format choices alone request no downloads.',
   preview: 'Preview and encoded size describe only the primary format. Companions are encoded when you export.',
-  reset: 'New visits, applying a preset, and changing the primary format clear companion choices. Presets store only the primary format.',
+  reset: 'New visits and ordinary primary-format changes clear companion choices. Applying a delivery preset restores its companions; older presets use only their primary format.',
   matte: 'Each file uses the chosen output matte. JPEG uses white when transparency is chosen; PNG and WebP keep transparency.',
   tooMany: 'Select sizes and formats that produce at most ' + countNoun(8, 'file') + ' before exporting. No files are dropped automatically.',
   noneSelected: 'Select at least one queued size before exporting.',

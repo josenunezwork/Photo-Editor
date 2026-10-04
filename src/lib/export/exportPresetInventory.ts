@@ -1,9 +1,9 @@
 import { isRecord } from '@/lib/guards';
 import {
   createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, MAX_EXPORT_PRESETS,
-  MAX_EXPORT_QUEUE_ITEMS, persistExportWorkspacePresets, removeExportWorkspacePreset,
-  upsertExportWorkspacePreset, type ExportWorkspacePreset,
+  MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset,
 } from './workspace';
+import { parseExportDeliveryPreset } from './exportDeliveryPreset';
 
 export type ScopedExportPreset = ExportWorkspacePreset & { scope: 'document' | 'selection' | 'active-layer' };
 export interface StoredExportPreset {
@@ -17,7 +17,7 @@ export type ExportPresetInventory =
   | { kind: 'unreadable'; reason: 'oversized' | 'invalid' | 'incomplete' };
 
 const MAX_RAW_UNITS = 64 * 1024;
-const PRESET_KEYS = ['name', 'format', 'background', 'previewBackdrop', 'quality', 'sizes', 'scope'];
+const PRESET_KEYS = ['name', 'format', 'background', 'previewBackdrop', 'quality', 'sizes', 'scope', 'delivery'];
 export const exportPresetNameKey = (name: string): string => name.trim().toLocaleLowerCase();
 
 /** Compatibility normalization is admitted only when it loses no authored fields or values. */
@@ -35,9 +35,13 @@ function projectRecord(value: unknown): StoredExportPreset | null {
       || typeof size.scale !== 'number' || typeof size.suffix !== 'string') return null;
     sizes.push({ scale: size.scale, suffix: size.suffix });
   }
+  const delivery = Object.prototype.hasOwnProperty.call(value, 'delivery')
+    ? parseExportDeliveryPreset(value.delivery, value.format as ExportWorkspacePreset['format'], sizes.length) : undefined;
+  if (delivery === null) return null;
   const preset = createExportWorkspacePreset(value.name, {
     format: value.format as ExportWorkspacePreset['format'], background: value.background,
     previewBackdrop: value.previewBackdrop, quality: value.quality, sizes,
+    ...(delivery !== undefined ? { delivery } : {}),
   });
   if (!preset || preset.name !== value.name || preset.quality !== value.quality || preset.background !== value.background
     || preset.sizes.length !== sizes.length || preset.sizes.some((size, index) =>
@@ -90,6 +94,7 @@ type InventoryEdit =
   | { type: 'save'; candidate: ScopedExportPreset; expected?: StoredExportPreset | null; reviewOnly?: boolean }
   | { type: 'delete'; expected: StoredExportPreset };
 export type ExportPresetEditResult =
+  | { kind: 'invalid'; inventory: ExportPresetInventory }
   | { kind: 'blocked'; inventory: Exclude<ExportPresetInventory, { kind: 'readable' }> }
   | { kind: 'review' | 'changed'; inventory: Extract<ExportPresetInventory, { kind: 'readable' }>; existing: StoredExportPreset | null }
   | { kind: 'capacity' | 'write-failed' | 'saved' | 'deleted'; inventory: Extract<ExportPresetInventory, { kind: 'readable' }> };
@@ -97,6 +102,7 @@ export type ExportPresetEditResult =
 /** Fresh read and setItem protect observed changes; they are not an atomic cross-window transaction. */
 export function editExportPresetInventory(edit: InventoryEdit): ExportPresetEditResult {
   const inventory = readExportPresetInventory();
+  if (edit.type === 'save' && !projectRecord(edit.candidate)) return { kind: 'invalid', inventory };
   if (inventory.kind !== 'readable') return { kind: 'blocked', inventory };
   const name = edit.type === 'save' ? edit.candidate.name : edit.expected.preset.name;
   const existing = inventory.entries.find((entry) => exportPresetNameKey(entry.preset.name) === exportPresetNameKey(name)) ?? null;
@@ -107,11 +113,15 @@ export function editExportPresetInventory(edit: InventoryEdit): ExportPresetEdit
     return { kind: 'review', inventory, existing };
   }
   if (edit.type === 'save' && !existing && inventory.entries.length >= MAX_EXPORT_PRESETS) return { kind: 'capacity', inventory };
-  const presets = inventory.entries.map((entry) => entry.preset);
-  const next = edit.type === 'save'
-    ? upsertExportWorkspacePreset(presets, edit.candidate)
-    : removeExportWorkspacePreset(presets, name);
-  if (!persistExportWorkspacePresets(next)) return { kind: 'write-failed', inventory };
-  const entries = next.map((preset) => ({ preset: preset as ScopedExportPreset, witness: JSON.stringify(preset) }));
+  const others = inventory.entries.filter((entry) => exportPresetNameKey(entry.preset.name) !== exportPresetNameKey(name));
+  const entries = edit.type === 'save'
+    ? [{ preset: edit.candidate, witness: JSON.stringify(edit.candidate) }, ...others] : others;
+  // Untouched records serialize their original witness, including absent legacy fields.
+  const raw = '[' + entries.map((entry) => entry.witness).join(',') + ']';
+  if (raw.length > MAX_RAW_UNITS) return { kind: 'write-failed', inventory };
+  try {
+    if (typeof localStorage === 'undefined') return { kind: 'write-failed', inventory };
+    localStorage.setItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, raw);
+  } catch { return { kind: 'write-failed', inventory }; }
   return { kind: edit.type === 'save' ? 'saved' : 'deleted', inventory: { kind: 'readable', entries } };
 }

@@ -69,9 +69,10 @@ export function useExportPresetInventory(open: boolean, visit: ExportDialogVisit
     publish({ ...currentRef.current, inventory, replacement: null,
       status: exportPresetInventoryNotice(inventory) || COPY.refreshed });
   };
-  const choose = (id: string): ScopedExportPreset | null => {
+  const choose = (id: string, admit?: (preset: ScopedExportPreset) => boolean): ScopedExportPreset | null => {
     if (!ownsVisit()) return null;
     const selected = choices(currentRef.current).find((entry) => entry.id === id) ?? null;
+    if (selected && admit && !admit(selected.preset)) return null;
     publish({ ...currentRef.current, selected, replacement: null, status: '' });
     return selected?.preset ?? null;
   };
@@ -93,6 +94,10 @@ export function useExportPresetInventory(open: boolean, visit: ExportDialogVisit
       type: 'save', candidate, expected: review?.stored, reviewOnly: !replace && session !== null,
     });
     const next = { ...current, inventory: result.inventory, replacement: null };
+    if (result.kind === 'invalid') {
+      publish({ ...next, status: EXPORT_WORKSPACE_COPY.invalidDeliveryPreset });
+      return;
+    }
     if (result.kind === 'changed') {
       publish({ ...next, status: COPY.replacementChanged });
       return;
