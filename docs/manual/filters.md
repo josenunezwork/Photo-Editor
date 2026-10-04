@@ -272,8 +272,8 @@ Practical consequences:
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults, a **Reset to defaults** button, and a live
   preview of the History entry it will create. Applying at the defaults produces exactly the result
-  it always did. The four photo actions without a dialog are **Equalize**, **Content-Aware Fill**,
-  **Match Color to Layer Below**, and **Extract palette**. The separate **Smooth Fill** and **Remove
+  it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
+  a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate **Smooth Fill** and **Remove
   Red-eye** Edit commands also run with fixed behavior.
 - **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
   move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
@@ -332,10 +332,11 @@ Practical consequences:
 | Edit ▸ Smooth Fill (Poisson) | An unlocked raster layer **and** a selection | Harmonic / Laplace fill solved with Gauss–Seidel SOR — the smoothest surface matching the surrounding boundary. Margin 24 px, region cap 256 px. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
 | Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
-| Color panel ▸ **Extract palette from image** | An open document | Median-cut over the flattened composite, targeting 8 colours, which are added to your saved swatches. Confirms with `Extracted <n> colors to swatches`. Unlike every other action here it does not change any pixels. |
+| Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
 `Extract palette from image` is the icon button in the Color panel's saved-colour row; its tooltip
-reads *Extract a color palette from the current image into swatches*.
+reads *Extract image colors to review before adding them to Saved*. The separate native direct
+extraction action retains its immediate-save behavior for existing callers.
 
 ### Working-resolution caps
 

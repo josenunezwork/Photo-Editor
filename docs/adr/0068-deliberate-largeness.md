@@ -1718,7 +1718,10 @@ native references immediately. Existing unmount cancellation rejects the pending
   native accounting but exceed serialized64MiB and refuse intact. Existing256MiBcheckpoint and
   512MiBaggregate caps remain. Canvas save gains array local+canonical empty fallback; currentness
   closure adds2bindings, outer callback adds1import. Restore adds1helper/import and materialized
-  local forwarded through native transition-token complete-set admission before pixel uploads.
+  local. Descriptor validation and coverage hydration precede pixel loading/uploads; native
+  transition-token and live/replay complete-set admission occurs in setLoadedDocument afterward.
+  A valid payload refused for native capacity can incur pixel loading/GPU upload costs. Failure
+  disposes newly created layer resources and does not authorize checkpoint deletion.
 
 These are pre-integration source prices. Independent package E review found no actionable issue;
 F found only a copy-module placement issue, corrected in a UI-neutral sibling. All runtime, heap,
@@ -1772,4 +1775,11 @@ notification while inactive may allocate1transient candidate and perform the pro
 lookup. No additional state/ref/subscription/timer/resource; layout10/retire5/synchronize8/cleanup4
 manual outer bindings. Old native settlement retains its inherited inputs but cannot publish to
 the fresh visit. Native reservation finish checks exact owner identity and cannot release a later
-reservation. Restore-point guidance uses the existing arrowText formatter. Readback is pending.
+reservation. Restore-point guidance uses the existing arrowText formatter. Independent Sol focused
+readback cleared the fresh-visit, stale-settlement and reservation correction.
+
+Combined Astra native/source review and Sol UX/docs review at9adfbb068 cleared the integrated
+functional seams. They identified four documentation corrections: the recovery admission/upload
+ordering above, palette review versus direct save, keyboard shape selection, and archive detail
+limits. Root corrected those against source, with no product-source changes after the freeze.
+Every executable, heap, emitted/offline and browser acceptance remains UNRUN.

@@ -827,7 +827,9 @@ failed."** — Use an export instead.
 
 **"Export failed."** (Library) — A project or document export could not complete. For batch runs the
 summary line reports how many documents succeeded and how many could not be exported; for archives,
-the **Partial Archive** dialog names each skipped document and why.
+the **Partial Archive** dialog names skipped documents and reasons when the complete details fit.
+If the metadata exceeds its retention limit, it preserves captured totals and request status and
+explicitly reports that full details are unavailable.
 
 **A download that never appears.** The app can only *request* a download. Browser settings,
 pop-up/download blocking, or a full disk can prevent the file from being written, and the app cannot

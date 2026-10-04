@@ -325,9 +325,11 @@ Stated plainly, because guessing wastes time:
 - **Painting is pointer-only.** Brush, Pencil, Eraser, Clone, Healing, Smudge, Blur/Sharpen,
   Dodge/Burn, Sponge, and Liquify have no keyboard stroke gesture. Their *options* are fully
   keyboard-adjustable; the stroke is not.
-- **Freehand and marquee selections are pointer-only.** Keyboard-reachable alternatives exist for
-  some of the same outcomes — Select All, Invert, Color Range, the numeric feather/grow/shrink/border
-  dialog, and saved selections — but you cannot drag out a marquee from the keyboard.
+- **Freehand drawing and marquee drag gestures are pointer-only.** For a positioned rectangle or
+  ellipse, use **Create Shape Selection…** in the Marquee options: its labelled numeric fields,
+  combine mode, feather and explicit Apply are keyboard-reachable. Select All, Invert, Color Range,
+  numeric feather/grow/shrink/border dialogs and saved selections provide other keyboard paths.
+  Browser accessibility acceptance for the new shape review remains pending.
 - **Crop and transform handles are pointer-only** as handles. Free Transform can be committed with
   Enter, and Canvas Size / Image Size are numeric dialogs.
 - **There is no shortcut rebinding surface.** The published map is the whole map.
