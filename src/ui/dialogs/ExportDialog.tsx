@@ -67,6 +67,9 @@ import { ExportEncodingComparisonOwner, type ExportComparisonOwner, type Settled
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY as EXPORT_COMPARISON_COPY } from './exportEncodingComparisonOwnerCopy';
 import { ExportWidthSetOwner, sameExportWidthSetContext, type ExportWidthSetApply, type ExportWidthSetContext } from './ExportWidthSetOwner';
 import { EXPORT_WIDTH_SET_OWNER_COPY } from './exportWidthSetOwnerCopy';
+import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
+import { ExportDeliveryReceiptOwner } from './ExportDeliveryReceiptOwner';
+import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwnerCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -214,6 +217,7 @@ export function ExportDialog({
   // current file finishes; it does not advance the completed count.
   const [exportProgress, setExportProgress] = useState<{ completed: number; total: number; activeIndex: number | null; singleFileName: string | null; stopRequested: boolean } | null>(null);
   const [runRecord, setRunRecord] = useState<ExportRunRecord | null>(null);
+  const { receipt: deliveryReceipt, publish: publishDeliveryReceipt, clear: clearDeliveryReceipt } = useExportDeliveryReceipt(runRecord);
   const [previewRetryGeneration, setPreviewRetryGeneration] = useState(0);
   const [exportMetadata, setExportMetadata] = useState<ExportMetadata>(EMPTY_EXPORT_METADATA);
   const [metadataOpen, setMetadataOpen] = useState(false);
@@ -228,6 +232,7 @@ export function ExportDialog({
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const scaleInputRef = useRef<HTMLInputElement>(null);
+  const fileNameInputRef = useRef<HTMLInputElement>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
@@ -999,11 +1004,15 @@ export function ExportDialog({
             : admitted.files.some((file) => file.status === 'download-requested' && file.reason) ? EXPORT_WORKSPACE_COPY.publicationHint
               : EXPORT_WORKSPACE_COPY.retainedHint;
         setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
-        setRunRecord({ ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
-          : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished' });
+        admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed'
+          : controller.signal.aborted && outstanding ? 'stopped' : outstanding ? 'failed' : 'finished',
+          announcement: exportBatchOutcomeMessage(admitted.completed, total, reason) };
+        setRunRecord(admitted);
         return;
       }
-      onOpenChange(false);
+      admitted = { ...admitted, activeIndex: null, outcome: 'finished',
+        announcement: exportBatchOutcomeMessage(admitted.completed, total) };
+      setRunRecord(admitted);
     } catch (error) {
       if (!ownsRun()) return;
       const sourceChanged = error instanceof ExportSourceChangedError;
@@ -1019,12 +1028,19 @@ export function ExportDialog({
       }
       const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped : exportDeliveryReason(error);
       setExportError(exportBatchOutcomeMessage(admitted.completed, total, reason));
-      setRunRecord({ ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed' : 'failed' });
+      admitted = { ...admitted, activeIndex: null, outcome: sourceChanged ? 'source-changed' : 'failed',
+        announcement: exportBatchOutcomeMessage(admitted.completed, total, reason) };
+      setRunRecord(admitted);
     } finally {
       if (ownsRun()) {
-        exportAbortRef.current = null;
-        setExporting(false);
-        setExportProgress(null);
+        // Historical projection is outside the native error classifier and cannot create retry evidence.
+        try {
+          publishDeliveryReceipt(admitted);
+        } finally {
+          exportAbortRef.current = null;
+          setExporting(false);
+          setExportProgress(null);
+        }
       }
     }
   };
@@ -1042,6 +1058,7 @@ export function ExportDialog({
   // offering Stop there would name a boundary that does not exist.
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch, exportProgress?.stopRequested);
+  const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
   /*
    * `exportEncodingLabel` names the file in flight on the primary button and
    * progressbar. The footer's mounted polite region shares it until Stop is
@@ -1071,6 +1088,19 @@ export function ExportDialog({
         total: exportBatchTotal,
       }
     : null;
+  const configureNewDelivery = (origin: HTMLButtonElement) => {
+    if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !partialBatch) return;
+    const target = fileNameInputRef.current;
+    const ownsFocus = document.hasFocus() && document.visibilityState === 'visible'
+      && document.activeElement === origin && origin.isConnected;
+    setRunRecord(null);
+    setExportError(null);
+    setExportProgress(null);
+    if (ownsFocus && target?.isConnected && !target.disabled
+      && target.closest('[role="dialog"]') === origin.closest('[role="dialog"]')
+      && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
+      && target.getClientRects().length > 0) target.focus();
+  };
   // ── 7. Dialog Surface ────────────────────────────────────────────────────────
 
   useDialogFocusRestore(open);
@@ -1155,6 +1185,7 @@ export function ExportDialog({
             className="flex min-h-0 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
+              if (settledComplete) return;
               void submit(partialBatch ? remainingRevision ? 'revised' : 'remaining' : 'fresh');
             }}
           >
@@ -1268,6 +1299,8 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-3">
+                <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
+                  busy={exporting} onClear={clearDeliveryReceipt} />
                 {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
                   recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] text-secondary">
@@ -1342,6 +1375,7 @@ export function ExportDialog({
                     <span className="mb-1 block text-[10px] text-muted">File name</span>
                     <input
                       aria-describedby="export-file-name-preview"
+                      ref={fileNameInputRef}
                       className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
                       onChange={(event) => onFileNameChange(event.currentTarget.value)}
                       value={exportFileName}
@@ -1598,7 +1632,7 @@ export function ExportDialog({
                   role={exportBatchProgress ? 'progressbar' : undefined}
                 >
                   <div className="truncate text-[11px] text-secondary">
-                    {exporting && runRecord
+                    {runRecord
                       ? exportSelectedFileSummary(runRecord.total, runRecord.queuedCount, exportProgress?.singleFileName ?? null)
                       : exportSelectedFileSummary(selectedTargetCount, formatPlan.queuedCount, selectedDownloadTargets[0]?.fileName ?? null)}
                   </div>
@@ -1617,7 +1651,7 @@ export function ExportDialog({
                     characters at the dialog's phone width. The file-name preview
                     above stays truncated — shortening a name is correct. */}
                 {exportError ? <div className="mt-0.5 line-clamp-3 rounded border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] leading-4 text-primary" role="alert">{exportError}</div> : null}
-                {partialBatch ? (
+                {partialBatch && !settledComplete ? (
                   <div className="mt-1 text-[10px] leading-4 text-secondary" role="status">
                     {partialSourceInvalid ? EXPORT_SOURCE_REVIEW_COPY.remaining : remainingRevision
                       ? remainingReason ?? EXPORT_REMAINING_REVISION_COPY.hint : partialBatchInvalid
@@ -1626,8 +1660,13 @@ export function ExportDialog({
                     <p className="mt-1">{EXPORT_WORKSPACE_COPY.restartHint}</p>
                   </div>
                 ) : null}
+                {partialBatch ? <div className="mt-1 space-y-1 text-[10px] leading-4 text-secondary">
+                  <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint}</p>
+                  {partialBatch.files.some((file) => file.status === 'download-requested' || file.hadUnconfirmedRequest)
+                    ? <p>{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.duplicateHint}</p> : null}
+                </div> : null}
               </div>
-              <div className="flex flex-wrap justify-end gap-2 sm:shrink-0 sm:flex-nowrap">
+              <div className="flex flex-wrap justify-end gap-2 sm:max-w-[60%] sm:shrink-0">
                 {/* The run's spoken channel, mounted whether or not an export is
                     running. A live region created together with its text is
                     announced by nothing, so this one is present and empty at rest
@@ -1645,9 +1684,9 @@ export function ExportDialog({
                     progress record while the current file finishes. The header
                     close stays shut so a partial batch cannot vanish before it
                     reports at the file boundary. */}
-                <Tooltip content={exportFooterAction.tooltip} side="top">
+                <Tooltip content={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.doneHint : exportFooterAction.tooltip} side="top">
                   <button
-                    aria-label={exportFooterAction.ariaLabel}
+                    aria-label={partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.ariaLabel}
                     className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={exportFooterAction.disabled}
                     onClick={() => {
@@ -1667,10 +1706,13 @@ export function ExportDialog({
                     }}
                     type="button"
                   >
-                    {exportFooterAction.label}
+                    {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>
-                {partialBatch ? (
+                {partialBatch && !settledComplete ? <button
+                  className={`focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover`}
+                  onClick={(event) => configureNewDelivery(event.currentTarget)} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure}</button> : null}
+                {partialBatch && !settledComplete ? (
                   <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
                     <button
                       aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
@@ -1683,15 +1725,20 @@ export function ExportDialog({
                     </button>
                   </Tooltip>
                 ) : null}
-                <Tooltip content={primaryDisabledReason ?? exportPrimaryLabel} side="top">
+                <Tooltip content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
-                    aria-label={exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
+                    aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
-                    disabled={primaryDisabledReason !== null}
-                    type="submit"
+                    disabled={!settledComplete && primaryDisabledReason !== null}
+                    onClick={(event) => {
+                      if (!settledComplete) return;
+                      event.preventDefault();
+                      configureNewDelivery(event.currentTarget);
+                    }}
+                    type={settledComplete ? 'button' : 'submit'}
                   >
-                    {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
-                    {exportPrimaryLabel}
+                    {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : !settledComplete ? <Download aria-hidden="true" className="h-4 w-4" /> : null}
+                    {settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportPrimaryLabel}
                   </button>
                 </Tooltip>
               </div>
