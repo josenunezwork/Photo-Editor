@@ -207,7 +207,8 @@ async function executeReviewedMerge(
           const layer = findLayerById(source.layers, layerId);
           if (!layer) throw new Error('Missing photographic merge input.');
           const isolated: EditorDocument = {
-            ...source, layers: [{ ...layer, clipToBelow: false }], activeLayerId: layer.id, selection: null,
+            // Compositor traverses roots before group children; an isolated input has no ancestor or clipping base.
+            ...source, layers: [{ ...layer, parentId: null, clipToBelow: false }], activeLayerId: layer.id, selection: null,
             revision: source.revision + 1000003 + index,
           };
           const readback = readPixelOnlyDocumentOutput('flatten', isolated, (target) => compositor.readCompositePixelsSrgb(target));
@@ -524,9 +525,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
 
           const isolated: EditorDocument = {
             ...currentDocument,
-            // Clipping against a base that is not in the synthetic document is dangling
-            // metadata, and the selection must not crop what the merge reads.
-            layers: [{ ...layer, clipToBelow: false }],
+            // Root the single input as in executeReviewedMerge; the selection must not crop its readback.
+            layers: [{ ...layer, parentId: null, clipToBelow: false }],
             activeLayerId: layer.id,
             selection: null,
             // Distinct per input: the compositor caches by document id + revision.

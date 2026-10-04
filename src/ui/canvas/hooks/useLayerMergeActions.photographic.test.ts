@@ -6,8 +6,9 @@ import { Compositor } from '@/engine/Compositor';
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import type { LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { estimateMultiLayerMergeBytes, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { createPerfAccumulator } from '@/lib/platform/perfStats';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLayerMergeActions, type LayerMergeActionsPorts } from './useLayerMergeActions';
 
@@ -44,7 +45,7 @@ function mount(document = source(), ids = document.layers.map(layer => layer.id)
   useEditorStore.getState().setDocument(document);
   useEditorStore.getState().setLayerSelection(ids, ids[0]);
   useEditorStore.getState().setResourceBridge(bridge());
-  const compositor = new Compositor(globalThis.document.createElement('canvas'));
+  const compositor = overrides.compositorRef?.current ?? new Compositor(globalThis.document.createElement('canvas'));
   const ports = {
     compositorRef: { current: compositor }, commitCropRef: { current: null }, showToast: vi.fn(),
     commitCompletedDocumentResourceCommand: vi.fn<LayerMergeActionsPorts['commitCompletedDocumentResourceCommand']>((...args) =>
@@ -59,6 +60,32 @@ function mount(document = source(), ids = document.layers.map(layer => layer.id)
     binding, kind: 'exposure-fusion', isCurrent: vi.fn(() => true), onExecuting: vi.fn(() => true), onPublishing: vi.fn(() => true),
   };
   return { actions: result.current, compositor, ports, request, before: useEditorStore.getState() };
+}
+
+/** Production readback/traversal with CPU carriers replacing GPU allocation, drawing and encoding. */
+async function topologyCompositor(width: number, height: number, renderedPixels: ReadonlyMap<string, Uint8Array>) {
+  const { Compositor: NativeCompositor } = await vi.importActual<typeof import('@/engine/Compositor')>('@/engine/Compositor');
+  const compositor = Object.create(NativeCompositor.prototype) as Compositor;
+  const target = () => ({ bind: vi.fn(), texture: { data: new Uint8Array(width * height * 4) } });
+  const a = target(), b = target();
+  const drawLayer = vi.fn((_base: ReturnType<typeof target>, output: ReturnType<typeof target>, layer: Layer) => {
+    const pixels = renderedPixels.get(layer.id);
+    if (!pixels) throw new Error('Unexpected merge input.');
+    output.texture.data.set(pixels);
+    return true;
+  });
+  const drawGroup = vi.fn(() => { throw new Error('An isolated input must not render its ancestor.'); });
+  const upload = vi.fn<Compositor['uploadPixelsToLayer']>();
+  const substitutions = {
+    ops: { setDocumentLutAssets: vi.fn() }, syncSelection: vi.fn(), ensureCompositeTargets: vi.fn(),
+    accumulatorA: a, accumulatorB: b, perf: createPerfAccumulator(120),
+    gl: { COLOR_BUFFER_BIT: 0x4000, clearColor: vi.fn(), clear: () => { a.texture.data.fill(0); } },
+    drawLayer, drawGroup, uploadPixelsToLayer: upload, disposeLayerResource: vi.fn(), isContextLost: () => false,
+    readback: { readTextureSrgb: (texture: ReturnType<typeof target>['texture']) => ({ width, height, data: texture.data.slice() }) },
+  };
+  for (const [key, value] of Object.entries(substitutions)) Reflect.set(compositor, key, value);
+  const read = vi.spyOn(compositor, 'readCompositePixelsSrgb');
+  return { compositor, read, drawLayer, drawGroup, upload };
 }
 
 beforeEach(() => {
@@ -138,6 +165,71 @@ describe('reviewed photographic merge complete selection and resource fences', (
 });
 
 describe('reviewed photographic merge native publication', () => {
+  it('reads transparency for an orphaned child despite populated raster bytes, then draws it when rooted', async () => {
+    const layer = createRasterLayer({ id: 'child', name: 'Child', width: 2, height: 2, parentId: 'absent-group' });
+    const pixels = new Uint8Array([32, 60, 90, 255, 120, 80, 40, 128, 65, 130, 190, 255, 200, 140, 70, 200]);
+    const gpu = await topologyCompositor(2, 2, new Map([[layer.id, pixels]]));
+    // Synthetic readback documents bypass createDocument's topology normalization.
+    const orphan = { ...createDocument({ name: 'Missing parent', width: 2, height: 2 }), layers: [layer], activeLayerId: layer.id };
+
+    expect(gpu.compositor.readCompositePixelsSrgb(orphan).data).toEqual(new Uint8Array(16));
+    expect(gpu.drawLayer).not.toHaveBeenCalled();
+    expect(gpu.compositor.readCompositePixelsSrgb({ ...orphan, layers: [{ ...layer, parentId: null }], revision: orphan.revision + 1 }).data).toEqual(pixels);
+    expect(gpu.drawLayer).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { route: 'reviewed', kind: 'exposure-fusion' }, { route: 'reviewed', kind: 'focus-stack' },
+    { route: 'immediate', kind: 'exposure-fusion' }, { route: 'immediate', kind: 'focus-stack' },
+  ] as const)('$route $kind reads every grouped input through production traversal and preserves native Undo/Redo', async ({ route, kind }) => {
+    const document = source();
+    const outer = createGroupLayer({ id: 'outer', name: 'Outer', width: 2, height: 2 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 2, parentId: outer.id, opacity: 0.2, hasMask: true });
+    document.layers = [outer, group, ...document.layers.map((layer, index) => ({ ...layer, parentId: group.id,
+      clipToBelow: index === 1, opacity: 0.6, hasMask: true, offset: { x: 1, y: -1 }, rotation: 15 })),
+      createRasterLayer({ id: 'unselected', name: 'Unselected', width: 2, height: 2 })];
+    const pixels = new Uint8Array([32, 60, 90, 255, 120, 80, 40, 128, 65, 130, 190, 255, 200, 140, 70, 200]);
+    const gpu = await topologyCompositor(2, 2, new Map([['input-0', pixels], ['input-1', pixels]]));
+    const fixture = mount(document, ['input-1', 'input-0'], { compositorRef: { current: gpu.compositor } });
+    if (route === 'reviewed') {
+      const outcome = await fixture.actions.runReviewedMultiLayerMerge({ ...fixture.request, kind });
+      expect(outcome.kind).toBe('confirmed');
+      if (outcome.kind === 'confirmed') expect(outcome.inputCount).toBe(2);
+    } else {
+      await fixture.actions.runMultiLayerMerge(kind);
+    }
+
+    expect(gpu.read.mock.results.map(result => result.value.data)).toEqual([pixels, pixels]);
+    expect(gpu.drawLayer.mock.calls.map(([, , layer]) => layer.id)).toEqual(['input-0', 'input-1']);
+    expect(gpu.drawGroup).not.toHaveBeenCalled();
+    const targets = gpu.read.mock.calls.map(([target]) => target);
+    expect(targets.map(target => target.layers.map(layer => layer.id))).toEqual([['input-0'], ['input-1']]);
+    expect(targets[0]?.revision).not.toBe(targets[1]?.revision);
+    for (const target of targets) {
+      const original = fixture.before.document!.layers.find(layer => layer.id === target.activeLayerId)!;
+      expect(target.layers[0]).toEqual({ ...original, parentId: null, clipToBelow: false });
+      expect(target.selection).toBeNull();
+    }
+    const published = useEditorStore.getState();
+    const output = published.document!.layers[4]!;
+    expect(output.parentId).toBe(group.id);
+    expect(published.document!.layers.filter(layer => layer.id !== output.id)).toEqual(fixture.before.document!.layers);
+    expect(published.selectedLayerIds).toEqual([output.id]);
+    expect(published.history.undoStack).toHaveLength(1);
+    expect(gpu.upload).toHaveBeenCalledOnce();
+    const mergedPixels = gpu.upload.mock.calls[0]![3];
+    expect(new Set(mergedPixels).size).toBeGreaterThan(4);
+    expect([3, 7, 11, 15].map(index => mergedPixels[index])).toEqual([255, 128, 255, 200]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(fixture.before.document);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(fixture.before.selectedLayerIds);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document).toEqual(published.document);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual([output.id]);
+    expect(gpu.upload.mock.calls[1]![3]).toEqual(mergedPixels);
+  });
+
   it.each<MultiLayerMergeKind>(['exposure-fusion', 'focus-stack'])('confirms %s through a native witness and preserves one-step Undo/Redo', async (kind) => {
     const document = source();
     document.layers[1] = { ...document.layers[1]!, clipToBelow: true, opacity: 0.4, hasMask: true };
