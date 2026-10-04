@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { ASK_COPY, ASK_MODE_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { CREATIVE_PARTNER_HOST_COPY } from '@/ui/automation/agentRun/creative/partner/host/creativePartnerHostCopy';
 import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpCanvasArtifact, cpDocumentContent, keepPublicAsk, openLegacyAgentRunFromAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
@@ -44,7 +43,7 @@ test('CP18 public taste: distinct native comparisons publish nothing until the f
   const host = await openPublicAsk(page);
   await submitPublicAsk(page, 'Make it warmer');
   await host.locator('[data-ask-composer="true"]').fill('Keep these next words');
-  await host.getByRole('button', { name: CREATIVE_PARTNER_HOST_COPY.compareTaste, exact: true }).click();
+  await host.getByRole('button', { name: TASTE_COPY.compareWarmth, exact: true }).click();
   const decision = host.locator('[data-taste-decision]');
   const prefer = decision.getByRole('button', { name: TASTE_COPY.preferA, exact: true });
   await expect(prefer).toBeEnabled();
