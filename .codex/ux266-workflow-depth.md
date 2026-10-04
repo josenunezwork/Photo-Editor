@@ -112,3 +112,126 @@ Native inventory/display size is not bounded by the writer's24record policy. Pri
 Canvas prop substitution adds no callback/hook. Defer exact deletion race/unsupported/mixedformat/
 queued local tab/foreign owner/original retry/reentry/focus and UX265 restore acceptance, plus old
 discard wiring/dismissal fixture reconciliation. All checks and new test material remain deferred.
+
+### A — Precise vector anchor and handle editing
+
+Evidence: VectorSection supports keyboard anchor selection and integer nudges; Direct Selection
+Tool Options has only a guide, and handles require pointer dragging. Native anchorAt,
+moveVectorAnchor/moveVectorHandle and validated updateVectorContent already provide the geometry
+and reversible publication. No topology/handle creation is needed.
+
+Suggested design: Edit Anchor in Direct Selection opens a compact optional dialog. Show layer-local
+px coordinates and exact positional anchor address. Choose Anchor/Incoming/Outgoing, draft bounded
+fractional or negative X/Y, and choose whether to keep the opposite tangent aligned. Absent handles
+remain unavailable with existing Convert guidance. Reset/target change/blur/Done do not publish.
+Apply once through native geometry and updateVectorContent; exact confirmed publication may continue
+the review with a separate Undo step per Apply. No-op spends nothing, uncertain settlement retires.
+
+Ownership: ToolOptionsBar narrow mount, new VectorAnchorGeometryHost/useVectorAnchorGeometryWorkflow/
+vectorAnchorGeometryCopy and vector-anchor-geometry-lazy dialog/model. Inspector, CanvasView,
+interaction, store, math/model/rasterization stay read-only. Root owns four-consumer optional routing.
+No command ID or authority/schema. Exact weak document/History/layer/content/bridge/epoch/tab/address/
+edit/presentation ownership retires away-and-back; refuse busy/lease/isolation/transient drafts/
+previews/QuickMask/mask/Hub/Zen/quarantine. Candidate validation must preserve untouched content
+without normalization; check translated handles as well as target. Native rasterization/rollback
+limitations remain explicit, with no compensating edit or automatic retry.
+
+Estimate: parent mount1binding; resident≤2states/4refs/2layouts/6callbacks,≤2mounted Editor/Tabs
+observations;≤3visit departure listeners. Optional≤2states/3refs/layout/ID. Weak owner/scalar result,
+bounded labels and two32character drafts, no graph/pixel/Blob/URL/storage/worker retention. Native
+array copies/full-content validation and full-source rasterization remain unbounded source costs.
+Price actual ports/lifetimes before import. Defer vector geometry/Undo/normalization/no-op/strict
+publication/departure/IME/focus/speech/layout/offline/budgets and ToolOptions/vector/source readers.
+
+### D — Retained Library import results
+
+Evidence: bulkIngest returns per-file skipped names/reasons, added/total/stopped; ProjectDetail and
+ProjectsSection reduce settlement to short toasts and discard the report. Detail picker/folder/drop
+and grid-card drop paths share native serial ingest; borrowed progress already survives grid/detail.
+
+Suggested design: retain detached visit-scoped Import Results for all four routes, explicitly opened
+from a compact notice. Show captured project/route, resolved-scope totals, reported additions,
+attempted skips with names/reasons and unattempted tail for normally returned summaries only.
+Retain scan-limit notices and preserve duplicate filenames. Unexpected failure remains incomplete;
+do not fabricate tail or per-file facts. Publish before optional toast feedback. Leaving Hub retires
+presentation/load/focus; within-visit grid/detail navigation preserves it. No modal auto-open/focus.
+
+> **DEVIATION (admission, 2026-10-03):** the older importer intentionally used toast-only output.
+> Root admits optional retained filename diagnostics for partial/stopped imports. Native added counts
+> are not exact durable-write evidence: addDocumentToProject discards a typed result and cache can
+> fail after write. Say reported additions; skips do not prove absence. Guide inspection and explicit
+> file reselection, with no retry/replay or duplicate-safety claim. Resolved inputs do not inventory
+> every excluded/unreadable/depth-limited folder entry.
+
+Ownership: ProjectsSection report owner/mount/card settlement and typed detail handoff; ProjectDetail
+settlement/folder notices; new useProjectImportResults/projectImportResultModel/ProjectImportResultNotice/
+projectImportResultCopy and organization-lazy/ProjectImportResultDialog. Importer/FS/DB/store/codecs/
+pixels/tabs/History/automation/hosted stay read-only. Existing library-organization optional route.
+Root owns ADR costs for both parents. Existing progress/Stop/native owner release cannot depend on
+report formatting, notification or loading success. Only exact current request can publish.
+
+Budget:≤4terminal reports,≤100diagnostic/tail rows each,≤50rendered/page; filename/project≤256UTF16,
+reason≤512, truncation/omitted counts explicit. About614400bytes bounded row strings plus overhead;
+native importer/source memory remains separate. Two resident states/~3refs/lifecycle/≤2Hub scoped
+observations; optional page state/focus ref/layout; no global listeners/timers/resources. Price actual
+capture costs. Defer route/Stop/concurrency/departure/deletion/late/failure/truncation/scan/focus/IME/
+speech/offline acceptance and ingest/Detail/folderScan/organization reader reconciliation.
+
+### E — Retain a layered export reference report
+
+Evidence: Change Export Settings retires both prepared file and actual native report. LayeredExport
+already separates immutable report metadata from one-use native Blob ownership. Users comparing
+Photoshop and OpenRaster must currently remember the first report while preparing the second.
+Ordinary Save needs no speculative change; its identity/permission boundaries remain untouched.
+
+Suggested design: explicit Keep Report as Reference, Replace Reference and Clear Reference retain
+one historical metadata report through settings revision and next preparation, including failure.
+Compare it with Current Prepared File in responsive labelled regions. Only current native artifact
+can download. Requested/unconfirmed delivery remains terminal; close clears reference. Each report
+keeps captured source/revision, filename/format/dimensions/bytes/fidelity/warnings separately.
+No same-source/equivalence assertion, warning-count ranking or cross-format deduplication.
+
+Ownership: LayeredExportDialog/useLayeredExportWorkflow/layeredExportCopy plus new
+LayeredExportReportComparison/layeredExportReportReference. Native IO/codecs/Canvas/MenuBar/stores/
+Library remain read-only. Existing lazy dialog graph; no new routing family required. All three
+interchange IDs keep external/manual-only classification and existing512MiB native prepared cap.
+
+Budget: one state, synchronous capture/clear and existing visit cleanup;≤1reference/256warnings/
+64Ki UTF16 across all retained strings. Count before copy; over-budget refuses retention, preserves
+prior reference and complete current report. No truncation falsely presented as complete. No native
+owners/Blob/pixel/handle/callback/token/URL/worker/timer/subscription; current report/encoding costs
+remain unchanged. Record actual captures. Defer exact reports/bounds/release/failure/source changes/
+late visits/terminaldelivery/bytes/IME/focus/speech/layout/offline; vector-IO unscoped dl reader must
+later scope to current report without weakening its PSD byte oracle.
+
+### G — Queued batch earliest-start review
+
+Evidence: AX20 explicitly retained a future floor without a creation surface; current Jobs only
+passes null to setJobNotBefore for Start Now. Database.setNotBefore already validates queued state,
+integer timestamp and seven-day horizon; coordinator and native claim honor it.
+
+Suggested design: ordinary queued project-batch-v1 rows offer Set/Change Earliest Start. One shared
+optional editor drafts bounded minute presets/input (1minute–7days), resolves one fixed timestamp
+on explicit draft changes, and displays full local time/offset before Save. Apply sends that exact
+timestamp once through runControl/setJobNotBefore. Drafting/open/close never write or reserve/pause.
+Reuse current result owner for saved/refused/unconfirmed, explicit Check Saved State and Start Now
+to remove floor. A tab must stay open; sleeping/throttling and normal runtime prerequisites can delay
+execution. No claim that saving starts work or schedules browser wake-up.
+
+Ownership: AutomationJobsDialog narrow row/mount/focus; automationJobControlOutcomes type,
+useAutomationJobControlOutcomes dispatch, outcome copy; new useAutomationJobStartReview/
+jobStartReviewCopy and start-review body/model/copy. DB/store/coordinator/provider/checkpoint/Ask/
+submission remain read-only. Root owns exact optional pins in existing agent-project family,
+four-consumer accounting review, docs and protected-parent prices. No new execution authority.
+
+Accept queued-only races and native refusal if claimed first; no schedule reservation. Existing
+native write has no expected-value CAS, so disclose returned facts without exclusive ownership claim.
+Observed change retires local draft; elapsed draft refuses before dispatch. A delayed native success
+may already be past when returned. Look/Series/interactive checkpoints excluded. Use live database
+horizon, not dormant Browser Shift. Cancel stays independent and cannot be blocked by editor work.
+
+Estimate: resident1state/2refs/lifecycle, optional≤3small states/composition ref, scalar job/floor/
+visit/weakDOM only. No new subscription/observer/timer/polling/native resource. Existing32completed
+outcomes/latest summary and uncapped distinct-job pending map retain their costs. Price actual
+captures. Defer horizon/elapsed/claim-order/concurrenttabs/delayedrefusal/closedvisits/focus/IME/speech/
+Cancel/nativeauthority/budgets plus Jobs/outcome/Shift/source/routing reader reconciliation.
