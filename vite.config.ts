@@ -40,6 +40,9 @@ import {
   layerNamingOnDemandChunkRoot,
   effectColorReviewOnDemandChunkRoot,
   vectorAnchorGeometryOnDemandChunkRoot,
+  shapeSelectionOnDemandChunkRoot,
+  layerStyleSelectionOnDemandChunkRoot,
+  paletteExtractionOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
   levelsReviewOnDemandChunkRoot,
@@ -247,6 +250,9 @@ function hostedArtifactPostBuild() {
         layerNaming: emittedFiles(resolve(dist, 'layer-naming-lazy')),
         effectColorReview: emittedFiles(resolve(dist, 'effect-color-review-lazy')),
         vectorAnchorGeometry: emittedFiles(resolve(dist, 'vector-anchor-geometry-lazy')),
+        shapeSelection: emittedFiles(resolve(dist, 'shape-selection-lazy')),
+        layerStyleSelection: emittedFiles(resolve(dist, 'layer-style-selection-lazy')),
+        paletteExtraction: emittedFiles(resolve(dist, 'palette-extraction-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
@@ -525,6 +531,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'layer-naming', match: 'prefix', path: 'src/ui/panels/layer-naming-lazy/' },
   { chunk: 'effect-color-review', match: 'prefix', path: 'src/ui/panels/effect-color-review-lazy/' },
   { chunk: 'vector-anchor-geometry', match: 'prefix', path: 'src/ui/layout/vector-anchor-geometry-lazy/' },
+  { chunk: 'shape-selection', match: 'prefix', path: 'src/ui/layout/shape-selection-lazy/' },
+  { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
+  { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
@@ -1003,6 +1012,12 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerNamingRoot) return `${layerNamingRoot}/[name]-[hash].js`;
   const vectorAnchorGeometryRoot = vectorAnchorGeometryOnDemandChunkRoot(chunkName);
   if (vectorAnchorGeometryRoot) return `${vectorAnchorGeometryRoot}/[name]-[hash].js`;
+  const shapeSelectionRoot = shapeSelectionOnDemandChunkRoot(chunkName);
+  if (shapeSelectionRoot) return `${shapeSelectionRoot}/[name]-[hash].js`;
+  const layerStyleSelectionRoot = layerStyleSelectionOnDemandChunkRoot(chunkName);
+  if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
+  const paletteExtractionRoot = paletteExtractionOnDemandChunkRoot(chunkName);
+  if (paletteExtractionRoot) return `${paletteExtractionRoot}/[name]-[hash].js`;
   const layerAlignmentRoot = layerAlignmentOnDemandChunkRoot(chunkName);
   if (layerAlignmentRoot) return `${layerAlignmentRoot}/[name]-[hash].js`;
   const channelMixerReviewRoot = channelMixerReviewOnDemandChunkRoot(chunkName);
