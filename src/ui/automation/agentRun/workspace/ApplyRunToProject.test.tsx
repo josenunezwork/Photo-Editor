@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,19 +15,45 @@ import {
 } from '@/lib/automation/agent/run/agentRunRecipeMint';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
 
-import { ApplyRunToProject } from './ApplyRunToProject';
+import { ApplyRunToProject as NativeApplyRunToProject } from './ApplyRunToProject';
 
-const persisted = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/automation/recipe/recipes', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@/lib/automation/recipe/recipes')>();
-  return { ...actual, persistCustomAutomationRecipes: persisted };
-});
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { readStrictCustomAutomationRecipeInventory } from '@/lib/automation/recipe/recipeStorage';
+import type { AgentRunRecipeHandoffRequest, AgentRunRecipeProjectOutcome } from './agentRunRecipeHandoffTypes';
+import { AGENT_RUN_RECIPE_HANDOFF_COPY as COPY, AGENT_RUN_RECIPE_STORAGE_COPY } from './agentRunRecipeHandoffCopy';
 
-afterEach(cleanup);
+function opened(request: AgentRunRecipeHandoffRequest): Promise<AgentRunRecipeProjectOutcome> {
+  return Promise.resolve({ projectId: request.projectId ?? 'created-project', photo: 'returned-unconfirmed', navigation: 'opened' });
+}
+
+function savedRecipes(): readonly AutomationRecipe[] {
+  const inventory = readStrictCustomAutomationRecipeInventory();
+  expect(inventory.status).toBe('readable');
+  if (inventory.status !== 'readable') throw new Error('Fixture inventory is unreadable.');
+  return inventory.recipes;
+}
+
+function ApplyRunToProject(props: Omit<Parameters<typeof NativeApplyRunToProject>[0], 'onNavigateAutomateProject' | 'isRecipeHandoffCurrent'>) {
+  const runId = props.runId ?? 'settled-run';
+  return <NativeApplyRunToProject {...props} runId={runId}
+    onNavigateAutomateProject={opened}
+    isRecipeHandoffCurrent={(binding) => {
+      const editor = useEditorStore.getState();
+      return binding.ledger.deref() === props.ledger && binding.runId === runId
+        && binding.mutationsUsed === props.mutationsUsed
+        && binding.documentId === editor.document?.id
+        && binding.documentRevision === editor.document?.revision
+        && binding.replacementEpoch === editor.documentReplacementEpoch;
+    }} />;
+}
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(() => {
-  persisted.mockClear();
   localStorage.clear();
+  useEditorStore.setState({ document: { ...createBlankDocument(8, 8), id: 'doc-1', revision: 5 }, hubOpen: false, zenMode: false });
+  useAgentWorkspaceStore.setState({ open: true, surface: 'legacy', editorPanelsVisible: false });
 });
 
 function ledgerOf(
@@ -88,7 +114,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={PROJECTS}
         visible={false}
       />,
@@ -102,7 +128,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1}
         mutationsUsed={0}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={PROJECTS}
         visible
       />,
@@ -116,7 +142,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={PROJECTS}
         visible
       />,
@@ -145,7 +171,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={PROJECTS}
         visible
       />,
@@ -165,7 +191,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={[{ id: 'project-9', name: 'Winter Shoot' }]}
         scope={AUTUMN_SCOPE}
         visible
@@ -183,7 +209,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={[]}
         visible
       />,
@@ -194,7 +220,7 @@ describe('ApplyRunToProject', () => {
 
     // And the in-flight label is the third of the three.
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
-    expect(persisted).toHaveBeenCalled();
+    expect(savedRecipes()).toHaveLength(1);
   });
 
   it('withholds the offer and names the blocked edits for a mixed run', () => {
@@ -203,7 +229,7 @@ describe('ApplyRunToProject', () => {
         busy={false}
         ledger={BLOCKED}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={vi.fn(opened)}
         projects={PROJECTS}
         visible
       />,
@@ -222,85 +248,66 @@ describe('ApplyRunToProject', () => {
   });
 
   it.each(['fulfilled', 'rejected'] as const)(
-    'holds the chosen project through a %s opening, then admits a fresh choice',
+    'keeps one saved recipe and chosen project through a %s opening',
     async (settlement) => {
       const user = userEvent.setup();
-      let finishOpening!: () => void;
+      let finishOpening!: (outcome: AgentRunRecipeProjectOutcome) => void;
       let failOpening!: (error: Error) => void;
-      const pending = new Promise<void>((resolve, reject) => {
-        finishOpening = () => resolve();
-        failOpening = (error) => reject(error);
+      const pending = new Promise<AgentRunRecipeProjectOutcome>((resolve, reject) => {
+        finishOpening = resolve;
+        failOpening = reject;
       });
-      const open = vi.fn((_projectId: string | null): Promise<void> => pending);
-      render(
-        <ApplyRunToProject
-          busy={false}
-          ledger={EXPRESSIBLE}
-          mutationsUsed={2}
-          onOpenAutomateProject={open}
-          projects={PROJECTS}
-          visible
-        />,
-      );
-      const select = screen.getByLabelText(
-        'Apply in a local project',
-      ) as HTMLSelectElement;
-      const offer = screen.getByTestId(
-        'agent-run-jobs-bridge-offer',
-      ) as HTMLButtonElement;
+      const open = vi.fn((_request: AgentRunRecipeHandoffRequest) => pending);
+      render(<ApplyRunToProject busy={false} ledger={EXPRESSIBLE} mutationsUsed={2}
+        onOpenAutomateProject={open} projects={PROJECTS} visible />);
+      const select = screen.getByLabelText('Apply in a local project') as HTMLSelectElement;
+      const offer = screen.getByTestId('agent-run-jobs-bridge-offer') as HTMLButtonElement;
       expect(select.disabled).toBe(false);
       expect(select.value).toBe('project-1');
-      expect([...select.options].map((option) => option.value)).toContain(
-        'project-2',
-      );
+      expect([...select.options].map((option) => option.value)).toContain('project-2');
       await user.click(offer);
-      expect(persisted).toHaveBeenCalledTimes(1);
-      const savedRecipes = persisted.mock.calls[0]![0] as AutomationRecipe[];
-      const saved = savedRecipes[savedRecipes.length - 1]!;
+      const saved = savedRecipes()[0]!;
+      expect(savedRecipes()).toHaveLength(1);
       expect(saved.tags).toContain(AGENT_RUN_MINTED_RECIPE_TAG);
       expect(saved.steps).toHaveLength(2);
       expect(open).toHaveBeenCalledTimes(1);
-      expect(open).toHaveBeenNthCalledWith(1, 'project-1');
+      const request = open.mock.calls[0]![0];
+      expect(request.projectId).toBe('project-1');
+      expect(request.binding.ledger.deref()).toBe(EXPRESSIBLE);
+      expect(request.isCurrent()).toBe(true);
       expect(select.disabled).toBe(true);
       expect(offer.disabled).toBe(true);
-      expect(offer.textContent).toBe('Saving Recipe & Opening Automate Project…');
+      expect(offer.textContent).toBe(COPY.recovering);
       await user.selectOptions(select, 'project-2');
       await user.click(offer);
       expect(select.value).toBe('project-1');
-      expect(persisted).toHaveBeenCalledTimes(1);
+      expect(savedRecipes()).toEqual([saved]);
       expect(open).toHaveBeenCalledTimes(1);
       await act(async () => {
-        if (settlement === 'fulfilled') finishOpening();
+        if (settlement === 'fulfilled') finishOpening({ projectId: 'project-1', photo: 'returned-unconfirmed', navigation: 'opened' });
         else failOpening(new Error('project-unavailable'));
       });
-      await waitFor(() => {
-        expect(select.disabled).toBe(false);
-        expect(offer.disabled).toBe(false);
-      });
+      await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY.saved);
+      expect(select.disabled).toBe(true);
+      expect(offer.disabled).toBe(true);
       expect(select.value).toBe('project-1');
-      expect(
-        await screen.findByText(
-          settlement === 'fulfilled'
-            ? /Recipe saved to this device/
-            : /saved to this device, but Automate Project/,
-        ),
-      ).toBeTruthy();
-      open.mockResolvedValueOnce(undefined);
-      await user.selectOptions(select, 'project-2');
-      expect(select.value).toBe('project-2');
-      await user.click(offer);
-      expect(persisted).toHaveBeenCalledTimes(2);
-      expect(open).toHaveBeenCalledTimes(2);
-      expect(open).toHaveBeenNthCalledWith(2, 'project-2');
-      expect(
-        await screen.findByText(/Recipe saved to this device/),
-      ).toBeTruthy();
+      expect(screen.getByText(settlement === 'fulfilled' ? COPY.opened : COPY.noProject)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: COPY.check }));
+      await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY['already-readable']);
+      expect(savedRecipes()).toEqual([saved]);
+      expect(open).toHaveBeenCalledTimes(1);
+      if (settlement === 'fulfilled') {
+        await user.click(screen.getByRole('button', { name: COPY.open }));
+        await screen.findByText(COPY.opened);
+        expect(savedRecipes()).toEqual([saved]);
+        expect(open).toHaveBeenCalledTimes(1);
+      } else expect((screen.getByRole('button', { name: COPY.open }) as HTMLButtonElement).disabled).toBe(true);
     },
   );
 
   it('preselects the scoped project while keeping target review explicit', async () => {
     const user = userEvent.setup();
-    const open = vi.fn(async () => undefined);
+    const open = vi.fn(opened);
     render(
       <ApplyRunToProject
         busy={false}
@@ -320,12 +327,12 @@ describe('ApplyRunToProject', () => {
       'This brief names 3 images in “Autumn Shoot”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.',
     );
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
-    expect(open).toHaveBeenCalledWith('project-2');
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-2', isCurrent: expect.any(Function) }));
   });
 
   it('lets an explicit project choice override the scope default', async () => {
     const user = userEvent.setup();
-    const open = vi.fn(async () => undefined);
+    const open = vi.fn(opened);
     render(
       <ApplyRunToProject
         busy={false}
@@ -345,12 +352,12 @@ describe('ApplyRunToProject', () => {
       screen.queryByTestId('agent-run-jobs-bridge-scope'),
     ).toBeNull();
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
-    expect(open).toHaveBeenCalledWith('project-1');
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', isCurrent: expect.any(Function) }));
   });
 
   it('requires a fresh project choice when the frozen project is unavailable', async () => {
     const user = userEvent.setup();
-    const open = vi.fn(async () => undefined);
+    const open = vi.fn(opened);
     render(
       <ApplyRunToProject
         busy={false}
@@ -381,7 +388,7 @@ describe('ApplyRunToProject', () => {
       screen.queryByTestId('agent-run-jobs-bridge-scope'),
     ).toBeNull();
     await user.click(offer);
-    expect(open).toHaveBeenCalledWith('project-1');
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', isCurrent: expect.any(Function) }));
   });
 
   it('reports a saved recipe honestly when opening the workspace fails', async () => {
@@ -400,9 +407,81 @@ describe('ApplyRunToProject', () => {
       />,
     );
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
-    expect(open).toHaveBeenCalledWith(null);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ projectId: null, isCurrent: expect.any(Function) }));
     expect(
-      await screen.findByText(/saved to this device, but Automate Project/),
+      await screen.findByText(COPY.noProject),
     ).toBeTruthy();
   });
+
+  it('preserves an unreadable inventory and refuses the project handoff', async () => {
+    const user = userEvent.setup(), open = vi.fn(opened);
+    localStorage.setItem('gimpshop:customAutomationRecipes', '{broken');
+    const writes = vi.spyOn(localStorage, 'setItem');
+    render(<ApplyRunToProject busy={false} ledger={EXPRESSIBLE} mutationsUsed={2}
+      onOpenAutomateProject={open} projects={PROJECTS} visible />);
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    await screen.findByText(COPY.unreadable);
+    expect(localStorage.getItem('gimpshop:customAutomationRecipes')).toBe('{broken');
+    expect(writes).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('deliberately retries the same retained recipe after exact rollback, then separately continues the handoff', async () => {
+    const user = userEvent.setup(), open = vi.fn(opened);
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('Quota exceeded.'); });
+    render(<ApplyRunToProject busy={false} ledger={EXPRESSIBLE} mutationsUsed={2}
+      onOpenAutomateProject={open} projects={PROJECTS} visible />);
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY['rolled-back']);
+    const retained = JSON.parse(screen.getByTestId('agent-run-recipe-handoff-result').querySelector('pre')!.textContent!) as AutomationRecipe;
+    expect(savedRecipes()).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: COPY.retry }));
+    await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY.saved);
+    expect(savedRecipes()).toEqual([retained]);
+    expect(open).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: COPY.continue }));
+    await screen.findByText(COPY.opened);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0]![0].projectId).toBe('project-1');
+    expect(savedRecipes()).toEqual([retained]);
+  });
+
+  it('checks full saved recipe content and never overwrites a conflicting identity', async () => {
+    const user = userEvent.setup(), open = vi.fn(opened);
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('Quota exceeded.'); });
+    render(<ApplyRunToProject busy={false} ledger={EXPRESSIBLE} mutationsUsed={2}
+      onOpenAutomateProject={open} projects={PROJECTS} visible />);
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY['rolled-back']);
+    const retained = JSON.parse(screen.getByTestId('agent-run-recipe-handoff-result').querySelector('pre')!.textContent!) as AutomationRecipe;
+    const conflict = { ...retained, description: 'Changed by another saved recipe owner.' };
+    localStorage.setItem('gimpshop:customAutomationRecipes', JSON.stringify([conflict]));
+    await user.click(screen.getByRole('button', { name: COPY.check }));
+    await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY.conflict);
+    await user.click(screen.getByRole('button', { name: COPY.retry }));
+    await screen.findByText(AGENT_RUN_RECIPE_STORAGE_COPY.conflict);
+    expect(savedRecipes()).toEqual([conflict]);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByTestId('agent-run-recipe-handoff-result').querySelector('pre')!.textContent).toBe(JSON.stringify(retained));
+  });
+
+  it('retires an issued handoff on a new run and suppresses the late result', async () => {
+    const user = userEvent.setup();
+    let finish!: (outcome: AgentRunRecipeProjectOutcome) => void;
+    const open = vi.fn((_request: AgentRunRecipeHandoffRequest) => new Promise<AgentRunRecipeProjectOutcome>((resolve) => { finish = resolve; }));
+    const props = { busy: false, ledger: EXPRESSIBLE, mutationsUsed: 2, onOpenAutomateProject: open, projects: PROJECTS, visible: true };
+    const view = render(<ApplyRunToProject {...props} runId="first-run" />);
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    const request = open.mock.calls[0]![0], saved = savedRecipes();
+    expect(request.isCurrent()).toBe(true);
+    view.rerender(<ApplyRunToProject {...props} runId="second-run" />);
+    expect(request.isCurrent()).toBe(false);
+    expect(screen.queryByTestId('agent-run-recipe-handoff-result')).toBeNull();
+    await act(async () => { finish({ projectId: 'project-1', photo: 'returned-unconfirmed', navigation: 'opened' }); });
+    expect(screen.queryByText(COPY.opened)).toBeNull();
+    expect(savedRecipes()).toEqual(saved);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
 });

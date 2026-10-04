@@ -37,11 +37,12 @@ export function useAutomationJobHistoryReview(open: boolean, getVisit: () => obj
   }, []);
 
   useLayoutEffect(() => {
+    const lifetime = lifetimeRef.current;
     const session = open ? {} : null;
-    lifetimeRef.current.session = session;
+    lifetime.session = session;
     retire();
     return () => {
-      if (lifetimeRef.current.session === session) lifetimeRef.current.session = null;
+      if (lifetime.session === session) lifetime.session = null;
       if (requestRef.current) requestRef.current.retired = true;
       requestRef.current = null;
     };

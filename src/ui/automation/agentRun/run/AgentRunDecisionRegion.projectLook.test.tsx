@@ -142,7 +142,9 @@ function renderBranch(
       keptCanaryWitness="agent-run-keep:v1:run-1:result-kept"
       ledger={keptLedger()}
       mutationsUsed={1}
-      onOpenAutomateProject={vi.fn()}
+      onOpenAutomateProject={vi.fn(async () => ({ projectId: null, photo: 'not-issued' as const, navigation: 'unavailable' as const }))}
+      onNavigateAutomateProject={vi.fn(async () => ({ projectId: null, photo: 'not-issued' as const, navigation: 'unavailable' as const }))}
+      isRecipeHandoffCurrent={() => false}
       projects={[{ id: 'project-1', name: 'Portfolio' }]}
       readAssignmentIdentity={readIdentity}
       runId="run-1"
@@ -396,7 +398,9 @@ describe('Cloud-backup authority', () => {
           keptCanaryWitness="agent-run-keep:v1:run-1:result-kept"
           ledger={keptLedger()}
           mutationsUsed={1}
-          onOpenAutomateProject={vi.fn()}
+          onOpenAutomateProject={vi.fn(async () => ({ projectId: null, photo: 'not-issued' as const, navigation: 'unavailable' as const }))}
+      onNavigateAutomateProject={vi.fn(async () => ({ projectId: null, photo: 'not-issued' as const, navigation: 'unavailable' as const }))}
+      isRecipeHandoffCurrent={() => false}
           projects={[{ id: 'project-1', name: 'Portfolio' }]}
           readAssignmentIdentity={readIdentity}
           runId="run-1"

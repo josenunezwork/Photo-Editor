@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import type { LocalRequestComposerProps } from '@/ui/automation/agentRun/workspace/request-composer-lazy/LocalRequestComposer';
 
 /**
@@ -49,23 +49,30 @@ export function useLocalRequestComposer({
   const latestRef = useRef({ goal, source, readOnly, onInserted });
 
   useLayoutEffect(() => {
-    lifetimeRef.current.mounted = true;
+    const lifetime = lifetimeRef.current;
+    lifetime.mounted = true;
     return () => {
-      lifetimeRef.current.mounted = false;
+      lifetime.mounted = false;
       visitRef.current = null;
     };
   }, []);
 
-  useLayoutEffect(() => {
-    latestRef.current = { goal, source, readOnly, onInserted };
+  const retireInvalidVisit = useCallback(() => {
     const current = visitRef.current;
+    const latest = latestRef.current;
     if (current && !current.retired && (
-      readOnly || goal !== current.goal || source !== current.source || !current.owner.isCurrent()
+      latest.readOnly || latest.goal !== current.goal || latest.source !== current.source || !current.owner.isCurrent()
     )) {
       const retired = { ...current, retired: true };
       visitRef.current = retired;
       setVisit(retired);
     }
+  }, []);
+
+  useLayoutEffect(() => {
+    latestRef.current = { goal, source, readOnly, onInserted };
+    // Synchronous ownership may retire without changing the rendered words or source.
+    retireInvalidVisit();
   });
 
   const close = () => {

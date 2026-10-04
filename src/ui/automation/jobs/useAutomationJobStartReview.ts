@@ -92,11 +92,12 @@ export function useAutomationJobStartReview(
   }, [ownsVisit]);
 
   useLayoutEffect(() => {
+    const lifetime = lifetimeRef.current;
     const session = open ? {} : null;
-    lifetimeRef.current.session = session;
+    lifetime.session = session;
     retire();
     return () => {
-      if (lifetimeRef.current.session === session) lifetimeRef.current.session = null;
+      if (lifetime.session === session) lifetime.session = null;
       requestRef.current = null;
     };
   }, [open, exactTargetToken, retire]);

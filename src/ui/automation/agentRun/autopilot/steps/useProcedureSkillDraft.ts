@@ -59,9 +59,10 @@ export function useProcedureSkillDraft(options: ProcedureSkillDraftOptions) {
     live.current = options;
   });
   useLayoutEffect(() => {
-    owner.current.mounted = true;
+    const control = owner.current;
+    control.mounted = true;
     return () => {
-      owner.current.mounted = false;
+      control.mounted = false;
       retirePreparation();
     };
   }, [retirePreparation]);
@@ -69,8 +70,8 @@ export function useProcedureSkillDraft(options: ProcedureSkillDraftOptions) {
     const active = owner.current.draft;
     if (!active || options.skills.some((skill) => procedureSkillIdentity(skill) === active.identity)) return;
     replaceDraft(null);
-    options.setMessage(copy.retired);
-  }, [options.skills, options.setMessage, replaceDraft]);
+    live.current.setMessage(copy.retired);
+  }, [options.skills, replaceDraft]);
 
   const requestSwitch = useCallback((identity: string | null) => {
     const current = owner.current.draft;

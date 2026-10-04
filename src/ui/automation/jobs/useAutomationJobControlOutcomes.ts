@@ -76,8 +76,9 @@ export function useAutomationJobControlOutcomes(
   }, [update]);
 
   useLayoutEffect(() => {
+    const cancellations = cancellationsRef.current;
     mountedRef.current = true;
-    return () => { mountedRef.current = false; sessionRef.current = null; cancellationsRef.current.clear(); };
+    return () => { mountedRef.current = false; sessionRef.current = null; cancellations.clear(); };
   }, []);
   useLayoutEffect(() => {
     retireVisit();

@@ -115,10 +115,10 @@ describe('Jobs control outcomes with native durable controls', () => {
     expect(coordinator.setJobPinned).toHaveBeenCalledExactlyOnceWith('uncertain', true);
     expect(h.result.current.latest).toMatchObject({
       acknowledgement: { phase: 'unconfirmed', text: AUTOMATION_JOB_CONTROL_OUTCOME_COPY.unconfirmed },
-      inspection: { phase: 'captured', state: { pinned: true, status: 'queued', control: 'none', notBeforeAt: null } },
+      inspection: { phase: 'captured', state: { pinned: true, status: 'queued', control: 'none', notBeforeAt: null, attentionReviewedAt: null, needsAttention: false } },
     });
     expect(Object.keys(h.result.current.latest?.inspection?.state ?? {}).sort()).toEqual([
-      'control', 'notBeforeAt', 'pinned', 'status', 'updatedAt',
+      'attentionReviewedAt', 'control', 'needsAttention', 'notBeforeAt', 'pinned', 'status', 'updatedAt',
     ]);
   });
 

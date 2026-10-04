@@ -27,12 +27,14 @@ export function useAgentPlanReviewCandidate({
 }) {
   const resolvePendingPlanReview = useCallback((decision: 'approve' | 'decline', expected?: PendingPlanReview | null) => {
     const pending = pendingRef.current;
-    if (!pending || (decision === 'approve' && pending.candidate?.ok === false)) return;
-    if (decision === 'approve' && expected !== undefined &&
-      (!expected || pending.resolve !== expected.resolve || pending.candidate !== expected.candidate)) return;
-    pending.resolve(decision === 'approve'
-      ? Object.freeze({ kind: 'approve', candidate: pending.candidate ?? null })
-      : Object.freeze({ kind: 'decline' }));
+    if (!pending) return;
+    if (decision === 'approve') {
+      const candidate = pending.candidate;
+      if (candidate && !candidate.ok) return;
+      if (expected !== undefined &&
+        (!expected || pending.resolve !== expected.resolve || candidate !== expected.candidate)) return;
+      pending.resolve(Object.freeze({ kind: 'approve', candidate: candidate ?? null }));
+    } else pending.resolve(Object.freeze({ kind: 'decline' }));
   }, [pendingRef]);
 
   const changePlanPreviewSharing = useCallback((expected: PendingPlanReview, checked: boolean) => {

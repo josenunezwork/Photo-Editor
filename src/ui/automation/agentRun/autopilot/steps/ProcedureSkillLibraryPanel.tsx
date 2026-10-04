@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi, UseBoundStore } from 'zustand';
 
+import { mapReviewedProcedureArray } from './reviewedProcedureArrays';
 import { downloadBlob } from '@/lib/export/encode';
 import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 import type { AgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
@@ -346,7 +347,7 @@ export function ProcedureSkillLibraryPanel({
             <p className="break-words text-sm text-[var(--text-primary)]">{selected.procedure.title}</p>
             <p>{procedureSkillParameterCount(selected.parameters.length)}</p>
             <p>{draftCopy.roles}</p>
-            {selected.procedure.roles.length ? <ul className="list-inside list-disc break-words">{selected.procedure.roles.map((role) => <li key={role.key}>{role.label}</li>)}</ul> : <p>{draftCopy.noRoles}</p>}
+            {selected.procedure.roles.length ? <ul className="list-inside list-disc break-words">{mapReviewedProcedureArray(selected.procedure.roles, (role) => <li key={role.key}>{role.label}</li>)}</ul> : <p>{draftCopy.noRoles}</p>}
             <p>{draftCopy.roleBoundary}</p>
           </div>
           {rows.map((row) => <label key={row.slot.key} className="flex min-h-11 flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">

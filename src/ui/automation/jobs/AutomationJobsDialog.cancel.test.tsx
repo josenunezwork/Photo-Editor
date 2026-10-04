@@ -19,8 +19,9 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { AutomationJobsDialog } from './AutomationJobsDialog';
+import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsCopy';
-import { AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
+import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
 
 const requestJobControl = vi.fn<
   (jobId: string, action: 'pause' | 'cancel' | 'resume') => Promise<AutomationJobMutationResult>
@@ -264,9 +265,10 @@ describe('cancelling a live batch', () => {
 
     expect(requestJobControl).toHaveBeenCalledWith('batch-job', 'cancel');
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(
-      screen.getByText(AUTOMATION_JOB_LATE_CANCEL_COPY.requested).getAttribute('role'),
-    ).toBe('status');
+    const announcement = screen.getByText(automationJobControlAnnouncement(automationJobDisplayName(batch('running')), CONTROL_COPY.cancelPending));
+    expect(announcement.parentElement?.getAttribute('aria-live')).toBe('polite');
+    expect(screen.getAllByText(CONTROL_COPY.cancelPending)).not.toHaveLength(0);
+    expect(screen.getByRole('region', { name: CONTROL_COPY.latestHeading }).getAttribute('aria-busy')).toBe('true');
     // Nothing on the row waits on the outstanding write either.
     expect(
       (screen.getByRole('button', {
@@ -294,7 +296,7 @@ describe('cancelling a live batch', () => {
 
     await waitFor(() =>
       expect(
-        screen.getAllByText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished),
+        screen.getAllByText(CONTROL_COPY.cancelAfterSuccess),
       ).not.toHaveLength(0),
     );
   });

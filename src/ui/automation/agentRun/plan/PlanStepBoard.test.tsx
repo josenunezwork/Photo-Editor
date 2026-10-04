@@ -12,7 +12,7 @@ describe('PlanStepBoard', () => {
   it('renders nothing for a read-only step below the boundary floor', () => {
     const edit = identityAgentPlanEditV1(3);
     const { container } = render(
-      <PlanStepBoard edit={edit} index={0} mutates={false} onEditChange={() => undefined} stepCount={3} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={0} mutates={false} onEditChange={() => undefined} stepCount={3} />,
     );
     expect(container.innerHTML).toBe('');
   });
@@ -21,7 +21,7 @@ describe('PlanStepBoard', () => {
     const edit = identityAgentPlanEditV1(3);
     const onEditChange = vi.fn();
     const { getByTestId } = render(
-      <PlanStepBoard edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={3} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={3} />,
     );
     const checkbox = getByTestId('agent-run-plan-step-posture') as HTMLInputElement;
     expect(checkbox.checked).toBe(false);
@@ -35,7 +35,7 @@ describe('PlanStepBoard', () => {
   it('reflects a review-now posture as checked', () => {
     const edit = withAgentPlanStepPostureV1(identityAgentPlanEditV1(3), 1, 'review-now');
     const { getByTestId } = render(
-      <PlanStepBoard edit={edit} index={1} mutates onEditChange={() => undefined} stepCount={3} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={1} mutates onEditChange={() => undefined} stepCount={3} />,
     );
     expect((getByTestId('agent-run-plan-step-posture') as HTMLInputElement).checked).toBe(true);
   });
@@ -44,7 +44,7 @@ describe('PlanStepBoard', () => {
     const edit = withAgentPlanStepPostureV1(identityAgentPlanEditV1(3), 1, 'review-now');
     const onEditChange = vi.fn();
     const { getByTestId } = render(
-      <PlanStepBoard edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={3} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={3} />,
     );
     fireEvent.click(getByTestId('agent-run-plan-step-posture'));
     expect(onEditChange).toHaveBeenCalledWith(withAgentPlanStepPostureV1(edit, 1, 'plan-timing'));
@@ -56,7 +56,7 @@ describe('PlanStepBoard', () => {
     // checkbox — `showPosture` requires `mutates`.
     const edit = identityAgentPlanEditV1(3);
     const { queryByTestId, getByTestId } = render(
-      <PlanStepBoard edit={edit} index={1} mutates={false} onEditChange={() => undefined} stepCount={3} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={1} mutates={false} onEditChange={() => undefined} stepCount={3} />,
     );
     expect(queryByTestId('agent-run-plan-step-posture')).toBeNull();
     expect(getByTestId('agent-run-plan-step-stop-after')).toBeTruthy();
@@ -65,7 +65,7 @@ describe('PlanStepBoard', () => {
   it('offers no boundary choice below AGENT_PLAN_MIN_STEPS_V1 - 1', () => {
     const edit = identityAgentPlanEditV1(4);
     const { container } = render(
-      <PlanStepBoard edit={edit} index={0} mutates onEditChange={() => undefined} stepCount={4} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={0} mutates onEditChange={() => undefined} stepCount={4} />,
     );
     // index 0 is below the floor (AGENT_PLAN_MIN_STEPS_V1 - 1 = 1), but it
     // DOES mutate and IS kept, so the posture checkbox still renders; only
@@ -78,7 +78,7 @@ describe('PlanStepBoard', () => {
     const edit = identityAgentPlanEditV1(4);
     const onEditChange = vi.fn();
     const { getByTestId } = render(
-      <PlanStepBoard edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={4} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={1} mutates onEditChange={onEditChange} stepCount={4} />,
     );
     fireEvent.click(getByTestId('agent-run-plan-step-stop-after'));
     expect(onEditChange.mock.calls[0]![0]).toMatchObject({ keptStepCount: 2 });
@@ -87,7 +87,7 @@ describe('PlanStepBoard', () => {
   it('renders the dropped note, and no posture control, for a step past the kept prefix', () => {
     const edit = { ...identityAgentPlanEditV1(4), keptStepCount: 2 };
     const { getByTestId, queryByTestId } = render(
-      <PlanStepBoard edit={edit} index={2} mutates onEditChange={() => undefined} stepCount={4} />,
+      <PlanStepBoard stepId="step-1" edit={edit} index={2} mutates onEditChange={() => undefined} stepCount={4} />,
     );
     expect(getByTestId('agent-run-plan-step-dropped').textContent).toBe(
       AGENT_PLAN_DROPPED_STEP_COPY,

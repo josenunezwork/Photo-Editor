@@ -7,6 +7,7 @@ import {
   agentRunPlanViewModelV1,
   approveAgentRunPlanV1,
   type AgentRunPlanViewV1,
+  type AgentRunPlanAdmissionInputV1,
 } from '@/lib/automation/agent/run/agentRunPlan';
 import {
   createDefaultAgentOperationPolicyV1,
@@ -35,11 +36,14 @@ import {
   AGENT_PLAN_STEP_RELEASED_VALUES_COPY,
   AGENT_PLAN_STEPS_HEADING_COPY,
   agentPlanEditedScopeSentenceV1,
+  agentPlanApprovalAuthoritySentenceV1,
+  AGENT_PLAN_DROPPED_STEP_COPY,
   agentPlanReviewTimingSentenceV1,
   agentPlanStepReleasedAtV1,
   statusMessage,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
+import { agentPlanReviewCandidateV1, type AgentPlanReviewSourceV1 } from './agentPlanReviewCandidate';
 import { PlanReviewCard } from './PlanReviewCard';
 
 afterEach(cleanup);
@@ -83,11 +87,11 @@ function planView(
 }
 
 /** AX26 fixture: an arbitrary admitted, approved plan view over `steps`. */
-function planViewWithSteps(
+function planSourceWithSteps(
   steps: readonly AgentPlanStepV1[],
   predictions: Parameters<typeof agentRunPlanViewModelV1>[3] = null,
-): AgentRunPlanViewV1 {
-  const admission = admitAgentRunPlanV1({
+): AgentPlanReviewSourceV1 {
+  const input: AgentRunPlanAdmissionInputV1 = {
     steps,
     armed: true,
     alreadyProposed: false,
@@ -103,14 +107,19 @@ function planViewWithSteps(
     documentId: 'doc-1',
     runId: 'run-1',
     now: () => 1_000,
-  });
+  };
+  const admission = admitAgentRunPlanV1(input);
   if (!admission.ok) throw new Error('fixture plan refused: ' + admission.code);
-  return agentRunPlanViewModelV1(
-    approveAgentRunPlanV1(admission.state, () => 1_000),
-    admission.fit,
-    null,
-    predictions,
-  );
+  return { input, proposed: admission.state,
+    view: agentRunPlanViewModelV1(admission.state, admission.fit, null, predictions),
+    resolutions: steps.map(() => null), actionId: 'review-action', document: null, stageCanvas: false };
+}
+
+function planViewWithSteps(
+  steps: readonly AgentPlanStepV1[],
+  predictions: Parameters<typeof agentRunPlanViewModelV1>[3] = null,
+): AgentRunPlanViewV1 {
+  return planSourceWithSteps(steps, predictions).view;
 }
 
 describe('PlanReviewCard', () => {
@@ -357,27 +366,29 @@ describe('PlanReviewCard', () => {
 
   // §6.6: the card's summary counts the EDITED plan, not the proposed one.
   it('names the edited mutation count and reflects the edited step count once a step is dropped', () => {
-    const threeStepView = planViewWithSteps([
+    const source = planSourceWithSteps([
       { targetKind: 'none', tool: 'gimpshop.inspect_image' },
       { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
       { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
     ]);
     // Truncate to the first 2 steps: 1 mutation kept, 1 step dropped.
     const truncated = withAgentPlanKeptStepCountV1(
-      identityAgentPlanEditV1(threeStepView.stepCount),
+      identityAgentPlanEditV1(source.view.stepCount),
       2,
     );
     render(
       <PlanReviewCard
+        candidate={agentPlanReviewCandidateV1(source, truncated)}
         edit={truncated}
         onApprove={() => undefined}
         onDecline={() => undefined}
-        view={threeStepView}
+        view={source.view}
       />,
     );
     const card = screen.getByTestId('agent-run-plan-review');
     const list = card.querySelector('ol[data-agent-plan-step-count]');
     expect(list?.getAttribute('data-agent-plan-step-count')).toBe('2');
+    expect(screen.getByTestId('agent-run-plan-allowance').getAttribute('data-agent-plan-authorized-edits')).toBe('1');
     const text = card.textContent ?? '';
     expect(text).toContain(agentPlanReviewTimingSentenceV1(1));
     expect(text).toContain(
@@ -387,7 +398,7 @@ describe('PlanReviewCard', () => {
         proposedStepCount: 3,
       }),
     );
-    expect(text).toContain('1 step is not included');
+    expect(screen.getByTestId('agent-run-plan-step-dropped').textContent).toBe(AGENT_PLAN_DROPPED_STEP_COPY);
   });
 
   it('keeps bounded-preview sharing unchecked until an explicit checkbox gesture', () => {
@@ -456,7 +467,8 @@ describe('PlanReviewCard', () => {
     const text = screen.getByTestId('agent-run-plan-review').textContent ?? '';
     expect(text).toContain('authorizes 1 listed edit');
     expect(text).toContain('grants no new tools or targets');
-    expect(text).toContain('reviewed one at a time');
+    expect(text).toContain(agentPlanReviewTimingSentenceV1(1));
+    expect(text).toContain(agentPlanApprovalAuthoritySentenceV1(2));
     expect(text).toContain('One of these steps changes the document');
   });
 

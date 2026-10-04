@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { tightenAgentRunPlanEvaluationV1 } from './planPostureFilter';
+import { advanceAgentPlanReviewV1, exactAgentPlanReviewRequiredV1, tightenAgentRunPlanEvaluationV1 } from './planPostureFilter';
 import {
   identityAgentPlanEditV1,
   withAgentPlanStepPostureV1,
@@ -170,5 +170,29 @@ describe('tightenAgentRunPlanEvaluationV1', () => {
         expect(Object.is(result, testCase.evaluation)).toBe(true);
       }
     }
+  });
+});
+
+
+describe('exact approved plan review ownership', () => {
+  it('binds review to the exact plan successor, run, action and pre-advance cursor', () => {
+    const approved = approvedTwoStepPlan();
+    const reviewed = { actionId: 'approved-action', state: approved, edit: reviewNowEdit(2, 1) };
+    const first = evaluateAgentRunPlanProposalV1(approved, readProposal, scope);
+    if (!first.state) throw new Error('Fixture lost the native successor.');
+    const next = advanceAgentPlanReviewV1(reviewed, approved, first);
+    expect(next?.state).toBe(first.state);
+    const effect = evaluateAgentRunPlanProposalV1(first.state, effectProposal, scope);
+    expect(exactAgentPlanReviewRequiredV1(next, first.state, effect, RUN_ID, 'approved-action')).toBe(true);
+    expect(exactAgentPlanReviewRequiredV1(next, { ...first.state }, effect, RUN_ID, 'approved-action')).toBe(false);
+    expect(exactAgentPlanReviewRequiredV1(next, first.state, effect, 'another-run', 'approved-action')).toBe(false);
+    expect(exactAgentPlanReviewRequiredV1(next, first.state, effect, RUN_ID, 'another-action')).toBe(false);
+    expect(exactAgentPlanReviewRequiredV1(reviewed, first.state, effect, RUN_ID, 'approved-action')).toBe(false);
+    expect(exactAgentPlanReviewRequiredV1(next, effect.state, effect, RUN_ID, 'approved-action')).toBe(false);
+    expect(advanceAgentPlanReviewV1(reviewed, { ...approved }, first)).toBeNull();
+    const drift = evaluateAgentRunPlanProposalV1(first.state, readProposal, scope);
+    expect(drift.teardownCode).not.toBeNull();
+    expect(exactAgentPlanReviewRequiredV1(next, first.state, drift, RUN_ID, 'approved-action')).toBe(false);
+    expect(advanceAgentPlanReviewV1(next, first.state, drift)).toBeNull();
   });
 });

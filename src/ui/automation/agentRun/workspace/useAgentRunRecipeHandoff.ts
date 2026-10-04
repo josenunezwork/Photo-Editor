@@ -116,15 +116,16 @@ export function useAgentRunRecipeHandoff({ ledger, runId, mutationsUsed, visible
   const run = { runId, ledger: new WeakRef(ledger), mutationsUsed };
 
   useLayoutEffect(() => {
-    activeRef.current.live = visible;
+    const active = activeRef.current;
+    active.live = visible;
     attemptRef.current = null;
     setView(EMPTY_VIEW);
     return () => {
-      activeRef.current.live = false;
-      activeRef.current.generation += 1;
+      active.live = false;
+      active.generation += 1;
       attemptRef.current = null;
-      activeRef.current.unsubscribe?.();
-      activeRef.current.unsubscribe = null;
+      active.unsubscribe?.();
+      active.unsubscribe = null;
     };
   }, [ledger, runId, mutationsUsed, visible, documentRevision, replacementEpoch]);
 
