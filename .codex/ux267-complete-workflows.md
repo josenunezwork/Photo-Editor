@@ -246,3 +246,35 @@ inventory uses getAll so no eager Uint8Array materialization; restore alone may 
 and immutableBlobs. No full float masks merely to hydrate. No addedReactlifetime/resources/authority.
 Defer old/new/parked/cache/byteexact/malformed/quota/capacity/transition/Stop/cleanup/persistence/
 nativeUndo/offline/resource acceptance and existing readers; preserve all current budgets.
+
+### D2 — Project archive delivery details and source recovery
+
+The selective-deletion proposal stays held. Source evidence in ProjectDetail.handleExportProject
+shows complete exports discard native manifest into a toast; partial/empty dialogs lose metadata
+on close. Suggested design: retain one factual scalar archive receipt for the current Detail visit,
+with View Archive Details, captured manifest name/filename/bytes/included source types/exclusions
+and browser-request status. Complete retains immediate request; partial/empty retains explicit
+choice. An explicit retry may reuse the same attempt-owned prepared bytes; do not label a browser
+request as disk save or interpret throws as definite nondelivery. Close/departure releases bytes;
+detached receipt then offers explicit existing project-level Recover Sources or Export Project Again.
+Preserve previous receipt until a replacement has an outcome. Builder remains sequential and no
+atomic checkpoint claim: versions/Undo/live-tab unsaved edits are excluded. Bind result to returned
+manifest, preserve duplicate titles, never map exclusions to a ref by title.
+
+Ownership: ProjectDetail narrow launch/settlement/modal/busy/recovery/focus; ProjectArchiveResultDialog
+request status/receipt handoff; new useProjectArchiveWorkflow/projectArchiveReceiptModel/copy/
+ProjectArchiveReceiptNotice and organization-lazy/ProjectArchiveReceiptDialog; copy-only
+agentRunRestorePoint full-slot refusal. Native archive builder/codecs/permission/download/limits,
+Library stores, Cloud and Jobs stay read-only. Correct impossible Delete-a-version guidance to
+existing File → Save Project As… for a separate project file, explicitly not freeing version space.
+
+Receipt bound: one detached record, at most512 rows and65536UTF16 units across retained strings.
+Do not truncate a record and claim full detail: if full exact metadata cannot fit, retain captured
+counts/status/filename within bounded limits and disclose unavailable details. No native metadata
+graph/handles/pixels retained. Exact counts are from native report, never inferred from visible rows.
+Prepared bytes remain attempt-owned only; existing native512MiB compressed output plus encoding/
+download copies remain material costs. Release on dismissal/departure and before replacement.
+Estimate receipt/presentation states,3–4refs/lifecycle and narrowparenthandlers; reuse existing
+organization optional family, no new caps. Price actual captures/lifetimes. Defer archive permissions,
+partial/empty/request uncertainty/rename/departure/retry/release/roundtrip/focus/speech/layout/offline
+and native/ProjectDetail/resultmodel/restorepoint/routing readers, preserving every prior debt.
