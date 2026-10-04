@@ -20,6 +20,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Return focus to the reviewed tab after a native close decision and to Close when effect-settings
   review loses its source while Apply is focused.
 - Restore the owned export action after encoding completes while respecting newer user focus.
+- Keep the Pro dock splitter reachable by mouse, keyboard and touch, and keep tablet text,
+  captured-color and canvas controls inside their available space.
+- Explain comparison availability without contradicting an Ask edit that has already been kept.
 
 ### Workflow reach (2026-10-03, UX269)
 

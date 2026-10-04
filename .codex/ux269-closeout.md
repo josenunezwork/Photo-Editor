@@ -83,6 +83,21 @@ after a kept receipt. Independent Astra review is otherwise scope-clear and iden
 host-unit expected messages, which are corrected without changing their accessibility assertions.
 These focused results do not replace the final shared gate.
 
+The remaining metadata/PSD journey passes after selecting the current export action. The
+standalone production diagnostic has 20 passes and one outdated saved-version announcement;
+the repaired offline Library journey passes through its full snapshot, archive, version and
+deletion sequence. All 24 Agentic production cases pass. Both emitted artifacts pass their
+respective privacy inspections. These precede the final layout repairs and shared gate.
+
+The five-context UI census identifies six regressions: the Pro split target and tablet control
+clipping. The dock track now reserves 24 px for fine pointers and 44 px for coarse pointers;
+native drag, bounded keyboard control and reset remain verified. The tablet text field uses 56 px
+while desktop retains 64 px, and captured-color comparison sits before its related readout card.
+The tablet canvas bar reduces gaps while keeping every 44 px target. The isolated census runs
+remove their owned regressions without changing the scanner or baseline. Combined census
+qualification is still required. These presentation changes add no effect, observer, listener,
+timer, or persistent state. The source review and focused checks remain scoped evidence.
+
 Pending the combined frozen-tree gate, production-artifact suites, privacy inspections and
 publication. Focused tests and source review above must not be presented as their substitutes.
 OS VoiceOver, real OS IME, paid live-provider calls and hosted backend execution remain separate
