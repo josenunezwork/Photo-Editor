@@ -21,7 +21,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { writePsdUint8Array, type Psd } from 'ag-psd';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { EXPORT_WORKSPACE_COPY, exportPresetSaved } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_WORKSPACE_COPY, exportPresetSaved, exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
 import { EXPORT_BYTE_LIMIT_COPY } from '@/ui/dialogs/exportByteLimitCopy';
 import { EXPORT_FORMAT_SET_COPY } from '@/ui/dialogs/exportFormatSetCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from '@/ui/dialogs/exportDeliveryReceiptOwnerCopy';
@@ -447,7 +447,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   expect(JSON.stringify(savedExportPresets)).not.toContain('© 2026 A&B');
   const [metadataDownload] = await Promise.all([
     page.waitForEvent('download'),
-    exportDialog.getByRole('button', { name: 'Export file', exact: true }).click(),
+    exportDialog.getByRole('button', { name: exportSelectedActionLabel(1), exact: true }).click(),
   ]);
   const metadataPngPath = testInfo.outputPath('layered-export-metadata.png');
   await metadataDownload.saveAs(metadataPngPath);
