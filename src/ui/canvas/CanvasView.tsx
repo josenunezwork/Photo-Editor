@@ -241,6 +241,8 @@ import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGestu
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
+import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLauncher';
+import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
@@ -1794,6 +1796,9 @@ export function CanvasView() {
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
   const [closeDocumentRequest, setCloseDocumentRequest] = useState<CloseDocumentRequest | null>(null);
+  const closeReviewDialogOpenRef = useRef(false);
+  closeReviewDialogOpenRef.current = closeDocumentRequest !== null;
+  const nativeCloseDialogOpen = useCallback(() => closeReviewDialogOpenRef.current, []);
   const documentTabs = useDocumentTabsStore((state) => state.tabs);
   const activeDocumentTabId = useDocumentTabsStore((state) => state.activeTabId ?? initialDocumentTabRef.current!.id);
   const documentTabsBusy = useDocumentTabsStore((state) => state.busy);
@@ -8577,6 +8582,21 @@ export function CanvasView() {
   }, [circleItRegion, showToast]);
   /* ── end CR7 Cut 2 ─────────────────────────────────────────────────────── */
 
+  const documentCloseReview = useOpenDocumentCloseLauncher({
+    closeDocumentTab, editIsActive: guideWorkflowEditIsActive, nativeCloseDialogOpen,
+  });
+  const photographicMergeWorkIsAvailable = useCallback(
+    (phase: 'review' | 'execution'): boolean =>
+      !guideWorkflowEditIsActive()
+      && !renderHaltedRef.current
+      && !tabTransitionRef.current
+      && !wholeLayerWorkerHostRef.current?.busy
+      && contentAwareScaleOperationRef.current === null
+      && !transientComparisonCheckpointShowingRef.current
+      && deferHeavyWorkRef.current.size === (phase === 'execution' ? 1 : 0),
+    [guideWorkflowEditIsActive, tabTransitionRef],
+  );
+
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
     dirtyRef.current = true;
@@ -8586,6 +8606,8 @@ export function CanvasView() {
     cropToSelection,
     flattenImage,
     mergeDown,
+    captureLayerPhotographicMerge,
+    runReviewedMultiLayerMerge,
     runMultiLayerMerge,
     stampVisible,
   } = useLayerMergeActions({
@@ -8593,6 +8615,7 @@ export function CanvasView() {
     commitCropRef,
     compositorRef,
     deferHeavyWork,
+    reviewedWorkIsAvailable: photographicMergeWorkIsAvailable,
     showToast,
   });
 
@@ -8908,6 +8931,7 @@ export function CanvasView() {
     register: setCanvasActions,
     commands: {
       isCanvasEditActive: guideWorkflowEditIsActive,
+      reviewOpenDocumentClose: documentCloseReview.reviewOpenDocumentClose,
       createCreativeSession,
       createCreativePartnerSession,
       createCreativeStudioReview,
@@ -9008,6 +9032,8 @@ export function CanvasView() {
       flattenImage,
       mergeDown,
       runMultiLayerMerge,
+      captureLayerPhotographicMerge,
+      runReviewedMultiLayerMerge,
       showToast,
       fitToWindow,
       actualSize,
@@ -10302,6 +10328,7 @@ export function CanvasView() {
         </div>
       </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
+      <OpenDocumentCloseReviewHost launcher={documentCloseReview} />
       <Dialog
         open={confirmDiscard !== null}
         onOpenChange={(open) => {
