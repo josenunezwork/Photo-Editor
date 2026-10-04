@@ -1,4 +1,9 @@
 import type { PixelBuffer } from '@/lib/export/encode';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+export type CullPreviewPixels = PixelBuffer & {
+  readonly previewKind?: 'raster' | 'saved-composite';
+};
 
 /**
  * Cull keeps decoded previews only for the current visit. A 4K RGBA preview is
@@ -7,12 +12,12 @@ import type { PixelBuffer } from '@/lib/export/encode';
 export const MAX_CULL_PREVIEW_CACHE_BYTES = 96 * 1024 * 1024;
 
 type CacheEntry = {
-  readonly pixels: PixelBuffer;
+  readonly pixels: CullPreviewPixels;
   readonly retainedBytes: number;
 };
 
 type PendingLoad = {
-  promise: Promise<PixelBuffer | null>;
+  promise: Promise<CullPreviewPixels | null>;
 };
 
 /**
@@ -24,12 +29,31 @@ type PendingLoad = {
 export class CullPreviewCache {
   private readonly entries = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, PendingLoad>();
+  private readonly handleIds = new WeakMap<FileSystemFileHandle, number>();
+  private nextHandleId = 0;
   private retainedBytes = 0;
   private disposed = false;
 
   constructor(private readonly maxBytes = MAX_CULL_PREVIEW_CACHE_BYTES) {}
 
-  get(key: string): PixelBuffer | null {
+  /** Source identity survives metadata edits but never aliases a replacement handle. */
+  keyFor(document: Pick<LibraryDocumentRef, 'source'>): string | null {
+    if (document.source.kind === 'snapshot') {
+      return `snapshot:${document.source.tileDocumentId}`;
+    }
+    if (document.source.kind !== 'handle') {
+      return null;
+    }
+    const handle = document.source.handle;
+    let id = this.handleIds.get(handle);
+    if (id === undefined) {
+      id = ++this.nextHandleId;
+      this.handleIds.set(handle, id);
+    }
+    return `handle:${id.toString()}`;
+  }
+
+  get(key: string): CullPreviewPixels | null {
     const entry = this.entries.get(key);
     if (!entry) {
       return null;
@@ -40,7 +64,10 @@ export class CullPreviewCache {
     return entry.pixels;
   }
 
-  load(key: string, loader: () => Promise<PixelBuffer | null>): Promise<PixelBuffer | null> {
+  load(key: string, loader: () => Promise<CullPreviewPixels | null>): Promise<CullPreviewPixels | null> {
+    if (this.disposed) {
+      return Promise.resolve(null);
+    }
     const cached = this.get(key);
     if (cached) {
       return Promise.resolve(cached);
@@ -50,14 +77,19 @@ export class CullPreviewCache {
       return pending.promise;
     }
 
-    const request = {} as PendingLoad;
-    const promise = loader().then((pixels) => {
+    let loaded: Promise<CullPreviewPixels | null>;
+    try {
+      loaded = loader();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const promise = loaded.then((pixels) => {
       if (pixels && !this.disposed && this.inFlight.get(key) === request) {
         this.set(key, pixels);
       }
       return pixels;
     });
-    request.promise = promise;
+    const request: PendingLoad = { promise };
     this.inFlight.set(key, request);
     const finish = () => {
       if (this.inFlight.get(key) === request) {
@@ -94,7 +126,7 @@ export class CullPreviewCache {
     this.inFlight.delete(key);
   }
 
-  private set(key: string, pixels: PixelBuffer): void {
+  private set(key: string, pixels: CullPreviewPixels): void {
     // A subarray can be only a few bytes while retaining a giant backing store.
     // Account for that backing store so this cache cannot hide a large buffer.
     const retainedBytes = pixels.data.buffer.byteLength;

@@ -2,18 +2,30 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
-import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { cullActionAdvances, cullKeyAction } from '@/lib/shell/cullKeys';
 import { isTextEntryTarget } from '@/lib/shell/keymap';
 import type { PixelBuffer } from '@/lib/export/encode';
-import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { documentFlag, documentRating, orderCullDocuments } from './browserModel';
-import { CullPreviewCache } from './cullPreviewCache';
+import { useCullPreviewWorkflow } from './useCullPreviewWorkflow';
+import {
+  CULL_PREVIEW_LOADING,
+  CULL_PREVIEW_LOAD,
+  CULL_PREVIEW_LOAD_LABEL,
+  CULL_PREVIEW_RETRY,
+  CULL_PREVIEW_RETRY_LABEL,
+  CULL_PREVIEW_THUMBNAIL,
+  CULL_PREVIEW_STORED_THUMBNAIL,
+  CULL_PREVIEW_NOT_LOADED,
+  CULL_PREVIEW_SNAPSHOT_THUMBNAIL,
+  CULL_PREVIEW_UNAVAILABLE,
+  CULL_PREVIEW_SAVED_COMPOSITE,
+  CULL_PREVIEW_RASTER,
+} from './cullPreviewCopy';
 import {
   CULL_COMPLETE_BODY,
   CULL_COMPLETE_HEADING,
@@ -34,9 +46,6 @@ import {
   cullPersistenceSaving,
 } from './cullPersistenceCopy';
 import { documentSourceBadge } from './detailModel';
-
-/** How many upcoming snapshot composites to warm in the background per move. */
-const PREFETCH_AHEAD = 2;
 
 /** Stable empty ref list so an absent project never churns the preview effect. */
 const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
@@ -80,37 +89,6 @@ function isCullInteractiveTarget(target: EventTarget | null, root: HTMLElement |
 
 function hasOpenModalAboveCull(root: HTMLElement | null): boolean {
   return Array.from(document.querySelectorAll<HTMLElement>(OPEN_MODAL_SELECTOR)).some((modal) => modal !== root);
-}
-
-function previewCacheKey(document: LibraryDocumentRef): string | null {
-  if (document.source.kind === 'snapshot') {
-    return `snapshot:${document.source.tileDocumentId}`;
-  }
-  if (document.source.kind === 'handle') {
-    return `handle:${document.id}`;
-  }
-  return null;
-}
-
-/** Decodes an image {@link File} to packed RGBA via an offscreen 2D canvas. */
-async function decodeFileToPixels(file: File): Promise<PixelBuffer | null> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      bitmap.close();
-      return null;
-    }
-    ctx.drawImage(bitmap, 0, 0);
-    const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-    bitmap.close();
-    return { width: bitmap.width, height: bitmap.height, data: new Uint8Array(imageData.data.buffer) };
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -212,10 +190,8 @@ export function CullMode() {
   const safeIndex = count === 0 ? 0 : Math.min(index, count - 1);
   const current: LibraryDocumentRef | null = count === 0 ? null : documents[safeIndex];
 
-  // Rehydrated snapshot composites and decoded handle previews share one
-  // byte-bounded LRU. Preview state separately owns the visible buffer, so an
-  // eviction never blanks the current image.
-  const previewCache = useRef<CullPreviewCache | null>(null);
+  const preview = useCullPreviewWorkflow(cullRequest, current, documents, safeIndex);
+  const retirePreview = preview.retire;
   const currentIdRef = useRef<string | null>(current?.id ?? null);
   currentIdRef.current = current?.id ?? null;
   const selectionEpochRef = useRef(0);
@@ -226,6 +202,26 @@ export function CullMode() {
   }
   const cullRequestRef = useRef(cullRequest);
   cullRequestRef.current = cullRequest;
+  const previewControlRef = useRef<HTMLButtonElement | null>(null);
+  const bindPreviewControl = useCallback((element: HTMLButtonElement | null) => {
+    const previous = previewControlRef.current;
+    previewControlRef.current = element;
+    const root = rootRef.current;
+    // Ref detachment precedes removal, so only the disappearing focused control
+    // hands focus to the connected Cull root; async settlement never moves it.
+    if (
+      element === null
+      && previous !== null
+      && document.activeElement === previous
+      && root?.isConnected
+      && root.contains(previous)
+      && cullRequestRef.current !== null
+      && useLibraryStore.getState().cullRequest === cullRequestRef.current
+      && !hasOpenModalAboveCull(root)
+    ) {
+      root.focus();
+    }
+  }, []);
   const mountedRef = useRef(true);
   const persistencePendingRef = useRef(false);
   const pendingMutationRef = useRef<{ mutation: CullPersistenceMutation; selectionEpoch: number } | null>(null);
@@ -233,9 +229,6 @@ export function CullMode() {
   const queuedCloseRef = useRef<CullPersistenceMutation | null>(null);
   const focusQueuedFailureRef = useRef(false);
 
-  const [previewPixels, setPreviewPixels] = useState<PixelBuffer | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [handleError, setHandleError] = useState<string | null>(null);
   const [persistenceFailure, setPersistenceFailure] = useState<CullPersistenceMutation | null>(null);
   const [persistencePending, setPersistencePending] = useState<CullPersistenceMutation | null>(null);
   const [queuedClose, setQueuedClose] = useState<CullPersistenceMutation | null>(null);
@@ -291,31 +284,13 @@ export function CullMode() {
   }, [persistenceFailure]);
 
   useEffect(() => {
-    // React StrictMode intentionally runs setup → cleanup → setup in development.
-    // Each mounted lifetime gets a fresh cache; old async work keeps its captured
-    // instance and cannot publish into the replacement lifetime.
-    const cache = new CullPreviewCache();
-    previewCache.current = cache;
     mountedRef.current = true;
     return () => {
-      if (previewCache.current === cache) {
-        previewCache.current = null;
-        mountedRef.current = false;
-      }
+      mountedRef.current = false;
       queuedCloseRef.current = null;
       focusQueuedFailureRef.current = false;
-      cache.dispose();
     };
   }, []);
-
-  useEffect(() => {
-    const cache = previewCache.current;
-    if (!cache) {
-      return;
-    }
-    const validKeys = new Set(documents.map(previewCacheKey).filter((key): key is string => key !== null));
-    cache.prune(validKeys);
-  }, [documents]);
 
   useEffect(() => {
     // A new overlay request owns a different selection and cannot retry the
@@ -332,6 +307,7 @@ export function CullMode() {
       if (((persistencePendingRef.current || persistenceFailureRef.current) && !allowPending) || completedDocumentId !== null) {
         return;
       }
+      if (Math.min(Math.max(0, safeIndex + delta), count - 1) !== safeIndex) retirePreview();
       setCompletedDocumentId(null);
       setIndex((prev) => {
         if (count === 0) {
@@ -341,131 +317,17 @@ export function CullMode() {
         return Math.min(Math.max(0, clampedPrev + delta), count - 1);
       });
     },
-    [completedDocumentId, count],
+    [completedDocumentId, count, retirePreview, safeIndex],
   );
 
   const selectIndex = useCallback((nextIndex: number) => {
     if (persistencePendingRef.current || persistenceFailureRef.current || completedDocumentId !== null) {
       return;
     }
+    if (nextIndex !== safeIndex) retirePreview();
     setCompletedDocumentId(null);
     setIndex(nextIndex);
-  }, [completedDocumentId]);
-
-  // --- Preview pipeline: load the current document, prefetch the next few ---
-  useEffect(() => {
-    const cache = previewCache.current;
-    if (!cache) {
-      return;
-    }
-    if (!current) {
-      setPreviewPixels(null);
-      return;
-    }
-    setHandleError(null);
-
-    // Handle / placeholder refs never auto-load a full preview: handle refs need
-    // an explicit permission re-grant ("Load full preview"), placeholder refs
-    // have no bytes on this device. Both fall back to the stored thumbnail.
-    if (current.source.kind !== 'snapshot') {
-      const cached = cache.get(previewCacheKey(current) ?? '');
-      setPreviewPixels(cached);
-      setPreviewLoading(false);
-      return;
-    }
-
-    const tileId = current.source.tileDocumentId;
-    const cacheKey = previewCacheKey(current);
-    if (!cacheKey) {
-      return;
-    }
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      setPreviewPixels(cached);
-      setPreviewLoading(false);
-    } else {
-      setPreviewPixels(null);
-      setPreviewLoading(true);
-    }
-
-    let cancelled = false;
-    void cache.load(cacheKey, () => loadProjectDocumentComposite(tileId)).then((pixels) => {
-      if (!cancelled) {
-        setPreviewPixels(pixels);
-        setPreviewLoading(false);
-      }
-    });
-
-    // Warm the next few snapshot composites so a forward cull feels instant.
-    for (let ahead = 1; ahead <= PREFETCH_AHEAD; ahead += 1) {
-      const next = documents[safeIndex + ahead];
-      if (!next || next.source.kind !== 'snapshot') {
-        continue;
-      }
-      const nextId = next.source.tileDocumentId;
-      void cache.load(`snapshot:${nextId}`, () => loadProjectDocumentComposite(nextId));
-    }
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `current` takes a new identity whenever a mutation re-creates the ref, but the preview depends only on its id and source: keying on those avoids a reload after a rate or flag edit that leaves the pixels untouched.
-  }, [current?.id, current?.source.kind, safeIndex, documents]);
-
-  const handleLoadFullPreview = useCallback(async () => {
-    if (!current || current.source.kind !== 'handle') {
-      return;
-    }
-    const documentId = current.id;
-    const handle = current.source.handle;
-    const cacheKey = previewCacheKey(current);
-    if (!cacheKey) {
-      return;
-    }
-    const cache = previewCache.current;
-    if (!cache) {
-      return;
-    }
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      setPreviewPixels(cached);
-      return;
-    }
-    setHandleError(null);
-    setPreviewLoading(true);
-    let failure: string | null = null;
-    try {
-      const pixels = await cache.load(cacheKey, async () => {
-        const granted = await ensureReadPermission(handle);
-        if (!granted) {
-          failure = 'Permission to read the file was denied.';
-          return null;
-        }
-        const file = await handle.getFile();
-        const decoded = await decodeFileToPixels(file);
-        if (!decoded) {
-          failure = 'Could not decode this file.';
-        }
-        return decoded;
-      });
-      if (!mountedRef.current || previewCache.current !== cache || currentIdRef.current !== documentId) {
-        return;
-      }
-      if (!pixels) {
-        setHandleError(failure ?? 'Could not decode this file.');
-        return;
-      }
-      setPreviewPixels(pixels);
-    } catch {
-      if (mountedRef.current && previewCache.current === cache && currentIdRef.current === documentId) {
-        setHandleError('Could not load the file.');
-      }
-    } finally {
-      if (mountedRef.current && previewCache.current === cache && currentIdRef.current === documentId) {
-        setPreviewLoading(false);
-      }
-    }
-  }, [current]);
+  }, [completedDocumentId, retirePreview, safeIndex]);
 
   // --- Rate / flag, with persistence before mapper-defined auto-advance ---
   const persistMutation = useCallback(async (mutation: CullPersistenceMutation) => {
@@ -943,60 +805,83 @@ export function CullMode() {
       </header>
 
       {/* Letterboxed preview — object-contain, centered against bg-canvas */}
-      <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-canvas p-6" data-cull-preview="true">
-        {previewPixels ? (
-          <PreviewCanvas pixels={previewPixels} />
-        ) : (
-          <div className="flex max-h-full flex-col items-center gap-3">
-            {isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
-              <img
-                alt=""
-                className="max-h-[42vh] max-w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
-                data-cull-preview-thumbnail="true"
-                src={current.thumbnail}
-              />
-            ) : (
-              <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
-                <ImageIcon aria-hidden="true" className="h-10 w-10" />
-              </div>
-            )}
-
-            {previewLoading ? (
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-muted" data-cull-preview-loading="true">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-canvas p-6" data-cull-preview="true">
+        <div className="grid min-h-0 w-full flex-1 place-items-center overflow-hidden">
+          {preview.pixels ? (
+            <PreviewCanvas pixels={preview.pixels} />
+          ) : isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
+            <img
+              alt=""
+              className="max-h-full max-w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
+              data-cull-preview-thumbnail="true"
+              src={current.thumbnail}
+            />
+          ) : (
+            <div className="grid h-40 w-56 place-items-center rounded bg-input text-muted">
+              <ImageIcon aria-hidden="true" className="h-10 w-10" />
+            </div>
+          )}
+        </div>
+        <div className="flex max-w-full shrink-0 flex-col items-center gap-2 text-center">
+          <span aria-live="polite" className="text-[11px] leading-4 text-secondary" data-cull-preview-kind="true" role="status">
+            {preview.pixels
+              ? isSnapshot || preview.pixels.previewKind === 'saved-composite'
+                ? CULL_PREVIEW_SAVED_COMPOSITE : CULL_PREVIEW_RASTER
+              : isHandle ? isBoundedLocalLibraryThumbnail(current.thumbnail) ? CULL_PREVIEW_THUMBNAIL : CULL_PREVIEW_NOT_LOADED
+                : isSnapshot && isBoundedLocalLibraryThumbnail(current.thumbnail)
+                  ? preview.loading ? CULL_PREVIEW_STORED_THUMBNAIL : CULL_PREVIEW_SNAPSHOT_THUMBNAIL
+                  : isSnapshot && !preview.loading ? CULL_PREVIEW_UNAVAILABLE
+                  : null}
+          </span>
+          <span aria-live="polite" className="text-[12px] text-secondary" role="status">
+            {preview.loading ? (
+              <span className="inline-flex items-center gap-1.5" data-cull-preview-loading="true">
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                Loading preview…
-              </span>
-            ) : isHandle ? (
-              <button
-                aria-label="Load full preview"
-                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-                data-cull-load-preview="true"
-                onClick={() => void handleLoadFullPreview()}
-                type="button"
-              >
-                <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                Load full preview
-              </button>
-            ) : isPlaceholder ? (
-              <span
-                className="rounded border border-border bg-input px-2.5 py-1 text-[11px] font-medium text-muted"
-                data-cull-placeholder="true"
-              >
-                {documentSourceBadge(current)}
-              </span>
-            ) : isSnapshot ? (
-              <span className="text-[12px] text-muted" data-cull-preview-unavailable="true">
-                Preview unavailable.
+                {CULL_PREVIEW_LOADING}
               </span>
             ) : null}
-
-            {handleError ? (
-              <span className="rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" data-cull-preview-error="true" role="alert">
-                {handleError}
-              </span>
-            ) : null}
-          </div>
-        )}
+          </span>
+          {isHandle ? (
+            <button
+              aria-disabled={preview.loading || preview.pixels !== null}
+              aria-label={CULL_PREVIEW_LOAD_LABEL}
+              className="focus-ring inline-flex min-h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 py-1 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+              data-cull-load-preview="true"
+              onClick={() => { if (!preview.loading && !preview.pixels) void preview.loadFullPreview(); }}
+              ref={bindPreviewControl}
+              type="button"
+            >
+              <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              {CULL_PREVIEW_LOAD}
+            </button>
+          ) : isSnapshot && preview.retryOffered ? (
+            <button
+              aria-disabled={preview.loading || preview.pixels !== null}
+              aria-label={CULL_PREVIEW_RETRY_LABEL}
+              className="focus-ring rounded border border-border bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary hover:bg-hover aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+              data-cull-retry-preview="true"
+              onClick={() => { if (!preview.loading && !preview.pixels) preview.retrySnapshot(); }}
+              ref={bindPreviewControl}
+              type="button"
+            >
+              {CULL_PREVIEW_RETRY}
+            </button>
+          ) : isPlaceholder ? (
+            <span className="rounded border border-border bg-input px-2.5 py-1 text-[11px] font-medium text-muted" data-cull-placeholder="true">
+              {documentSourceBadge(current)}
+            </span>
+          ) : null}
+          {preview.error ? (
+            <span
+              className="rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary"
+              data-cull-preview-error="true"
+              data-cull-preview-unavailable={preview.error === CULL_PREVIEW_UNAVAILABLE ? 'true' : undefined}
+              role="alert"
+            >
+              {preview.error}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       {isComplete ? (

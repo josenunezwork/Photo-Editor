@@ -1,0 +1,58 @@
+import type { PixelBuffer } from '@/lib/export/encode';
+import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
+
+export type CullFilePreview = PixelBuffer & {
+  readonly previewKind: 'raster' | 'saved-composite';
+};
+
+/**
+ * Reads only an existing saved composite through the native import contracts.
+ * Parser admission remains mandatory even though their layer outputs are unused;
+ * no missing composite is synthesized. See bulkIngest.readHandleMeta.
+ */
+export async function loadCullFilePreview(file: File): Promise<CullFilePreview | null> {
+  if (isGimpshopProjectFile(file)) {
+    const bytes = await gimpshopComposite(file);
+    if (!bytes) return null;
+    const { decodePngToPixels } = await import('@/lib/library/syncArchive');
+    return { ...await decodePngToPixels(bytes), previewKind: 'saved-composite' };
+  }
+  if (isOpenRasterFile(file)) {
+    const bytes = await openRasterComposite(file);
+    if (!bytes) return null;
+    const { decodeInterchangePngToPixels } = await import('@/lib/library/syncArchive');
+    return { ...await decodeInterchangePngToPixels(bytes), previewKind: 'saved-composite' };
+  }
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === 'image/vnd.adobe.photoshop') {
+    const { parsePhotoshopFile } = await import('@/lib/project/photoshop');
+    const pixels = (await parsePhotoshopFile(file)).compositeAsset;
+    return pixels ? { width: pixels.width, height: pixels.height, data: pixels.data, previewKind: 'saved-composite' } : null;
+  }
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(bitmap, 0, 0);
+    const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    return { width: bitmap.width, height: bitmap.height, data: new Uint8Array(imageData.data.buffer), previewKind: 'raster' };
+  } finally {
+    bitmap.close();
+  }
+}
+
+// End parser-result ownership before composite decoding allocates its output.
+async function gimpshopComposite(file: File): Promise<Uint8Array | null> {
+  const { parseGimpshopProject } = await import('@/lib/project/gimpshop');
+  const parsed = await parseGimpshopProject(file);
+  return parsed.compositeAsset ? parsed.files[parsed.compositeAsset] ?? null : null;
+}
+
+async function openRasterComposite(file: File): Promise<Uint8Array | null> {
+  const { parseOpenRasterFile } = await import('@/lib/project/openRaster');
+  const parsed = await parseOpenRasterFile(file);
+  return parsed.files['mergedimage.png'] ?? null;
+}
