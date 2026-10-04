@@ -10,8 +10,8 @@ export const EXPORT_BYTE_LIMIT_COPY = {
   megabytes: `MB (${countNoun(1_000_000, 'byte')})`,
   invalid: 'Enter a positive whole number whose byte total is within the safe integer range.',
   composing: 'Finish entering the maximum size before exporting.',
-  unlimited: 'No maximum file size. This choice is separate from saved presets.',
-  hint: 'The same maximum applies to each queued file and is separate from saved presets. Final encoding is checked before requesting its download. An oversized file stops the queue. Adjust settings or the limit manually; quality and dimensions are never changed automatically.',
+  unlimited: 'No maximum file size. Delivery presets store this choice.',
+  hint: 'The same maximum applies to each selected file and is stored with delivery presets. Final encoding is checked before requesting its download. An oversized file stops the queue. Adjust settings or the limit manually; quality and dimensions are never changed automatically.',
   memory: 'This is a delivery limit. The full file is encoded first, so it does not limit memory use.',
   unknown: 'Preview size is unknown for the current settings. The final encoded file will still be checked.',
 } as const;

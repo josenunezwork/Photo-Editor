@@ -86,6 +86,8 @@ import {
   type StoredSession,
   type StoredTiledSession,
 } from '@/lib/platform/sessionRecovery';
+import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
+import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { autosaveProtectionMeta, autosaveProtectionSnapshot, subscribeAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import {
   effectComparisonSliderValueText,
@@ -5120,13 +5122,16 @@ export function CanvasView() {
       }
 
       try {
+        const savedSelections = useEditorStore.getState().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS;
         const result = await saveTiledRecoverySession({
           document: session.document,
+          savedSelections,
           isCurrent: () => {
             const latest = tab.id === activeDocumentTabIdRef.current
               ? useEditorStore.getState().captureDocumentSession()
               : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
-            return latest?.dirty === true && latest.document === session.document;
+            return latest?.dirty === true && latest.document === session.document
+              && (useEditorStore.getState().savedSelections[session.document.id] ?? EMPTY_SAVED_SELECTIONS) === savedSelections;
           },
           tabId: tab.id,
           viewport: session.viewport,
@@ -5156,6 +5161,7 @@ export function CanvasView() {
       throw new Error('The WebGL compositor is unavailable for tiled recovery.');
     }
 
+    const initialSavedSelections = await hydrateRecoverySavedSelections(session);
     const storedSelection = session.document.selection;
     let selection: Selection | null = null;
 
@@ -5260,7 +5266,7 @@ export function CanvasView() {
         runtimeProject.document.height,
         runtimeProject.document.selection?.data ?? null,
       );
-      setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken });
+      setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
       setViewport(session.viewport);
       compositor.invalidate();
     } catch (error) {
