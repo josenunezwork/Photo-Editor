@@ -542,3 +542,11 @@ can validate twice when replacing an old owner. Departure and leave read no geom
 hover bypasses validation, and unchanged hidden previews reuse their state identity. This supersedes
 the original zero-global-listener estimate. Pointer-only placement, full-backup no-op proof and GPU
 rollback limitations remain acceptance debt; no stronger runtime claim follows from source review.
+### A focused correction readback
+
+Independent Astra readback cleared all five concrete findings on the frozen seven-file package.
+Final Canvas intake reads13locals through4ports, replacing11/3 before checkpoint and Space guards;
+the keyboard handler also captures spacePressedRef. These prices supersede the earlier estimates.
+The full package is449added/21removed lines including new modules. The writer's35net correction
+delta is a report only, not independently reconstructed without a pre-correction snapshot.
+All typing, browser, native Undo/resource, geometry and emitted/offline acceptance remains pending.

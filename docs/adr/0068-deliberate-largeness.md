@@ -1480,3 +1480,6 @@ state/ref/store-observation counts stay. ownerMatches performs up to1getClientRe
 hover/Shift/store/publication/settlement validation; preparation may validate twice when replacing an
 owner. Departure/leave read no geometry; Space-held hover bypasses validation. Hidden preview equality
 reuses state without skipping owner validation. This replaces the initial zero-listener estimate.
+Final A readback counts Canvas intake at13local bindings through4ports after checkpoint/Space
+guards, superseding11/3. The keyboard handler additionally captures spacePressedRef. Independent
+source readback cleared the corrections; emitted size and runtime latency remain unmeasured.
