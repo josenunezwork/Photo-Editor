@@ -102,6 +102,12 @@ also assigned for source reconciliation without checks.
 > and CanvasView plus the one Tool Options prop forwarding. Four optional routing consumers are
 > already prepared. No new root hook, callback body, listener or retained payload is proposed.
 
+D focused readback found a remaining edge: a body-focused user could be moved by eviction without
+proof the removed presentation had focus. After writer ownership return, root records focus before
+removal against the exact result row or pending-result marker, then the existing new layout keeps
+the post-removal competing-focus/current-visit guards. This adds one notice data attribute and
+bounded DOM reads, no lifetime/retention. Combined UX source review must inspect this exact edge.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set

@@ -1585,6 +1585,11 @@ connected control. It runs per committed render, doing constant-time ownership c
 weak/active-element reads; no added state/ref/retention/observation/listener/timer/resource or parent
 closure. Existing ready-dialog Radix focus remains separate. Independent readback is pending.
 
+D readback requires pre-removal ownership as well: root adds one exact pending-result DOM marker
+and reads the current active element, its two nearest row/pending ancestors and IDs before retaining
+the existing focus descriptor. No new outer binding, lifecycle or retained field; ancestry queries
+are bounded by DOM depth. Post-removal layout still preserves any surviving connected control.
+
 - **Channel Mixer recipe:** protected mount7locals plus launcher import, preview callback2refs.
   Resident1state/6refs/2layouts/8callbacks; visit1Editor observation/1MutationObserver/4temporary
   departure listeners and≤1focus frame. Optional2states/3refs/layout/ID with9mounted inputs.
