@@ -8026,3 +8026,12 @@ remained frozen through review and the documentation correction. All isolated wr
 returned ownership, and their exact package commits are recorded in the spec. UX265 is complete
 locally after source review; all UX255–UX265 qualification and known reader debt remain pending for
 the owner's explicit closeout. Normal/default Sol/Astra improvement work continues on later heartbeats.
+
+## UX266 — Workflow depth across the editor (2026-10-03)
+
+🔵 [UX266](.codex/ux266-workflow-depth.md) starts at clean local `33b1f30b`. Eight independent
+normal/default Sol/Astra discoveries cover navigation, Layers, Properties, Library, save/export,
+History/recovery, Agent Run/jobs and Ask. Root admits useful complete packages before isolated
+implementation, records actual costs and integrates serially after source review. Preserve
+UX255–UX265 and all pending acceptance; every test and new test material remains owner-deferred.
+Qualified main stays `94eb32eaf`; new work stays local and runtime-unqualified.
