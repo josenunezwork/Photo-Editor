@@ -190,9 +190,11 @@ export function useInteractiveRunCheckpointReview(
   }, [isCurrent, onDeleted, review]);
 
   const openRecovery = useCallback(async () => {
+    const capturedRequest = requestRef.current;
     const snapshot = review?.snapshot;
-    if (!review || !snapshot || !snapshot.canOpenRecovery || review.requiresRefresh
-      || review.loading || review.handoffPending || requestRef.current?.pending) return;
+    if (!capturedRequest || !isCurrent(capturedRequest) || capturedRequest.pending ||
+      !review || review.captureOwner !== capturedRequest || !snapshot || !snapshot.canOpenRecovery || review.requiresRefresh
+      || review.loading || review.handoffPending) return;
     if (review.deletion?.status === 'confirm') return;
     const request = beginRequest(snapshot.jobId);
     if (!request) return;

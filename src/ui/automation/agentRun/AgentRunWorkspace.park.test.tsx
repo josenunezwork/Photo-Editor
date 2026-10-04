@@ -51,7 +51,8 @@ import {
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { AGENT_CHECKPOINT_REPLACEMENT_COPY, CHECKPOINT_STATUS_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import type { InteractiveRunCheckpointV1 } from '@/lib/automation/project/jobs/interactiveRunCheckpoint';
 import { captureUnsubmittedGoalOnClose, readUnsubmittedGoal } from '@/ui/automation/agentRun/workspace/retainedGoalDraft';
 
 const companion = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 const jobsDatabase = vi.hoisted(() => ({
   createInteractiveRunJob: vi.fn(),
   updateInteractiveRunCheckpoint: vi.fn(),
+  loadInteractiveRunJob: vi.fn(),
   loadInteractiveRunForExplicitResume: vi.fn(),
 }));
 const segmentBridge = vi.hoisted(() => ({
@@ -335,6 +337,7 @@ describe('AX9 park and resume', () => {
     localExecution.execute.mockReset();
     jobsDatabase.createInteractiveRunJob.mockReset();
     jobsDatabase.updateInteractiveRunCheckpoint.mockReset();
+    jobsDatabase.loadInteractiveRunJob.mockReset();
     jobsDatabase.loadInteractiveRunForExplicitResume.mockReset();
     segmentBridge.consume.mockReset();
     segmentBridge.consume.mockReturnValue(null);
@@ -361,6 +364,7 @@ describe('AX9 park and resume', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     clearInteractiveAgentRunRecoveryBridgeForTests();
     useAgentWorkspaceStore.setState({ parkable: false, parkRun: null });
     localStorage.clear();
@@ -481,6 +485,204 @@ describe('AX9 park and resume', () => {
     expect(
       relisted.assignments.filter((record) => record.brief === PARKED_GOAL),
     ).toHaveLength(1);
+  }, 15000);
+
+  it('coalesces a held checkpoint with later mutation receipts without duplicating the captured prefix', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    let settle!: (value: unknown) => void;
+    let firstCheckpoint!: InteractiveRunCheckpointV1;
+    jobsDatabase.createInteractiveRunJob.mockImplementationOnce((checkpoint: InteractiveRunCheckpointV1) => {
+      firstCheckpoint = checkpoint;
+      return new Promise((resolve) => { settle = resolve; });
+    });
+    renderWorkspace();
+    await runOneReviewedMutation(user);
+    await waitFor(() => expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(1));
+    if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+      await user.click(screen.getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/ }));
+    }
+    const consent = await screen.findByTestId('agent-run-interactive-s-consent') as HTMLInputElement;
+    if (!consent.checked) await user.click(consent);
+    await user.click(screen.getByRole('button', { name: 'Review & Continue' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(2));
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+    expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(1);
+    expect(jobsDatabase.updateInteractiveRunCheckpoint).not.toHaveBeenCalled();
+    let park!: Promise<'parked' | 'unavailable'>;
+    let parkSettled = false;
+    act(() => {
+      park = useAgentWorkspaceStore.getState().parkRun!();
+      void park.then(() => { parkSettled = true; });
+    });
+    expect(parkSettled).toBe(false);
+    await act(async () => {
+      settle({ status: 'created', run: { job: { id: 'job-parked' }, checkpoint: firstCheckpoint } });
+      expect(await park).toBe('parked');
+    });
+    expect(jobsDatabase.updateInteractiveRunCheckpoint).toHaveBeenCalledTimes(1);
+    const latest = jobsDatabase.updateInteractiveRunCheckpoint.mock.calls[0][2] as InteractiveRunCheckpointV1;
+    expect(latest.journal.slice(0, firstCheckpoint.journal.length)).toEqual(firstCheckpoint.journal);
+    expect(latest.journal.filter((entry) => entry.kind === 'execution' && entry.sideEffect === 'mutation')).toHaveLength(2);
+    expect(latest.journal.map((entry) => entry.sequence)).toEqual(latest.journal.map((_entry, index) => index));
+    expect(latest.counters.mutationAuthorityConsumed).toBe(2);
+    expect(latest.counters.turns).toBe(2);
+    expect(screen.getByText(CHECKPOINT_STATUS_COPY['checkpoint-saved'])).toBeTruthy();
+  }, 15000);
+
+  it('autosave and Park refuse typed missing without recreating deleted recovery data', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    renderWorkspace();
+    await runOneReviewedMutation(user);
+    await act(async () => { expect(await useAgentWorkspaceStore.getState().parkRun!()).toBe('parked'); });
+    const creations = jobsDatabase.createInteractiveRunJob.mock.calls.length;
+    jobsDatabase.updateInteractiveRunCheckpoint.mockResolvedValue({ status: 'missing' });
+    await act(async () => { expect(await useAgentWorkspaceStore.getState().parkRun!()).toBe('unavailable'); });
+    await screen.findByText(CHECKPOINT_STATUS_COPY['checkpoint-missing']);
+    const updates = jobsDatabase.updateInteractiveRunCheckpoint.mock.calls.length;
+    await act(async () => { expect(await useAgentWorkspaceStore.getState().parkRun!()).toBe('unavailable'); });
+    expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(creations);
+    expect(jobsDatabase.updateInteractiveRunCheckpoint).toHaveBeenCalledTimes(updates);
+  }, 15000);
+
+  it('refuses explicit replacement when a same-digest record now exists at the missing locator', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    renderWorkspace();
+    await runOneReviewedMutation(user);
+    await act(async () => { await useAgentWorkspaceStore.getState().parkRun!(); });
+    const creations = jobsDatabase.createInteractiveRunJob.mock.calls.length;
+    const checkpoint = jobsDatabase.updateInteractiveRunCheckpoint.mock.calls.at(-1)?.[2] as InteractiveRunCheckpointV1;
+    jobsDatabase.updateInteractiveRunCheckpoint.mockResolvedValue({ status: 'missing' });
+    await act(async () => { expect(await useAgentWorkspaceStore.getState().parkRun!()).toBe('unavailable'); });
+    jobsDatabase.loadInteractiveRunJob.mockResolvedValue({ status: 'loaded', run: {
+      job: { id: 'job-parked', updatedAt: 99999 }, checkpoint,
+    } });
+    await user.click(screen.getByTestId('agent-run-settings').querySelector('summary')!);
+    await user.click(await screen.findByRole('button', { name: AGENT_CHECKPOINT_REPLACEMENT_COPY.replace }));
+    await screen.findByText(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
+    expect(jobsDatabase.loadInteractiveRunJob).toHaveBeenCalledExactlyOnceWith('job-parked');
+    expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(creations);
+  }, 15000);
+
+  it.each(['Stop', 'hydrate'] as const)('%s retires a held Park write without automatic checkpoint recreation', async (boundary) => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    let settle!: (value: unknown) => void;
+    let checkpoint!: InteractiveRunCheckpointV1;
+    jobsDatabase.createInteractiveRunJob.mockImplementationOnce((value: InteractiveRunCheckpointV1) => {
+      checkpoint = value;
+      return new Promise((resolve) => { settle = resolve; });
+    });
+    renderWorkspace();
+    await runOneReviewedMutation(user);
+    await waitFor(() => expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(1));
+    let park!: Promise<'parked' | 'unavailable'>;
+    act(() => { park = useAgentWorkspaceStore.getState().parkRun!(); });
+    if (boundary === 'Stop') {
+      await user.click(screen.getAllByRole('button', { name: 'Stop' })[0]);
+    } else {
+      jobsDatabase.loadInteractiveRunForExplicitResume.mockResolvedValue(loadedCheckpoint(checkpoint.digests.plan));
+      await act(async () => {
+        enqueueInteractiveAgentRunRecovery({ jobId: 'job-parked', checkpointDigest: 'c'.repeat(64), authorityGranted: false });
+      });
+      await screen.findByText(CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted']);
+    }
+    expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(1);
+    expect(jobsDatabase.updateInteractiveRunCheckpoint).not.toHaveBeenCalled();
+    await act(async () => {
+      settle({ status: 'created', run: { job: { id: 'job-parked' }, checkpoint } });
+      expect(await park).toBe('unavailable');
+    });
+    expect(jobsDatabase.createInteractiveRunJob).toHaveBeenCalledTimes(1);
+    expect(jobsDatabase.updateInteractiveRunCheckpoint).not.toHaveBeenCalled();
+    const assignments = await listAgentAssignmentsV1();
+    if (assignments.status !== 'ready') throw new Error('assignment store not ready');
+    expect(assignments.assignments).toHaveLength(0);
+    expect(screen.queryByText(CHECKPOINT_STATUS_COPY['checkpoint-saved'])).toBeNull();
+  }, 15000);
+
+  it('settles an externally aborted proposal once and keeps its late abort separate from the next review', async () => {
+    const user = userEvent.setup();
+    const controllers: AbortController[] = [];
+    const NativeAbortController = AbortController;
+    class TrackedAbortController extends NativeAbortController {
+      constructor() { super(); controllers.push(this); }
+    }
+    vi.stubGlobal('AbortController', TrackedAbortController);
+    const signals: AbortSignal[] = [];
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0], options: { signal: AbortSignal }) => {
+      signals.push(options.signal);
+      return Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL));
+    });
+    installDocument();
+    installCommittedExecution();
+    renderWorkspace();
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const oldApprove = await screen.findByRole('button', { name: 'Approve' });
+    const controller = controllers.find((value) => value.signal === signals[0]);
+    expect(controller).toBeDefined();
+    await act(async () => { controller!.abort(); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull());
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    act(() => { oldApprove.click(); });
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    const prepare = screen.getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/ }) as HTMLButtonElement;
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    await user.click(await screen.findByTestId('agent-run-interactive-s-consent'));
+    await user.click(screen.getByRole('button', { name: 'Review & Continue' }));
+    const newApprove = await screen.findByRole('button', { name: 'Approve' });
+    await act(async () => { signals[0].dispatchEvent(new Event('abort')); controller!.abort(); });
+    expect(screen.getByRole('button', { name: 'Approve' })).toBe(newApprove);
+    expect(signals[1].aborted).toBe(false);
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    await user.click(newApprove);
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledTimes(1));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  }, 15000);
+
+  it('lets reentrant Stop during resolver settlement revoke execution before an approved proposal can commit', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecution();
+    companion.requestTurn.mockImplementation((request: Parameters<typeof responseFor>[0]) =>
+      Promise.resolve(responseFor(request, LAYER_OPACITY_PROPOSAL)));
+    renderWorkspace();
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    const stop = screen.getAllByRole('button', { name: 'Stop' })[0];
+    const signal = (companion.requestTurn.mock.calls[0][1] as { signal: AbortSignal }).signal;
+    const remove = signal.removeEventListener.bind(signal);
+    let reentered = false;
+    const removeSpy = vi.spyOn(signal, 'removeEventListener').mockImplementation((type, listener, options) => {
+      if (type === 'abort' && !reentered) { reentered = true; stop.click(); }
+      remove(type, listener, options);
+    });
+    await user.click(approve);
+    removeSpy.mockRestore();
+    expect(reentered).toBe(true);
+    expect(signal.aborted).toBe(true);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull());
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(1);
   }, 15000);
 
   it('restores goal text as a draft on resume — stage idle, no preview, no consent', async () => {
