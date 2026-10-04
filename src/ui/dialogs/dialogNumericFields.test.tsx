@@ -45,6 +45,7 @@ import { ColorRangeDialog } from './ColorRangeDialog';
 import { NewGuideDialog } from './NewGuideDialog';
 import { NEW_GUIDE_ERROR_COPY } from './newGuideDialogCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
+import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 
 
@@ -147,7 +148,7 @@ describe('selection radius and colour-range fields', () => {
       />,
     );
 
-    const radius = field('Radius');
+    const radius = field(SELECTION_REFINEMENT_COPY.radius);
     fireEvent.change(radius, { target: { value: '5000' } });
     expect(onRadiusChange).not.toHaveBeenCalled();
 

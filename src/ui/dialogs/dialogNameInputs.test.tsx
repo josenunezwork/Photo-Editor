@@ -25,7 +25,9 @@ import { RecentFilesDialog } from './RecentFilesDialog';
 import { RenameLayerDialog } from './RenameLayerDialog';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { SavedSelectionDialog } from './SavedSelectionDialog';
+import { SAVED_SELECTION_LOAD_WORKFLOW_COPY } from './savedSelectionLoadWorkflowCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
+import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 import { TextLayerDialog } from './TextLayerDialog';
@@ -104,7 +106,7 @@ describe('dialog name inputs', () => {
     // header close IconButton, so the dialog whose only job is to take a typed
     // name opened on the control that discards it. The field starts empty here,
     // so only the focus half of the contract above applies.
-    useEditorStore.setState({ savedSelections: {} });
+    useEditorStore.setState({ savedSelections: {}, hubOpen: false });
     const document_ = createDocument({ height: 3, id: 'focus-document', name: 'Photo', width: 4 });
     const mask = new Float32Array(4 * 3);
     mask[0] = 1;
@@ -119,34 +121,46 @@ describe('dialog name inputs', () => {
       await waitFor(() => expect(document.activeElement).toBe(input));
     } finally {
       useEditorStore.getState().openSavedSelectionDialog(null);
-      useEditorStore.setState({ savedSelections: {} });
+      useEditorStore.setState({ savedSelections: {}, hubOpen: false });
       useEditorStore.getState().setDocument(null);
     }
   });
 
-  it.each(['load', 'delete'] as const)('opens Save Selection in %s mode on the Source picker', async (mode) => {
-    // The other half of the same defect. Save mode was pointed at its name field;
-    // load and delete have no name field, so `initialFocusRef` fell through to
-    // `undefined` and Radix went back to the header close button — the dialog whose
-    // only job is to pick a stored selection opened on the control that abandons the
-    // pick. Both modes now open on the Source picker, the first control of the form.
-    useEditorStore.setState({ savedSelections: {} });
+  it.each(['load', 'delete'] as const)('opens the %s selection visit on its intended focus seat', async (mode) => {
+    useEditorStore.setState({ savedSelections: {}, hubOpen: false });
     const document_ = createDocument({ height: 3, id: 'focus-document', name: 'Photo', width: 4 });
     const mask = new Float32Array(4 * 3);
     mask[0] = 1;
     useEditorStore.getState().setDocument({ ...document_, selection: createSelectionFromMask(4, 3, mask) });
     expect(useEditorStore.getState().saveActiveSelection('Sky')).toBe('saved');
     useEditorStore.getState().openSavedSelectionDialog(mode);
+    const canvas = document.createElement('div');
+    canvas.id = 'canvas-workspace';
+    document.body.append(canvas);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+      return (this.isConnected && !this.closest('[hidden], [inert]') ? [new DOMRect(0, 0, 800, 600)] : []) as unknown as DOMRectList;
+    });
 
     try {
       renderDialog(<SavedSelectionDialog />);
 
-      const picker = screen.getByRole('combobox', { name: 'Stored selection' });
-
-      await waitFor(() => expect(document.activeElement).toBe(picker));
+      const target = mode === 'delete'
+        ? screen.getByRole('combobox', { name: 'Stored selection' })
+        : screen.getByRole('button', { name: SAVED_SELECTION_LOAD_WORKFLOW_COPY.close });
+      await waitFor(() => expect(document.activeElement).toBe(target));
+      if (mode === 'load') {
+        expect(target.closest('[data-saved-selection-load-review]')).not.toBeNull();
+        const picker = await screen.findByRole('combobox', { name: 'Stored selection' });
+        expect((picker as HTMLSelectElement).disabled).toBe(false);
+        expect(screen.getByRole('button', { name: SAVED_SELECTION_LOAD_WORKFLOW_COPY.done })).toBe(target);
+        expect(document.activeElement).toBe(target);
+      }
     } finally {
+      canvas.remove();
+      vi.restoreAllMocks();
       useEditorStore.getState().openSavedSelectionDialog(null);
-      useEditorStore.setState({ savedSelections: {} });
+      useEditorStore.setState({ savedSelections: {}, hubOpen: false });
       useEditorStore.getState().setDocument(null);
     }
   });
@@ -256,7 +270,7 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
       />,
     );
 
-    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Radius' }));
+    await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: SELECTION_REFINEMENT_COPY.radius }));
   });
 
   it('opens New Guide on the position field for the current axis', async () => {

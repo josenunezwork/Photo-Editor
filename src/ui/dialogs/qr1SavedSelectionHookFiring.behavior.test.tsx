@@ -19,7 +19,7 @@ interface ToggleGroupStubProps {
 }
 
 vi.mock('@/ui/primitives', () => ({
-  Dialog: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Dialog: ({ children }: { children?: ReactNode }) => <div role="dialog">{children}</div>,
   DialogButtons: ({ actionLabel }: { actionLabel: string }) => (
     <button type="submit">{actionLabel}</button>
   ),
@@ -62,6 +62,7 @@ import type { SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
 import { SavedSelectionDialog } from './SavedSelectionDialog';
+import { SAVED_SELECTION_LOAD_REVIEW_COPY } from './saved-selection-reuse-lazy/savedSelectionLoadReviewCopy';
 
 const DOCUMENT_ID = 'qr1-saved-selection-hook-pin';
 
@@ -82,6 +83,14 @@ const first = savedSelection('selection-first', 'First');
 const second = savedSelection('selection-second', 'Second');
 
 beforeEach(() => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return (this.isConnected && !this.closest('[hidden], [inert]') ? [new DOMRect(0, 0, 800, 600)] : []) as unknown as DOMRectList;
+  });
+  const canvas = document.createElement('div');
+  canvas.id = 'canvas-workspace';
+  document.body.append(canvas);
+  useEditorStore.setState({ hubOpen: false });
   useEditorStore.getState().setDocument(
     createDocument({
       height: 2,
@@ -98,6 +107,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.getElementById('canvas-workspace')?.remove();
+  vi.restoreAllMocks();
   useEditorStore.getState().openSavedSelectionDialog(null);
   useEditorStore.setState({ savedSelections: {} });
   useEditorStore.getState().setDocument(null);
@@ -108,7 +119,7 @@ describe('QR1a SavedSelectionDialog hook firing discipline', () => {
     const user = userEvent.setup();
     render(<SavedSelectionDialog />);
 
-    const source = screen.getByRole('combobox', {
+    const source = await screen.findByRole('combobox', {
       name: 'Stored selection',
     }) as HTMLSelectElement;
     const invert = screen.getByRole('checkbox', {
@@ -130,10 +141,11 @@ describe('QR1a SavedSelectionDialog hook firing discipline', () => {
     act(() => {
       useEditorStore.setState({ savedSelections: { [DOCUMENT_ID]: [first, second, savedSelection('selection-third', 'Third')] } });
     });
-    expect(screen.queryByRole('combobox', { name: 'Stored selection' })).toBeNull();
+    expect(source.disabled).toBe(true);
+    expect(source.value).toBe(second.id);
+    expect(screen.queryByRole('button', { name: SAVED_SELECTION_LOAD_REVIEW_COPY.apply })).toBeNull();
     expect(useEditorStore.getState().savedSelectionDialogRequest).toBeNull();
-    // A direct truthy-mode transition keeps the component mounted; mode itself
-    // must therefore be the reset trigger rather than an incidental remount.
+    // A fresh mode visit seeds choices from current metadata rather than the retired review.
     act(() => useEditorStore.getState().openSavedSelectionDialog('delete'));
     await waitFor(() => {
       expect(

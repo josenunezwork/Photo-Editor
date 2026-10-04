@@ -36,7 +36,7 @@ import {
 // listbox is open. The slot label is a pure derivation from store order, so the
 // primitives are stood in for as plain markup and the labels are read directly.
 vi.mock('@/ui/primitives', () => ({
-  Dialog: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Dialog: ({ children }: { children?: ReactNode }) => <div role="dialog">{children}</div>,
   // The action label is derived from the typed name — Save or Replace — so the
   // stub has to render it. It stayed `null` while the label was a constant.
   DialogButtons: ({ actionLabel, disabled }: { actionLabel: string; disabled?: boolean }) => (
@@ -64,7 +64,7 @@ function park(name: string, offset: number) {
 }
 
 function slotLabels(): string[] {
-  return Array.from(screen.getByTestId('stored-selection-options').querySelectorAll('li'))
+  return Array.from(screen.getByRole('combobox', { name: 'Stored selection' }).querySelectorAll('option'))
     .map((entry) => entry.textContent ?? '');
 }
 
@@ -74,6 +74,14 @@ function agentEntryAtSlot(slot: number) {
 }
 
 beforeEach(() => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return (this.isConnected && !this.closest('[hidden], [inert]') ? [new DOMRect(0, 0, 800, 600)] : []) as unknown as DOMRectList;
+  });
+  const canvas = document.createElement('div');
+  canvas.id = 'canvas-workspace';
+  document.body.append(canvas);
+  useEditorStore.setState({ hubOpen: false });
   useEditorStore.setState({ savedSelections: {} });
   useEditorStore.getState().setDocument(createDocument({ height: 3, id: DOCUMENT_ID, name: 'Photo', width: 4 }));
   park('Sky', 0);
@@ -84,15 +92,18 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.getElementById('canvas-workspace')?.remove();
+  vi.restoreAllMocks();
   useEditorStore.getState().openSavedSelectionDialog(null);
   useEditorStore.setState({ savedSelections: {} });
   useEditorStore.getState().setDocument(null);
 });
 
 describe('SavedSelectionDialog slot ordinals', () => {
-  it('labels every stored selection with the slot number the agent addresses', () => {
+  it('labels every stored selection with the slot number the agent addresses', async () => {
     render(<SavedSelectionDialog />);
 
+    await screen.findByRole('combobox', { name: 'Stored selection' });
     const labels = slotLabels();
 
     expect(labels).toHaveLength(3);
@@ -105,7 +116,7 @@ describe('SavedSelectionDialog slot ordinals', () => {
     }
   });
 
-  it('renumbers after a delete, so the shown ordinal is never the stale one', () => {
+  it('renumbers after a delete, so the shown ordinal is never the stale one', async () => {
     expect(agentEntryAtSlot(2)?.name).toBe('Face');
 
     const sky = agentEntryAtSlot(1)!;
@@ -116,15 +127,17 @@ describe('SavedSelectionDialog slot ordinals', () => {
 
     // The user who remembers Face as “the second one I saved” is now told, on
     // the surface they load from, that Face is slot 1 and Shirt is slot 2.
+    await screen.findByRole('combobox', { name: 'Stored selection' });
     expect(agentEntryAtSlot(2)?.name).toBe('Shirt');
     expect(slotLabels()[0]).toMatch(/^Slot 1 · Face — /u);
     expect(slotLabels()[1]).toMatch(/^Slot 2 · Shirt — /u);
   });
 
-  it('names the addressable slot in the stored-selection readout', () => {
+  it('names the addressable slot in the stored-selection readout', async () => {
     render(<SavedSelectionDialog />);
 
-    expect(screen.getByText(/^Slot 1 · “Sky” · /u)).toBeTruthy();
+    await screen.findByRole('combobox', { name: 'Stored selection' });
+    expect(screen.getByText(savedSelectionOptionLabel(agentEntryAtSlot(1)!, 1), { selector: 'p' })).toBeTruthy();
     expect(screen.getByText(/address this as slot 1\./u)).toBeTruthy();
   });
 });

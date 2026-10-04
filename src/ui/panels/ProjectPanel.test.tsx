@@ -128,6 +128,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
+import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
+import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -221,6 +223,13 @@ function makeActions(overrides: Partial<CanvasActions> = {}): CanvasActions {
 }
 
 beforeEach(() => {
+  useEditorStore.setState({
+    hubOpen: false,
+    experienceMode: 'pro',
+    zenMode: false,
+    showPanels: true,
+    collapsedPanels: { ...useEditorStore.getState().collapsedPanels, project: false },
+  });
   addDocumentToProject = vi.fn(async () => undefined);
   createProject = vi.fn(async (name: string) => project({ name }));
   deleteProject = vi.fn(async () => undefined);
@@ -278,11 +287,7 @@ afterEach(() => {
 });
 
 describe('ProjectPanel', () => {
-  it('toasts when a project mutation is refused by storage', async () => {
-    // `createProject` and `renameProject` await IndexedDB writes that reject when
-    // storage is unavailable. Floating them closed the dialog as if the write
-    // had landed, so the refusal has to reach the same toast every peer
-    // mutation in this panel already uses.
+  it('retains the requested project names and reports unconfirmed storage writes', async () => {
     const campaign = project();
     useLibraryStore.setState({ projects: [campaign] });
     createProject.mockRejectedValue(new Error('Storage is unavailable.'));
@@ -296,20 +301,20 @@ describe('ProjectPanel', () => {
     const createDialog = screen.getByRole('dialog', { name: 'New Project' });
     await user.type(within(createDialog).getByPlaceholderText('Untitled project'), 'Launch');
     await user.click(within(createDialog).getByRole('button', { name: 'Create' }));
-    await waitFor(() => {
-      expect(actions.showToast).toHaveBeenCalledWith('Storage is unavailable.', 'error');
-    });
-
-    (actions.showToast as ReturnType<typeof vi.fn>).mockClear();
+    await screen.findByText(PROJECT_CREATE_COPY.unconfirmedBody('Launch'));
+    expect(within(createDialog).getByLabelText(PROJECT_CREATE_COPY.name).getAttribute('readonly')).not.toBeNull();
+    expect(createProject).toHaveBeenCalledOnce();
+    await user.click(within(createDialog).getByRole('button', { name: PROJECT_CREATE_COPY.close }));
     await user.click(screen.getByRole('button', { name: 'Rename project Campaign' }));
     const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
     const renameInput = within(renameDialog).getByLabelText('Name');
     await user.clear(renameInput);
     await user.type(renameInput, 'New name');
     await user.click(within(renameDialog).getByRole('button', { name: 'Rename' }));
-    await waitFor(() => {
-      expect(actions.showToast).toHaveBeenCalledWith('Storage is unavailable.', 'error');
-    });
+    await screen.findByText(PROJECT_RENAME_COPY.unconfirmedBody);
+    expect((renameInput as HTMLInputElement).value).toBe('New name');
+    expect(renameProject).toHaveBeenCalledOnce();
+    expect(actions.showToast).not.toHaveBeenCalled();
   });
 
   it('hydrates from the loading empty state and replaces it with actionable empty copy', () => {

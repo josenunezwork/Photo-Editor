@@ -216,7 +216,8 @@ describe('NavigatorPanel', () => {
 
     // The readout is plain text, never a live region: its labels are recomputed from `viewport`
     // on every pan and zoom frame, so role="status" announced a stream instead of a result.
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByText('View 400 × 250 px').closest('[role="status"]')).toBeNull();
     expect(screen.getByText('1600 × 1000 px')).not.toBeNull();
     expect(screen.getByText('View 400 × 250 px')).not.toBeNull();
     expect(screen.getByText('6.3% visible')).not.toBeNull();
@@ -234,6 +235,43 @@ describe('NavigatorPanel', () => {
         'div[aria-label]:not([role]), span[aria-label]:not([role]), p[aria-label]:not([role]), pre[aria-label]:not([role])',
       ),
     ).toHaveLength(0);
+  });
+
+  it('does not publish sampled pixels after the same document advances during capture', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    }));
+    const { captureCompositeSample, document } = installDocument();
+    captureCompositeSample.mockImplementationOnce(() => {
+      useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } });
+      return compositeSample;
+    });
+    render(<NavigatorPanel />);
+    act(() => frames.shift()?.(0));
+
+    expect(captureCompositeSample).toHaveBeenCalledOnce();
+    expect(canvasContext.putImageData).not.toHaveBeenCalled();
+    expect(canvasContext.drawImage).not.toHaveBeenCalled();
+  });
+
+  it('drops a cached thumbnail when a same-ID, same-revision document is replaced', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    }));
+    const { document } = installDocument();
+    render(<NavigatorPanel />);
+    act(() => frames.shift()?.(0));
+    expect(canvasContext.drawImage).toHaveBeenCalled();
+    canvasContext.drawImage.mockClear();
+
+    act(() => useEditorStore.getState().setDocument({ ...document }));
+    expect(canvasContext.drawImage).not.toHaveBeenCalled();
+    act(() => frames.shift()?.(0));
+    expect(canvasContext.drawImage).toHaveBeenCalled();
   });
 
   it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {

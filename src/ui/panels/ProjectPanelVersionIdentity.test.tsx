@@ -7,8 +7,8 @@
  *
  * These are the interleaving cases the happy-path suite in `ProjectPanel.test.tsx`
  * cannot reach: the document moves *between* the panel reading it and the capture
- * finishing. The contract is fail-closed — refuse and toast, never file fresh
- * pixels under stale metadata.
+ * finishing. Departure retires feedback and prevents filing fresh pixels
+ * under stale metadata.
  */
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -85,6 +85,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
+import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
 
 const originalLibraryActions = {
   addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -141,6 +142,13 @@ function errorToasts(actions: CanvasActions): unknown[][] {
 }
 
 beforeEach(() => {
+  useEditorStore.setState({
+    hubOpen: false,
+    experienceMode: 'pro',
+    zenMode: false,
+    showPanels: true,
+    collapsedPanels: { ...useEditorStore.getState().collapsedPanels, project: false },
+  });
   pushDocumentVersion = vi.fn(async () => undefined);
   useLibraryStore.setState({
     addDocumentToProject: vi.fn(async () => undefined),
@@ -211,7 +219,9 @@ describe('ProjectPanel save-version document identity', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save a new version of Hero retouch' }));
 
-    await waitFor(() => expect(errorToasts(actions)).toHaveLength(1));
+    await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    expect(errorToasts(actions)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: PROJECT_VERSION_SAVE_COPY.view })).toBeNull();
     // 2048x1536 pixels must never be filed as 800x600 at the superseded revision.
     expect(pushDocumentVersion).not.toHaveBeenCalled();
   });
@@ -239,7 +249,9 @@ describe('ProjectPanel save-version document identity', () => {
       expectedDocument: open,
       expectedRevision: open.revision,
     });
-    await waitFor(() => expect(errorToasts(actions)).toHaveLength(1));
+    await waitFor(() => expect(capture).toHaveBeenCalledOnce());
+    expect(errorToasts(actions)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: PROJECT_VERSION_SAVE_COPY.view })).toBeNull();
     expect(pushDocumentVersion).not.toHaveBeenCalled();
   });
 

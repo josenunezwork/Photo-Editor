@@ -53,9 +53,11 @@ import { TooltipProvider } from '@/ui/primitives';
 import { ColorPanel } from './ColorPanel';
 import { SampleColorActions } from './color/SampleColorActions';
 import { PALETTE_REVIEW_COPY } from './color/paletteReviewCopy';
+import { EXTRACTED_PALETTE_WORKFLOW_COPY as EXTRACTION } from './color/extractedPaletteCopy';
+import { EXTRACTED_PALETTE_REVIEW_COPY as EXTRACTED } from './palette-extraction-lazy/extractedPaletteCopy';
 
 interface TestCanvasActions {
-  extractImagePalette: ReturnType<typeof vi.fn>;
+  captureImagePalette: ReturnType<typeof vi.fn>;
   showToast: ReturnType<typeof vi.fn>;
 }
 
@@ -87,7 +89,11 @@ function ActionsRegistrar({ actions, children }: { actions: CanvasActions; child
 
 function renderPanel(): TestCanvasActions {
   const actions: TestCanvasActions = {
-    extractImagePalette: vi.fn(),
+    captureImagePalette: vi.fn(async () => {
+      const document = useEditorStore.getState().document;
+      return document ? { colors: ['#123456', '#abcdef', '#fedcba'], documentId: document.id,
+        documentName: document.name, revision: document.revision } : null;
+    }),
     showToast: vi.fn(),
   };
 
@@ -111,6 +117,11 @@ async function applyPaletteReview(user: ReturnType<typeof userEvent.setup>, inco
 
 function resetColorState(): void {
   useEditorStore.setState({
+    hubOpen: false,
+    experienceMode: 'pro',
+    zenMode: false,
+    showPanels: true,
+    collapsedPanels: { ...useEditorStore.getState().collapsedPanels, color: false },
     backgroundColor: DEFAULT_TEST_BACKGROUND,
     document: null,
     foregroundColor: DEFAULT_TEST_FOREGROUND,
@@ -230,6 +241,9 @@ function recordPickedColor(readout: PickedColorReadout): void {
 }
 
 beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return (this.isConnected && !this.closest('[hidden], [inert]') ? [new DOMRect(0, 0, 288, 600)] : []) as unknown as DOMRectList;
+  });
   external.copyHex.mockReset().mockImplementation(async (color) => color.toUpperCase());
   external.copyPalette.mockReset().mockImplementation(async (colors) => colors.length);
   external.copyText.mockReset().mockResolvedValue(undefined);
@@ -804,8 +818,11 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Extract palette from image' }));
-    expect(actions.extractImagePalette).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await screen.findByText(EXTRACTION.ready);
+    expect(actions.captureImagePalette).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().savedColors).toEqual(['#0000ff', '#ff0000', '#00ff00']);
+    await user.click(screen.getByRole('button', { name: EXTRACTION.cancel }));
 
     await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors' }));
     await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors as CSS tokens' }));
@@ -1126,5 +1143,76 @@ describe('ColorPanel accessible names', () => {
 
     // The count sentence survives as content rather than as a dropped label.
     expect(screen.getByText('1 pinned picker readout').className).toContain('sr-only');
+  });
+});
+
+
+describe('ColorPanel extracted palette review', () => {
+  it('adds only the selected captured subset after an explicit gesture and restores the exact palette through Undo', async () => {
+    const original = ['#0000ff', '#00ff00'];
+    const source = createBlankDocument(8, 8, 'Palette source');
+    useEditorStore.setState({ document: source, savedColors: original, savedPaletteUndo: null });
+    const user = userEvent.setup();
+    const actions = renderPanel();
+    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await screen.findByText(EXTRACTION.ready);
+    expect(useEditorStore.getState().savedColors).toBe(original);
+    await user.click(screen.getByRole('button', { name: EXTRACTED.clearSelection }));
+    const add = screen.getByRole('button', { name: EXTRACTION.add });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    await user.click(add);
+    expect(useEditorStore.getState().savedColors).toBe(original);
+    await user.click(screen.getByRole('checkbox', { name: EXTRACTED.select('#abcdef', 1) }));
+    expect(screen.getByText(EXTRACTED.selected(1))).toBeTruthy();
+    expect(add.getAttribute('aria-disabled')).toBeNull();
+    await user.click(add);
+    expect(useEditorStore.getState().savedColors).toEqual(['#abcdef', ...original]);
+    expect(actions.captureImagePalette).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: EXTRACTION.close }));
+    await user.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }));
+    expect(useEditorStore.getState().savedColors).toEqual(original);
+  });
+
+  it('requires explicit recalculation after Saved changes and keeps detached colors through later image edits', async () => {
+    const source = createBlankDocument(8, 8, 'Palette source');
+    useEditorStore.setState({ document: source, savedColors: ['#0000ff'], savedPaletteUndo: null });
+    const user = userEvent.setup();
+    const actions = renderPanel();
+    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await screen.findByText(EXTRACTION.ready);
+    await user.click(screen.getByRole('checkbox', { name: EXTRACTED.select('#123456', 0) }));
+    act(() => useEditorStore.setState({ document: { ...source, revision: source.revision + 1 }, savedColors: ['#00ff00'] }));
+    expect(screen.getByText(EXTRACTION.stale)).toBeTruthy();
+    const add = screen.getByRole('button', { name: EXTRACTION.add });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    await user.click(add);
+    expect(useEditorStore.getState().savedColors).toEqual(['#00ff00']);
+    await user.click(screen.getByRole('button', { name: EXTRACTION.recalculate }));
+    expect((screen.getByRole('checkbox', { name: EXTRACTED.select('#123456', 0) }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(EXTRACTED.source({ colors: [], documentId: source.id, documentName: source.name, revision: source.revision }))).toBeTruthy();
+    await user.click(add);
+    expect(useEditorStore.getState().savedColors).toEqual(['#abcdef', '#fedcba', '#00ff00']);
+    expect(actions.captureImagePalette).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a delayed capture after cancellation without changing Saved or creating palette Undo', async () => {
+    const source = createBlankDocument(8, 8, 'Palette source');
+    const original = ['#0000ff'];
+    useEditorStore.setState({ document: source, savedColors: original, savedPaletteUndo: null });
+    const user = userEvent.setup();
+    const actions = renderPanel();
+    const pending = deferred<Awaited<ReturnType<NonNullable<CanvasActions['captureImagePalette']>>>>();
+    actions.captureImagePalette.mockReturnValueOnce(pending.promise);
+    await user.click(screen.getByRole('button', { name: EXTRACTION.launch }));
+    await waitFor(() => expect(actions.captureImagePalette).toHaveBeenCalledOnce());
+    const options = actions.captureImagePalette.mock.calls[0][0] as { isCurrent: () => boolean };
+    expect(options.isCurrent()).toBe(true);
+    await user.click(screen.getByRole('button', { name: EXTRACTION.cancel }));
+    expect(options.isCurrent()).toBe(false);
+    await act(async () => { pending.resolve({ colors: ['#123456'], documentId: source.id,
+      documentName: source.name, revision: source.revision }); await pending.promise; });
+    expect(screen.queryByRole('dialog', { name: EXTRACTION.title })).toBeNull();
+    expect(useEditorStore.getState().savedColors).toBe(original);
+    expect(useEditorStore.getState().savedPaletteUndo).toBeNull();
   });
 });

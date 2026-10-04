@@ -87,6 +87,7 @@ export function NavigatorPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
+  const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
   const documentName = useEditorStore((state) => state.document?.name ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
   const viewport = useEditorStore((state) => state.viewport);
@@ -99,8 +100,8 @@ export function NavigatorPanel() {
   const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const admittedPointerIdRef = useRef<number | null>(null);
-  // A cached sample belongs to both the document and the bridge that rendered it.
-  const thumbnailRef = useRef<{ canvas: HTMLCanvasElement; documentId: string; bridge: LayerResourceBridge } | null>(null);
+  // A cached sample belongs to the document incarnation and the bridge that rendered it.
+  const thumbnailRef = useRef<{ canvas: HTMLCanvasElement; documentId: string; epoch: number; bridge: LayerResourceBridge } | null>(null);
   const summary = hasDocument
     ? navigatorViewSummary(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport)
     : null;
@@ -168,7 +169,7 @@ export function NavigatorPanel() {
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
 
-    const { document, resourceBridge, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
+    const { document, documentReplacementEpoch, resourceBridge, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
 
     if (!document) {
       return;
@@ -185,7 +186,7 @@ export function NavigatorPanel() {
 
     const thumbnail = thumbnailRef.current;
 
-    if (thumbnail?.documentId === document.id && thumbnail.bridge === resourceBridge) {
+    if (thumbnail?.documentId === document.id && thumbnail.bridge === resourceBridge && thumbnail.epoch === documentReplacementEpoch) {
       context.imageSmoothingEnabled = true;
       context.drawImage(thumbnail.canvas, thumb.x, thumb.y, thumb.w, thumb.h);
     }
@@ -198,10 +199,10 @@ export function NavigatorPanel() {
 
   useLayoutEffect(() => {
     const thumbnail = thumbnailRef.current;
-    if (thumbnail && thumbnail.documentId === documentId && thumbnail.bridge === bridge) return;
+    if (thumbnail && thumbnail.documentId === documentId && thumbnail.bridge === bridge && thumbnail.epoch === documentEpoch) return;
     thumbnailRef.current = null;
     draw();
-  }, [bridge, documentId, draw]);
+  }, [bridge, documentId, documentEpoch, draw]);
 
   // Re-sample the composite thumbnail when the document changes.
   useEffect(() => {
@@ -214,13 +215,15 @@ export function NavigatorPanel() {
     let cancelled = false;
     const frame = window.requestAnimationFrame(() => {
       const current = useEditorStore.getState();
-      if (cancelled || current.document?.id !== documentId || current.resourceBridge !== bridge) {
+      if (cancelled || current.document?.id !== documentId || current.document.revision !== revision
+        || current.documentReplacementEpoch !== documentEpoch || current.resourceBridge !== bridge) {
         return;
       }
 
       const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
       const latest = useEditorStore.getState();
-      if (cancelled || latest.document?.id !== documentId || latest.resourceBridge !== bridge) return;
+      if (cancelled || latest.document !== current.document || latest.document?.revision !== revision
+        || latest.documentReplacementEpoch !== documentEpoch || latest.resourceBridge !== bridge) return;
 
       if (sample && sample.width > 0 && sample.height > 0) {
         const source = thumbnailRef.current?.canvas ?? window.document.createElement('canvas');
@@ -232,7 +235,7 @@ export function NavigatorPanel() {
           const imageData = sourceContext.createImageData(sample.width, sample.height);
           imageData.data.set(sample.data);
           sourceContext.putImageData(imageData, 0, 0);
-          thumbnailRef.current = { canvas: source, documentId, bridge };
+          thumbnailRef.current = { canvas: source, documentId, epoch: documentEpoch, bridge };
         }
       }
 
@@ -243,7 +246,7 @@ export function NavigatorPanel() {
       cancelled = true;
       window.cancelAnimationFrame(frame);
     };
-  }, [bridge, documentId, revision, draw]);
+  }, [bridge, documentId, documentEpoch, revision, draw]);
 
   // Redraw the viewport rectangle when the view (but not the pixels) changes.
   useEffect(() => {
