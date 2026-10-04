@@ -193,3 +193,9 @@ timer/observer/resource class. Preserve tiles/fingerprints/blit/straightRGBA8/ma
 Pending acceptance: A/B replacement before/during capture, cross-resource coherence, empty resources,
 corruption/coverage/budget refusal, legacy normalization, namedselections, failure disposal, native
 publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All execution deferred.
+
+## Source review and integration ledger
+
+F cleanup: isolated commit c0475afc, independent Astra source review clear. Exact offered identity
+is retained on first cleanup and every admitted retry; Save/Close defaults unchanged. Actual
+closure/lifetime price is in ADR0068 before import. No runtime acceptance performed.

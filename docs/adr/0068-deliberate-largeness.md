@@ -1783,3 +1783,16 @@ functional seams. They identified four documentation corrections: the recovery a
 ordering above, palette review versus direct save, keyboard shape selection, and archive detail
 limits. Root corrected those against source, with no product-source changes after the freeze.
 Every executable, heap, emitted/offline and browser acceptance remains UNRUN.
+
+## UX268 source prices (2026-10-03)
+
+These are manual source accounts; all measurements and executable qualification remain owner-deferred.
+Caps stay unchanged. Package behavior and open readers are recorded in UX268.
+
+- **Offered recovery cleanup:** Canvas restore outer callback adds1imported binding (15→16 when
+  imports count); its batch adapter12→13. Component-local ports stay6, native restore callback3 and
+  cleanup reporter1. Helper clear4→5including recursive self; retry2. One scalar three-string witness
+  lives through restoration/cleanup and any retained retry. No new state/ref/subscription/observer/
+  listener/timer/worker/storage read or document/pixel/History/GPU retention. Existing Save/Close
+  defaults retain current-checkpoint cleanup. Modern restore requires its captured offer; legacy
+  no-ID offers skip automatic deletion. Independent Astra source review is clear. Runtime unrun.
