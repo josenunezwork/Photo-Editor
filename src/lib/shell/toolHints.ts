@@ -130,7 +130,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to paint.';
     }
 
-    return 'Drag to paint ' + targetName(context) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
+    return 'Drag to paint ' + targetName(context) + '; hold Shift to preview, then Shift-click to connect the last painted endpoint with a straight line. Escape clears the endpoint; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
   }
 
   if (toolHasFamily(activeTool, 'effect-brush')) {

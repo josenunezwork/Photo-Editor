@@ -31,6 +31,10 @@ export interface PinchGesture {
 }
 
 export interface StrokeSession {
+  /** A straight segment admits its endpoint on press and ignores later movement. */
+  straightSegment?: boolean;
+  /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
+  straightPaintPointer?: boolean;
   pointerId: number;
   layerId: string;
   targetKind: 'layer' | 'mask';

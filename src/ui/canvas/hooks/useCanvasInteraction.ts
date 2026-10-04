@@ -185,6 +185,7 @@ import { useCanvasInteractionState, type CanvasInteractionState } from './useCan
 import { useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
+import type { StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type {
   CanvasInteraction,
@@ -1011,6 +1012,7 @@ const liquifySessionMachine = createLayerSessionMachine<
 // ── 4. Interaction contracts ─────────────────────────────────────────────────
 
 export interface CanvasInteractionPorts {
+  readonly straightPaintGesture?: StraightPaintGesturePort;
   readonly zoomRegionGesture?: ZoomRegionGesturePort;
   readonly state: CanvasInteractionState;
   readonly containerRef: MutableRefObject<HTMLElement | null>;
@@ -1110,6 +1112,7 @@ export function circleItRingGestureFinishedV1(
 }
 
 export interface CanvasInteractionResult {
+  readonly cancelPaintGesture: (pointerId?: number) => boolean;
   readonly cursorClass: string;
   readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onCanvasDoubleClick: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -1222,6 +1225,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showZoomReadout,
     snapToGuides,
     state,
+    straightPaintGesture,
     tabOperationBusyRef,
     toolOptions,
     viewport,
@@ -1678,7 +1682,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         diff,
         () => useEditorStore.getState().resourceBridge,
       );
-      commitCompletedResourceCommand(
+      return commitCompletedResourceCommand(
         label,
         parts.redo,
         parts.undo,
@@ -1694,7 +1698,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const beginPaint = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, segmentStart?: LocalPoint) => {
       const target = getDrawableTarget();
 
       if (!target) {
@@ -1705,10 +1709,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const layerPoint = segmentStart
+        ? tryDocumentToSourcePoint(target.layer, segmentStart)
+        : documentToSourcePoint(target.layer, docPoint);
 
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+      if (!layerPoint || !Number.isFinite(layerPoint.x) || !Number.isFinite(layerPoint.y)
+        || layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
         return false;
+      }
+
+      if (segmentStart) {
+        const endpoint = tryDocumentToSourcePoint(target.layer, docPoint);
+        if (!endpoint || !Number.isFinite(endpoint.x) || !Number.isFinite(endpoint.y)
+          || endpoint.x < 0 || endpoint.y < 0 || endpoint.x >= target.width || endpoint.y >= target.height) {
+          return false;
+        }
       }
 
       const backupId = createId('paint-backup');
@@ -1746,6 +1761,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         radialSymmetry,
       ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
       strokeRef.current = {
+        straightSegment: segmentStart !== undefined,
+        straightPaintPointer: straightPaintGesture !== undefined
+          && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+          && (event.pointerType === 'mouse' || event.pointerType === 'pen'),
         pointerId: event.pointerId,
         layerId: target.layer.id,
         targetKind: target.kind,
@@ -1770,11 +1789,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, straightPaintGesture, strokeRef, toolOptions],
   );
 
   const continuePaint = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, admitSegment = false) => {
       const session = strokeRef.current;
       const target = getDrawableTarget();
 
@@ -1782,10 +1801,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
+      if (session.straightSegment && !admitSegment) return true;
+
       const layerPoint = documentToSourcePoint(target.layer, docPoint);
       const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       session.lastRaw = rawSample;
-      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+      const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       const paintOptions: BrushOptions = {
         size: toolOptions.brushSize,
         hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
@@ -1836,14 +1857,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const session = strokeRef.current;
       const target = getDrawableTarget();
 
-      if (!session || !target || session.pointerId !== pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+      if (!session || session.pointerId !== pointerId) return;
+      if (!target || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        straightPaintGesture?.retire();
         return;
       }
+      const endpoint = sourceToDocumentPoint(target.layer, session.lastRaw);
 
       // Flush the trailing gap: the stabilizer cursor lags behind the release
       // point, so stamp one last segment out to the final raw sample before the
       // stroke commits (otherwise smoothed strokes end short).
-      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+      const flushSample = session.straightSegment ? null : flushSmoother(session.smoother, session.lastRaw);
 
       if (flushSample) {
         const paintOptions: BrushOptions = {
@@ -1889,6 +1913,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
         strokeRef.current = null;
+        straightPaintGesture?.settle(pointerId, null, endpoint);
         return;
       }
 
@@ -1923,12 +1948,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // transparent pixels with an eraser). Do not retain a no-op command.
           useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
           strokeRef.current = null;
+          straightPaintGesture?.settle(pointerId, null, endpoint);
           return;
         }
 
         if (plan.status === 'tiles') {
           strokeRef.current = null;
-          commitRegionTileCommand(
+          straightPaintGesture?.publishing(pointerId);
+          const witness = commitRegionTileCommand(
             label,
             target,
             plan.diff,
@@ -1938,13 +1965,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             },
           );
           useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+          straightPaintGesture?.settle(pointerId, witness, endpoint);
           return;
         }
       }
 
       const finalId = createId('paint-final');
       copyTarget(target, finalId);
-      commitCompletedResourceCommand(
+      straightPaintGesture?.publishing(pointerId);
+      const witness = commitCompletedResourceCommand(
         label,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
@@ -1959,8 +1988,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         },
       );
       strokeRef.current = null;
+      straightPaintGesture?.settle(pointerId, witness, endpoint);
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
@@ -3619,7 +3649,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectedGuideId(guideId);
   };
 
+  const cancelPaintGesture = useCallback((pointerId?: number): boolean => {
+    const stroke = strokeRef.current;
+    if (!stroke?.straightPaintPointer || (pointerId !== undefined && stroke.pointerId !== pointerId)) return false;
+    straightPaintGesture?.retire();
+    const bridge = useEditorStore.getState().resourceBridge;
+    if (stroke.targetKind === 'mask') bridge?.restoreMask(stroke.backupId, stroke.layerId);
+    else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+    bridge?.disposeBackup(stroke.backupId);
+    strokeRef.current = null;
+    dirtyRef.current = true;
+    const container = containerRef.current;
+    if (container?.hasPointerCapture(stroke.pointerId)) container.releasePointerCapture(stroke.pointerId);
+    return true;
+  }, [containerRef, dirtyRef, straightPaintGesture, strokeRef]);
+
   const cancelActiveMutationForTouchGesture = () => {
+    straightPaintGesture?.retire();
     zoomRegionGesture?.cancel();
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
@@ -3763,6 +3809,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     zoomRegionGesture?.preparePointer(event.pointerId);
     if (tabOperationBusyRef.current) {
+      straightPaintGesture?.retire();
       zoomRegionGesture?.cancel();
       event.preventDefault();
       return;
@@ -3790,6 +3837,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const docPoint = screenToDocument(point);
 
     if (event.pointerType === 'touch') {
+      straightPaintGesture?.retire();
       touchPointersRef.current.set(event.pointerId, point);
 
       if (pinchRef.current) {
@@ -3888,6 +3936,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (shouldPan) {
+      straightPaintGesture?.leave();
       zoomRegionGesture?.cancel();
       if (activeTool === 'wand') {
         clearWandPreview();
@@ -3946,6 +3995,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // looking at the mask. Read at event time so the routing can never go
     // stale against the toggle.
     if (useEditorStore.getState().quickMaskActive) {
+      straightPaintGesture?.retire();
       if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
         if (beginQuickMaskPaint(event, docPoint)) {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -3983,9 +4033,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'dodgeBurn' || activeTool === 'sponge') {
-      if (beginPaint(event, docPoint)) {
-        event.currentTarget.setPointerCapture(event.pointerId);
+      const participates = straightPaintGesture !== undefined
+        && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+        && event.button === 0 && (event.pointerType === 'mouse' || event.pointerType === 'pen');
+      if (participates && strokeRef.current !== null) {
         event.preventDefault();
+        return;
+      }
+      const segmentStart = participates ? straightPaintGesture?.prepare(event, docPoint) ?? undefined : undefined;
+      const livePaint = useEditorStore.getState();
+      if (participates && (livePaint.document !== document || livePaint.activeEditTarget !== activeEditTarget
+        || livePaint.activeTool !== activeTool || livePaint.toolOptions !== toolOptions
+        || livePaint.foregroundColor !== foregroundColor)) {
+        straightPaintGesture?.retire();
+        event.preventDefault();
+        return;
+      }
+      try {
+        if (beginPaint(event, docPoint, segmentStart)) {
+          if (segmentStart) continuePaint(event, docPoint, true);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+        } else straightPaintGesture?.retire();
+      } catch (error) {
+        straightPaintGesture?.retire();
+        throw error;
       }
       return;
     }
@@ -4483,6 +4555,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
+      straightPaintGesture?.retire();
       zoomRegionGesture?.cancel();
       abandonPointerSessionsForBusyTab(event);
       event.preventDefault();
@@ -4539,6 +4612,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const docPoint = screenToDocument(point);
+    if (spacePressedRef.current) straightPaintGesture?.leave();
+    else straightPaintGesture?.move(event, docPoint, strokeRef.current !== null);
     if (zoomRegionGesture?.move(event, docPoint)) {
       event.preventDefault();
       return;
@@ -4844,6 +4919,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const endPointer = (event: PointerEvent<HTMLElement>) => {
     if (tabOperationBusyRef.current) {
+      straightPaintGesture?.retire();
       zoomRegionGesture?.cancel();
       abandonPointerSessionsForBusyTab(event);
       event.preventDefault();
@@ -4934,6 +5010,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const cancelled = event.type === 'pointercancel';
     if (cancelled) {
+      straightPaintGesture?.retire();
       const bridge = useEditorStore.getState().resourceBridge;
       const stroke = strokeRef.current;
       const clone = cloneRef.current;
@@ -4982,7 +5059,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       dirtyRef.current = true;
     } else {
       finishQuickMaskPaint(event.pointerId, false);
-      finishPaint(event.pointerId);
+      try {
+        finishPaint(event.pointerId);
+      } catch (error) {
+        straightPaintGesture?.retire();
+        throw error;
+      }
       finishClone(event.pointerId);
       finishConvolve(event.pointerId);
       finishSmudge(event.pointerId);
@@ -5130,11 +5212,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
+      if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();
+      if (event.defaultPrevented) return;
       if ((event.key === 'Enter' || event.key === 'Escape')
         && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
+
+      if (event.key !== 'Escape' && !event.isComposing && event.keyCode !== 229) {
+        straightPaintGesture?.shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+          && !spacePressedRef.current && event.code !== 'Space');
+      }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {
         event.preventDefault();
@@ -5282,6 +5371,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
+        if (cancelPaintGesture() || straightPaintGesture?.retire()) {
+          event.preventDefault();
+          return;
+        }
+      }
+
       if (event.key === 'Enter' && interaction?.type === 'crop') {
         if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.target instanceof Element && event.target.closest('button')) return;
@@ -5416,7 +5512,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, cancelActiveTransform, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
+  }, [activeTool, applySelection, cancelActiveTransform, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, spacePressedRef, straightPaintGesture, toolOptions.featherRadius, toolOptions.selectionMode, zoomRegionGesture]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -5461,12 +5557,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
                   ? 'cursor-crosshair'
                   : 'cursor-default';
   const clearPointerCursor = useCallback(() => {
+    straightPaintGesture?.leave();
     brushCursorRef.current = null;
     lastCursorRef.current = null;
     setCropHoverTarget(null);
     setCursor(null);
     hideWandPreview();
-  }, [brushCursorRef, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor]);
+  }, [brushCursorRef, hideWandPreview, lastCursorRef, setCropHoverTarget, setCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;
@@ -5498,6 +5595,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   return {
     cancelActiveTransform,
+    cancelPaintGesture,
     clearPointerCursor,
     commitActiveTransform,
     commitCrop,

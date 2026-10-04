@@ -231,6 +231,8 @@ import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSet
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
+import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
@@ -8917,6 +8919,15 @@ export function CanvasView() {
     },
   });
 
+  const straightPaintGesture = useStraightPaintGesture({
+    enabled: (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+      && !hubOpen && !annotationPlacementActive && !pixelProvenancePlacementActive && !creativePartnerRegionReview
+      && !historyScrubPreview && !transientDocumentPreviewState && !lookPresetPreviewState
+      && !effectSoloPreviewState && !transientComparisonCheckpointShowing,
+    containerRef,
+    spacePressedRef: canvasInteractionState.spacePressedRef,
+    tabOperationBusyRef,
+  });
   const zoomRegionGesture = useZoomRegionGesture({
     enabled: activeTool === 'zoom' && !hubOpen && !annotationPlacementActive
       && !pixelProvenancePlacementActive && !creativePartnerRegionReview,
@@ -8924,6 +8935,7 @@ export function CanvasView() {
     tabOperationBusyRef,
   });
   const canvasInteractionHandlers = useCanvasInteraction({
+    straightPaintGesture: straightPaintGesture.gesture,
     zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,
     activeRasterLayer,
@@ -8965,6 +8977,7 @@ export function CanvasView() {
     zoomAtPoint,
   });
   const {
+    cancelPaintGesture,
     clearPointerCursor,
     commitCrop,
     cursorClass,
@@ -9262,7 +9275,7 @@ export function CanvasView() {
   return (
     <section
       aria-busy={busyLabel !== null}
-      aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions"
+      aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
       aria-label="Canvas workspace"
       className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
@@ -9308,7 +9321,21 @@ export function CanvasView() {
         void handleCanvasDrop(files, handlePromises);
       }}
       onPointerCancel={endPointer}
-      onLostPointerCapture={(event) => { zoomRegionGesture.gesture.cancel(event.pointerId); }}
+      onLostPointerCapture={(event) => {
+        zoomRegionGesture.gesture.cancel(event.pointerId);
+        if (event.target === event.currentTarget) cancelPaintGesture(event.pointerId);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          if (event.relatedTarget === null) straightPaintGesture.gesture.retire();
+          else straightPaintGesture.gesture.leave();
+        }
+      }}
+      onKeyUp={(event) => {
+        if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+          straightPaintGesture.gesture.shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey);
+        }
+      }}
       onPointerDown={handleCanvasPointerDown}
       onPointerLeave={clearPointerCursor}
       onPointerMove={onPointerMove}
@@ -9383,6 +9410,8 @@ export function CanvasView() {
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
+      <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
+        instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
       {/*
         CR3 — the canvas-edge overlay host. It is deliberately EMPTY and
         agent-agnostic: an absolutely positioned, `pointer-events-none`
