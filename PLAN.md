@@ -8088,3 +8088,11 @@ all eight isolated checkouts are clean. Source costs and open reader mismatches 
 Preserve all UX255–UX268 qualification debt: tests, builds, browser runs, new test material and
 emitted/heap measurement remain owner-deferred. Main stays `94eb32eaf`; nothing was published.
 The improvement loop remains active on the local integration branch.
+
+## UX269 — Workflow reach (2026-10-03)
+
+🔵 [UX269](.codex/ux269-workflow-reach.md) starts clean at local `3753d712e`. Eight normal/default
+Sol/Astra discovery lanes seek complete, distinct workflow improvements across the editor, Library,
+save/History and agent surfaces. Root records admission before isolated writing and serial
+integration. Preserve all earlier qualification debt. Tests, builds, browser runs, new test material
+and emitted measurements remain owner-deferred; main stays `94eb32eaf` and new work remains local.
