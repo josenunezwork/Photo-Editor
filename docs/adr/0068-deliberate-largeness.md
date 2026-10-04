@@ -1945,3 +1945,34 @@ product-source integration.
   conditionally shows structure guidance. Existing child counts remain mounted under the closed
   disclosure; it reduces visible density, not their allocation. No hook, closure binding or native
   authority is added. Copy is shorter; keyboard/focus/layout behavior remains runtime-unqualified.
+
+- **Saved procedure drafts:** seven combined state cells (six before), ten refs unchanged,
+  three passive and five layout effects (two added layouts). Six memory selectors and existing
+  retry-focus listeners/deletion frame remain. One digest-owned draft holds up to16 defaults,
+  assignments and32-unit percentage strings; query200units, one switch identity. Existing128-version
+  inventory is filtered by reference;16-row comparisons and render initializers remain transient.
+  Hook inputs6; issued preparation retains its artifact/draft/projected rows/callbacks until
+  settlement and may overlap a newer draft. Native hashing/cloning/admission costs remain.
+  No protected-parent growth, new pixel/URL/worker/persistence or routing family. Text percentage
+  fields preserve incomplete input and remove browser spinner affordances; runtime IME is unrun.
+
+- **Raster delivery history:** adds two state cells, three refs and two layouts, no subscriptions,
+  listeners or timers. One detached receipt holds at most8files and65536UTF16units counted before
+  detail copying; oversized/failing details retain a latest bounded summary. Live/old/new records
+  overlap transiently; recovery-choice reconciliation may repeat terminal projection. Retired
+  imports hold small tokens/ref cells until settlement; module/React/DOM retention is unmeasured.
+  Submit remains34locals+11imports+AbortController, replacing its old close binding with publish.
+  Recoverychoice8+1import, configure10, hookpublish2/clear1/reconcile2, loaderlifecycle7/cleanup2/
+  launch5/settlement5/return5/clear4, detailclose1/maps4and2. No native data/resource retention or
+  authority is added; the optional detail family uses the registered non-Agent root.
+
+- **Ask range staging:** extends the existing controller aggregate without new React state.
+  Panel4refs/2layouts, foregroundhook2refs/2layouts; existing submittedref/subscriptions remain.
+  Three scoped departure listeners (pagehide, blur, visibility) replace the estimate of two.
+  Up to3range identities retain at most24command-ID references in total, plus one2000-unit displaced
+  note alongside the current explanation. O(8) projections add small wrappers/arrays; no new native
+  ticket/pixel/URL/Blob/Historygraph. Check14/stage7/return6/restore7/proposal7/Stop7/panelhandlers2–7/
+  foregroundlayout4 outside bindings. Existing explicit capture/hash limits remain. Root host
+  forwarding is admitted at one live ref, a3-binding foreground expression and4-binding live
+  predicate (mounted, sessionRef, captured session, foregroundRef). Accepted-Stop forwarding reads
+  existing onInput locals only; no new subscription/effect/authority. Existing Agent residency.
