@@ -271,3 +271,16 @@ ordinary pending-control gate. A separate per-job identity map retains cross-job
 completions cannot revive superseded presentation. Source cost distinguishes bounded completed
 records from uncapped pending native calls. Existing cancel-reader status and terminal-return copy
 assumptions are recorded for authorized closeout; no tests changed or run.
+
+## Combined source review
+
+At `6118dce30c53c69065e0ede0daae9dd1d27ec378`, independent Astra native/execution/resource and Sol
+UX/documentation reviews found no actionable integration finding in their assigned scopes. Astra
+specifically cleared the root array-property rejection before all clone/normalization paths.
+Both returned ownership; no executable qualification was performed.
+
+Root additionally traced an inactive text field after blur and subsequent Undo/source replacement:
+its DOM value and aria-valuenow updated, but imperative aria-valuetext could retain the old value.
+The binding now synchronizes both attributes when no active owner/composition holds the input.
+This adds only conditional attribute reads/writes, priced in ADR0068. A focused independent
+readback follows; the preceding combined review remains the receipt for unchanged product source.

@@ -1909,3 +1909,8 @@ conversion/iteration and no retained object or closure. It closes an uncounted-b
 relaxing supported metadata. Geometry correction adds endComposition (4 outside bindings),
 beginFreshInput (1), and changes finish to 6 including the module currentValue helper; no parent
 dispatch or native authority is added. These are manual source prices, not executable measurements.
+
+The root text-metric accessibility correction synchronizes inactive input numeric/spoken attributes
+when its ref binds to a changed source. It adds two attribute comparisons and at most two writes
+per unowned, non-composing field binding; no closure binding, state, lifecycle or retained resource
+is added. Active drafts/composition still return before synchronization.

@@ -139,6 +139,8 @@ export function useTextMetricEntry(context: Context) {
       if (entry?.input.deref() === input && (entry.owner || entry.composing)) return;
       const displayed = displayedValue(field, value);
       if (input.value !== displayed) input.value = displayed;
+      if (input.getAttribute('aria-valuenow') !== displayed) input.setAttribute('aria-valuenow', displayed);
+      if (input.getAttribute('aria-valuetext') !== displayed) input.setAttribute('aria-valuetext', displayed);
     };
     const change = (input: HTMLInputElement) => {
       const entry = owned(input);
