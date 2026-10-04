@@ -284,3 +284,9 @@ its DOM value and aria-valuenow updated, but imperative aria-valuetext could ret
 The binding now synchronizes both attributes when no active owner/composition holds the input.
 This adds only conditional attribute reads/writes, priced in ADR0068. A focused independent
 readback follows; the preceding combined review remains the receipt for unchanged product source.
+
+Focused Sol readback cleared settled synchronization and absence of observer feedback. It found
+the field's declarative aria-valuenow could still overwrite the retained value during IME source
+replacement. Root removes that competing prop: the same controller now owns value, valuetext and
+valuenow from initial ref binding through change/restore, preserving active composition guards.
+No new lifetime, allocation or port follows this one-line correction. Final focused readback pending.

@@ -16,7 +16,6 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
         aria-invalid={invalid || undefined}
         aria-valuemax={max}
         aria-valuemin={min}
-        aria-valuenow={value}
         className={'focus-ring numeric h-7 min-w-0 w-full rounded border bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 '
           + (invalid ? 'border-danger' : 'border-control')}
         data-draft-active={drafting ? 'true' : undefined}
