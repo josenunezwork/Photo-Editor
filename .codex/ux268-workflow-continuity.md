@@ -58,3 +58,65 @@ Record actual closure counts before serial integration. Pending acceptance: A→
 retry, same A, legacy/new tiled coexistence, cleanup exceptions, one restore, batch Stop/departure.
 Known separate risk: loadTiledRecoveryPixels currently reads reusable resource keys; exact offered
 metadata/pixel coherence needs transactional read design and is not established by this repair.
+
+### B — Preview the complete blend-mode target set
+
+Existing Layers applies blend modes to selected targets but previews only a single layer; open
+choices can survive changed membership with the same active layer. Suggested design: keep the
+existing Select, capture complete property membership on open, preview those exact targets, commit
+once via setLayerBlendMode and retire permanently on foreign source/selection/visit changes. Preserve
+Mixed, native locks, adjustment exclusion and group-only Pass-through; no descendant expansion.
+Use exact preview-session tokens so late cleanup cannot erase a newer session. No new dialog.
+Writer owns narrow Layers mount, LayerBlendModeControl/useLayerBlendModeWorkflow/copy, lib/layer/
+layerBlendPreview, additive Select open notification and human CanvasActionsContext/CanvasView preview
+seams. These shared Canvas edits integrate serially after F. Native store/math stays unchanged.
+Estimated price: open state, 2–3 refs, scoped store observation, O(K) scalar target IDs and existing
+O(N) preview projection with up to K wrappers; no pixels/readback/URLs/persistence. Actual closures
+and eager helper costs must be priced before import. Pending: complete hidden/filtered membership,
+parent+child, no-op/mixed, native modes/Undo, stale same-target cleanup, departure, keyboard/IME/focus.
+
+### C — Settle text metrics as owned edits
+
+Twelve immediate numeric controls dispatch intermediate values to setTextContent; cleared Box W can
+create box dimensions and cleared Weight can change Bold. Include Size in one consistent thirteen-
+field draft coordinator. Suggested design: retain numeric text until Enter/ordinary blur; Escape
+cancels. One valid normalized changed value dispatches once, incomplete/composing/no-op/stale drafts
+zero times. Capture settled content and exact native ownership; no automatic retry/compensating Undo.
+Preserve native bounds/stepping/normalization, runs/paragraphs/content/overflow and lock policy.
+Writer owns PropertiesPanel TextEditorSection numeric seam and properties/useTextMetricEntry,
+TextMetricField, textMetricEntryModel, textMetricEntryCopy. Shared primitives/store/raster read-only.
+Price: bounded active draft ≤32UTF16 with IME DOM handling, aggregate state/weak witnesses, scoped
+subscription/departure observation, thirteen stateless fields. Native source-sized raster costs
+remain per accepted edit. Existing Properties graph; no new optional route. Actual count before
+import. Pending: signed/fractional/incomplete entry, blank Weight/Box, no-op, one Undo/Redo, content
+blur order, composition/native Undo, away/back, failure/uncertainty, speech and narrow layout.
+
+### G — Retain cancellation outcomes in Jobs
+
+Cancel's row-only transient notice disappears on filtering or another cancellation and can direct
+the user to Check Saved State without providing that action. Suggested design: reuse Latest Job
+Control Result plus bounded per-job outcomes and exact-job read. Record returned/refused/unconfirmed
+facts without conflating request recorded, stopped, or already terminal. Cancel remains independent
+of ordinary begin admission and remains available during pending Resume/read and repeated requests.
+Exact visit/sequence prevents older completions replacing newer observations. Presentation failures
+cannot suppress native dispatch or rewrite settlement. Reuse confirmation/focus/speech channels.
+Writer owns AutomationJobsDialog, useAutomationJobControlOutcomes, automationJobControlOutcomes,
+automationJobControlOutcomeCopy, AutomationJobControlOutcome. Database/store/coordinator read-only.
+Price: reuse bounded32 completed records, existing states/refs; at most1extra cancellation identity
+ref while removing separate parent notice state. Pending native closures retain existing lifetimes,
+no new execution cap/observer/timer/read/persistence or route. Pending: Resume+Cancel, repeated and
+cross-job settlement, terminal races, close/reopen, filtering, explicit read failures and focus.
+
+### H — Inspect Ask comparison treatments on the native photo
+
+TasteComparisonViews offers A/B native viewing only in compact layout, while desktop has256px
+thumbnails and an initially displayed A. Suggested design: expose existing View A/B on Photo in all
+layouts, separate from preference answers. Use confirmed viewedBranchId for pressed state; unknown
+identity must not imply A. Suppress redundant view, preserve focus during native switching and gate
+answer/view on readiness. Explain failed assets honestly using current exit, without retry dialog.
+Writer owns only taste/TasteComparisonViews.tsx, TasteDecisionCard.tsx and tasteCopy.ts. Host,
+coordinator/native proof/publication/context/provider remain dependencies. No new captures, URLs,
+storage, observers/timers or pixel retention; at most2branch failure flags reusing existing readiness.
+Existing native transient rendering/proof and3MP/candidate/resource limits remain real costs. Existing
+Agent graph. Pending: desktop/compact A↔B, unknown pressed state, failure/rapidactivation/replacement,
+Stop/departure/Done, preference vs view, focus/speech and native proof peaks.
