@@ -295,7 +295,7 @@ describe('raster session-machine behavior wiring', () => {
     const brush = sliceRequired(source, 'const finishPaint = useCallback(', '// One quiet refusal hint');
     const noOp = sliceRequired(brush, "if (plan.status === 'no-op')", "if (plan.status === 'tiles')");
     const tiles = sliceRequired(brush, "if (plan.status === 'tiles')", "const finalId = createId('paint-final')");
-    const fallback = sliceRequired(brush, "const finalId = createId('paint-final')", 'strokeRef.current = null;\n    },');
+    const fallback = sliceRequired(brush, "const finalId = createId('paint-final')", '\n    },\n    [activeTool');
 
     expectInOrder(brush, [
       'filterTileRectsByCoverage',
@@ -304,9 +304,9 @@ describe('raster session-machine behavior wiring', () => {
       "if (plan.status === 'tiles')",
       "const finalId = createId('paint-final')",
     ]);
-    expectInOrder(noOp, ['disposeBackup(backupId)', 'strokeRef.current = null']);
-    expectInOrder(tiles, ['strokeRef.current = null', 'commitRegionTileCommand', 'disposeBackup(backupId)']);
-    expectInOrder(fallback, ['copyTarget(target, finalId)', 'commitCompletedResourceCommand', 'restoreTarget(target, finalId)', 'restoreTarget(target, backupId)']);
+    expectInOrder(noOp, ['disposeBackup(backupId)', 'strokeRef.current = null', 'straightPaintGesture?.settle(pointerId, null, endpoint)']);
+    expectInOrder(tiles, ['strokeRef.current = null', 'straightPaintGesture?.publishing(pointerId)', 'const witness = commitRegionTileCommand', 'disposeBackup(backupId)', 'straightPaintGesture?.settle(pointerId, witness, endpoint)']);
+    expectInOrder(fallback, ['copyTarget(target, finalId)', 'straightPaintGesture?.publishing(pointerId)', 'const witness = commitCompletedResourceCommand', 'restoreTarget(target, finalId)', 'restoreTarget(target, backupId)', 'strokeRef.current = null', 'straightPaintGesture?.settle(pointerId, witness, endpoint)']);
     expect(brush).not.toContain('captureDrawableTiles(target.layer.id');
     expect(brush).not.toContain('pruneIdenticalRawTextureTilePairs');
   });
@@ -466,7 +466,7 @@ describe('raster session-machine behavior wiring', () => {
     );
     const pointerCancel = sliceRequired(
       source,
-      'if (cancelled) {\n      const bridge = useEditorStore.getState().resourceBridge;',
+      "const cancelled = event.type === 'pointercancel';",
       '// A cancelled quick-mask stroke needs no bridge work',
     );
     const cleanupOrder = [
@@ -476,7 +476,8 @@ describe('raster session-machine behavior wiring', () => {
       'if (liquify)',
     ];
 
-    expectInOrder(touchCancel, cleanupOrder);
+    expectInOrder(touchCancel, ['straightPaintGesture?.retire()', 'zoomRegionGesture?.cancel()', 'const bridge =', ...cleanupOrder]);
+    expectInOrder(pointerCancel, ['if (cancelled)', 'straightPaintGesture?.retire()', 'const bridge =']);
     expectInOrder(pointerCancel, cleanupOrder.map((token) => token.replace(')', '?.pointerId === event.pointerId)')));
 
     for (const [session, refName] of [

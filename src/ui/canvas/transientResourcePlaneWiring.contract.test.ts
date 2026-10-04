@@ -110,11 +110,32 @@ describe('CanvasView transient-resource plane wiring', () => {
     for (const reason of ['source-changed', 'replaced', 'renderer-unavailable'] as const) {
       expect(source).toContain(`clearActiveTransientDocumentPreview('${reason}')`);
     }
-    // Teardown now revokes displayed-frame proofs before releasing the lease.
-    // Keep that ordering and the generation/unmount cleanup binding explicit.
-    expect(source).toMatch(
-      /useEffect\(\(\) => \(\) => \{\s*renderHaltedRef\.current = true;\s*revokeAllDisplayedTransientFrames\(\);\s*clearActiveTransientDocumentPreview\('renderer-unavailable'\);\s*\}, \[canvasGeneration, clearActiveTransientDocumentPreview, revokeAllDisplayedTransientFrames\]\);/u,
-    );
+    // The renderer effect owns generation changes and unmount. Proof and lease
+    // revocation precede bridge detachment and compositor disposal.
+    const effectStart = source.indexOf('useEffect(() => {\n    const canvas = canvasRef.current;', source.indexOf('const onBeforeUnload ='));
+    const effectEndMarker = '}, [canvasGeneration, clearActiveTransientDocumentPreview, cloneRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);';
+    const effectEnd = source.indexOf(effectEndMarker, effectStart);
+    expect(effectStart).toBeGreaterThan(-1);
+    expect(effectEnd).toBeGreaterThan(effectStart);
+    const rendererEffect = source.slice(effectStart, effectEnd);
+    const teardownStart = rendererEffect.indexOf('return () => {');
+    expect(teardownStart).toBeGreaterThan(-1);
+    const teardown = rendererEffect.slice(teardownStart);
+    let previous = -1;
+    for (const marker of [
+      'renderHaltedRef.current = true;',
+      'revokeAllDisplayedTransientFrames();',
+      "clearActiveTransientDocumentPreview('renderer-unavailable');",
+      "canvas.removeEventListener('webglcontextlost', handleContextLost);",
+      "canvas.removeEventListener('webglcontextrestored', handleContextRestored);",
+      'setResourceBridge(null);',
+      'compositorRef.current?.dispose();',
+      'compositorRef.current = null;',
+    ]) {
+      const index = teardown.indexOf(marker, previous + 1);
+      expect(index, `missing or out-of-order teardown: ${marker}`).toBeGreaterThan(previous);
+      previous = index;
+    }
   });
 
   it('never writes the store, History, a checkpoint or a receipt from the plane', () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import * as chunkPolicy from './chunk-policy';
+
 import {
   AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
@@ -48,12 +50,16 @@ describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
     expect([...AGENT_RUN_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'agent-run',
+      'agent-reviewed-areas',
+      'agent-request-composer',
       'agent-run-contracts',
       'interactiveRunCheckpoint',
       'agentGoalPreflight',
     ]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agent-run-contracts')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('agent-reviewed-areas')).toBe(true);
+    expect(isAgentRunOnDemandChunkName('agent-request-composer')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(false);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
     // Its only static importers are the two Agent Run roots above; the Command
@@ -65,6 +71,8 @@ describe('isAgentRunOnDemandChunkName', () => {
     expect(isAgentRunOnDemandChunkName('agentRunLimits')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
+    expect(isAgentRunOnDemandChunkName('agent-reviewed-areas-extra')).toBe(false);
+    expect(isAgentRunOnDemandChunkName('agent-request-composer-extra')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agentGoalPreflightExtra')).toBe(false);
   });
 });
@@ -590,5 +598,79 @@ describe('worker-build output root', () => {
     expect(wholeLayerFiltersOnDemandChunkRoot('worker')).toBeNull();
     expect(agentProviderOnDemandChunkRoot('worker')).toBeNull();
     expect(projectAutomationOnDemandChunkRoot('worker')).toBeNull();
+  });
+});
+
+/** Exact reviewed workflow names remain independent of the production registries. */
+const REVIEWED_WORKFLOW_FAMILIES = [
+  ['text-format', chunkPolicy.TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.textFormatOnDemandChunkRoot],
+  ['color-comparison', chunkPolicy.COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.colorComparisonOnDemandChunkRoot],
+  ['library-organization', chunkPolicy.LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryOrganizationOnDemandChunkRoot],
+  ['selection-refinement', chunkPolicy.SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.selectionRefinementOnDemandChunkRoot],
+  ['mask-reuse', chunkPolicy.MASK_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.maskReuseOnDemandChunkRoot],
+  ['gradient-ramp', chunkPolicy.GRADIENT_RAMP_ON_DEMAND_CHUNK_NAMES, chunkPolicy.gradientRampOnDemandChunkRoot],
+  ['library-source-recovery', chunkPolicy.LIBRARY_SOURCE_RECOVERY_ON_DEMAND_CHUNK_NAMES, chunkPolicy.librarySourceRecoveryOnDemandChunkRoot],
+  ['export-comparison', chunkPolicy.EXPORT_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.exportComparisonOnDemandChunkRoot],
+  ['target-review', chunkPolicy.TARGET_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.targetReviewOnDemandChunkRoot],
+  ['guide-workflow', chunkPolicy.GUIDE_WORKFLOW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.guideWorkflowOnDemandChunkRoot],
+  ['layer-clipping', chunkPolicy.LAYER_CLIPPING_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerClippingOnDemandChunkRoot],
+  ['blend-if-review', chunkPolicy.BLEND_IF_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.blendIfReviewOnDemandChunkRoot],
+  ['library-snapshot-open', chunkPolicy.LIBRARY_SNAPSHOT_OPEN_ON_DEMAND_CHUNK_NAMES, chunkPolicy.librarySnapshotOpenOnDemandChunkRoot],
+  ['export-size-set', chunkPolicy.EXPORT_SIZE_SET_ON_DEMAND_CHUNK_NAMES, chunkPolicy.exportSizeSetOnDemandChunkRoot],
+  ['job-history', chunkPolicy.JOB_HISTORY_ON_DEMAND_CHUNK_NAMES, chunkPolicy.jobHistoryOnDemandChunkRoot],
+  ['saved-selection-reuse', chunkPolicy.SAVED_SELECTION_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionReuseOnDemandChunkRoot],
+  ['layer-grouping', chunkPolicy.LAYER_GROUPING_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerGroupingOnDemandChunkRoot],
+  ['layer-naming', chunkPolicy.LAYER_NAMING_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerNamingOnDemandChunkRoot],
+  ['effect-color-review', chunkPolicy.EFFECT_COLOR_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.effectColorReviewOnDemandChunkRoot],
+  ['vector-anchor-geometry', chunkPolicy.VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES, chunkPolicy.vectorAnchorGeometryOnDemandChunkRoot],
+  ['shape-selection', chunkPolicy.SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.shapeSelectionOnDemandChunkRoot],
+  ['layer-style-selection', chunkPolicy.LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerStyleSelectionOnDemandChunkRoot],
+  ['palette-extraction', chunkPolicy.PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.paletteExtractionOnDemandChunkRoot],
+  ['cull-preview', chunkPolicy.CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.cullPreviewOnDemandChunkRoot],
+  ['document-close-review', chunkPolicy.DOCUMENT_CLOSE_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.documentCloseReviewOnDemandChunkRoot],
+  ['layer-photographic-merge', chunkPolicy.LAYER_PHOTOGRAPHIC_MERGE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerPhotographicMergeOnDemandChunkRoot],
+  ['effect-settings-reuse', chunkPolicy.EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES, chunkPolicy.effectSettingsReuseOnDemandChunkRoot],
+  ['export-delivery-review', chunkPolicy.EXPORT_DELIVERY_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.exportDeliveryReviewOnDemandChunkRoot],
+  ['history-return', chunkPolicy.HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES, chunkPolicy.historyReturnOnDemandChunkRoot],
+  ['layer-alignment', chunkPolicy.LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.layerAlignmentOnDemandChunkRoot],
+  ['channel-mixer-review', chunkPolicy.CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.channelMixerReviewOnDemandChunkRoot],
+  ['levels-review', chunkPolicy.LEVELS_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.levelsReviewOnDemandChunkRoot],
+  ['library-version-review', chunkPolicy.LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryVersionReviewOnDemandChunkRoot],
+  ['saved-selection-management', chunkPolicy.SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.savedSelectionManagementOnDemandChunkRoot],
+] as const;
+
+describe('reviewed workflow on-demand families', () => {
+  it.each(REVIEWED_WORKFLOW_FAMILIES)('keeps %s exact, separately routed, and closed to nearby names', (name, names, rootFor) => {
+    expect([...names]).toEqual([name]);
+    expect(rootFor(name)).toBe(`${name}-lazy`);
+    for (const rejected of ['', `${name}-extra`, `${name}-lazy`, `assets/${name}`, 'agent-run', 'whole-layer-pixel-ops']) {
+      expect(rootFor(rejected)).toBeNull();
+    }
+    for (const [other] of REVIEWED_WORKFLOW_FAMILIES) {
+      if (other !== name) expect(rootFor(other)).toBeNull();
+    }
+  });
+
+  it('keeps every workflow name distinct from all existing reserved feature names', () => {
+    const existing = [
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PERFORMANCE_ON_DEMAND_CHUNK_NAMES,
+      ...CULL_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
+      ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+      ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
+      ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
+      'history-recipe-recorder',
+    ];
+    const all = [...existing, ...REVIEWED_WORKFLOW_FAMILIES.map(([name]) => name)];
+    expect(new Set(all).size).toBe(all.length);
   });
 });

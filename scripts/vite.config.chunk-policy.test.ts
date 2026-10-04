@@ -72,6 +72,44 @@ import { buildPrecacheManifest } from './sw-build';
  */
 const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
 
+/** Literal inventory: a removed production registry cannot remove a routing probe. */
+const REVIEWED_WORKFLOW_CHUNK_NAMES = [
+  'text-format',
+  'color-comparison',
+  'library-organization',
+  'selection-refinement',
+  'mask-reuse',
+  'gradient-ramp',
+  'library-source-recovery',
+  'export-comparison',
+  'target-review',
+  'guide-workflow',
+  'layer-clipping',
+  'blend-if-review',
+  'library-snapshot-open',
+  'export-size-set',
+  'job-history',
+  'saved-selection-reuse',
+  'layer-grouping',
+  'layer-naming',
+  'effect-color-review',
+  'vector-anchor-geometry',
+  'shape-selection',
+  'layer-style-selection',
+  'palette-extraction',
+  'cull-preview',
+  'document-close-review',
+  'layer-photographic-merge',
+  'effect-settings-reuse',
+  'export-delivery-review',
+  'history-return',
+  'layer-alignment',
+  'channel-mixer-review',
+  'levels-review',
+  'library-version-review',
+  'saved-selection-management',
+] as const;
+
 const RESERVED_CHUNK_NAMES: readonly string[] = [
   ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
@@ -85,6 +123,7 @@ const RESERVED_CHUNK_NAMES: readonly string[] = [
   ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
   ...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES,
+  ...REVIEWED_WORKFLOW_CHUNK_NAMES,
   ...WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES,
   ...PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES,
   ...AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
@@ -346,6 +385,21 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
+  it('maps every reviewed workflow family to its exact own root and rejects nearby names', () => {
+    for (const name of REVIEWED_WORKFLOW_CHUNK_NAMES) {
+      expect(emittedChunkFileName(name)).toBe(`${name}-lazy/[name]-[hash].js`);
+      for (const nearMiss of [`${name}-extra`, `${name}-lazy`, `assets/${name}`]) {
+        expect(emittedChunkFileName(nearMiss)).toBe('assets/[name]-[hash].js');
+      }
+      expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain(`${name}-lazy`);
+      expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain(`${name}-lazy`);
+    }
+    for (const name of ['agent-reviewed-areas', 'agent-request-composer']) {
+      expect(emittedChunkFileName(name)).toBe('agent-lazy/[name]-[hash].js');
+      expect(emittedChunkFileName(`${name}-extra`)).toBe('assets/[name]-[hash].js');
+    }
+  });
+
   it('maps the two Canvas Reply roots to their exact reserved directories', () => {
     expect(emittedChunkFileName('agent-look')).toBe('agent-look-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('editor-coach')).toBe('editor-coach-lazy/[name]-[hash].js');
@@ -447,7 +501,13 @@ describe('the reserved roots agree across all four registration files', () => {
 
   it('bans every reserved root from the boot preload list', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
-      expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(emittedRootFor(chunkName));
+      if ((REVIEWED_WORKFLOW_CHUNK_NAMES as readonly string[]).includes(chunkName)) {
+        // The boot guard reads emitted basenames, so these pins name the
+        // chunk stem rather than its containing on-demand directory.
+        expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(`${chunkName}-`);
+      } else {
+        expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(emittedRootFor(chunkName));
+      }
     }
   });
 
@@ -632,6 +692,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/autopilot/regions/LocalSegmentationMaskPanel.tsx': ['local-segmentation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/localRegionCleanupModel.ts': ['project-automation', 'agent-run'],
   'src/ui/automation/agentRun/autopilot/regions/regionSuggestionUiModel.ts': ['project-automation', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
   'src/ui/automation/agentRun/ghost/AgentGhostStoryboard.tsx': ['agent-learn', 'agent-run'],
   // OAS M5 (ADR 0088): the steps rung's provenance card sits under the
   // `agent-run` prefix; its exact pin is declared first and keeps winning.
@@ -656,6 +718,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/proposal/agentProposalStrengthRailModel.ts': ['agent-review', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/automation/agentRun/workspace/projectLookRolloutCopy.ts': ['agent-project', 'agent-run'],
+  'src/ui/automation/agentRun/workspace/request-composer-lazy/LocalRequestComposer.tsx': ['agent-request-composer', 'agent-run'],
+  'src/ui/automation/agentRun/workspace/request-composer-lazy/localRequestComposerCopy.ts': ['agent-request-composer', 'agent-run'],
+  'src/ui/automation/agentRun/workspace/request-composer-lazy/localRequestComposerModel.ts': ['agent-request-composer', 'agent-run'],
 } as const;
 
 function sourceFiles(root: string): string[] {
@@ -682,6 +747,86 @@ function sourcePinCollisions(paths: readonly string[]): Record<string, string[]>
     return matchingChunks.length > 1 ? [[path, matchingChunks]] : [];
   }));
 }
+
+/** Source admission oracle, separate from the production pin registry. */
+const REVIEWED_WORKFLOW_SOURCE_PINS = [
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatModel.ts' },
+  { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/textFormatCopy.ts' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/CapturedColorComparison.tsx' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonModel.ts' },
+  { chunk: 'color-comparison', match: 'exact', path: 'src/ui/panels/color-comparison-lazy/capturedColorComparisonCopy.ts' },
+  { chunk: 'library-organization', match: 'prefix', path: 'src/ui/projects/organization-lazy/' },
+  { chunk: 'library-organization', match: 'prefix', path: 'src/lib/library/organization-lazy/' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
+  { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
+  { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
+  { chunk: 'library-source-recovery', match: 'prefix', path: 'src/ui/projects/source-recovery-lazy/' },
+  { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
+  { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
+  { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
+  { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
+  { chunk: 'blend-if-review', match: 'prefix', path: 'src/ui/panels/blend-if-review-lazy/' },
+  { chunk: 'library-snapshot-open', match: 'prefix', path: 'src/ui/projects/snapshot-open-lazy/' },
+  { chunk: 'export-size-set', match: 'prefix', path: 'src/ui/dialogs/export-size-set-lazy/' },
+  { chunk: 'job-history', match: 'prefix', path: 'src/ui/automation/jobs/job-history-lazy/' },
+  { chunk: 'saved-selection-reuse', match: 'prefix', path: 'src/ui/dialogs/saved-selection-reuse-lazy/' },
+  { chunk: 'layer-grouping', match: 'prefix', path: 'src/ui/panels/layer-grouping-lazy/' },
+  { chunk: 'layer-naming', match: 'prefix', path: 'src/ui/panels/layer-naming-lazy/' },
+  { chunk: 'effect-color-review', match: 'prefix', path: 'src/ui/panels/effect-color-review-lazy/' },
+  { chunk: 'vector-anchor-geometry', match: 'prefix', path: 'src/ui/layout/vector-anchor-geometry-lazy/' },
+  { chunk: 'shape-selection', match: 'prefix', path: 'src/ui/layout/shape-selection-lazy/' },
+  { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
+  { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
+  { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
+  { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
+  { chunk: 'layer-photographic-merge', match: 'prefix', path: 'src/ui/panels/layer-photographic-merge-lazy/' },
+  { chunk: 'effect-settings-reuse', match: 'prefix', path: 'src/ui/panels/effect-settings-reuse-lazy/' },
+  { chunk: 'export-delivery-review', match: 'prefix', path: 'src/ui/dialogs/export-delivery-review-lazy/' },
+  { chunk: 'history-return', match: 'prefix', path: 'src/ui/panels/history-return-lazy/' },
+  { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
+  { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
+  { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
+  { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
+  { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
+  { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
+  { chunk: 'agent-request-composer', match: 'prefix', path: 'src/ui/automation/agentRun/workspace/request-composer-lazy/' },
+] as const;
+
+describe('reviewed workflow source routing', () => {
+  it('pins the complete admitted source set without broadening its residency', () => {
+    const names = new Set<string>([
+      ...REVIEWED_WORKFLOW_CHUNK_NAMES,
+      'agent-reviewed-areas',
+      'agent-request-composer',
+    ]);
+    const configured = MANUAL_CHUNK_SOURCE_PINS.filter(pin => names.has(pin.chunk));
+    expect(configured).toEqual(REVIEWED_WORKFLOW_SOURCE_PINS);
+    const files = sourceFiles(resolve(process.cwd(), 'src'));
+    for (const pin of REVIEWED_WORKFLOW_SOURCE_PINS) {
+      const members = files.filter(path => pin.match === 'exact' ? path === pin.path : path.startsWith(pin.path));
+      expect(members.length, `dead source admission: ${pin.path}`).toBeGreaterThan(0);
+      for (const path of members) {
+        for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+          expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe(pin.chunk);
+        }
+      }
+    }
+  });
+
+  it('keeps the two Agent UI subfamilies ahead of the broad workspace pin', () => {
+    const broad = MANUAL_CHUNK_SOURCE_PINS.findIndex(pin => pin.path === 'src/ui/automation/agentRun/');
+    expect(broad).toBeGreaterThan(-1);
+    for (const path of [
+      'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/',
+      'src/ui/automation/agentRun/workspace/request-composer-lazy/',
+    ]) {
+      const index = MANUAL_CHUNK_SOURCE_PINS.findIndex(pin => pin.path === path);
+      expect(index).toBeGreaterThan(-1);
+      expect(index).toBeLessThan(broad);
+    }
+  });
+});
 
 describe('the ordered source-pin collision contract', () => {
   it('keeps every filesystem collision and its winner/shadowed order explicit', () => {

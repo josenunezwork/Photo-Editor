@@ -118,7 +118,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const reset = sourceRegion(
       dialog,
       'if (request !== formRequest) {',
-      'if (!mode || !request) return null;',
+      "if (!mode || mode === 'manage' || !request) return null;",
     );
 
     expect(reset).toContain('setFormRequest(request);');

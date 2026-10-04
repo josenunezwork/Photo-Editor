@@ -65,9 +65,9 @@ describe('canvas bottom-right view bar', () => {
     expect(control).toContain('disabled={!document}');
     // The click still does both halves of the shipped action.
     expect(control).toContain('actualSize();');
-    // The readout itself stays CanvasView's, reached through the bar's one prop.
+    // CanvasView owns the readout, passed through the bar's readout prop.
     expect(control).toContain('onZoomReadout(1);');
-    expect(CANVAS_VIEW).toContain('<CanvasViewBar onZoomReadout={showZoomReadout} />');
+    expect(CANVAS_VIEW).toContain('<CanvasViewBar onZoomReadout={showZoomReadout} guideEditIsActive={guideWorkflowEditIsActive} />');
     // The label itself is still the one the Navigator and the menu share.
     expect(canvasHudZoomActionLabel('actual-size', true)).toBe('Actual size');
     expect(viewportActualSizeButtonLabel(true)).toContain(canvasHudZoomActionLabel('actual-size', true));
@@ -198,7 +198,7 @@ describe('crop commit controls', () => {
 function selectionHud(): string {
   const start = CANVAS_VIEW.indexOf('{document && (selectionBounds || selectionIsEmpty) ? (');
   expect(start).toBeGreaterThan(-1);
-  const end = CANVAS_VIEW.indexOf('<CanvasViewBar onZoomReadout={showZoomReadout} />', start);
+  const end = CANVAS_VIEW.indexOf('<SelectionRefinementMount workflow={selectionRefinement} />', start);
   expect(end).toBeGreaterThan(start);
 
   return CANVAS_VIEW.slice(start, end);

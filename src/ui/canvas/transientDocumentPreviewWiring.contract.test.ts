@@ -368,7 +368,7 @@ describe('the one speculative canvas source', () => {
     expect(present[0], 'the transient document is chosen first').toBe(Math.min(...present));
   });
 
-  it('treats the two human-owned views as outranking the speculative frame, not as peers', () => {
+  it('refuses human-owned views and retires each manual audition before installing a speculative frame', () => {
     const action = source.slice(
       source.indexOf('const previewTransientDocument = useCallback('),
       source.indexOf("return { code: 'shown', leaseToken };"),
@@ -376,10 +376,25 @@ describe('the one speculative canvas source', () => {
     // History scrub and Before/After refuse admission outright rather than
     // being cleared: they are the person's own view of different pixels.
     expect(action).toContain("return { code: 'occupied' };");
-    // Every other exclusive occupant yields through its own cleanup path.
-    for (const marker of ['clearEffectSoloPreview(false)', 'clearLookPresetPreview()', 'layerBlendPreviewRef.current = null'] as const) {
-      expect(action).toContain(marker);
+    expect(action).toContain('historyScrubPreviewRef.current || state.compareEffectsEnabled || state.compareEffectsPeek');
+    expect(action).toContain('|| transientComparisonCheckpointShowingRef.current');
+    // Every manual audition retires before the incoming lease becomes visible.
+    for (const marker of ['clearEffectSoloPreview(false)', 'clearLookPresetPreview()', 'clearLayerBlendSession()'] as const) {
+      expect(action.indexOf(marker)).toBeGreaterThan(-1);
+      expect(action.indexOf(marker)).toBeLessThan(action.indexOf('transientDocumentPreviewRef.current = next'));
     }
+    const blendCleanup = source.slice(
+      source.indexOf('const clearLayerBlendSession = useCallback('),
+      source.indexOf('const activateEffectSoloPreview = useCallback('),
+    );
+    expect(blendCleanup).toContain('layerBlendSessionRef.current = null;');
+    expect(blendCleanup).toContain('layerBlendPreviewRef.current = null;');
+    expect(blendCleanup).toContain('dirtyRef.current = true;');
+    expect(blendCleanup).toContain('if (notify) session?.onRetire();');
+    expect(blendCleanup.indexOf('layerBlendSessionRef.current = null;'))
+      .toBeLessThan(blendCleanup.indexOf('session?.onRetire()'));
+    expect(blendCleanup.indexOf('layerBlendPreviewRef.current = null;'))
+      .toBeLessThan(blendCleanup.indexOf('session?.onRetire()'));
   });
 });
 
