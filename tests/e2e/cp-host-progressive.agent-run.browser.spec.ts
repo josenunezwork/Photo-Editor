@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { importCcFixture, readCcDocument } from './cc-fixtures';
 import { attachCpEvidence, cpDocumentContent, keepPublicAsk, openPublicAsk, submitPublicAsk } from './cp-acceptance-fixtures';
 import { collectBrowserErrors, openFreshEditor } from './helpers';
@@ -68,10 +68,13 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   expect(kept.layers[0]!.effects[0]!.params.temperature).toBeGreaterThan(0);
 
   // CP1 §11: the version, not a Keep control that can only refuse.
-  await expect(host.locator('[data-ask-decision="kept"]')).toHaveCount(1);
-  await expect(host.getByText(ASK_COPY.keptReceipt, { exact: true })).toBeVisible();
+  const receipt = host.locator('[data-ask-decision="kept"]');
+  await expect(receipt).toHaveCount(1);
+  await expect(receipt.getByText(ASK_COPY.keptReceipt, { exact: true })).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
-  await expect(host.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);
+  await expect(receipt.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);
+  const announcement = host.locator('[role="status"][id$="-status"][aria-live="polite"][aria-atomic="true"]');
+  await expect(announcement).toHaveText(ASK_ANNOUNCEMENT_COPY.committed);
   await expect(composer).toHaveValue('Leave these next words unsent');
 
   // A native Undo is a change to the photo, so the receipt stops describing it.

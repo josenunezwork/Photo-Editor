@@ -297,7 +297,8 @@ test('CP19 public Ask: withdrawing an unmet clause removes only that clause', as
   await withdraw.click();
   await expect(remaining.getByText(vintage, { exact: true })).toHaveCount(0);
   await expect(remaining.getByText(painterly, { exact: true })).toBeVisible();
-  await expect(host.getByRole('status')).toHaveText(ASK_ANNOUNCEMENT_COPY['clause-withdrawn']);
+  const announcement = host.locator('[role="status"][id$="-status"][aria-live="polite"][aria-atomic="true"]');
+  await expect(announcement).toHaveText(ASK_ANNOUNCEMENT_COPY['clause-withdrawn']);
   // Withdrawing corrects the brief; it is not work and it keeps nothing.
   expect(await readCcDocument(page)).toEqual(source);
 
