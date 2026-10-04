@@ -1,0 +1,60 @@
+import type { ProjectArchiveManifest } from '@/lib/project/projectArchive';
+
+export type ProjectArchiveRequestStatus = 'ready' | 'requested' | 'uncertain';
+export type ProjectArchiveReceiptRow =
+  | { kind: 'included'; id: string; title: string; sourceKind: 'snapshot' | 'handle'; width: number; height: number }
+  | { kind: 'excluded'; title: string; reason: string };
+
+/** Detached native-report projection; no source graph or prepared archive belongs in a receipt. */
+export interface ProjectArchiveReceipt {
+  projectName: string | null;
+  filename: string;
+  byteCount: number;
+  includedCount: number;
+  excludedCount: number;
+  snapshotCount: number;
+  originalFileCount: number;
+  detailsAvailable: boolean;
+  rows: readonly ProjectArchiveReceiptRow[];
+  requestStatus: ProjectArchiveRequestStatus;
+}
+
+const MAX_RECEIPT_ROWS = 512;
+const MAX_RECEIPT_TEXT_UNITS = 65_536;
+const MAX_FILENAME_UNITS = 4_096;
+// Reserve the closed status/kind/source vocabulary even when request status changes.
+const RECEIPT_VOCABULARY_UNITS = 128;
+
+/** Uses the returned manifest name; an oversized suggested filename gets a bounded exact replacement. */
+export function projectArchiveReceiptFilename(manifest: ProjectArchiveManifest): string {
+  const clean = manifest.project.name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ') || 'Untitled';
+  const filename = `${clean}.gimpshoproj`;
+  return filename.length <= MAX_FILENAME_UNITS ? filename : 'project.gimpshoproj';
+}
+
+/** Keeps every captured row or none; visible rows never supply the native totals. */
+export function captureProjectArchiveReceipt(manifest: ProjectArchiveManifest, byteCount: number): ProjectArchiveReceipt {
+  const filename = projectArchiveReceiptFilename(manifest);
+  let textUnits = RECEIPT_VOCABULARY_UNITS + filename.length + manifest.project.name.length;
+  let snapshotCount = 0;
+  let originalFileCount = 0;
+  for (const entry of manifest.documents) {
+    textUnits += entry.id.length + entry.title.length + 'included'.length + entry.sourceKind.length;
+    if (entry.sourceKind === 'snapshot') snapshotCount += 1;
+    else originalFileCount += 1;
+  }
+  for (const entry of manifest.excluded) textUnits += entry.title.length + entry.reason.length + 'excluded'.length;
+  const detailsAvailable = manifest.documents.length + manifest.excluded.length <= MAX_RECEIPT_ROWS
+    && textUnits <= MAX_RECEIPT_TEXT_UNITS;
+  const rows: ProjectArchiveReceiptRow[] = detailsAvailable ? [
+    ...manifest.documents.map(entry => ({ kind: 'included' as const, id: entry.id, title: entry.title,
+      sourceKind: entry.sourceKind, width: entry.width, height: entry.height })),
+    ...manifest.excluded.map(entry => ({ kind: 'excluded' as const, title: entry.title, reason: entry.reason })),
+  ] : [];
+  return {
+    projectName: manifest.project.name.length + filename.length + RECEIPT_VOCABULARY_UNITS <= MAX_RECEIPT_TEXT_UNITS
+      ? manifest.project.name : null,
+    filename, byteCount, includedCount: manifest.documents.length, excludedCount: manifest.excluded.length,
+    snapshotCount, originalFileCount, detailsAvailable, rows, requestStatus: 'ready',
+  };
+}

@@ -4,7 +4,7 @@ import { PROJECT_BUSY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectContro
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 
-import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
   DIRECTORY_SCAN_MAX_DEPTH,
@@ -83,6 +83,9 @@ import {
   projectIngestAdding,
 } from './folderScanCopy';
 import { ProjectArchiveResultDialog } from './ProjectArchiveResultDialog';
+import { useProjectArchiveWorkflow } from './useProjectArchiveWorkflow';
+import { ProjectArchiveReceiptNotice } from './ProjectArchiveReceiptNotice';
+import { PROJECT_ARCHIVE_RECEIPT_COPY, projectArchiveReceiptSummary, projectArchiveRequestCopy } from './projectArchiveReceiptCopy';
 import { ProjectRejectRemovalResultDialog } from './ProjectRejectRemovalResultDialog';
 import { ProjectSnapshotFallbackDialog } from './ProjectSnapshotFallbackDialog';
 import { ProjectDocumentOpenStatus } from './ProjectDocumentOpenStatus';
@@ -128,7 +131,6 @@ import {
   subscribeProjectNotesDraft,
 } from './projectNotesDraftSession';
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
-import type { ArchiveResultItem } from './projectArchiveResultModel';
 import {
   photoQueryBatchExportLabel,
   buildMetadataRows,
@@ -407,15 +409,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   // Stop aborts a prepared batch at file boundaries and discards unfinished
   // source preparation before it can begin writing.
   const [dragActive, setDragActive] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
-  const archiveBuildAttemptRef = useRef(0);
-  const [archiveExportResult, setArchiveExportResult] = useState<{
-    bytes: Uint8Array;
-    excluded: ArchiveResultItem[];
-    includedCount: number;
-    projectId: string;
-    requestStatus: 'ready' | 'requested' | 'failed';
-  } | null>(null);
+  const archiveExportTriggerRef = useRef<HTMLButtonElement>(null);
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -448,6 +442,13 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
   });
+  const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
+    reserveWork: selection.reserveWork,
+    showFailure: message => actions?.showToast(message, 'error'),
+  });
+  const exportBusy = archive.busy;
+  const ArchiveReceiptBody = archive.presentation?.kind === 'details' ? archive.presentation.Body : null;
+  const archiveRecoveryAvailable = hosted.enabled && Boolean(hosted.grant) && Boolean(hosted.userId) && Boolean(getProjectSyncBackend());
   const subset = useProjectSubsetWorkflow(project.id, selection.reserveWork);
   const SubsetDialog = subset.DialogComponent;
   const collectionAppend = useProjectCollectionAppendWorkflow(project.id, selection.reserveWork);
@@ -508,7 +509,7 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
   });
   const VersionReviewBody = versionReview.view?.Body;
   const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
-    || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archiveExportResult !== null
+    || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null;
   const tileCull = useProjectTileCullWorkflow({
     projectId: project.id, shown: visibleDocuments, query: photoQuery.query, sort: docSort, reset: photoQuery.resetVersion,
@@ -590,7 +591,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
       shownProjectIdRef.current = null;
       filePickerProjectEpochRef.current += 1;
       filePickerIntentRef.current = null;
-      archiveBuildAttemptRef.current += 1;
       const owner = ingestOwnerRef.current;
       if (owner?.projectId === project.id) {
         owner.controller.abort();
@@ -621,8 +621,6 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     // open overlay so it never lingers when switching into a different project.
     closeCull();
     setDragActive(false);
-    setExportBusy(false);
-    setArchiveExportResult(null);
     return () => {
       flushProjectNotesDraft(project.id);
     };
@@ -647,8 +645,8 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archiveExportResult !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
-  }, [archiveExportResult, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null);
+  }, [archive.presentation, deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, rejectRemovalResult, restoreTarget, selection.removal, subset.view, collectionAppend.view, sourceRecovery.presentation, snapshotOpen.view, versionReview.view, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -1299,67 +1297,10 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
     }
   };
 
-  // --- IMP9 pillar 5: portable one-file .gimpshoproj export ---
-  // Dynamic-imports the codec, feeds it the snapshot loader + a handle resolver
-  // that returns null on denial (so the doc is excluded, not thrown), downloads
-  // the archive, and reports any placeholder documents skipped for living on
-  // another device.
-  const handleExportProject = useCallback(async () => {
-    if (exportBusy || project.documents.length === 0) {
-      return;
-    }
-    const attempt = ++archiveBuildAttemptRef.current;
-    setExportBusy(true);
-    try {
-      const { buildProjectArchiveWithManifest } = await import('@/lib/project/projectArchive');
-      const { bytes, manifest } = await buildProjectArchiveWithManifest(project, {
-        loadSnapshot: (tileDocumentId) => loadProjectDocumentSnapshot(tileDocumentId),
-        resolveHandleFile: async (ref) => {
-          if (ref.source.kind !== 'handle') {
-            return null;
-          }
-          const granted = await ensureReadPermission(ref.source.handle);
-          return granted ? ref.source.handle.getFile() : null;
-        },
-      });
-      if (shownProjectIdRef.current !== project.id || archiveBuildAttemptRef.current !== attempt) return;
-      if (manifest.documents.length === 0 || manifest.excluded.length > 0) {
-        setArchiveExportResult({
-          bytes,
-          excluded: manifest.excluded,
-          includedCount: manifest.documents.length,
-          projectId: project.id,
-          requestStatus: 'ready',
-        });
-        return;
-      }
-      downloadBlob(new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'application/x-gimpshop-project' }), `${sanitizeProjectFileName(project.name)}.gimpshoproj`);
-      actions?.showToast(PROJECT_DETAIL_COPY.archiveDownloadRequested(project.name), 'info');
-    } catch (error) {
-      if (shownProjectIdRef.current === project.id && archiveBuildAttemptRef.current === attempt) {
-        actions?.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
-      }
-    } finally {
-      if (archiveBuildAttemptRef.current === attempt) setExportBusy(false);
-    }
-  }, [actions, exportBusy, project]);
-
-  const downloadPartialArchive = useCallback(() => {
-    if (!archiveExportResult || archiveExportResult.projectId !== project.id) return;
-    try {
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(archiveExportResult.bytes)], { type: 'application/x-gimpshop-project' }),
-        `${sanitizeProjectFileName(project.name)}.gimpshoproj`,
-      );
-      setArchiveExportResult((current) => current === archiveExportResult
-        ? { ...current, requestStatus: 'requested' }
-        : current);
-    } catch {
-      setArchiveExportResult((current) => current === archiveExportResult
-        ? { ...current, requestStatus: 'failed' }
-        : current);
-    }
-  }, [archiveExportResult, project.id, project.name]);
+  const handleExportProject = useCallback((opener: HTMLButtonElement) => {
+    if (openSessionBlocked || !selection.isCurrentView()) return;
+    void archive.begin(project, opener);
+  }, [archive, openSessionBlocked, project, selection]);
 
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
@@ -1622,24 +1563,19 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
             </button>}
           </Tooltip>
           {/* IMP9 pillar 5: one-file portable project export. */}
-          <Tooltip content={exportBusy ? 'Finish exporting this project before starting another export.' : project.documents.length === 0 ? 'Add a document before exporting this project.' : 'Export this project as a portable .gimpshoproj file'} side="left">
-            {exportBusy || project.documents.length === 0 ? <DisabledProjectAction
-              ariaLabel="Export project"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro"
-              dataAttributes={{ 'data-project-export-archive': 'true' }}
-            >
-              <Package aria-hidden="true" className="h-3.5 w-3.5" />
-              {exportBusy ? 'Exporting…' : 'Export project…'}
-            </DisabledProjectAction> : <button
-              aria-label="Export project"
-              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          <Tooltip content={exportBusy ? 'Finish exporting this project before starting another export.' : openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? 'Add a document before exporting this project.' : 'Export this project as a portable .gimpshoproj file'} side="left">
+            <button
+              aria-label={refusedProjectControlName('Export project', openSessionBlocked ? PROJECT_BUSY_REFUSAL : project.documents.length === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.addDocument : null)}
+              aria-disabled={openSessionBlocked || project.documents.length === 0}
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
               data-project-export-archive="true"
-              onClick={() => void handleExportProject()}
+              onClick={event => handleExportProject(event.currentTarget)}
+              ref={archiveExportTriggerRef}
               type="button"
             >
               <Package aria-hidden="true" className="h-3.5 w-3.5" />
               {exportBusy ? 'Exporting…' : 'Export project…'}
-            </button>}
+            </button>
           </Tooltip>
           <Tooltip content={working ? PROJECT_BUSY_REFUSAL : canAddCurrent ? PROJECT_DETAIL_COPY.addCurrentTooltip(activeDocumentName) : 'Open or create a document before adding it'} side="left">
             {!canAddCurrent ? <DisabledProjectAction
@@ -1763,6 +1699,9 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
           </p> : null}
         </div>
       ) : null}
+
+      {archive.receipt ? <ProjectArchiveReceiptNotice receipt={archive.receipt} busy={openSessionBlocked}
+        onView={opener => { if (archive.receipt) archive.showDetails(archive.receipt, opener); }} /> : null}
 
       {hosted.enabled && hosted.grant ? <button
         ref={sourceRecoveryTriggerRef}
@@ -2531,26 +2470,43 @@ export function ProjectDetail({ project, cardIngest, importResults, onBack, onDe
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}
       />
 
-      {archiveExportResult?.projectId === project.id ? (
+      {archive.presentation?.kind === 'delivery' && archive.receipt ? (
         <ProjectArchiveResultDialog
-          actionLabel={archiveExportResult.requestStatus === 'ready'
-            ? PROJECT_DETAIL_COPY.archiveDownloadAction
-            : archiveExportResult.requestStatus === 'failed'
-              ? PROJECT_DETAIL_COPY.archiveDownloadRetry
-              : PROJECT_DETAIL_COPY.archiveDownloadAgain}
-          excluded={archiveExportResult.excluded}
-          includedCount={archiveExportResult.includedCount}
-          onAction={downloadPartialArchive}
-          onOpenChange={(open) => {
-            if (!open) {
-              setArchiveExportResult(null);
-            }
-          }}
+          actionLabel={archive.receipt.requestStatus === 'ready' ? PROJECT_ARCHIVE_RECEIPT_COPY.request
+            : archive.receipt.requestStatus === 'uncertain' ? PROJECT_ARCHIVE_RECEIPT_COPY.retry : PROJECT_ARCHIVE_RECEIPT_COPY.again}
+          receipt={archive.receipt}
+          onAction={() => { if (archive.receipt) archive.request(archive.receipt); }}
+          onOpenChange={open => { if (!open) archive.close(); }}
           open
-          requestStatus={archiveExportResult.requestStatus}
-          title={archiveExportResult.includedCount === 0 ? 'Archive Not Downloaded' : 'Partial Archive'}
+          title={archive.receipt.includedCount === 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle
+            : archive.receipt.excludedCount > 0 ? PROJECT_ARCHIVE_RECEIPT_COPY.partialTitle : PROJECT_ARCHIVE_RECEIPT_COPY.deliveryTitle}
         />
       ) : null}
+      {archive.presentation?.kind === 'details' && archive.receipt ? <Dialog open
+        title={PROJECT_ARCHIVE_RECEIPT_COPY.title}
+        description={projectArchiveReceiptSummary(archive.receipt)}
+        onOpenChange={open => { if (!open) archive.close(); }} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]">
+        <p className="mt-3 text-[12px] text-primary" role="status">{projectArchiveRequestCopy(archive.receipt.requestStatus)}</p>
+        {ArchiveReceiptBody ? <ArchiveReceiptBody receipt={archive.receipt} recoveryAvailable={archiveRecoveryAvailable} exportAvailable={project.documents.length > 0 && !working}
+          onClose={archive.close}
+          onRecover={opener => {
+            if (!archiveRecoveryAvailable || documentWorkRef.current || !selection.isCurrentView()) return;
+            archive.close();
+            sourceRecovery.begin(sourceRecoveryTriggerRef.current ?? opener);
+          }}
+          onExport={() => {
+            const opener = archiveExportTriggerRef.current;
+            if (opener && !documentWorkRef.current && selection.isCurrentView()) void archive.begin(project, opener);
+          }} /> : <>
+          <p className="mt-3 text-[12px] text-primary" role={archive.presentation.loading ? 'status' : 'alert'}>
+            {archive.presentation.loading ? PROJECT_ARCHIVE_RECEIPT_COPY.loading : PROJECT_ARCHIVE_RECEIPT_COPY.loadFailed}
+          </p>
+          {!archive.presentation.loading ? <button className="focus-ring mt-3 min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+            onClick={archive.retryDetails} type="button">{PROJECT_ARCHIVE_RECEIPT_COPY.retryDetails}</button> : null}
+          <button className="focus-ring mt-3 min-h-8 rounded border border-border bg-input px-3 text-[12px] text-primary hover:bg-hover"
+            onClick={archive.close} type="button">{PROJECT_ARCHIVE_RECEIPT_COPY.close}</button>
+        </>}
+      </Dialog> : null}
 
       <ProjectSnapshotFallbackDialog
         onConfirm={() => {
@@ -2636,12 +2592,6 @@ async function resolveDropSources(
   }
 
   return { sources, truncated };
-}
-
-/** Local mirror of gimpshop's `sanitizeFileName` — avoids pulling the heavy parser into this chunk. */
-function sanitizeProjectFileName(name: string): string {
-  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
-  return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
 /**

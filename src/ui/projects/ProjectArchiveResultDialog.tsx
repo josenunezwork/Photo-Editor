@@ -5,12 +5,15 @@ import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_C
 
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
+import type { ProjectArchiveReceipt } from './projectArchiveReceiptModel';
+import { PROJECT_ARCHIVE_RECEIPT_COPY as COPY, projectArchiveByteCount, projectArchiveReceiptSummary, projectArchiveRequestCopy, projectArchiveSourceCounts } from './projectArchiveReceiptCopy';
 
 interface ProjectArchiveResultDialogProps {
   actionLabel: string;
-  excluded: ArchiveResultItem[];
+  excluded?: ArchiveResultItem[];
   included?: ArchiveResultItem[];
-  includedCount: number;
+  includedCount?: number;
+  receipt?: ProjectArchiveReceipt;
   onAction: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -21,9 +24,10 @@ interface ProjectArchiveResultDialogProps {
 /** Accessible, bounded detail surface for an incomplete archive transfer. */
 export function ProjectArchiveResultDialog({
   actionLabel,
-  excluded,
+  excluded = [],
   included = [],
-  includedCount,
+  includedCount = 0,
+  receipt,
   onAction,
   onOpenChange,
   open,
@@ -32,12 +36,14 @@ export function ProjectArchiveResultDialog({
 }: ProjectArchiveResultDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const summary = archiveResultSummary(includedCount, excluded);
-  const isEmpty = summary.kind === 'empty';
+  const isEmpty = receipt ? receipt.includedCount === 0 : summary.kind === 'empty';
+  const shownExcluded = receipt ? receipt.rows.flatMap(row => row.kind === 'excluded' ? [{ title: row.title, reason: row.reason }] : []) : excluded;
+  const status = receipt?.requestStatus ?? requestStatus;
 
   return (
     <Dialog
       description={
-        isEmpty
+        receipt ? isEmpty ? COPY.empty : projectArchiveReceiptSummary(receipt) : isEmpty
           ? 'No documents could be included in this archive. Re-grant access to the original files, add a saved snapshot, or download the cloud source, then try again.'
           : `This archive includes ${archiveCountLabel(includedCount, 'document')} and excludes ${archiveCountLabel(excluded.length, 'document')}.`
       }
@@ -50,6 +56,14 @@ export function ProjectArchiveResultDialog({
       surfaceWidthClass="w-[min(32rem,calc(100vw-2rem))]"
       title={title}
     >
+      {receipt ? <div className="mt-3 space-y-2 break-words text-[12px] text-secondary">
+        <p>{receipt.projectName ?? COPY.unavailableName}</p>
+        <p>{receipt.filename} · {projectArchiveByteCount(receipt.byteCount)}</p>
+        <p>{projectArchiveSourceCounts(receipt)}</p>
+        <p>{COPY.scope}</p>
+        {!receipt.detailsAvailable ? <p className="text-primary">{COPY.unavailableDetails}</p> : null}
+        <p>{COPY.prepared}</p>
+      </div> : null}
       {included.length > 0 ? (
         <section className="mt-3" aria-label="Added documents">
           <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Added</p>
@@ -63,11 +77,11 @@ export function ProjectArchiveResultDialog({
           </ul>
         </section>
       ) : null}
-      {excluded.length > 0 ? (
+      {shownExcluded.length > 0 ? (
         <section className="mt-3" aria-label="Excluded documents">
           <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Skipped</p>
           <ul className="max-h-40 space-y-1.5 overflow-y-auto rounded border border-border bg-panel p-2">
-          {excluded.map((item, index) => (
+          {shownExcluded.map((item, index) => (
             <li className="rounded bg-input px-2.5 py-2 text-[12px] leading-4" key={`${item.title}-${item.reason}-${index.toString()}`}>
               <p className="truncate font-medium text-primary">{item.title}</p>
               <p className="mt-0.5 text-secondary">{item.reason}</p>
@@ -76,12 +90,12 @@ export function ProjectArchiveResultDialog({
           </ul>
         </section>
       ) : null}
-      {requestStatus !== 'ready' ? (
+      {receipt || status !== 'ready' ? (
         <p
-          className={`mt-3 rounded border px-3 py-2 text-[11px] leading-4 text-primary ${requestStatus === 'failed' ? 'border-danger bg-danger-surface' : 'border-accent bg-accent-surface'}`}
-          role={requestStatus === 'failed' ? 'alert' : 'status'}
+          className={`mt-3 rounded border px-3 py-2 text-[11px] leading-4 text-primary ${status === 'failed' || status === 'uncertain' ? 'border-danger bg-danger-surface' : 'border-accent bg-accent-surface'}`}
+          role={status === 'failed' || status === 'uncertain' ? 'alert' : 'status'}
         >
-          {requestStatus === 'failed'
+          {receipt ? projectArchiveRequestCopy(receipt.requestStatus) : requestStatus === 'failed'
             ? PROJECT_DETAIL_COPY.archivePartialFailed
             : PROJECT_DETAIL_COPY.archivePartialRequested}
         </p>
@@ -93,7 +107,7 @@ export function ProjectArchiveResultDialog({
           ref={cancelRef}
           type="button"
         >
-          {isEmpty || requestStatus !== 'ready' ? 'Close' : 'Cancel'}
+          {isEmpty || status !== 'ready' ? COPY.close : COPY.cancel}
         </button>
         {!isEmpty ? (
           <button

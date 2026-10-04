@@ -1,4 +1,5 @@
 import { readExactDataRecord } from '@/lib/automation/core/index';
+import { arrowText } from '@/lib/shell/copyFormat';
 
 /**
  * AX21 — the durable Library restore point for one Interactive Agent Run.
@@ -94,7 +95,7 @@ export const AGENT_RUN_RESTORE_POINT_REFUSAL_COPY: Readonly<
   'document-source-not-snapshot':
     'this document’s Library entry is file-backed, not a stored snapshot, so no version can be saved for it.',
   'version-slots-full':
-    'all of this document’s Library version slots are in use. Delete a version in the Projects panel, or run without a restore point.',
+    `all of this document’s Library version slots are in use, so no Library restore point was saved. To save a separate project file, use ${arrowText('File', 'Save Project As…')} and confirm the browser saved it. This does not free a Library version slot.`,
   'snapshot-capacity-unavailable':
     'this document is too large for this device’s Library snapshot storage, so no pre-run version was saved.',
   'capture-failed':
