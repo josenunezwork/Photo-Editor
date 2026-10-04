@@ -43,6 +43,7 @@ import {
   shapeSelectionOnDemandChunkRoot,
   layerStyleSelectionOnDemandChunkRoot,
   paletteExtractionOnDemandChunkRoot,
+  cullPreviewOnDemandChunkRoot,
   layerAlignmentOnDemandChunkRoot,
   channelMixerReviewOnDemandChunkRoot,
   levelsReviewOnDemandChunkRoot,
@@ -253,6 +254,7 @@ function hostedArtifactPostBuild() {
         shapeSelection: emittedFiles(resolve(dist, 'shape-selection-lazy')),
         layerStyleSelection: emittedFiles(resolve(dist, 'layer-style-selection-lazy')),
         paletteExtraction: emittedFiles(resolve(dist, 'palette-extraction-lazy')),
+        cullPreview: emittedFiles(resolve(dist, 'cull-preview-lazy')),
         layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
         channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
@@ -534,6 +536,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'shape-selection', match: 'prefix', path: 'src/ui/layout/shape-selection-lazy/' },
   { chunk: 'layer-style-selection', match: 'prefix', path: 'src/ui/panels/layer-style-selection-lazy/' },
   { chunk: 'palette-extraction', match: 'prefix', path: 'src/ui/panels/palette-extraction-lazy/' },
+  { chunk: 'cull-preview', match: 'prefix', path: 'src/lib/library/cull-preview-lazy/' },
   { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
   { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
@@ -1016,6 +1019,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (shapeSelectionRoot) return `${shapeSelectionRoot}/[name]-[hash].js`;
   const layerStyleSelectionRoot = layerStyleSelectionOnDemandChunkRoot(chunkName);
   if (layerStyleSelectionRoot) return `${layerStyleSelectionRoot}/[name]-[hash].js`;
+  const cullPreviewRoot = cullPreviewOnDemandChunkRoot(chunkName);
+  if (cullPreviewRoot) return `${cullPreviewRoot}/[name]-[hash].js`;
   const paletteExtractionRoot = paletteExtractionOnDemandChunkRoot(chunkName);
   if (paletteExtractionRoot) return `${paletteExtractionRoot}/[name]-[hash].js`;
   const layerAlignmentRoot = layerAlignmentOnDemandChunkRoot(chunkName);

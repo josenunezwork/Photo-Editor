@@ -1826,3 +1826,23 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   an empty Map each render. No new observer/subscription/listener/timer/polling/read/persistence or
   pixel/nativejobgraph/Blob/URL/handle owner. Existing Jobs graph; no executioncap or nativechange.
   Astra source review clear; cancellation reader labels/role expectations remain deferred.
+
+- **Cull saved previews:** one aggregate state replaces three preview states; three hook refs replace
+  the old cache ref. Five memoized callbacks, two layouts and one passive prune/prefetch effect;
+  no new subscription, observer, listener, timer or worker. One module admission scalar holds the
+  linked decode slot through settlement, including unmount. Focus repair adds one button ref and
+  one stable callback with five outside bindings. Source captures: owner 4, snapshot 6, cache layout
+  3/3, selection layout 14/2, prune 5, retirement 3, linked dispatch/loader 10/8, retry 2, navigation
+  8/7, button 1, cache callbacks 3. Visit owners are small records retained by pending attempts.
+  Cache additionally owns a handle WeakMap and scalar counter; equivalent rehydrated handles may
+  miss. Native ownership reads are O(projects + documents); pruning creates O(documents) keys.
+  The two-ahead snapshot prefetch may overlap across navigation. The 96 MiB cache cap excludes
+  visible pixels, display canvas, pending reads, encoded files and all parser assets/scratch.
+  PSD retains its 512 MiB file and decoded-memory admission; archive parsers retain 512 MiB
+  compressed/per-entry and 1 GiB expanded limits. These are admission limits, not heap peaks.
+  Root registers one first-use `cull-preview-lazy` family in all four routing consumers, adding
+  static entries and two pure resolver/predicate functions. Vite filename and service-worker
+  filter closures each gain one imported/function binding; no runtime UI lifetime is added.
+  Existing codec families and caps stay. Emitted residency, offline first use and peak memory
+  remain unmeasured. The inherited permission helper can finish queryPermission after departure
+  and then prompt; subsequent file work/publication is fenced, but the prompt is not cancelled.

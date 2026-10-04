@@ -323,6 +323,16 @@ so the `#canvas-workspace > canvas` direct-child contract survives. The `[data-c
 contract is byte-stable. It is no longer a child of `ProjectDetail`'s scroll pane (which lost its local
 `cullOpen` state), so the overlay reliably covers the whole workspace at every width.
 
+`useCullPreviewWorkflow` owns exact source and visit identity independently of the bounded preview
+cache. Navigation retires publication synchronously; matching cache contents do not revive a stale
+callback. Snapshot retry uses the existing composite loader. Explicit linked preview enters the
+first-use `cull-preview-lazy` family, whose adapter calls public File parsers for saved composites
+and the browser decoder for ordinary raster files. No layer synthesis or document publication is
+admitted. One module-scoped linked decode slot remains held until settlement across unmounts.
+The 96 MiB cache limit excludes visible buffers, prefetch, file/parser allocations and canvas copies.
+Vite, chunk policy, service-worker exclusion and bundle guards all register the optional family;
+emitted/offline acceptance remains deferred with UX268.
+
 Per-document versions (pillar 3) store **numbers and ids only** in the ref (`LibraryDocumentVersion` =
 `{ id, tileDocumentId, savedAt, estimatedBytes, revisionAtSave }`, no per-version thumbnail so five versions
 across ten docs cannot blow the 4 MiB per-project metadata budget). The pixels are **full tile copies** in

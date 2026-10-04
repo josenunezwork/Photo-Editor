@@ -338,6 +338,7 @@ export const EFFECT_COLOR_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effect-
 export const VECTOR_ANCHOR_GEOMETRY_ON_DEMAND_CHUNK_NAMES = Object.freeze(['vector-anchor-geometry'] as const);
 export const SHAPE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['shape-selection'] as const);
 export const LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-style-selection'] as const);
+export const CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-preview'] as const);
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
 export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
@@ -802,6 +803,9 @@ export function shapeSelectionOnDemandChunkRoot(name: string): string | null {
 }
 export function layerStyleSelectionOnDemandChunkRoot(name: string): string | null {
   return (LAYER_STYLE_SELECTION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+export function cullPreviewOnDemandChunkRoot(name: string): string | null {
+  return (CULL_PREVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 export function paletteExtractionOnDemandChunkRoot(name: string): string | null {
   return (PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;

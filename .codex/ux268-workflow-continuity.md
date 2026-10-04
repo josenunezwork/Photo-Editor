@@ -196,6 +196,22 @@ publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All exec
 
 ## Source review and integration ledger
 
+Material review corrections admitted before integration:
+
+- A must read nullable Canvas actions and keep absent admission fail-closed. Retired composition
+  loses mutation authority immediately while retaining bounded display text until its input boundary.
+- C must compare normalized box dimensions before introducing a text box. Numeric stepping retains
+  step-base alignment and native empty-input behavior. Only bare Enter/Escape settle or cancel.
+- D returns focus to the connected Cull surface when navigation removes its focused Load/Retry
+  control, while preserving focus during same-visit settlement. No async focus handoff is added.
+- F2 selected-snapshot admission must isolate unrelated corrupt records. A read adds no stored
+  record, so global writer limits remain at their existing writer boundary; unrelated inventory
+  uncertainty cannot veto an otherwise valid selected snapshot. Selected metadata/resources retain
+  all exact identity, completeness and byte limits. Metadata accounting must stop at its limit
+  before allocating a complete serialization. Legacy comparison remains bounded. F2 additionally
+  owns `src/ui/canvas/recoverySessionCopy.ts` for the new refusal sentence. These correct findings
+  from independent source review; execution and all acceptance remain deferred.
+
 F cleanup: isolated commit c0475afc, independent Astra source review clear. Exact offered identity
 is retained on first cleanup and every admitted retry; Save/Close defaults unchanged. Actual
 closure/lifetime price is in ADR0068 before import. No runtime acceptance performed.

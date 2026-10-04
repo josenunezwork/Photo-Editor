@@ -593,11 +593,18 @@ key legend: *"← → navigate · Space next · 1–5 rate · P pick · X reject
 
 **Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
 documents load their stored composite, and the next two are warmed in the background so
-moving forward feels instant. A **File** document shows its thumbnail plus a **Load full
-preview** button, which re-requests read permission and decodes the original. A document
-that lives elsewhere shows its thumbnail with an **On another device** note. When a
-snapshot's pixels cannot be rebuilt you get *"Preview unavailable."* Cull mode never
-fabricates a preview it does not have.
+moving forward feels instant. A **File** document starts with its stored thumbnail. Its explicit
+load action requests read permission and loads the original raster or the saved composite from
+a PSD, PSB, OpenRaster or GIMPshop project. A layered file without a saved composite remains
+unavailable; Cull does not render its layers to invent one. A document that lives elsewhere shows
+its thumbnail with an **On another device** note.
+
+An unavailable snapshot preview offers an in-place retry. Load and Retry stay in place while their
+request settles. Navigation retires the old request's presentation; returning starts a new visit.
+If navigation removes the focused preview control, focus stays inside Cull. Only one linked-file
+decode can run at a time, including a decode still settling after Cull closes. Busy feedback asks
+for another explicit attempt. The optional layered-file adapter loads on first use, so an uncached
+first use needs connectivity even when the project itself is local.
 
 **Filmstrip** (bottom): a horizontally scrolling strip of thumbnails, with flag and rating
 badges, marking the current document. It is a single Tab stop; the current thumbnail is the
