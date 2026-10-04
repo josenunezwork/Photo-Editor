@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 
+import { PROJECT_VERSION_SAVE_COPY } from '@/ui/projects/projectVersionSaveCopy';
+
 test.use({ actionTimeout: 15_000 });
 
 /**
@@ -573,7 +575,13 @@ test('opens Library snapshots, imports an archive, saves/restores a version, and
     .poll(async () => (await library.getStatus()).history.undoCount)
     .toBe(beforeFlip.history.undoCount + 1);
   await saveVersion.click();
-  await expect(page.getByText('Version saved · 1 kept', { exact: true })).toBeVisible();
+  const versionNotice = page.getByRole('region', {
+    name: PROJECT_VERSION_SAVE_COPY.title,
+    exact: true,
+  });
+  await expect(versionNotice.getByRole('status')).toHaveText(
+    PROJECT_VERSION_SAVE_COPY.saved(1),
+  );
 
   await library.runEditorCommand({ id: 'editor.window.project-hub' });
   await expect(page.locator('#project-hub')).toBeVisible();
