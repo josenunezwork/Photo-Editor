@@ -1,22 +1,26 @@
 import { useId, useRef } from 'react';
 import type { DemonstrationReviewViewV1 } from '@/automationRuntime/creativePartner/demonstrationCoordinator';
 import { FOLLOW_THIS_EDIT_COPY as COPY, FOLLOW_THIS_EDIT_FAILURE_COPY } from './followThisEditCopy';
+import { DEMONSTRATION_RANGE_COPY as RANGE_COPY } from './demonstrationRangeCopy';
 
 export interface FollowThisEditReviewProps {
   readonly view: DemonstrationReviewViewV1;
   readonly onExplain: (reviewId: string, explanation: string) => void;
-  readonly onPropose: (reviewId: string) => void;
+  readonly onPropose: (reviewId: string) => boolean | void;
+  readonly adoptionAvailable?: boolean;
+  readonly editingAvailable?: boolean;
   readonly onCancel: () => void;
   readonly onStop: () => void;
 }
 const control = 'focus-ring min-h-11 rounded border border-control px-3 py-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45';
 
 /** Controlled, pixel-free review. It cannot select history, Keep, share or save anything. */
-export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onStop }: FollowThisEditReviewProps) {
+export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onStop,
+  adoptionAvailable = true, editingAvailable = true }: FollowThisEditReviewProps) {
   const id = useId();
   const submitted = useRef<string | null>(null);
-  const editable = view.phase === 'review' && view.reviewId !== null;
-  const canPropose = editable && view.example?.changed === true;
+  const editable = editingAvailable && view.phase === 'review' && view.reviewId !== null;
+  const canPropose = adoptionAvailable && editable && view.example?.changed === true;
   if (view.phase === 'idle') return null;
   const status = view.refusal ? FOLLOW_THIS_EDIT_FAILURE_COPY(view.refusal)
     : view.phase === 'preparing' ? COPY.preparing : view.phase === 'proposed' ? COPY.proposed
@@ -34,9 +38,12 @@ export function FollowThisEditReview({ view, onExplain, onPropose, onCancel, onS
       className="focus-ring min-h-20 w-full resize-y rounded border border-control bg-input p-2 text-[13px] text-primary"
       onChange={event => { if (editable && view.reviewId) onExplain(view.reviewId, event.target.value); }} />
     <p className="text-[12px] leading-5 text-secondary">{COPY.noReplay}</p>
+    {view.phase === 'review' && !adoptionAvailable ? <p id={`${id}-availability`} className="text-[12px] leading-5 text-secondary">{RANGE_COPY.directionUnavailable}</p> : null}
     <div className="flex flex-wrap gap-2">
       {view.phase === 'review' ? <button type="button" className={control} disabled={!canPropose}
-        onClick={() => { if (canPropose && view.reviewId && submitted.current !== view.reviewId) { submitted.current = view.reviewId; onPropose(view.reviewId); } }}>{COPY.propose}</button> : null}
+        aria-describedby={!adoptionAvailable ? `${id}-availability` : undefined}
+        onClick={() => { if (canPropose && view.reviewId && submitted.current !== view.reviewId
+          && onPropose(view.reviewId) !== false) submitted.current = view.reviewId; }}>{COPY.propose}</button> : null}
       {view.phase === 'preparing' ? <button type="button" className={control} onClick={onStop}>{COPY.stop}</button>
         : <button type="button" className={control} onClick={onCancel}>{COPY.cancel}</button>}
     </div>

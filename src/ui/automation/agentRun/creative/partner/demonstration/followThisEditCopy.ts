@@ -7,7 +7,7 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   title: 'Follow This Edit',
   open: 'Follow This Edit…',
   historyTitle: 'Choose Your Manual Edit',
-  historyInstruction: 'Choose the first manual step since your last kept result or accepted direction. Every newer step is included, up to eight.',
+  historyInstruction: 'Choose the first manual step since your last kept result or accepted direction. Review every included step, then choose Check Selected Steps. Up to eight recent steps can be included.',
   noHistory: 'Make a supported adjustment in the editor, then choose its recent History steps here.',
   checkingHistory: 'Checking the selected History steps…',
   recheck: 'Recheck Selected Steps',
@@ -17,7 +17,7 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   waitingForCheck: 'Waiting for the current check to settle before checking this range again…',
   previousNoteDescription: 'These values were checked again. You can reuse your previous note, then choose Use This Direction separately.',
   historyChanged: 'History changed. Choose the steps again; your manual edit remains applied.',
-  historyStart: (count: number, label: string) => `Start with “${label}” · ${count} ${count === 1 ? 'step' : 'steps'}`,
+  historyStart: (count: number, label: string) => `Start with “${label}” · ${countNoun(count, 'step')}`,
   description: 'Review the values you changed. Your manual edit stays in the photo.',
   explanation: 'Optional note for this review',
   placeholder: 'Describe what you want to remember about this edit',
@@ -28,7 +28,7 @@ export const FOLLOW_THIS_EDIT_COPY = Object.freeze({
   stopped: 'Demonstration stopped. Your manual edit remains applied.',
   unchanged: 'These steps return to the same values. There is no new change to demonstrate.',
   noReplay: 'This uses the final values as a direction. It does not apply your edit twice or save a preference.',
-  steps: (count: number) => `${count} ${count === 1 ? 'history step' : 'history steps'}`,
+  steps: (count: number) => countNoun(count, 'History step'),
   value: (value: DemonstrationValueV1) => value.kind === 'exposure'
     ? `Exposure ${(value.exposureMilliEv / 1000).toFixed(3)} EV`
     : `Temperature ${(value.temperaturePermille / 1000).toFixed(3)}`,
