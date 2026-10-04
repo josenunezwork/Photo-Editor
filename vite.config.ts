@@ -39,6 +39,9 @@ import {
   layerGroupingOnDemandChunkRoot,
   layerNamingOnDemandChunkRoot,
   effectColorReviewOnDemandChunkRoot,
+  vectorAnchorGeometryOnDemandChunkRoot,
+  layerAlignmentOnDemandChunkRoot,
+  channelMixerReviewOnDemandChunkRoot,
   levelsReviewOnDemandChunkRoot,
   libraryVersionReviewOnDemandChunkRoot,
   savedSelectionManagementOnDemandChunkRoot,
@@ -243,6 +246,9 @@ function hostedArtifactPostBuild() {
         layerGrouping: emittedFiles(resolve(dist, 'layer-grouping-lazy')),
         layerNaming: emittedFiles(resolve(dist, 'layer-naming-lazy')),
         effectColorReview: emittedFiles(resolve(dist, 'effect-color-review-lazy')),
+        vectorAnchorGeometry: emittedFiles(resolve(dist, 'vector-anchor-geometry-lazy')),
+        layerAlignment: emittedFiles(resolve(dist, 'layer-alignment-lazy')),
+        channelMixerReview: emittedFiles(resolve(dist, 'channel-mixer-review-lazy')),
         levelsReview: emittedFiles(resolve(dist, 'levels-review-lazy')),
         libraryVersionReview: emittedFiles(resolve(dist, 'library-version-review-lazy')),
         savedSelectionManagement: emittedFiles(resolve(dist, 'saved-selection-management-lazy')),
@@ -489,6 +495,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/agent/project/agentProjectRehearsal.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts' },
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/agentRun/project/RehearsalSheet.tsx' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/jobs/start-review/JobStartReview.tsx' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/jobs/start-review/jobStartReviewModel.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/jobs/start-review/jobStartReviewCopy.ts' },
   // The History recorder is optional editor tooling; retaining its stable root
   // keeps it out of install precache without coupling it to Agent Run.
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
@@ -515,6 +524,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'layer-grouping', match: 'prefix', path: 'src/ui/panels/layer-grouping-lazy/' },
   { chunk: 'layer-naming', match: 'prefix', path: 'src/ui/panels/layer-naming-lazy/' },
   { chunk: 'effect-color-review', match: 'prefix', path: 'src/ui/panels/effect-color-review-lazy/' },
+  { chunk: 'vector-anchor-geometry', match: 'prefix', path: 'src/ui/layout/vector-anchor-geometry-lazy/' },
+  { chunk: 'layer-alignment', match: 'prefix', path: 'src/ui/panels/layer-alignment-lazy/' },
+  { chunk: 'channel-mixer-review', match: 'prefix', path: 'src/ui/panels/channel-mixer-review-lazy/' },
   { chunk: 'levels-review', match: 'prefix', path: 'src/ui/panels/levels-review-lazy/' },
   { chunk: 'library-version-review', match: 'prefix', path: 'src/ui/projects/version-review-lazy/' },
   { chunk: 'saved-selection-management', match: 'prefix', path: 'src/ui/dialogs/saved-selection-management-lazy/' },
@@ -989,6 +1001,12 @@ export function emittedChunkFileName(chunkName: string): string {
   if (layerGroupingRoot) return `${layerGroupingRoot}/[name]-[hash].js`;
   const layerNamingRoot = layerNamingOnDemandChunkRoot(chunkName);
   if (layerNamingRoot) return `${layerNamingRoot}/[name]-[hash].js`;
+  const vectorAnchorGeometryRoot = vectorAnchorGeometryOnDemandChunkRoot(chunkName);
+  if (vectorAnchorGeometryRoot) return `${vectorAnchorGeometryRoot}/[name]-[hash].js`;
+  const layerAlignmentRoot = layerAlignmentOnDemandChunkRoot(chunkName);
+  if (layerAlignmentRoot) return `${layerAlignmentRoot}/[name]-[hash].js`;
+  const channelMixerReviewRoot = channelMixerReviewOnDemandChunkRoot(chunkName);
+  if (channelMixerReviewRoot) return `${channelMixerReviewRoot}/[name]-[hash].js`;
   const effectColorReviewRoot = effectColorReviewOnDemandChunkRoot(chunkName);
   if (effectColorReviewRoot) return `${effectColorReviewRoot}/[name]-[hash].js`;
   const levelsReviewRoot = levelsReviewOnDemandChunkRoot(chunkName);

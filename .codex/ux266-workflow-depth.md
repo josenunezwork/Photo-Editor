@@ -306,3 +306,14 @@ limit, refuse oversize rather than truncate;≤4000extra referenced units during
 Compact metadata/focus only, no sessiongraph/document/command/grant/pixel/Blob/URL. Price actual
 captures before import. Defer exact generation/sametext/delayedsubmission/ingress/retirement/stale
 context/Stop/IME/caret/focus/layout/zero-sideeffects/budgets and Ask/ingress/permission reader debt.
+
+## Root routing preparation
+
+Root registers vector-anchor-geometry, layer-alignment and channel-mixer-review as exact optional
+non-Agent families in all four consumers: source pins/emitted roots and inventories in Vite,
+chunk-policy exact family helpers, service-worker enumeration/exclusion and budget source/asset/
+precache/root inventories. Three exact Jobs start-review modules join the existing agent-project
+family, whose emitted routing/SW/exclusion/Agent accounting already applies; its source prefix also
+joins the boot exclusion. Library reports reuse organization-lazy. Other packages retain existing
+graph residency. Every approved cap stays unchanged. These source edits are unmeasured and all
+policy/type/emitted/offline acceptance remains deferred.
