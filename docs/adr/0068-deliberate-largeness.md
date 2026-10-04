@@ -2010,3 +2010,8 @@ one settledComplete read. No hook/ref/effect/listener/resource is added. Focused
 Keeping Export open extends its existing preview snapshot/Blob/object-URL lifetime until dismissal
 or normal retirement. This is additional lifetime despite the historical receipt itself retaining
 metadata only; heap overlap is unmeasured.
+
+E focused Sol readback clears the stable-control/default-action correction. C's focused Sol
+readback clears current-DOM overflow protection before Escape restoration and the effect-opacity
+wording. C adds one string-length comparison and draft-marker write in an existing branch; no
+hook/ref/closure/subscription/resource/import is added. These are source findings only.

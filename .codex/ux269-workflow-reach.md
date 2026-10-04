@@ -146,3 +146,8 @@ authority/data/Undo/Stop boundaries are source-clear within those reviewers' bou
 Root implements E's stable primary control, guarded fresh-configuration action and implicit-submit
 refusal; focused readback is pending. Isolated sole writers handle G/H corrections. No runtime or
 qualification result is implied.
+
+E's focus readback is clear and its seven-file package is imported at `6485df7ec`. C's Astra review
+found oversized IME Escape loss and ambiguous Strength preservation copy. Root preserves the
+current oversized DOM value and draft marker, removes retrospective Escape wording and names
+effect opacity. Focused Sol readback is clear; C is ready for serial import. No test material changed.
