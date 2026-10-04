@@ -151,3 +151,18 @@ E's focus readback is clear and its seven-file package is imported at `6485df7ec
 found oversized IME Escape loss and ambiguous Strength preservation copy. Root preserves the
 current oversized DOM value and draft marker, removes retrospective Escape wording and names
 effect opacity. Focused Sol readback is clear; C is ready for serial import. No test material changed.
+
+
+## Authorized final closeout (2026-10-03)
+
+The owner ends the improvement loop after this round and authorizes testing, fixes, commits and
+push to main. The recurring automation is deleted. This supersedes the testing and publication
+deferrals above for the UX255–UX269 closeout. No new feature discovery is admitted. Root finishes
+the eight already-owned packages, resolves source findings and freezes the combined tree before
+qualification. Only normal/default Sol/Astra leaf agents remain in use.
+
+C is imported at `979f8eed2`. A needs three focused corrections (retired IME ownership, current-set
+row admission and native-dialog settlement focus); G needs preserved-DOM focus ownership across a
+saved-version transition. H's outside-gesture focus correction is source-clear. B and F are under
+independent review. Shared Canvas/Ask wiring, manuals, affected readers, runtime qualification and
+remote publication are pending. Earlier source reviews remain accurately scoped.

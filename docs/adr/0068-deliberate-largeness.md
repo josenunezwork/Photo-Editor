@@ -2015,3 +2015,41 @@ E focused Sol readback clears the stable-control/default-action correction. C's 
 readback clears current-DOM overflow protection before Escape restoration and the effect-opacity
 wording. C adds one string-length comparison and draft-marker write in an existing branch; no
 hook/ref/closure/subscription/resource/import is added. These are source findings only.
+
+
+- **Open-document close review:** resident aggregate state, four refs, two layouts; optional
+  aggregate state, three coordinator refs, two DOM refs and two layouts. An open/loading visit
+  owns four store subscriptions, one observer and four listeners; adoption may briefly overlap
+  observers, with one focus frame per owner. Retains up to24 inventory rows,24 reviewed targets
+  and24 outcome facts, with names capped1024units and reasons2048units;24 attempts per visit.
+  Native document/History/method witnesses are weak, while the DOM observer retains its targets.
+  Launcher open12/closeThisTab12/lifecycle11 outer bindings excluding globals. Canvas forwards
+  one boolean dialog ref, one one-binding callback, three hook ports, one gateway callback and
+  an unconditional host. No batch close authority, new pixels or native I/O algorithm is added.
+
+- **Photographic merge review:** resident aggregate state/four refs/two layouts; optional two
+  states/two refs/ID. Active visit has one editor subscription, one observer and seven listeners;
+  publication adds one synchronous subscription, removed in finally. Focus/fresh review has one
+  cancellable frame, one temporary subscription and six listeners. Native hook adds two callbacks
+  and one weak-map entry per armed binding. Layers seam reads six existing bindings, two outputs
+  and two imports; native capture four ports/seven module-global names, reviewed entry four ports/
+  five helpers, settlement four captured bindings/five helpers. UI open reads17 identifiers.
+  Root availability callback reads seven direct bindings and execution permits its own deferred
+  entry only. Two human methods cross the existing context/gateway. Retains complete scalar layer
+  metadata and two proposals, pages50rows; names/stack size are uncapped, ancestry can be superlinear.
+  Native capture uses16weak references, publication three more and four scalar fields. Existing
+  RGBA8 readback, weights/pyramids/output/GPU/native History costs remain. Synchronous execution
+  holds strong source/compositor references. Before publication, unpublished destination cleanup
+  is attempted; after attempted publication there is no automatic cleanup or compensating Undo.
+  Existing upload temporary-allocation cleanup limits remain an explicit closeout concern.
+
+G's focus correction adds one ref (eleven total), one layout (six total, three passive), four
+React capture handlers and one identity/element/composition record; no global listener or state.
+H's source-cleared pending-focus retirement adds one cleanup ref (panel five total), one memoized
+callback and three listeners while checking (peak six with departure listeners), no new effect/
+state. Retirement/outside/cleanup/focus closures read2/4/3/9bindings. Each arming allocates two
+functions and wheel options; composed-path inspection creates a transient array.
+F's correction adds one repeat-announcement boolean in its existing aggregate and one temporary
+dispatch-observer boolean (six outer bindings), no hooks/ref/listener/subscription. Each native
+notification gets constant-time publication-stage comparisons; failure text gains at most one
+character. These manual inventories precede product import and do not assert measured costs.
