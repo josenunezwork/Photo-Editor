@@ -582,6 +582,20 @@ through the same validated commit door as the fill/stroke controls, so a locked 
 refuses them all, and Undo restores the exact prior geometry. The selection clears when you
 switch layer, document, or tool.
 
+For exact coordinates, select an anchor and choose **Edit Anchor…** in Tool Options. The review
+identifies its shape, subpath and anchor, and uses layer-local pixel coordinates. Choose the anchor
+or an existing incoming/outgoing handle, then enter fractional or negative X/Y values. Missing
+handles remain unavailable; use the Inspector's Convert controls to create them first.
+
+Moving an anchor carries its handles. Moving a handle can keep the opposite tangent aligned while
+preserving its length, or leave it independent. Typing, blur, changing the target, **Reset Draft**
+and **Done** do not edit the document. Each confirmed **Apply** makes a separate native Undo step
+and keeps the review available for the next change; an unchanged point adds no command.
+
+The review refuses active edits/previews and retires when its source or presentation changes.
+If an Apply cannot be confirmed, inspect the layer and History before opening another review.
+It does not automatically retry or reverse an uncertain result.
+
 The Inspector's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
 live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow

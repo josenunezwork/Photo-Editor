@@ -196,7 +196,9 @@ until you restore or discard, so it cannot silently overwrite that backup.
 
 The previous draft survives editing, navigation, collapse and submission within the same Ask
 session. Ending or replacing the session clears it. A changed draft, incoming request, source check
-or composition retires the open review rather than applying stale words. This recovery is separate
+or composition retires the open review rather than applying stale words. Stopping or stopped Ask
+also refuses replacement/restoration and retires an open review while preserving the previous draft.
+This recovery is separate
 from native document Undo and preserves the empty-composer rule for saved-context **Use as Draft**.
 
 **Clear Unsent Words** clears the composer and returns to its text field. An admitted request keeps

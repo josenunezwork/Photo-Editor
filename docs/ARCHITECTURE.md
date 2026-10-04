@@ -1770,6 +1770,13 @@ they disagreed on Bucket Fill's name and nothing noticed.
 
 ## Reviewed workflow additions (UX266)
 
+Vector anchor geometry is an optional local review over native anchor/handle operations and
+`updateVectorContent`. A human-only `CanvasActions.isCanvasEditActive` port forwards the existing
+private edit/preview predicate unchanged; absence fails closed and no automation tool exposes it.
+Detached coordinates, weak owner witnesses and exact native publication/History evidence control
+continued review. Native raster installation/rollback remains a separate, inherited boundary.
+The vector-anchor-geometry family has allfour routing consumers; costs are recorded in ADR0068.
+
 Selected-layer alignment builds detached scalar proposals over complete explicit membership, then
 uses an additive `layerAlignmentSlice` through `runDocumentCommand`. Native stored-box math and
 quad translation stay authoritative. All-or-none eligibility and exact successor comparison reject
