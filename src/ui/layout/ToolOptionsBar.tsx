@@ -1246,7 +1246,7 @@ export function ToolOptionsBar() {
 
       {activeTool === 'directSelect' ? (
         <>
-          <VectorAnchorGeometryHost />
+          <VectorAnchorGeometryHost editIsActive={actions?.isCanvasEditActive} />
           <ToolGuidePill
             content="Drag an anchor or its handles on the active shape or path layer. Alt-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin."
             text={directSelectToolGuideText(activeLayer, vectorSelection)}
