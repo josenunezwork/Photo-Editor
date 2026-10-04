@@ -1874,3 +1874,31 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   and History-plan arrays. No pixels, readbacks, Blobs, URLs, timers or persistence are added.
   Existing compositor/FBO/History cost remains separate. Panels retain EditorChrome residency;
   Canvas and shared helper affect the eager graph. Byte and offline costs remain unmeasured.
+
+- **Move/Transform numeric drafts:** one aggregate state, eight refs (five workflow and three
+  input refs), two layouts and an ID; at most one Editor and one Tabs subscription while armed.
+  The owner has 24 members and 7–8 weak witnesses. One active field retains at most 32 UTF-16
+  units. A three-member composition record holds field, phase and weak input after mutation
+  retirement, without retaining the source graph. Move/Transform render callbacks total 19/23
+  after the correction; input containers, prop records, aggregate initializer and result record
+  allocate per render. Two conditional updater expressions add bounded slicing/restoration work.
+  No pixel, Blob, URL, worker, timer, polling or preview allocation. Native document/History
+  retention, normalization, thumbnail and redraw costs remain. Existing EditorChrome residency;
+  emitted size and runtime composition/focus behavior remain unmeasured.
+
+- **Coherent tiled recovery:** additive document-wide readonly storage transaction holds selected
+  metadata, manifests and tile clones until completion; no sibling inventory clone or legacy
+  aggregate read remains. Reader exposes global inventory budget as unassessed; unchanged writer
+  limits own aggregate/count admission. Target remains bounded to 256 MiB with 4 MiB metadata.
+  Canvas restore reads 13 outside bindings (baseline 11), storage Promise executor 11, recovery
+  admission 7, consuming accessor 2, release 1. Snapshot metadata and weak branded membership are
+  bounded by one selected record; its Map releases resources as consumed. Incremental accounting
+  creates four helper closures and an ancestor WeakSet, with recursive storage proportional to
+  depth; it constructs no complete JSON string or UTF-8 copy. Unsupported/cyclic/deep failing
+  structures refuse. Undefined fields are conservatively charged as null and can refuse earlier.
+  Pixel retention is approximately P plus the largest materializing resource before upload,
+  excluding metadata, named selections, IDB clone/GC, LUT normalization, legacy description/Blob
+  comparison and GPU allocations. Legacy comparison follows bounded accounting and retains its
+  historical-identity limitation. The longer transaction may delay writers. No new React state,
+  ref, subscription, observer, timer, worker, schema, persistence write or network path. Existing
+  recovery residency and all writer budgets remain; actual heap/duration/emitted costs unmeasured.

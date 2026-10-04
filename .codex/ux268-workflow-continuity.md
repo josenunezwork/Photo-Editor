@@ -196,6 +196,32 @@ publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All exec
 
 ## Source review and integration ledger
 
+B: isolated commit98403036, independent Astra source review clear across native dispatch,
+publication/History, complete target projection, Canvas takeover and additive Select behavior.
+Deferred reader reconciliation: Layers blend fixture needs a real admitted Canvas session and
+visibility, row announcement helper must select its own live region, and the transient-preview
+cleanup contract must follow the new token-scoped helper. No tests changed or run.
+
+A correction retains eight refs/one aggregate/two layouts and adds a three-member composition
+record in the existing ref. Callback expressions total19/23 for Move/Transform. Both original
+findings are implemented; native proof unchanged. Existing simultaneous X/Y and immediate Angle
+reader expectations remain deferred. Independent focused readback is pending.
+
+C correction checks normalized Box no-op before supplying a missing companion. A detached native
+number input provides step-base and empty/incomplete stepping; one temporary node per step, none
+retained. Changed Box with missing companion adds a third normalization. Only bare Enter/Escape
+settle/cancel. Native source/visit/publication proof unchanged. Focused readback pending.
+
+F2 correction removes unrelated inventory admission entirely: the returned snapshot explicitly
+marks global inventory unassessed; storage writers retain aggregate/count limits. Selected record
+and tile inventory remain mandatory, including empty-resource documents. Metadata uses bounded
+incremental accounting before cloning/normalization/comparison; undefined object fields are charged
+conservatively as null. Accounting creates no full serialized/encoded copy. Existing
+recoverySessionCopy module owns the new refusal sentence. Five old sessionRecovery test calls
+still pass StoredTiledSession rather than the new consuming snapshot handle; their source-visible
+type incompatibility is recorded for authorized reader reconciliation, without restoring fallback.
+Independent focused readback pending. Source prices are in ADR0068 before import.
+
 D: isolated commit12320b56, full Sol source review and focused focus-repair readback clear. All four
 optional routing consumers are integrated. Adapter uses native public File parser admission;
 permission-prompt cancellation remains the inherited limitation priced in ADR0068. No codec,
