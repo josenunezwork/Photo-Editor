@@ -317,11 +317,53 @@ blocker. H's owned code cleared; its documented host forward has now been suppli
 
 G's first review found Hub/Zen departure, same-turn Undo→Redo retirement and retry-focus defects.
 The writer corrected them with synchronous endpoint observation, one scalar retirement generation,
-an additional editor subscription and a stable recovery button. Focused independent readback is
-pending; it must not repeat unrelated package review. Issued native operations remain allowed to
+an additional editor subscription and a stable recovery button. Focused independent Astra readback
+cleared all three corrections. Issued native operations remain allowed to
 settle while UI/currentness ownership retires.
 
-D2's review found returning from Cull/Studio left the still-mounted Detail unable to export. A
-fresh-owner correction is underway; the old attempt must remain permanently retired. Native
-reservation ownership and late settlement remain part of that source readback. D's selective
+D2's review found returning from Cull/Studio left the still-mounted Detail unable to export. Its
+fresh-owner correction keeps the old attempt permanently retired. Independent Sol readback cleared
+re-entry, native reservation ownership and late settlement. D's selective
 deletion proposal stays held without product changes. No native reservation redesign is admitted.
+
+## Completed local package receipt
+
+All eight packages are committed and serially integrated. Each isolated writer and reviewer has
+returned ownership. The isolated package commits below retain their original branch history;
+root forwarding, cost records and documentation are separate coherent commits on integration.
+
+| Package | Isolated commit | Review outcome |
+| --- | --- | --- |
+| A — Shape selection | `4ec9fd056ce79ba214be32564a8d49a823a73133` | Accessible-name correction; final combined review cleared the seam |
+| B — Selected layer styles | `d104db0e182eb314f9c91d1da5e757b9c1cfcc1d` | History classification corrected; native composition cleared |
+| C — Palette curation | `0d00934693d2f7d0faa0041943dd83b029397010` | No blocking source issue; weak-retention accounting clarified |
+| D2 — Archive receipts | `5a98024eb` | Fresh-visit correction cleared by focused readback |
+| E — Delivery presets | `2d99d6ed5535d2afdf7119e908e5296b52226910` | No actionable source issue; exact legacy semantics retained |
+| F — Named recovery selections | `352598b718d0440f6c95bb3e80fb6b190f420adb` | Copy module corrected; exact-array/restore forwarding cleared |
+| G — Recipe handoff | `3126fdaf469987e0ea9ffb47e03cb1b3e2a5345c` | Departure, Undo and focus corrections cleared by focused readback |
+| H — Saved Ask words | `fbfeae895fb0f4baeadefff7f74947fada516a2e` | Owned code and final foreground/Stop forwarding cleared |
+
+Independent Astra native/data/authority review and Sol UX/docs review used the frozen combined
+tree `9adfbb068ea7dc770fb3dba412530571141e88eb`. Neither found a functional integration blocker.
+Four documentation findings were corrected at `222d588a`: distinguish early recovery payload
+validation from native capacity admission after GPU uploads; document the palette review; name
+the keyboard shape-selection route; and qualify archive exclusion lists by the detail limit.
+Product source remains unchanged after the combined freeze. Review reports and route evidence
+remain in `/private/tmp/photo-editor-ux267/`; this receipt preserves the material results.
+
+All eight isolated checkouts and integration are clean at handoff. Main and its cached origin/main
+remain at `94eb32eaf2e58707d911c5d3901d878ed872cf7e`; no fetch, main integration, push or deployment
+occurred. Only normal/default Sol/Astra leaf routes were used. No test, quick/type/lint/docs check,
+build, browser/app run, scanner, install, landing gate or new test material was performed.
+
+### Remaining work
+
+- Preserve all UX255–UX267 reader reconciliation and runtime acceptance for explicit owner closeout.
+  Source review does not establish type correctness, runtime behavior, accessibility, native
+  persistence/Undo/resources, offline reachability or emitted-size compliance.
+- A future selective-version deletion design must protect pending cross-window restore intents
+  in the native transaction boundary. A UI pre-read or same-window lease is insufficient.
+- Existing archive delivery uncertainty, nontransactional preset inventory writes, unconfirmed
+  native photo-append acknowledgement and native recovery/upload costs remain documented limits.
+- The improvement loop remains active. Continue broad normal/default Sol/Astra packages on later
+  heartbeats, keeping new work local and testing deferred until the owner authorizes closeout.

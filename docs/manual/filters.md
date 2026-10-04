@@ -273,8 +273,8 @@ Practical consequences:
   own controls, seeded with the shipped defaults, a **Reset to defaults** button, and a live
   preview of the History entry it will create. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
-  a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate **Smooth Fill** and **Remove
-  Red-eye** Edit commands also run with fixed behavior.
+  a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
+  **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
 - **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
   move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
@@ -335,8 +335,7 @@ Practical consequences:
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
 `Extract palette from image` is the icon button in the Color panel's saved-colour row; its tooltip
-reads *Extract image colors to review before adding them to Saved*. The separate native direct
-extraction action retains its immediate-save behavior for existing callers.
+reads *Extract image colors to review before adding them to Saved*.
 
 ### Working-resolution caps
 
