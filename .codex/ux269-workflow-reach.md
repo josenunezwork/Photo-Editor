@@ -71,6 +71,32 @@ unknown. No tests, checks, builds, app/browser runs, installs, scanners or test 
 
 ### Interim source evidence
 
+Discovery evidence is source-based because runtime work is owner-deferred:
+
+- A: `DocumentNavigator` finds/activates individual tabs; `closeDocumentTab` already reports
+  typed settlement. AppShell unmounts tab chrome in Hub, so a final-tab report requires a stable
+  Canvas satellite rather than a strip-owned result.
+- B: `multiLayerMergeInputs` silently filters selections; `runMultiLayerMerge` currently returns
+  void and checks only document ID/revision after import. Whole-set review needs separate exact
+  admission and native publication evidence while retaining the existing algorithm.
+- C: `duplicateEffectNode` inserts a node and `applyPresetDefinition` appends effects; neither
+  transfers selected parameters to an installed destination. Native begin/preview/commit supports
+  the proposed one-draft transaction; normalization and LUT pruning require preserved-field proof.
+- D: `projectPhotoQueryModel` handles title/flag/rating/camera/date, while source, fidelity and
+  versions appear only on individual tiles. `projectTileCullViewKey` serializes every criterion
+  explicitly and must expand with the query.
+- E: `ExportDialog` clears run records on close/open and auto-closes clean success. Native
+  `useCompositeExport` already distinguishes requested/unconfirmed/not-requested handoff evidence;
+  a detached historical type can retain it without retaining retry admission.
+- F: `HistoryBookmarkRow` jumps immediately. Native bookmark resolution and jump outcomes support
+  an optional interval review; `jumpToHistory` may stop early, so an intended path is not a receipt.
+- G: `ProcedureSkillLibraryPanel` resets scalar values on version changes but separately keyed
+  percentage text can survive them. One digest-owned draft removes inconsistent lifetimes while
+  native `instantiateProcedureSkillV1` remains the source-verification boundary.
+- H: History radios call `controller.select` immediately, dismissing the prior review and note
+  while native selection captures/hashes pixels. Staging the eight-row metadata suffix separates
+  exploration from capture. Note recovery uses a fresh review and never reuses a native ticket.
+
 Normal/default Sol registration review at `ad64df3e` finds coherent five-family routing and fixed
 356 kB / 357 kB agentic non-Agent caps. The reserved source prefixes intentionally precede their
 product import and currently fail the source-existence predicate by inspection. This temporary
