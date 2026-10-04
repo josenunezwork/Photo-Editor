@@ -1534,7 +1534,9 @@ acceptance remain separate. The owner still defers every check and test. Approve
   job identity, name≤256UTF16units, observed revision/floor, visit identity and≤3weakDOMrefs.
   Draft≤5characters; optional loader has one in-flight slot and completion reads current request.
   No added store observation/global listener/observer/timer/frame/polling/resource/worker. Record
-  observation and current lookup are O(displayed jobs). Native timestamp write and full Jobs
+  observation and current lookup are O(all jobs in the store snapshot), including hidden history.
+  Opening calls the display-name helper twice, including tag traversal/normalization before
+  shortening; retained name length does not bound this transient work. Native timestamp write and full Jobs
   reads/coordinator work remain; inherited32completed outcomes/latest summary do not bound
   distinct pending requests. The inline editor uses existing Jobs ownership and exact optional
   agent-project pins. Two resident layouts/two optional refs supersede discovery's lower estimate.
@@ -1562,3 +1564,11 @@ acceptance remain separate. The owner still defers every check and test. Approve
   lookup and active review validation add O(M) work on existing observations/renders; restoration
   O(1). Conversation traversal remains uncapped. Visibility admission performs DOM queries and
   focus return reads computed style. Existing Agent residency/caps stay; emitted costs unknown.
+
+B's independent review additionally prices O(undo+redo) weak command-reference arrays. Its observer
+covers body-wide subtree/focus-layer changes; even empty record drains perform client-rect/style
+reads and a document-wide focus-layer query. Added subtrees add selector work. Every choice change
+recreates all selected-row JSX with no pagination/virtualization. Deep ancestry/path construction,
+inherited Radix work and native editor-consumer invalidation remain separate from selected count.
+E reference controls also rerender the uncapped current warning list. These source costs are accepted
+before import and remain subject to the deferred combined emitted/runtime gate.
