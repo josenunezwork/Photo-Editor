@@ -9941,7 +9941,7 @@ export function CanvasView() {
         onSelectionChange={recoveryReview.select} onRestoreSelected={recoveryReview.restoreSelected}
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
-        onDiscard={recoveryReview.discard} /> : null}
+        onReviewAllDeletion={recoveryReview.reviewAllDeletion} /> : null}
       {busyLabel ? (
         <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center">
           <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
