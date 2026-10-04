@@ -168,3 +168,75 @@ without new subscriber. ≤480textunits original+proposal plus scalar IDs; old r
 cost remains. Price actual counts. Defer controller/Adapter/Context/Activity/native CAS/capacity
 readers and persistence/no-op/refusal/race/IME/Undo/Escape/focus/speech/budget acceptance.
 
+### A — Positioned geometric selections
+
+Evidence: Marquee supports fixed dimensions but not document-space X/Y, leaving positioned shape
+creation pointer-only. Suggested design: Create Shape Selection in Marquee opens optional numeric
+geometry/rectangle-or-ellipse/combine/feather review; seed native options and current bounds or
+bounded origin box, explaining a new shape rather than reconstructing irregular coverage. Refuse
+nonfinite/out-of-document values rather than silently clamp. Draft/open/cancel allocate no mask.
+Apply once uses exact native rasterizeRectangle/rasterizeEllipse → feather → applySelection sequence.
+Bind document/epoch/revision/selection/History/tab/bridge/native method and full private activity
+predicate; install retirement synchronously before import. Preserve native identical-coverage
+History semantics; exact publication witness including legitimate trimming confirms, uncertainty
+does not retry/Undo automatically. Selection is document-wide, with no invented layer lock fence.
+Ownership: new layout ShapeSelectionHost/useShapeSelectionWorkflow/shapeSelectionCopy and
+shape-selection-lazy dialog/model. Root owns ToolOptionsBar one Marquee mount using existing
+actions.isCanvasEditActive and four-consumer non-Agent family. Canvas/interaction/store/math/resource
+billing stay read-only. Estimate1state/~4refs/≤8callbacks,≤2visit store observers/presentationobserver/
+~5departurelisteners, optional draftstate/compositionref/focuslayout. Native full masks cost4WH
+each plus feather/combine allocations, no preview loops. Defer all raster/AA/feather/combine/null/
+Undo/resources/late-load/IME/focus/speech/routing/budget qualification and reader changes.
+
+### C — Curate an extracted image palette
+
+Evidence: ColorPanel Extract immediately adds all eight native median-cut colors to Saved, which
+may displace prior colors at its24cap; existing palette review does not support extracted subsets.
+Suggested design: Extract Image Palette captures the same native eight-color result, then shows
+labelled source/revision and subset toggles (all selected initially), exact resulting Saved order
+and displaced colors. Add Selected Colors invokes existing runPaletteMutation/addSavedColors once.
+Cancel has no palette write. Once captured colors are historical detached values: image edits need
+not invalidate them; Saved changes retire merge admission until explicit Recalculate preserving
+subset. No automatic sample/retry/rollback. Preserve existing single palette Undo and persistence
+outcomes; no document History. Current-request ownership must retire queued work on departure and
+reject late publication; native synchronous quantization cannot be interrupted.
+Ownership: ColorPanel Extract binding/host; color/ExtractedPaletteLauncher/useExtractedPaletteWorkflow/
+extractedPaletteCopy; palette-extraction-lazy review/model/copy. Root owns CanvasActionsContext/
+CanvasView human-only facade and shared exact capture helper, plus four-consumer optional routing.
+Facade contract: optional captureImagePalette(options:{isCurrent:()=>boolean}) returns Promise of
+CapturedImagePalette|null, where CapturedImagePalette has colors:readonly string[], documentId,
+documentName (≤256UTF16), revision. Null means capture unavailable/retired; empty colors means no
+opaque sample. Root checks exact source/epoch/compositor/currentness before deferred work and result,
+using existing complete edit predicate. Existing extractImagePalette behavior for other callers
+remains, sharing identical readback/median-cut/HEX conversion. No automation/provider/catalog port.
+Estimate1state/~6refs/2layouts, visitstore observation/presentationobserver/departurelisteners;
+optional subset/focus/ID, ≤8colors and24merge/displacementarrays; no retainedpixels/URL/Blob.
+Existing fullimage readback/copy/quantized output/histogram and native deferral frames/timer remain.
+Price protected Canvas/Color captures. Defer capture/departure/opacity/parity/subset/stale merge/
+paletteUndo/persistence/IME/focus/speech/coarse-pointer/offline/budget readers.
+
+### F — Preserve named selections through crash recovery
+
+Evidence: tiled-v2 crash checkpoints persist active selection but omit document-keyed named
+saved-selection records; native setLoadedDocument already accepts initialSavedSelections for project
+opening. Suggested design: optional additive payload of ≤8descriptors with immutable coverage Blobs.
+Capture exact per-document array for active/parked tabs with same document/currentness ownership;
+retain identity in unchanged cache weakly so saved metadata edits trigger save. Missing payload
+means an older checkpoint. Present malformed/over-capacity payload refuses restore and preserves
+checkpoint; validate descriptor/bounds/aggregate before Blob materialization and native records
+afterward. Restore via existing complete-set transition-token hydration, preserving IDs/names/order/
+bounds/feather/encoding/bytes. Native Undo after restore remains normal; History starts empty.
+> **DEVIATION (admission, 2026-10-03):** recovery formerly documented omission of named selections.
+> New tiled checkpoints preserve them. Library tile snapshots remain outside this package.
+Ownership: platform sessionRecovery.ts payload/options/capture/accounting/cache, new
+recoverySavedSelections.ts validation/capture/hydration, recoverySessionCopy narrow capability text.
+Root owns CanvasView exact-array autosave forwarding/currentness and restore hydration forwarding.
+Writer report precise exported helper/options/signatures for those seams. Native store/selection
+math/History/tileStore/project codecs/Library and recoveryreview/deletion/batch remain read-only.
+Keep8records/32MiBrecord/64MiBdoc/256MiBlive+replay,256MiBcheckpoint/512MiBrecovery aggregate. Charge
+Blob bytes explicitly; adding records may exceed cap and must preserve priorcheckpoint. Metadata
+inventory uses getAll so no eager Uint8Array materialization; restore alone may overlap64MiBbytes
+and immutableBlobs. No full float masks merely to hydrate. No addedReactlifetime/resources/authority.
+Defer old/new/parked/cache/byteexact/malformed/quota/capacity/transition/Stop/cleanup/persistence/
+nativeUndo/offline/resource acceptance and existing readers; preserve all current budgets.
+
