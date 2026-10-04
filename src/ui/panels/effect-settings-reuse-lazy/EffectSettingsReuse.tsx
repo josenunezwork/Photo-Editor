@@ -54,6 +54,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
   const [feedback, setFeedback] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const focusedControlRef = useRef<WeakRef<HTMLElement> | null>(null);
   const interactionRef = useRef<{ presented: boolean; finished: boolean; composing: boolean; searchStart: string | null }>({
     presented: false, finished: false, composing: false, searchStart: '',
   });
@@ -87,7 +88,12 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
     if (enabled || !interactionRef.current.presented) return;
     const active = globalThis.document.activeElement;
     const dialog = closeRef.current?.closest('[data-effect-settings-reuse-review]');
-    if (active instanceof HTMLElement && dialog?.contains(active) && active.matches(':disabled')) closeRef.current?.focus({ preventScroll: true });
+    const focusedControl = focusedControlRef.current?.deref();
+    // The focus handler also covers Radix restoring container focus after this layout effect.
+    if (globalThis.document.hasFocus() && active instanceof HTMLElement && dialog?.contains(active)
+      && (active.matches(':disabled') || (active === dialog && focusedControl?.matches(':disabled')))) {
+      closeRef.current?.focus({ preventScroll: true });
+    }
   }, [enabled]);
 
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -95,6 +101,14 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(760px,calc(100vw-24px))]' })}
         data-effect-settings-reuse-review={owner.token} data-gimpshop-focus-layer="true"
+        onFocusCapture={(event) => {
+          if (!enabled && interactionRef.current.presented && event.target === event.currentTarget
+            && globalThis.document.hasFocus() && focusedControlRef.current?.deref()?.matches(':disabled')) {
+            closeRef.current?.focus({ preventScroll: true });
+          } else if (event.target instanceof HTMLElement && event.target !== event.currentTarget) {
+            focusedControlRef.current = new WeakRef(event.target);
+          }
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (!onPresent(owner)) return;

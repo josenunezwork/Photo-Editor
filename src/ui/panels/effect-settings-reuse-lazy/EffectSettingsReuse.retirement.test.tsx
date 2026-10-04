@@ -69,14 +69,36 @@ async function openReview() {
   return review;
 }
 
-it('retires a presented review once when its installed source changes, retaining comparison and native History', async () => {
+it.each(['none', 'during-commit', 'after-commit'] as const)('retires a presented review once when its installed source changes, retaining comparison and native History (native disabled blur: %s)', async (nativeDisabledBlur) => {
   const editor = fixture();
   const before = useEditorStore.getState();
   const review = await openReview();
   const comparison = within(review).getByRole('region', { name: COPY.comparison }).textContent;
   const apply = within(review).getByRole('button', { name: /^Apply Settings to / });
+  let restoreFocusRead: (() => void) | undefined;
   act(() => apply.focus());
+  if (nativeDisabledBlur !== 'none') {
+    const setAttribute = apply.setAttribute.bind(apply);
+    vi.spyOn(apply, 'setAttribute').mockImplementation((name, value) => {
+      const focused = document.activeElement === apply;
+      setAttribute(name, value);
+      if (name === 'disabled' && focused) {
+        if (nativeDisabledBlur === 'during-commit') {
+          apply.blur();
+          review.focus();
+        } else {
+          // jsdom retains disabled focus; Chromium exposes body before Radix's later focus event.
+          const activeElement = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+          restoreFocusRead = () => activeElement.mockRestore();
+        }
+      }
+    });
+  }
   act(() => useEditorStore.getState().setEffectParam(editor.layerId, editor.sourceId, 'brightness', 0.7));
+  if (nativeDisabledBlur === 'after-commit') {
+    restoreFocusRead?.();
+    act(() => review.focus());
+  }
   await waitFor(() => expect(within(review).getByRole('status').textContent).toBe(SETTINGS.retired));
   expect(apply).toHaveProperty('disabled', true);
   expect(document.activeElement).toBe(within(review).getByRole('button', { name: COPY.close, exact: true }));
