@@ -6,6 +6,8 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
 
+export const recoveryCheckpointUnavailableMessage = 'The offered recovery checkpoint is unavailable or incomplete.';
+
 export const RECOVERY_RESTORE_BATCH_COPY = {
   title: 'Recovery Progress and Results',
   stop: 'Stop After Current',

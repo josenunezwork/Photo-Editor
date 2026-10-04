@@ -78,6 +78,18 @@ export interface TileDocumentSaveResult extends TileCheckpointSaveResult {
   retained: number;
 }
 
+export interface TileResourceReadSpec {
+  resourceId: string;
+  width: number;
+  height: number;
+  tileSize: number;
+}
+
+export interface TileDocumentSnapshot {
+  record: TileDocumentRecord<unknown>;
+  resources: Map<string, { manifest: LayerTileCheckpoint; tiles: RasterTile[] }>;
+}
+
 interface StoredTile extends RasterTile {
   fingerprint: string;
 }
@@ -513,6 +525,140 @@ export class IndexedDbTileStore {
       unchanged: tiles.length - writes.length,
       written: writes.length,
     };
+  }
+
+  /**
+   * Admission and every resource read share one readonly transaction. The
+   * synchronous callback admits the selected document before resource reads; no
+   * snapshot escapes before completion and complete coverage/fingerprint proof.
+   * Ordinary Library readers retain `loadLayer` semantics.
+   */
+  async loadDocumentSnapshotIf(
+    documentId: string,
+    admit: (record: TileDocumentRecord<unknown>) => readonly TileResourceReadSpec[] | null,
+  ): Promise<TileDocumentSnapshot | null> {
+    const db = await this.open();
+    return new Promise<TileDocumentSnapshot | null>((resolve, reject) => {
+      let transaction: IDBTransaction;
+      try {
+        transaction = db.transaction([DOCUMENT_STORE, MANIFEST_STORE, TILE_STORE], 'readonly');
+      } catch (error) {
+        db.close();
+        reject(error);
+        return;
+      }
+      let snapshot: TileDocumentSnapshot | null = null;
+      let failure: unknown;
+      const release = () => {
+        if (!snapshot) return;
+        for (const resource of snapshot.resources.values()) resource.tiles.length = 0;
+        snapshot.resources.clear();
+        snapshot = null;
+      };
+      const refuse = (error?: unknown) => {
+        release();
+        failure = error ?? new Error('Unable to admit a coherent tile document snapshot.');
+        transaction.abort();
+      };
+      const documents = transaction.objectStore(DOCUMENT_STORE);
+      const manifests = transaction.objectStore(MANIFEST_STORE);
+      const tiles = transaction.objectStore(TILE_STORE);
+      const recordRequest = documents.get(documentId);
+      recordRequest.onsuccess = () => {
+        try {
+          const record = recordRequest.result as TileDocumentRecord<unknown> | undefined;
+          if (!record) return;
+          const specs = admit(record);
+          if (!specs) return;
+          if (record.documentId !== documentId || !Array.isArray(record.resourceIds)
+            || record.resourceIds.some((resourceId) => typeof resourceId !== 'string' || resourceId.length === 0)
+            || new Set(record.resourceIds).size !== record.resourceIds.length
+            || new Set(specs.map((spec) => spec.resourceId)).size !== specs.length
+            || record.resourceIds.length !== specs.length
+            || specs.some((spec) => !record.resourceIds.includes(spec.resourceId)
+              || !Number.isSafeInteger(spec.width) || spec.width <= 0
+              || !Number.isSafeInteger(spec.height) || spec.height <= 0
+              || !Number.isSafeInteger(spec.tileSize) || spec.tileSize <= 0
+              || !Number.isSafeInteger(spec.width * spec.height * 4))) {
+            refuse();
+            return;
+          }
+          snapshot = { record, resources: new Map() };
+          for (const spec of specs) {
+            const request = manifests.get(manifestStorageKey(documentId, spec.resourceId));
+            request.onsuccess = () => {
+              if (!snapshot) return;
+              try {
+                const manifest = request.result as LayerTileCheckpoint | undefined;
+                if (!manifest || manifest.documentId !== documentId || manifest.layerId !== spec.resourceId
+                  || manifest.width !== spec.width || manifest.height !== spec.height || manifest.tileSize !== spec.tileSize
+                  || !manifest.fingerprints || typeof manifest.fingerprints !== 'object') {
+                  refuse();
+                  return;
+                }
+                const addresses = tilesForRect(spec.width, spec.height,
+                  { x: 0, y: 0, w: spec.width, h: spec.height }, spec.tileSize).map(tileAddressKey);
+                if (Object.keys(manifest.fingerprints).length !== addresses.length
+                  || addresses.some((address) => !Object.prototype.hasOwnProperty.call(manifest.fingerprints, address)
+                    || typeof manifest.fingerprints[address] !== 'string')) {
+                  refuse();
+                  return;
+                }
+                const resource = { manifest, tiles: new Array<RasterTile>(addresses.length) };
+                snapshot.resources.set(spec.resourceId, resource);
+                addresses.forEach((address, index) => {
+                  const tileRequest = tiles.get(tileKeyFromAddress(documentId, spec.resourceId, address));
+                  tileRequest.onsuccess = () => {
+                    if (!snapshot) return;
+                    try {
+                      const tile = tileRequest.result as StoredTile | undefined;
+                      const [column, row] = address.split(':').map(Number);
+                      if (!tile || !(tile.data instanceof Uint8Array)
+                        || tile.data.buffer.byteLength !== tile.data.byteLength
+                        || tile.column !== column || tile.row !== row
+                        || tile.width !== Math.min(spec.tileSize, spec.width - column! * spec.tileSize)
+                        || tile.height !== Math.min(spec.tileSize, spec.height - row! * spec.tileSize)
+                        || tile.data.byteLength !== tile.width * tile.height * 4
+                        || tile.fingerprint !== manifest.fingerprints[address]) {
+                        refuse();
+                        return;
+                      }
+                      resource.tiles[index] = tile;
+                    } catch (error) { refuse(error); }
+                  };
+                });
+              } catch (error) { refuse(error); }
+            };
+          }
+        } catch (error) { refuse(error); }
+      };
+      transaction.oncomplete = () => {
+        db.close();
+        try {
+          if (snapshot) {
+            for (const { manifest, tiles: captured } of snapshot.resources.values()) {
+              for (let index = 0; index < captured.length; index += 1) {
+                const tile = captured[index];
+                if (!tile || tileFingerprint(tile.data) !== manifest.fingerprints[tileAddressKey(tile)]) {
+                  release();
+                  resolve(null);
+                  return;
+                }
+              }
+            }
+          }
+          resolve(snapshot);
+        } catch (error) {
+          release();
+          reject(error);
+        }
+      };
+      transaction.onabort = () => {
+        db.close();
+        release();
+        reject(failure ?? transaction.error ?? new Error('Tile document snapshot transaction aborted.'));
+      };
+    });
   }
 
   async loadLayer(documentId: string, layerId: string): Promise<{ manifest: LayerTileCheckpoint; tiles: RasterTile[] } | null> {

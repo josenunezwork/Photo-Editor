@@ -10,6 +10,7 @@ import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recov
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
+  recoveryCheckpointUnavailableMessage,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
 } from './recoverySessionCopy';
@@ -81,6 +82,7 @@ import {
   cleanupRecoveryCheckpoint,
   isTiledRecoverySession,
   loadTiledRecoveryPixels,
+  loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
   recoveryCheckpointWitnessFromOffer,
   saveTiledRecoverySession,
@@ -5191,127 +5193,142 @@ export function CanvasView() {
     }
   }, [activeDocumentTabIdRef, documentTabsRef, syncLiveDocumentTab, tabTransitionRef]);
 
-  const restoreTiledSession = useCallback(async (session: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
+  const restoreTiledSession = useCallback(async (offered: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;
 
     if (!compositor) {
       throw new Error('The WebGL compositor is unavailable for tiled recovery.');
     }
 
-    const initialSavedSelections = await hydrateRecoverySavedSelections(session);
-    const storedSelection = session.document.selection;
-    let selection: Selection | null = null;
-
-    if (storedSelection) {
-      if (!session.selectionResource) {
-        throw new Error('The recovery checkpoint is missing its selection tile manifest.');
-      }
-
-      const pixels = await loadTiledRecoveryPixels(session, session.selectionResource);
-
-      if (!pixels) {
-        throw new Error('The recovery selection tiles are incomplete.');
-      }
-
-      selection = createSelectionFromMask(
-        storedSelection.width,
-        storedSelection.height,
-        recoveryRgbaToMask(pixels.data, pixels.width, pixels.height),
-        storedSelection.feather,
-      );
-    }
-
-    const sourceDocument: EditorDocument = {
-      ...migrateRecoveryDocumentMetadata(session.document),
-      selection,
-    };
-    assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
-    const runtimeProject = remapImportedProjectIds(sourceDocument);
-    const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
+    const snapshot = await loadTiledRecoverySnapshot(offered);
+    if (!snapshot) throw new Error(recoveryCheckpointUnavailableMessage);
     const loadedResources: Array<{
       layer: Layer;
       mask: Float32Array | null;
       source: Uint8Array | null;
     }> = [];
 
-    for (const layer of runtimeProject.document.layers) {
-      const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-      const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
-      const sourceSize = layerSourceSize(layer);
-      let source: Uint8Array | null = null;
-      let mask: Float32Array | null = null;
-
-      if (layer.type === 'raster') {
-        if (!references?.source) {
-          throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
-        }
-
-        const pixels = await loadTiledRecoveryPixels(session, references.source);
-
-        if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-          throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
-        }
-
-        source = pixels.data;
-      }
-
-      if (layer.hasMask) {
-        if (!references?.mask) {
-          throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
-        }
-
-        const pixels = await loadTiledRecoveryPixels(session, references.mask);
-
-        if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
-          throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
-        }
-
-        mask = recoveryRgbaToMask(pixels.data, pixels.width, pixels.height);
-      }
-
-      if (source || mask) {
-        loadedResources.push({ layer, mask, source });
-      }
-    }
-
-    const createdResourceIds: string[] = [];
-
     try {
+      const session = snapshot.session;
+      const initialSavedSelections = await hydrateRecoverySavedSelections(session);
+      const storedSelection = session.document.selection;
+      let selection: Selection | null = null;
+
+      if (storedSelection) {
+        if (!session.selectionResource) {
+          throw new Error('The recovery checkpoint is missing its selection tile manifest.');
+        }
+
+        const pixels = await loadTiledRecoveryPixels(snapshot, session.selectionResource);
+
+        if (!pixels) {
+          throw new Error('The recovery selection tiles are incomplete.');
+        }
+
+        selection = createSelectionFromMask(
+          storedSelection.width,
+          storedSelection.height,
+          recoveryRgbaToMask(pixels.data, pixels.width, pixels.height),
+          storedSelection.feather,
+        );
+      }
+
+      const sourceDocument: EditorDocument = {
+        ...migrateRecoveryDocumentMetadata(session.document),
+        selection,
+      };
+      assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
+      const runtimeProject = remapImportedProjectIds(sourceDocument);
+      const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
+
+      for (const layer of runtimeProject.document.layers) {
+        const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+        const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
+        const sourceSize = layerSourceSize(layer);
+        let source: Uint8Array | null = null;
+        let mask: Float32Array | null = null;
+
+        if (layer.type === 'raster') {
+          if (!references?.source) {
+            throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
+          }
+
+          const pixels = await loadTiledRecoveryPixels(snapshot, references.source);
+
+          if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+            throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
+          }
+
+          source = pixels.data;
+        }
+
+        if (layer.hasMask) {
+          if (!references?.mask) {
+            throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
+          }
+
+          const pixels = await loadTiledRecoveryPixels(snapshot, references.mask);
+
+          if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+            throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
+          }
+
+          mask = recoveryRgbaToMask(pixels.data, pixels.width, pixels.height);
+        }
+
+        if (source || mask) {
+          loadedResources.push({ layer, mask, source });
+        }
+      }
+
+      const createdResourceIds: string[] = [];
+
+      try {
+        for (const loaded of loadedResources) {
+          const sourceSize = layerSourceSize(loaded.layer);
+
+          createdResourceIds.push(loaded.layer.id);
+
+          if (loaded.source) {
+            compositor.uploadPixelsToLayer(loaded.layer.id, sourceSize.w, sourceSize.h, loaded.source);
+            loaded.source = null;
+          } else if (loaded.mask) {
+            compositor.resources.ensureLayerSourceTexture(loaded.layer);
+          }
+
+          if (loaded.mask) {
+            compositor.resources.uploadMaskData(
+              loaded.layer.id,
+              sourceSize.w,
+              sourceSize.h,
+              loaded.mask,
+            );
+            loaded.mask = null;
+          }
+        }
+
+        compositor.resources.updateSelectionTexture(
+          runtimeProject.document.width,
+          runtimeProject.document.height,
+          runtimeProject.document.selection?.data ?? null,
+        );
+        setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
+        setViewport(session.viewport);
+        compositor.invalidate();
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+
+        throw error;
+      }
+    } finally {
+      snapshot.release();
       for (const loaded of loadedResources) {
-        const sourceSize = layerSourceSize(loaded.layer);
-
-        createdResourceIds.push(loaded.layer.id);
-
-        if (loaded.source) {
-          compositor.uploadPixelsToLayer(loaded.layer.id, sourceSize.w, sourceSize.h, loaded.source);
-        } else if (loaded.mask) {
-          compositor.resources.ensureLayerSourceTexture(loaded.layer);
-        }
-
-        if (loaded.mask) {
-          compositor.resources.uploadMaskData(
-            loaded.layer.id,
-            sourceSize.w,
-            sourceSize.h,
-            loaded.mask,
-          );
-        }
+        loaded.source = null;
+        loaded.mask = null;
       }
-
-      compositor.resources.updateSelectionTexture(
-        runtimeProject.document.width,
-        runtimeProject.document.height,
-        runtimeProject.document.selection?.data ?? null,
-      );
-      setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections });
-      setViewport(session.viewport);
-      compositor.invalidate();
-    } catch (error) {
-      for (const resourceId of createdResourceIds) {
-        compositor.disposeLayerResource(resourceId);
-      }
-
-      throw error;
+      loadedResources.length = 0;
     }
   }, [setLoadedDocument, setViewport]);
 

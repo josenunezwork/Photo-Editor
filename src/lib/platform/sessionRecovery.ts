@@ -12,6 +12,7 @@ import { cloneTextContent, layerSourceSize, normalizeLayerTextStyles, type Layer
 import type { SelectionBounds } from '@/model/Selection';
 import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
 import type { Viewport } from '@/model/EditorValueTypes';
+import { isRecord } from '@/lib/guards';
 
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
@@ -30,6 +31,8 @@ import {
   extractRgbaTiles,
   type TileDocumentRecord,
   type TileDocumentResourceSave,
+  type TileDocumentSnapshot,
+  type TileResourceReadSpec,
 } from './tileStore';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -641,35 +644,274 @@ export async function loadRecoverySessions(
   return result.status === 'read' ? result.sessions : [];
 }
 
-export async function loadTiledRecoveryPixels(
-  session: StoredTiledSession,
-  reference: RecoveryTileReference,
-): Promise<RecoveryReadbackPixels | null> {
-  if (!idbAvailable() || session.tileDocumentId !== recoveryTileDocumentId(session.tabId)) {
-    return null;
-  }
+const tiledRecoverySnapshotBrand = Symbol('tiled-recovery-snapshot');
 
+export interface TiledRecoverySnapshot {
+  readonly [tiledRecoverySnapshotBrand]: true;
+  readonly session: StoredTiledSession;
+  /** Selected-record admission does not assess global stored bytes or record count. */
+  readonly globalInventoryBudget: 'unassessed';
+  consume(reference: RecoveryTileReference): RecoveryReadbackPixels | null;
+  release(): void;
+}
+
+function releaseTileSnapshot(snapshot: TileDocumentSnapshot): void {
+  for (const resource of snapshot.resources.values()) resource.tiles.length = 0;
+  snapshot.resources.clear();
+  snapshot.record.payload = null;
+}
+
+/**
+ * Count escaped UTF-8 metadata incrementally, without serializing the graph.
+ * Binary values charge their complete backing storage separately. Undefined
+ * object fields conservatively cost a null field, so traversal stays bounded
+ * even when JSON would omit every field. Unsupported structures fail closed.
+ */
+function recoverySnapshotBytes(session: StoredTiledSession): number {
   try {
-    await recoveryMutationQueue;
-    const loaded = await tileStore.loadLayer(session.tileDocumentId, reference.resourceId);
+    let metadataBytes = 0;
+    let binaryBytes = 0;
+    const ancestors = new WeakSet<object>();
+    const addMetadata = (bytes: number) => {
+      if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_RECOVERY_METADATA_BYTES - metadataBytes) {
+        throw new Error('Recovery metadata exceeds the metadata budget.');
+      }
+      metadataBytes += bytes;
+    };
+    const countString = (value: string) => {
+      addMetadata(2);
+      if (value.length > MAX_RECOVERY_METADATA_BYTES - metadataBytes) {
+        throw new Error('Recovery metadata exceeds the metadata budget.');
+      }
+      for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code === 0x22 || code === 0x5c) addMetadata(2);
+        else if (code < 0x20) addMetadata(code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6);
+        else if (code < 0x80) addMetadata(1);
+        else if (code < 0x800) addMetadata(2);
+        else if (code >= 0xd800 && code <= 0xdfff) {
+          const next = value.charCodeAt(index + 1);
+          if (code <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+            addMetadata(4);
+            index += 1;
+          } else addMetadata(6);
+        } else addMetadata(3);
+      }
+    };
+    const visit = (value: unknown): void => {
+      if (value === null || value === undefined) { addMetadata(4); return; }
+      if (typeof value === 'string') { countString(value); return; }
+      if (typeof value === 'boolean') { addMetadata(value ? 4 : 5); return; }
+      if (typeof value === 'number') { addMetadata(Number.isFinite(value) ? String(value).length : 4); return; }
+      const bytes = ArrayBuffer.isView(value) ? value.buffer.byteLength
+        : value instanceof ArrayBuffer ? value.byteLength
+          : value instanceof Blob ? value.size : null;
+      if (bytes !== null) {
+        if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_RECOVERY_RECORD_BYTES - binaryBytes) {
+          throw new Error('Recovery binary metadata exceeds the record budget.');
+        }
+        binaryBytes += bytes;
+        addMetadata(15 + String(bytes).length);
+        return;
+      }
+      if (!isRecord(value) && !Array.isArray(value)) {
+        throw new Error('Recovery metadata contains an unsupported structured value.');
+      }
+      if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+        throw new Error('Recovery metadata contains an unsupported structured value.');
+      }
+      if (ancestors.has(value)) throw new Error('Recovery metadata contains a cycle.');
+      ancestors.add(value);
+      addMetadata(2);
+      if (Array.isArray(value)) {
+        for (let index = 0; index < value.length; index += 1) {
+          if (index > 0) addMetadata(1);
+          visit(value[index]);
+        }
+        for (const key in value) {
+          if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+          const index = Number(key);
+          if (!Number.isInteger(index) || index < 0 || index >= value.length || String(index) !== key) {
+            throw new Error('Recovery metadata contains an unsupported array property.');
+          }
+        }
+      } else {
+        let first = true;
+        for (const key in value) {
+          if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+          if (!first) addMetadata(1);
+          first = false;
+          countString(key);
+          addMetadata(1);
+          visit(value[key]);
+        }
+      }
+      ancestors.delete(value);
+    };
+    visit(session);
+    let total = metadataBytes;
+    const addRecord = (bytes: number) => {
+      if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_RECOVERY_RECORD_BYTES - total) {
+        throw new Error('Recovery snapshot exceeds the record budget.');
+      }
+      total += bytes;
+    };
+    addRecord(binaryBytes);
+    addRecord(tileReferenceBytes(session.selectionResource));
+    for (const refs of session.layerResources) {
+      addRecord(tileReferenceBytes(refs.source));
+      addRecord(tileReferenceBytes(refs.mask));
+    }
+    return total;
+  } catch { return Number.POSITIVE_INFINITY; }
+}
 
-    if (
-      !loaded
-      || loaded.manifest.width !== reference.width
-      || loaded.manifest.height !== reference.height
-      || loaded.manifest.tileSize !== reference.tileSize
-    ) {
+function recoverySnapshotReferences(session: StoredTiledSession): TileResourceReadSpec[] | null {
+  const layers = session.document.layers;
+  if (session.width !== session.document.width || session.height !== session.document.height
+    || !Number.isSafeInteger(session.width) || !Number.isSafeInteger(session.height)
+    || session.layerCount !== layers.length || session.layerResources.length !== layers.length
+    || new Set(layers.map((layer) => layer.id)).size !== layers.length) return null;
+  const expected = buildLayerReferences(session.document as Document);
+  const result: TileResourceReadSpec[] = [];
+  const sameReference = (actual: RecoveryTileReference | null, wanted: RecoveryTileReference | null) => {
+    if (!actual || !wanted) return actual === wanted;
+    if (actual.resourceId !== wanted.resourceId || actual.width !== wanted.width
+      || actual.height !== wanted.height || actual.tileSize !== wanted.tileSize) return false;
+    result.push({ ...actual });
+    return true;
+  };
+  for (let index = 0; index < expected.length; index += 1) {
+    const actual = session.layerResources[index]!;
+    const wanted = expected[index]!;
+    if (actual.layerId !== wanted.layerId || !sameReference(actual.source, wanted.source)
+      || !sameReference(actual.mask, wanted.mask)) return null;
+  }
+  const selection = session.document.selection;
+  if (selection && (!validDimension(selection.width) || !validDimension(selection.height)
+    || selection.width !== session.document.width || selection.height !== session.document.height)) return null;
+  if (!sameReference(session.selectionResource, selection
+    ? createTileReference(selectionResourceId(), selection.width, selection.height) : null)) return null;
+  return result;
+}
+
+function sameRecoveryBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index += 1) if (left[index] !== right[index]) return false;
+  return true;
+}
+
+function sameRecoveryMetadata(left: unknown, right: unknown, blobs: Array<readonly [Blob, Blob]>): boolean {
+  if (Object.is(left, right)) return true;
+  if (left instanceof Blob || right instanceof Blob) {
+    if (!(left instanceof Blob) || !(right instanceof Blob) || left.size !== right.size || left.type !== right.type) return false;
+    blobs.push([left, right]);
+    return true;
+  }
+  if (ArrayBuffer.isView(left) || ArrayBuffer.isView(right)) {
+    return ArrayBuffer.isView(left) && ArrayBuffer.isView(right)
+      && left.constructor === right.constructor
+      && sameRecoveryBytes(new Uint8Array(left.buffer, left.byteOffset, left.byteLength),
+        new Uint8Array(right.buffer, right.byteOffset, right.byteLength));
+  }
+  if (left instanceof ArrayBuffer || right instanceof ArrayBuffer) {
+    return left instanceof ArrayBuffer && right instanceof ArrayBuffer
+      && sameRecoveryBytes(new Uint8Array(left), new Uint8Array(right));
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length
+      && left.every((value: unknown, index) => sameRecoveryMetadata(value, right[index], blobs));
+  }
+  if (!isRecord(left) || !isRecord(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => (
+    Object.prototype.hasOwnProperty.call(right, key) && sameRecoveryMetadata(left[key], right[key], blobs)
+  ));
+}
+
+/**
+ * Capture offered identity before yielding; admit selected metadata/budgets
+ * before tile reads. Global inventory remains unassessed; writer budgets are
+ * independent of this read. No-ID records prove one coherent capture plus
+ * normalized description, not historical pixel identity the writer never kept.
+ */
+export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Promise<TiledRecoverySnapshot | null> {
+  let captured: TileDocumentSnapshot | null = null;
+  try {
+    if (!idbAvailable() || !isStoredTiledSession(offered)
+      || offered.tileDocumentId !== recoveryTileDocumentId(offered.tabId)
+      || (offered.checkpointId !== undefined && !recoveryCheckpointWitnessFromOffer(offered))
+      || recoverySnapshotBytes(offered) > MAX_RECOVERY_RECORD_BYTES
+      || !recoverySnapshotReferences(offered)) return null;
+    const witness = recoveryCheckpointWitnessFromOffer(offered);
+    const tabId = offered.tabId;
+    const tileDocumentId = offered.tileDocumentId;
+    const legacyOffer = witness ? null : structuredClone(offered);
+    await recoveryMutationQueue;
+    captured = await tileStore.loadDocumentSnapshotIf(tileDocumentId, (record) => {
+      const session = tiledSessionFromRecord(record);
+      if (!session || record.version !== 1 || record.savedAt !== session.savedAt
+        || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId
+        || (witness ? session.checkpointId !== witness.checkpointId : session.checkpointId !== undefined)) return null;
+      if (recoverySnapshotBytes(session) > MAX_RECOVERY_RECORD_BYTES) return null;
+      return recoverySnapshotReferences(session);
+    });
+    if (!captured) return null;
+    const session = await normalizeStoredTiledSession(captured.record.payload as StoredTiledSession);
+    if (recoverySnapshotBytes(session) > MAX_RECOVERY_RECORD_BYTES) {
+      releaseTileSnapshot(captured);
       return null;
     }
-
-    return {
-      data: blitRgbaTiles(loaded.tiles, reference.width, reference.height, reference.tileSize),
-      height: reference.height,
-      width: reference.width,
-    };
+    if (legacyOffer) {
+      const normalizedOffer = await normalizeStoredTiledSession(legacyOffer);
+      const blobs: Array<readonly [Blob, Blob]> = [];
+      if (recoverySnapshotBytes(normalizedOffer) > MAX_RECOVERY_RECORD_BYTES
+        || !sameRecoveryMetadata(normalizedOffer, session, blobs)) {
+        releaseTileSnapshot(captured);
+        return null;
+      }
+      for (const [left, right] of blobs) {
+        if (!sameRecoveryBytes(new Uint8Array(await left.arrayBuffer()), new Uint8Array(await right.arrayBuffer()))) {
+          releaseTileSnapshot(captured);
+          return null;
+        }
+      }
+    }
+    captured.record.payload = null;
+    const resources = captured.resources;
+    return Object.freeze({
+      [tiledRecoverySnapshotBrand]: true as const,
+      session,
+      globalInventoryBudget: 'unassessed' as const,
+      consume(reference: RecoveryTileReference): RecoveryReadbackPixels | null {
+        const loaded = resources.get(reference.resourceId);
+        if (!loaded || loaded.manifest.width !== reference.width || loaded.manifest.height !== reference.height
+          || loaded.manifest.tileSize !== reference.tileSize) return null;
+        resources.delete(reference.resourceId);
+        try {
+          return { data: blitRgbaTiles(loaded.tiles, reference.width, reference.height, reference.tileSize),
+            height: reference.height, width: reference.width };
+        } finally { loaded.tiles.length = 0; }
+      },
+      release() {
+        for (const resource of resources.values()) resource.tiles.length = 0;
+        resources.clear();
+      },
+    });
   } catch {
+    if (captured) releaseTileSnapshot(captured);
     return null;
   }
+}
+
+/** Consumes detached admitted bytes once; this accessor never rereads storage. */
+export async function loadTiledRecoveryPixels(
+  snapshot: TiledRecoverySnapshot,
+  reference: RecoveryTileReference,
+): Promise<RecoveryReadbackPixels | null> {
+  if (snapshot?.[tiledRecoverySnapshotBrand] !== true) return null;
+  try { return snapshot.consume(reference); }
+  catch { return null; }
 }
 
 /**
