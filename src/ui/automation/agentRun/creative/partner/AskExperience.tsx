@@ -141,6 +141,20 @@ export function AskExperience(props: AskExperienceProps) {
     onDraftChange({ text: '', context: null });
     restoreComposerFocus(owner, priorFocus);
   };
+  const discardPreviousDraft = (owner: HTMLButtonElement) => {
+    if (composingRef.current || !draftReplacement) return;
+    const document = owner.ownerDocument;
+    const ownedFocus = document.activeElement === owner;
+    if (!draftReplacement.onDiscard() || !ownedFocus || composingRef.current
+      || presentation === 'sheet-peek' || presentation === 'editor-panels') return;
+    const input = inputRef.current;
+    const focused = document.activeElement;
+    if (!input?.isConnected || input.ownerDocument !== document || document.hidden || !document.hasFocus()
+      || input.closest('[hidden], [inert], [aria-hidden="true"]') || input.getClientRects().length === 0
+      || focused !== owner && (owner.isConnected || focused !== document.body)) return;
+    const visibility = document.defaultView?.getComputedStyle(input).visibility;
+    if (visibility !== 'hidden' && visibility !== 'collapse') input.focus({ preventScroll: true });
+  };
   const useRequestAsDraft = (messageId: string, owner: HTMLButtonElement) => {
     if (!onUseRequestAsDraft) return;
     if (composingRef.current) { publishFailure(ASK_REQUEST_DRAFT_REFUSAL_COPY.composing); return; }
@@ -283,7 +297,7 @@ export function AskExperience(props: AskExperienceProps) {
               onClick={event => { if (!composingRef.current) draftReplacement.onReviewRestore(event.currentTarget); }}>{REPLACEMENT_COPY.reviewRestore}</button>
             <button type="button" className={ASK_CONTROL_CLASS} disabled={composing || draftReplacement.restoreDisabledReason !== null}
               aria-describedby={draftReplacement.restoreDisabledReason ? `${id}-restore-reason` : `${id}-draft-lifetime`}
-              onClick={() => { if (!composingRef.current) draftReplacement.onDiscard(); }}>{REPLACEMENT_COPY.discard}</button>
+              onClick={event => discardPreviousDraft(event.currentTarget)}>{REPLACEMENT_COPY.discard}</button>
           </div>
           {draftReplacement.restoreDisabledReason ? <p id={`${id}-restore-reason`} className="text-secondary">{draftReplacement.restoreDisabledReason}</p> : null}
           <p id={`${id}-draft-lifetime`} className="text-[11px] leading-4 text-secondary">{REPLACEMENT_COPY.lifetime}</p>

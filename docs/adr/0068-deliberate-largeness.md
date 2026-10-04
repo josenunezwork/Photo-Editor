@@ -1636,3 +1636,12 @@ omitted context binding. Other resident counts stay. Exact settlement may upgrad
 retired copy to unconfirmed, without reviving admission. No new state/ref/timer/frame/resource.
 H's focused readback cleared the Stop/current-method corrections; simultaneous host-state changes
 may still cause both subscription and dependency-scoped layout validation. No runtime claim.
+
+H's combined UX review found that discarding retained words removed a focused control without a
+handoff. The correction adds one synchronous Experience handler capturing4existing bindings
+(composition ref, replacement controls, presentation, composer ref); its click wrapper captures1.
+The existing controller returns a success Boolean. After successful discard, only the previously
+focused disappearing control may return focus to the connected, visible, foreground composer;
+competing focus and IME refusal are preserved. Conditional DOM ancestry/rect/style queries add
+source work, with no new hook, lifecycle, retained field, timer or execution authority. Focused
+independent source readback is pending; browser focus acceptance remains deferred.

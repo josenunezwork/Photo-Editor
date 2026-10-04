@@ -45,7 +45,7 @@ export interface AskDraftReplacementControls {
   readonly restoreDisabledReason: string | null;
   readonly onReviewReplacement: (messageId: string, owner: HTMLButtonElement) => void;
   readonly onReviewRestore: (owner: HTMLButtonElement) => void;
-  readonly onDiscard: () => void;
+  readonly onDiscard: () => boolean;
 }
 
 /**

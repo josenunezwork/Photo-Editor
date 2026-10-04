@@ -230,8 +230,9 @@ export function useAskDraftReplacement(ports: DraftReplacementPorts) {
   const discard = () => {
     observe();
     const snapshot = portsRef.current.read(), current = owner.current.state;
-    if (!owner.current.mounted || !current.previous || !snapshot.foreground || snapshot.composing || current.review) return;
+    if (!owner.current.mounted || !current.previous || !snapshot.foreground || snapshot.composing || current.review) return false;
     publish({ ...current, previous: null, notice: COPY.discarded });
+    return true;
   };
 
   return { state, observe, observeDraft, retireReview, reset, cancel, confirm, restoreFocus, discard,
