@@ -166,3 +166,9 @@ row admission and native-dialog settlement focus); G needs preserved-DOM focus o
 saved-version transition. H's outside-gesture focus correction is source-clear. B and F are under
 independent review. Shared Canvas/Ask wiring, manuals, affected readers, runtime qualification and
 remote publication are pending. Earlier source reviews remain accurately scoped.
+
+All eight packages are now serially integrated, including the native Canvas and Ask-host wiring.
+Their documentation and readers are reconciled during the authorized closeout. A–H ownership has
+returned; there is no unfinished feature writer. The source-only estimates and deferred checks
+above remain historical evidence. The current repair and qualification ledger is
+[`ux269-closeout.md`](ux269-closeout.md); its final receipt governs the combined UX255–UX269 tree.

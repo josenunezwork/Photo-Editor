@@ -13,7 +13,7 @@ afterEach(cleanup);
 it('names the complete relationship result group and exposes each reviewed layer inside it', () => {
   const base = createRasterLayer({ id: 'base', name: 'Base', width: 8, height: 8 });
   const target = createRasterLayer({ id: 'target', name: 'Target', width: 8, height: 8 });
-  const document = createDocument({ layers: [base, target], activeLayerId: target.id, width: 8, height: 8 });
+  const document = createDocument({ name: 'Clipping review', layers: [base, target], activeLayerId: target.id, width: 8, height: 8 });
   const review = buildClippingReview(document, target.id, target.id, 'clip');
   expect(review.rows.length).toBeGreaterThan(0);
   render(<LayerClippingWorkspace review={review} documentName={document.name} documentNameShortened={false}

@@ -2053,3 +2053,15 @@ F's correction adds one repeat-announcement boolean in its existing aggregate an
 dispatch-observer boolean (six outer bindings), no hooks/ref/listener/subscription. Each native
 notification gets constant-time publication-stage comparisons; failure text gains at most one
 character. These manual inventories precede product import and do not assert measured costs.
+
+### UX255–UX269 closeout corrections
+
+The final repair pass adds one Layers layout effect for settled focus reconciliation and one
+Navigator replacement-epoch selector plus a scalar epoch in the existing cached-frame record.
+Ask cleanup captures existing owners, consolidates saved-word review in one memo, and memoizes four
+reviewed-area callbacks; it adds no pixel resource or execution grant. Native tab cleanup moves
+existing release calls into named helpers while keeping their order and exception precedence.
+Checkpoint recovery admission checks the existing request owner before minting a new request.
+These are source inventories, not heap or startup measurements. The accumulated emitted costs,
+including increased installed and optional budgets authorized by the owner, are recorded in
+`docs/plan/18-bundle-fence-history.md` §6 and `.codex/ux269-closeout.md`.
