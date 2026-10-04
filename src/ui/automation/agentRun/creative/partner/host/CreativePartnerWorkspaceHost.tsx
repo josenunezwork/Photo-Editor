@@ -669,6 +669,9 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
           }}>{COPY.reviewProjectContext}</button></section>}
           <ProjectContextWorkspaceMount assignmentId={view.assignmentId} handoff={contextHandoff} installContext={session.context.install}
+            savedWordsReviewActive={active && body === 'context' && !peekRequested
+              && presentation !== 'editor-panels' && presentation !== 'sheet-peek'
+              && view.execution !== 'stopping' && view.execution !== 'stopped'}
             invalidateContext={session.context.invalidate} admission={session.context.admission} recovery={session.context.recovery}
             captureDirection={session.context.captureDirection}
             canCaptureDirection={session.context.canCaptureDirection()} captureUnavailableReason={COPY.directionUnavailable}
