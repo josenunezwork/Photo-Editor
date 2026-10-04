@@ -384,7 +384,8 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
       publish(visit, { phase: 'refused', message: COPY.destinationRefused });
       return;
     }
-    let activation: Context | null = null, notifications = 0, threw = false;
+    const activation: { state: Context | null } = { state: null };
+    let notifications = 0, threw = false;
     visit.dispatch = (next, previous, live) => {
       notifications += 1;
       const after = next.document;
@@ -393,13 +394,13 @@ export function useMaskReuseWorkflow(panelRef: RefObject<HTMLDivElement>, listRe
         && environment(owner, next) && next.history === before.history && next.activeLayerId === destinationId
         && sameIds(next.selectedLayerIds, [destinationId]) && next.activeEditTarget?.kind === 'layer'
         && next.activeEditTarget.layerId === destinationId && next.selectedEffectId === null && next.effectSoloTarget === null;
-      if (valid) activation = next;
+      if (valid) activation.state = next;
       return valid;
     };
     try { before.setActiveLayer(destinationId); } catch { threw = true; }
     visit.drain();
     const after = useEditorStore.getState();
-    const proven = !threw && !visit.departed && notifications === 1 && activation === after && after.document !== null
+    const proven = !threw && !visit.departed && notifications === 1 && activation.state === after && after.document !== null
       && documentsSharePublishedLineage(document, after.document);
     visit.dispatch = null;
     if (!proven) {

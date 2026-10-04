@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey } from '@/lib/layer/layerWorkflowFilters';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,7 +24,7 @@ function install() {
   return { group, document: useEditorStore.getState().document, history: useEditorStore.getState().history };
 }
 function origin(): UngroupOrigin {
-  return { panel: new WeakRef(panel), filters: new WeakRef(filters), query: '', color: 'all' };
+  return { panel: new WeakRef(panel), filters: new WeakRef(filters), query: '', color: 'all', filterKey: layerWorkflowFilterKey('', 'all', DEFAULT_LAYER_WORKFLOW_FILTERS) };
 }
 function open(withOrigin = true, strict = false) {
   const before = install();
@@ -49,6 +50,7 @@ beforeEach(() => {
   panel = document.createElement('section');
   panel.setAttribute('data-layer-search-query', '');
   panel.setAttribute('data-layer-color-filter', 'all');
+  panel.setAttribute('data-layer-filter-key', layerWorkflowFilterKey('', 'all', DEFAULT_LAYER_WORKFLOW_FILTERS));
   filters = document.createElement('button');
   filters.textContent = 'Filters';
   replacement = document.createElement('button');
@@ -149,9 +151,20 @@ describe('Ungroup terminal focus handoff', () => {
     open();
     clickFocused(COPY.confirm);
     panel.setAttribute('data-layer-search-query', 'new query');
+    panel.setAttribute('data-layer-filter-key', layerWorkflowFilterKey('new query', 'all', DEFAULT_LAYER_WORKFLOW_FILTERS));
     clickFocused(COPY.done);
     expect(document.activeElement).not.toBe(replacement);
     expect(document.activeElement).not.toBe(filters);
+  });
+
+  it('does not restore focus after a type filter changes with search and color unchanged', () => {
+    open();
+    clickFocused(COPY.confirm);
+    panel.setAttribute('data-layer-filter-key', layerWorkflowFilterKey('', 'all', { ...DEFAULT_LAYER_WORKFLOW_FILTERS, layerType: 'raster' }));
+    clickFocused(COPY.done);
+    expect(document.activeElement).not.toBe(replacement);
+    expect(document.activeElement).not.toBe(filters);
+    expect(replacement.scrollIntoView).not.toHaveBeenCalled();
   });
 
   it('offers inspection and no automatic replay after an uncertain native result', () => {

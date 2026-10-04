@@ -15,6 +15,11 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { LayerMaskReviewDialogHost } from '@/ui/dialogs/LayerMaskReviewDialogHost';
+import { closeLayerMaskReview } from '@/ui/dialogs/layerMaskReviewStore';
+import { LAYER_MASK_REVIEW_COPY as MASK_COPY } from '@/ui/dialogs/layerMaskReviewCopy';
+import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
+import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupReview, confirmLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
@@ -103,7 +108,7 @@ function installStandardDocument(options?: { collapsed?: boolean }): StandardFix
 }
 
 function renderPanel(actions?: Partial<CanvasActions>) {
-  const panel = <TooltipProvider><LayersPanel /></TooltipProvider>;
+  const panel = <TooltipProvider><LayersPanel /><LayerMaskReviewDialogHost /></TooltipProvider>;
 
   return render(
     <CanvasActionsProvider>
@@ -125,7 +130,7 @@ function row(name: string): HTMLElement {
 }
 
 function announcementRegion(): HTMLElement {
-  const region = window.document.querySelector('[aria-live="polite"].sr-only');
+  const region = window.document.querySelector('div[aria-live="polite"].sr-only:not([data-selection-outcome])');
   expect(region, 'the layers panel live region is mounted').not.toBeNull();
   return region as HTMLElement;
 }
@@ -217,12 +222,19 @@ beforeEach(() => {
     configurable: true,
     value: () => undefined,
   });
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    const rects = [new DOMRect(0, 0, 100, 24)];
+    return Object.assign(rects, { item: (index: number) => rects[index] ?? null });
+  });
   useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({ hubOpen: false, zenMode: false, showPanels: true, experienceMode: 'pro' });
 });
 
 afterEach(() => {
   cleanup();
   closeLayerUngroupReview();
+  closeLayerMaskReview();
   useEditorStore.getState().setResourceBridge(null);
   useEditorStore.getState().setDocument(null);
   if (originalClipboardDescriptor) {
@@ -308,7 +320,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('searchbox', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to copy layer stack summary' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Open or create a document to add a group' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: GROUP_COPY.launcher }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Select a layer to lock or unlock' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
   });
@@ -515,7 +527,7 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow up' }).getAttribute('aria-disabled')).toBeNull();
     expect(screen.getByRole('button', { name: 'Move layer Hero Glow down' }).getAttribute('aria-disabled')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
+    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel }));
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
     // Up, Down and the explicit Move dialog all require an unfiltered stack.
@@ -637,7 +649,7 @@ describe('LayersPanel document and row presentation', () => {
 
     // With no document the chips are gone rather than rendered disabled behind
     // a tooltip nothing can open.
-    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
     expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
   });
 
@@ -988,24 +1000,24 @@ describe('LayersPanel groups, filters, and rename', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    const disclosure = screen.getByRole('button', { name: 'Show layer label filters' });
+    const disclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
     expect(disclosure.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
+    expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
     expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
 
     disclosure.focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: 'Hide layer label filters' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, true).ariaLabel }).getAttribute('aria-expanded')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
 
-    expect(screen.getByRole('button', { name: 'Hide layer label filters, 1 active filter' }).textContent).toContain('Filters · 1 active');
-    expect(screen.getByRole('button', { name: 'Clear layer search and label filters' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, true).ariaLabel }).textContent).toContain('Filters · 1 active');
+    expect(screen.getByRole('button', { name: FILTER_COPY.clear }).getAttribute('aria-disabled')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Hide layer label filters, 1 active filter' }));
-    expect(screen.queryByRole('group', { name: 'Layer label filters' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show layer label filters, 1 active filter' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Clear layer search and label filters' }));
-    const clearedDisclosure = screen.getByRole('button', { name: 'Show layer label filters' });
+    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, true).ariaLabel }));
+    expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
+    expect(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 1, false).ariaLabel })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
+    const clearedDisclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
     expect(clearedDisclosure).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(clearedDisclosure));
   });
@@ -1015,8 +1027,8 @@ describe('LayersPanel groups, filters, and rename', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Show layer label filters' }));
-    expect(screen.getByRole('group', { name: 'Layer label filters' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel }));
+    expect(screen.getByRole('group', { name: FILTER_COPY.group })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
     expect(screen.getByRole('button', { name: 'Showing red labeled layers, 1 layer' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
@@ -1028,14 +1040,14 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    const recoveryDisclosure = screen.getByRole('button', { name: 'Hide layer label filters' });
+    const recoveryDisclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, true).ariaLabel });
     await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
 
     await user.click(screen.getByRole('button', { name: 'Filter red labeled layers, 1 layer' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
 
-    await user.click(screen.getByRole('button', { name: 'Clear layer search and label filters' }));
+    await user.click(screen.getByRole('button', { name: FILTER_COPY.clear }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
     expect(screen.getByRole('button', { name: 'Showing all layer labels, 4 layers' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
@@ -1115,7 +1127,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
     expect(screen.getByRole('button', { name: /^Duplicate layer / })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Add pass-through layer group' }));
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.launcher }));
+    await user.click(screen.getByRole('menuitem', { name: GROUP_COPY.empty }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('2');
   });
@@ -1178,7 +1191,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
   it('dispatches blend, opacity, duplicate, and move controls into model history', async () => {
     const { hero } = installStandardDocument();
     const user = userEvent.setup();
-    renderPanel();
+    renderPanel({ previewLayerBlendMode: vi.fn(() => true) });
 
     const blend = screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' });
     await user.click(blend);
@@ -1372,12 +1385,12 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await openContextMenu('Hero Glow');
     await openContextSubmenu('Masks');
     await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer Mask' });
+    const dialog = await screen.findByRole('dialog', { name: MASK_COPY.deleteTitle });
     expect(copyMask).not.toHaveBeenCalled();
     expect(deleteMask).not.toHaveBeenCalled();
     expect(layerById(hero.id).hasMask).toBe(true);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Delete Mask' }));
+    await user.click(within(dialog).getByRole('button', { name: MASK_COPY.delete }));
     expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
     expect(deleteMask).toHaveBeenCalledWith(hero.id);
     expect(layerById(hero.id).hasMask).toBe(false);
@@ -1428,8 +1441,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
     expect(transfer.effectAllowed).toBe('move');
-    expect(transfer.getData('text/plain')).toBe(hero.id);
-    expect(JSON.parse(transfer.getData('application/x-gimpshop-layer-selection'))).toEqual([hero.id]);
+    expect(transfer.getData('text/plain')).toBe('');
+    expect(transfer.getData('application/x-gimpshop-layer-selection')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(selectedIds()).toEqual(new Set([hero.id]));
     const baseRow = row('Background Plate');
     vi.spyOn(baseRow, 'getBoundingClientRect').mockReturnValue({
       bottom: 100,
@@ -1530,7 +1544,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const transfer = dataTransfer();
 
     fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-    expect(JSON.parse(transfer.getData('application/x-gimpshop-layer-selection'))).toEqual([base.id, hero.id]);
+    expect(transfer.getData('application/x-gimpshop-layer-selection')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(selectedIds()).toEqual(new Set([base.id, hero.id]));
     const groupRow = row('Retouch Group');
     vi.spyOn(groupRow, 'getBoundingClientRect').mockReturnValue({
       bottom: 100,

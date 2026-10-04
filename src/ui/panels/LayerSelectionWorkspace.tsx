@@ -123,8 +123,10 @@ export function LayerSelectionWorkspace({
       focusRef.current = null;
       if (attempt?.focus) restoreRemovalFocus(attempt.focus, context, filterKey);
     }
-    if (outcome && !outcomeCurrent) setOutcome(null);
   });
+  useLayoutEffect(() => {
+    if (outcome && !outcomeCurrent) setOutcome(null);
+  }, [outcome, outcomeCurrent]);
 
   const retireFocus = () => {
     const attempt = focusRef.current;

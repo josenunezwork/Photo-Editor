@@ -5,7 +5,7 @@ import type { ActiveEditTarget, LayerResourceBridge } from '@/state/editorStore'
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import type { Command, HistoryState } from '@/state/history';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, RADIX_FOCUS_GUARD_SELECTOR } from '@/lib/shell/focusLayer';
-import type { ClippingChoice, ClippingReview } from '@/ui/panels/layer-clipping-lazy/layerClippingReviewModel';
+import type { ClippingReview } from '@/ui/panels/layer-clipping-lazy/layerClippingReviewModel';
 import type { LayerClippingWorkspaceProps } from '@/ui/panels/layer-clipping-lazy/LayerClippingWorkspace';
 import { LAYER_CLIPPING_WORKFLOW_COPY as COPY } from './layerClippingWorkflowCopy';
 

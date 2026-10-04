@@ -21,6 +21,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(
     { handle: null, keys: new Set(), pointer: null, attempted: false, refused: false, generation: 0, scrub: null });
   useLayoutEffect(() => {
+    const lifetime = gesture.current;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
       if (!previous.opacityDraft || previous.opacityDraft.token === state.opacityDraft?.token
         || state.opacityDraft !== useEditorStore.getState().opacityDraft) return;
@@ -32,7 +33,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     });
     return () => {
       unsubscribe();
-      gesture.current.handle = null; gesture.current.scrub = null; gesture.current.keys.clear();
+      lifetime.handle = null; lifetime.scrub = null; lifetime.keys.clear();
     };
   }, []);
   const start = () => {
