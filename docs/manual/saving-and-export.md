@@ -692,9 +692,14 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   placeholder documents whose bytes live on another device. Limits: 512 MiB compressed, 4,096
   entries, 512 manifest documents, 512 MiB per expanded entry, 1 GiB total expanded.
 - When some documents could not be included, the export stops for review rather than downloading
-  silently. A dialog titled **Partial Archive** (or **Archive Not Downloaded** when nothing could be
-  included) lists each skipped document with a reason, and offers **Download Partial Archive**.
-  Inspect that list before treating the file as a complete backup.
+  silently. **Partial Archive** offers **Request Download** after reviewing the captured exclusions;
+  **Archive Has No Documents** explains how to recover sources before exporting again. Very large
+  metadata can exceed the detail limit, which is disclosed instead of showing a partial list as
+  complete. **View Archive Details** retains one receipt during this Project Detail visit. It
+  separates included sources, exclusions and browser-request status. Closing releases prepared
+  bytes; **Export Project Again…** makes a fresh archive, and eligible projects can **Recover Sources…**.
+  A browser-request error may follow an actual request, so inspect downloads before retrying.
+  Archives read stored sources sequentially and exclude saved versions, Undo and live unsaved edits.
 
 The docked **Project** panel offers the same **Export all documents** batch, and that panel is
 **Pro-workspace only** — in Essentials the command reads *"Open Project Panel in Pro Workspace"*.

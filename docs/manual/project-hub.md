@@ -817,11 +817,27 @@ Brief and Settled Decisions, and documents whose bytes are not on this device.
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
 device — the archive is not downloaded silently. A **Partial Archive** dialog says how many
-documents the archive includes and how many it excludes, lists every skipped document under
-**Skipped** with its reason, and asks you to choose **Download Partial Archive** or cancel. If nothing could be included at all, the dialog is titled **Archive
-Not Downloaded** and explains: *"No documents could be included in this archive. Re-grant
-access to the original files, add a saved snapshot, or download the cloud source, then try
-again."*
+documents the archive includes and excludes, shows the captured exclusions, and asks you to choose
+**Request Download** or cancel. If nothing could be included, **Archive Has No Documents** asks you
+to recover sources, re-grant original-file access or add stored Library snapshots before exporting
+again. Complete archives request their download immediately. A request error is uncertain: the
+browser may already have received it, so inspect downloads before retrying.
+
+One receipt remains in this Project Detail visit. **View Archive Details** shows its captured name,
+suggested filename, byte count, source types, included documents, exclusions and request status.
+Duplicate titles remain separate entries. Very large metadata can exceed the detail limits; in
+that case the receipt retains totals and status and explicitly says the full list is unavailable.
+It never presents a shortened list as complete.
+
+Closing delivery releases the prepared bytes. Detached details offer **Export Project Again…**,
+which builds from current sources, and **Recover Sources…** when hosted access and the source
+service are available. While a delivery attempt still owns its prepared bytes, an explicit retry
+uses those same bytes and may create another download. A previous receipt remains available if
+preparing its replacement fails. Leaving Project Detail clears the receipt.
+
+Archives read sources one at a time. They contain stored Library snapshots and readable originals,
+excluding saved versions, Undo history and unsaved live-tab edits. The receipt does not establish
+an atomic project checkpoint or that the browser saved a file to disk.
 
 Archive reading and writing are bounded: at most 512 project documents, 512 MiB compressed,
 4,096 entries, 512 MiB per expanded entry, and 1 GiB total expanded data. A readable
