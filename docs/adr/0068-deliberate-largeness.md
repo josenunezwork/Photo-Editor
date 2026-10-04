@@ -1628,3 +1628,11 @@ publication/peek, no other lifetime. Refusal5→6 and controller observation6→
 publication3. Layout observation now names host-state dependencies and draft observation runs once
 per typing/submission cleanup, superseding the initial every-commit/duplicate cost. Historical
 matching remains O(M), text bounds unchanged. Independent readback is pending.
+
+A's correction starts the existing observer and all visit listeners synchronously at Open. Two
+capture listeners (canvas pointerdown and document focusout) bring visit listeners3→5; both use
+existing retirement and disposal. Open captures11 rather than8; Apply is9 including an initially
+omitted context binding. Other resident counts stay. Exact settlement may upgrade same-owned
+retired copy to unconfirmed, without reviving admission. No new state/ref/timer/frame/resource.
+H's focused readback cleared the Stop/current-method corrections; simultaneous host-state changes
+may still cause both subscription and dependency-scoped layout validation. No runtime claim.
