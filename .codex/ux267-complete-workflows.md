@@ -96,6 +96,13 @@ Defer version/tile/public API readers, native transactions/reservation/race/clea
 focus/IME/speech/layout/offline qualification. If reservation protection cannot be established from
 existing native boundaries, return that fact before widening or silently bypassing it.
 
+> **DEVIATION (implementation, 2026-10-03):** selective version deletion is held, with no files
+> changed. Same-window work leases and exact Library inventory cannot observe a pending Jobs
+> restore intent in another window; refusing current-head duplicates protects only the pre-install
+> reservation form. A Jobs intent and Library restore use separate transactions. Root will not
+> weaken that reservation contract or add a racy pre-read. An alternative Library workflow is
+> under discovery; expanded shared reservation design is outside this batch.
+
 ### E — Reusable export delivery presets
 
 Evidence: presetCandidate/fingerprint/Modified omit companions, inclusion and byte limit;
@@ -239,4 +246,3 @@ inventory uses getAll so no eager Uint8Array materialization; restore alone may 
 and immutableBlobs. No full float masks merely to hydrate. No addedReactlifetime/resources/authority.
 Defer old/new/parked/cache/byteexact/malformed/quota/capacity/transition/Stop/cleanup/persistence/
 nativeUndo/offline/resource acceptance and existing readers; preserve all current budgets.
-
