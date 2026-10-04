@@ -8070,9 +8070,21 @@ new work remains local and runtime-unqualified. The improvement loop stays activ
 
 ## UX268 — Everyday workflow continuity (2026-10-03)
 
-🔵 [UX268](.codex/ux268-workflow-continuity.md) starts from clean local `664375717`. Eight independent
-normal/default Sol/Astra discovery lanes inspect complete workflows across the editor, Library,
-export/recovery and agent surfaces. Root admits evidence-backed packages before isolated writing
-and serial integration. Preserve all UX255–UX267 debt. Every test, build, browser run, new test
-material and emitted measurement remains owner-deferred. Qualified main stays `94eb32eaf`; this
-round remains local and runtime-unqualified.
+✅ [UX268](.codex/ux268-workflow-continuity.md) implementation and source review complete locally;
+executable qualification remains deferred. Eight normal/default Sol/Astra lanes delivered:
+
+- Settled Move/Transform coordinate drafts and complete selected-layer blend previews.
+- Thirteen Inspector text metric drafts with normalized no-op and native stepping behavior.
+- Cull saved-composite previews and explicit snapshot retry with focus continuity.
+- Revised unfinished export quality/limits while retaining earlier delivery receipts.
+- Coherent tiled recovery capture and exact-offer automatic cleanup.
+- Retained Jobs cancellation outcomes and separate Ask A/B native viewing.
+
+Independent native and UX reviews at `6118dce30` cleared integrated source. Subsequent text speech
+corrections at `ddbb3a0f4` received focused Sol readback. Findings corrected composition lifetime,
+nullable admission, normalized point-text no-ops, numeric stepping, Cull focus, selected-checkpoint
+availability, bounded metadata and spoken-value synchronization. All writers returned ownership;
+all eight isolated checkouts are clean. Source costs and open reader mismatches are recorded.
+Preserve all UX255–UX268 qualification debt: tests, builds, browser runs, new test material and
+emitted/heap measurement remain owner-deferred. Main stays `94eb32eaf`; nothing was published.
+The improvement loop remains active on the local integration branch.

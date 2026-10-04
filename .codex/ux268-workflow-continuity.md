@@ -56,8 +56,8 @@ Price: one scalar witness per restoration, no added native graph/pixel/resource 
 state/observers/listeners/timers. Resident helper/call bytes; native conditional transaction reused.
 Record actual closure counts before serial integration. Pending acceptance: A→B before cleanup/
 retry, same A, legacy/new tiled coexistence, cleanup exceptions, one restore, batch Stop/departure.
-Known separate risk: loadTiledRecoveryPixels currently reads reusable resource keys; exact offered
-metadata/pixel coherence needs transactional read design and is not established by this repair.
+Separate source risk discovered here: loadTiledRecoveryPixels read reusable resource keys. F2 below
+adds transactional capture; F cleanup alone does not establish metadata/pixel coherence.
 
 ### B — Preview the complete blend-mode target set
 
@@ -226,7 +226,7 @@ legacy ordering, but found custom enumerable array properties could escape accou
 cloning. After ownership return root rejects non-index own enumerable array properties. The index
 traversal reaches its byte bound first, and a second pass over accepted keys refuses unsupported
 shape before any clone. This adds scalar conversion/iteration, no new lifecycle or retained object.
-Combined source review must inspect this exact correction. Source prices are in ADR0068 before import.
+Combined Astra source review below cleared this exact correction. Source prices are in ADR0068 before import.
 
 D: isolated commit12320b56, full Sol source review and focused focus-repair readback clear. All four
 optional routing consumers are integrated. Adapter uses native public File parser admission;
@@ -289,4 +289,35 @@ Focused Sol readback cleared settled synchronization and absence of observer fee
 the field's declarative aria-valuenow could still overwrite the retained value during IME source
 replacement. Root removes that competing prop: the same controller now owns value, valuetext and
 valuenow from initial ref binding through change/restore, preserving active composition guards.
-No new lifetime, allocation or port follows this one-line correction. Final focused readback pending.
+No new lifetime, allocation or port follows this one-line correction. Final focused Sol readback
+at `ddbb3a0f4f6ffb2f165af693b953c0b44eba9dc4` cleared initial ref binding, inactive synchronization,
+owned/retired composition preservation and composition-end restoration. Runtime remains unrun.
+
+## Local implementation receipt
+
+| Package | Isolated commit | Integrated commit |
+| --- | --- | --- |
+| A — Move/Transform drafts | `681b5940` | `329020990` |
+| B — Complete blend preview | `98403036` | `f8fb970b5` |
+| C — Settled text metrics | `d8723c8e` | `08172cb7a` |
+| D — Cull preview/retry | `12320b56` | `54ed20096` |
+| E — Revised remaining export | `24fcf541` | `cc61c153e` |
+| F — Exact-offer cleanup | `c0475afc` | `071cbca25` |
+| F2 — Coherent tiled capture | `bdb1ed6f` | `6118dce30` |
+| G — Retained cancellation outcomes | `38491628` | `91b4081d4` |
+| H — Ask A/B native view | `45e46607` | `786556287` |
+
+Root's C speech corrections are `3bdbb5ee3` and `ddbb3a0f4`. All writers returned ownership before
+serial integration. Eight isolated checkouts are clean. Sol/Astra leaf processes used explicit
+service_tier="default"; no priority route, recursive worker or global setting change was used.
+The combined source was frozen at6118dce30; only the two focused C corrections changed product
+source afterward, with their separate readback above. All review findings in this package are
+addressed by source inspection. This does not qualify runtime behavior or emitted artifacts.
+
+The integration worktree remains `codex/agent-engine-ux`. Main and cached origin/main remain
+`94eb32eaf2e58707d911c5d3901d878ed872cf7e`; no fetch, push, merge to main or deployment occurred.
+Source inspection, ordinary Git metadata/diffs and independent source review were used. Commits
+disabled hooks solely to honor the owner's testing deferral. No tests/checks/builds/browser runs,
+scanners, installs or new test material were performed. Existing UX255–UX268 reader reconciliation,
+native pixel/Undo/persistence/export acceptance, focus/IME/speech, offline and size measurements,
+and one authorized shared frozen-tree gate remain open. The improvement loop stays active.
