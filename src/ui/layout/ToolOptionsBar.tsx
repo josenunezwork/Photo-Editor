@@ -20,6 +20,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter, type ViewportZoomNavigationResult } from '@/lib/shell/viewportZoomNavigation';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
+import { ShapeSelectionHost } from './ShapeSelectionHost';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
@@ -518,6 +519,7 @@ export function ToolOptionsBar() {
               />
             </>
           ) : null}
+          {activeTool === 'marquee' ? <ShapeSelectionHost editIsActive={actions?.isCanvasEditActive} /> : null}
           {activeTool === 'lasso' ? (
             <ToggleGroup
               items={lassoModeToggleItems()}
