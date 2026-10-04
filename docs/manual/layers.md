@@ -846,6 +846,20 @@ Changing the active member targets layer pixels and may clear effect targeting o
 **Clear Filters to Organize** preserves that selection and the groups' stored expansion state.
 Then use the existing Move or Group controls. Reviewing or collecting never moves or groups layers.
 
+### Aligning the complete selection
+
+**Align Selected Layers…** reviews every explicitly selected member, including filtered-out layers
+and members inside collapsed groups. Choose **Canvas** or **Current Selection Bounds**, then an
+edge or center. The review shows each member's ancestry and current/proposed position. Apply changes
+the complete eligible set in one Undo step; an unchanged proposal adds no command.
+
+Alignment uses stored layer boxes and rounds both coordinates through the existing alignment
+operation. It does not align a rotated silhouette or a perspective outline. Selection bounds are
+their bounding rectangle, not a mask contour. Group and adjustment layers, locked members or
+ancestors, and invalid geometry block the entire proposal; no member is silently skipped. The
+review retires when its document, selection or editing context changes. An uncertain outcome asks
+for inspection instead of offering a blind repeat.
+
 ### The stack status readout
 
 Beside **Filters** is a compact icon-and-count readout for visible layers (`9/17`), hidden layers,

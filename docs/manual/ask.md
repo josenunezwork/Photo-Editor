@@ -186,6 +186,19 @@ into an empty composer so you can revise and send them against the current photo
 source admission or another incoming request is pending, and keeps any words you are already writing.
 It does not submit a request or restore an earlier sharing agreement.
 
+When unsent words are the only obstacle, **Review Replacement…** compares your current words with
+that numbered request. **Replace Draft** stages the historical words against the current context
+and retains one previous draft; Cancel changes nothing. It does not send either request.
+**Restore Previous Draft…** reviews restoration of the retained words and their original context
+metadata. If that context is stale, the existing Send checks still apply. Restore consumes the
+retained slot; **Discard Previous Draft** clears it explicitly. Another occupied replacement waits
+until you restore or discard, so it cannot silently overwrite that backup.
+
+The previous draft survives editing, navigation, collapse and submission within the same Ask
+session. Ending or replacing the session clears it. A changed draft, incoming request, source check
+or composition retires the open review rather than applying stale words. This recovery is separate
+from native document Undo and preserves the empty-composer rule for saved-context **Use as Draft**.
+
 **Clear Unsent Words** clears the composer and returns to its text field. An admitted request keeps
 running. **Latest Request** takes you to the newest user message when you choose it; new messages
 and updates preserve your reading position.

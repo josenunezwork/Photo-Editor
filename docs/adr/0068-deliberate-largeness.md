@@ -1572,3 +1572,9 @@ recreates all selected-row JSX with no pagination/virtualization. Deep ancestry/
 inherited Radix work and native editor-consumer invalidation remain separate from selected count.
 E reference controls also rerender the uncapped current warning list. These source costs are accepted
 before import and remain subject to the deferred combined emitted/runtime gate.
+
+D observations are whole-store callbacks with scalar comparisons, invoked on every notification.
+Publication briefly forms a five-reference list before slicing to four; React/render settlement can
+overlap old/new snapshots. Report/review state rerenders existing Projects sorting/filtering/detail
+derivation. The row-text cap is neither a total-heap bound nor a render-cost bound. A focused
+loading-review eviction focus correction is pending and will be priced before import.

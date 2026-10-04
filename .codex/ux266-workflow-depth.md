@@ -78,6 +78,15 @@ document, exceeding the8–12estimate; synchronous guarded Radix close-focus kee
 All root forwarding for D/H is present in their owned product changes. Runtime and reader
 acceptance remains unrun; no new test material exists.
 
+B and G passed independent Astra source review and imported as111c8e11e and630617a16. Root composes
+B through the stipulated native History port at80056f86. Actual body-wide DOM and weak History
+arrays, all-job-snapshot lookup and inherited name normalization are repriced in ADR0068.
+D review found loading/unavailable report eviction could lose focus and one dialog description
+still said Library visit. A focused two-file writer is correcting gated focus return and copy;
+one bounded lifecycle addition is admitted if existing focus machinery cannot settle after removal.
+No native import or Stop/release finding was raised. Full-store notification/rerender and transient
+five-reference/old-new report overlap costs are accepted and must remain recorded.
+
 ## Admitted packages
 
 ### B — Align the complete selected layer set

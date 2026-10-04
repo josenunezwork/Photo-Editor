@@ -1768,6 +1768,37 @@ the one-entry allowlist (`toolIcons`, with its reason recorded inline), and the 
 field to use instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
 they disagreed on Bucket Fill's name and nothing noticed.
 
+## Reviewed workflow additions (UX266)
+
+Selected-layer alignment builds detached scalar proposals over complete explicit membership, then
+uses an additive `layerAlignmentSlice` through `runDocumentCommand`. Native stored-box math and
+quad translation stay authoritative. All-or-none eligibility and exact successor comparison reject
+unrelated normalization; command witnesses admit normal History front trimming. The optional
+`layer-alignment` body has Vite, chunk-policy, SW and bundle routing. Review retains weak native
+witnesses, selected-member scalars and O(undo+redo) weak arrays; broad DOM observation/rendering
+costs are recorded in ADR0068.
+
+Jobs earliest-start review is an optional `agent-project` satellite. It resolves a fixed timestamp
+on explicit input and sends it through the existing `setJobNotBefore` action/outcome owner once.
+Observed record changes retire the review; native queued-state transactions arbitrate claim order.
+There is no expected-revision CAS, wake mechanism or additional execution authority. Lookup scans
+the full store snapshot, and the native pending-request map remains separately unbounded.
+
+Projects owns four bounded import reports above grid/detail. Tickets and project identity fence
+presentation, while native importer ownership, Stop and release remain independent. Departure from
+Projects clears results, including navigation to other Hub sections. The existing organization
+family loads paged details on explicit Review. Reports contain scalar diagnostics only and cannot
+certify durable writes or supply automatic retries.
+
+Ask historical replacement consumes an exact draft-generation review before atomic draft staging.
+One displaced inert draft survives same-session activity until explicit restore/discard or session
+retirement. Central host draft publication observes every update, including asynchronous submission
+cleanup and rebinding. Restoration preserves original context metadata for existing Send admission.
+No planner/provider/Keep/native Undo/storage authority is added; current Agent residency remains.
+
+These are source-reviewed local changes. Runtime, browser/accessibility and emitted/offline
+qualification are deferred until the owner authorizes closeout.
+
 ## Verification Checklist
 
 Before handing off a documentation-adjacent code change, run:

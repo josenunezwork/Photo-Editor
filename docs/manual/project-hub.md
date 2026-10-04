@@ -354,6 +354,21 @@ In Project Detail, a file or folder drop that resolves to no files reports that 
 was added and suggests dropping supported files directly or placing them near the top
 of the folder. Per-file aggregate summaries retain the behavior described above.
 
+**Import Results** retains up to four terminal reports during the current Projects visit, across
+grid/detail navigation. Choose **Review** to inspect the captured project and route, reported
+additions, skipped filenames/reasons and any unattempted tail. It opens only when requested.
+Leaving Projects for Start, Recents or Review, or leaving the Hub, clears these reports.
+
+A normally returned importer summary supports the tail count; an unexpected failure is marked
+incomplete and supplies no invented per-file outcomes. Reported additions do not certify durable
+storage, and a skipped entry does not prove nothing was written. Inspect the destination before
+explicitly reselecting files; there is no automatic or duplicate-safe retry. Folder reports describe
+resolved inputs and known scan limits, not every excluded or unreadable entry.
+
+Each report retains up to 100 diagnostic rows, with 50 per page. Duplicate names keep separate rows.
+Names and project titles are limited to 256 UTF-16 units and reasons to 512, with shortening and
+omission disclosed. Existing import progress and Stop remain available independently of the report.
+
 While files are being added, a **Stop** button sits beside the progress line, and on each project
 card mid-drop. Stopping finishes the file being added and leaves the rest untouched; the summary
 then reads *"Stopped. Added 4 of 30."* Leaving a project also stops anything still being added to

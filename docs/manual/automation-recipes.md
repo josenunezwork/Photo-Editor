@@ -342,6 +342,7 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | --- | --- | --- |
 | **Pause** | Job is queued | Pauses before work starts |
 | **Start Now** | A queued job has a future start floor | Removes that floor so the queued job can start as soon as the local runner admits it |
+| **Set Earliest Start…** / **Change Earliest Start…** | An ordinary project-batch job is queued | Reviews a fixed earliest-start timestamp before saving it |
 | **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
 | **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
@@ -354,7 +355,7 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | **Review Target Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
-Pause, Resume, Start Now, Pin and Acknowledge Alert retain their latest result in the dialog when a job changes section,
+Pause, Resume, Start Now, Earliest Start, Pin and Acknowledge Alert retain their latest result in the dialog when a job changes section,
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
 and Cancel keeps its independent checkpoint behavior.
@@ -397,6 +398,15 @@ decide when work begins. Keep a GIMPshop Web tab open for local Jobs execution: 
 stops it, and a background-throttled tab or a sleeping device can resume its checks later than the
 displayed floor. Scheduling never supplies consent — work that needs permission or review stays
 parked for you.
+
+**Set Earliest Start…** opens an inline review for ordinary queued project batches. Enter a whole
+number of minutes from 1 through 10,080, or choose a preset. Opening or explicitly changing the
+draft resolves a fixed local date/time with its UTC offset. It does not slide forward during
+rendering or Save. If that time passes before submission, revise the draft. Opening this review
+does not pause or reserve the job. A native claim that arrives first can refuse the save; an
+unobserved writer in another tab can change the floor. Saved feedback names the returned timestamp
+and explains if it has already passed. **Check Saved State** observes an uncertain result without
+retrying it. Closing the review cannot cancel an admitted write, and job Cancel remains independent.
 
 A status such as **0 ready · 5 need permission** means the browser needs local read access to those
 five on-device File sources when the explicit test or batch starts. It is not provider consent and
