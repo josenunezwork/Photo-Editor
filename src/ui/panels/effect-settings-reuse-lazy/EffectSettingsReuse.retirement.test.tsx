@@ -62,9 +62,9 @@ function fixture(hookOnly = false) {
 }
 
 async function openReview() {
-  fireEvent.click(screen.getByRole('button', { name: SETTINGS.launch, exact: true }));
-  const review = await screen.findByRole('dialog', { name: COPY.title, exact: true });
-  await waitFor(() => expect(document.activeElement).toBe(within(review).getByRole('button', { name: COPY.cancel, exact: true })));
+  fireEvent.click(screen.getByRole('button', { name: SETTINGS.launch }));
+  const review = await screen.findByRole('dialog', { name: COPY.title });
+  await waitFor(() => expect(document.activeElement).toBe(within(review).getByRole('button', { name: COPY.cancel })));
   fireEvent.click(within(review).getByRole('radio'));
   return review;
 }
@@ -101,7 +101,7 @@ it.each(['none', 'during-commit', 'after-commit'] as const)('retires a presented
   }
   await waitFor(() => expect(within(review).getByRole('status').textContent).toBe(SETTINGS.retired));
   expect(apply).toHaveProperty('disabled', true);
-  expect(document.activeElement).toBe(within(review).getByRole('button', { name: COPY.close, exact: true }));
+  expect(document.activeElement).toBe(within(review).getByRole('button', { name: COPY.close }));
   expect(within(review).getByRole('region', { name: COPY.comparison }).textContent).toBe(comparison);
   const retired = useEditorStore.getState();
   expect(retired.document!.layers[0].effects[1]).toBe(before.document!.layers[0].effects[1]);
@@ -113,9 +113,9 @@ it.each(['none', 'during-commit', 'after-commit'] as const)('retires a presented
   act(() => useEditorStore.getState().undo());
   expect(useEditorStore.getState().document!.layers[0].effects).toEqual(before.document!.layers[0].effects);
   expect(within(review).getByRole('status').textContent).toBe(SETTINGS.retired);
-  fireEvent.click(within(review).getByRole('button', { name: COPY.close, exact: true }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title, exact: true })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: SETTINGS.launch, exact: true })));
+  fireEvent.click(within(review).getByRole('button', { name: COPY.close }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: COPY.title })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: SETTINGS.launch })));
 });
 
 it('keeps terminal metadata and refuses renewed authority on later context renders and source Undo/Redo', async () => {
@@ -137,7 +137,7 @@ it.each([false, true])('preserves unfinished search text and focus through sourc
   const editor = fixture();
   const review = await openReview();
   const comparison = within(review).getByRole('region', { name: COPY.comparison }).textContent;
-  const search = within(review).getByRole('searchbox', { name: COPY.search, exact: true });
+  const search = within(review).getByRole('searchbox', { name: COPY.search });
   act(() => search.focus());
   if (composing) fireEvent.compositionStart(search);
   fireEvent.input(search, { target: { value: 'unfinished source search' } });
@@ -155,7 +155,7 @@ it.each([false, true])('preserves unfinished search text and focus through sourc
     expect(search).toHaveProperty('readOnly', true);
     expect(search).toHaveProperty('value', 'unfinished source search');
   }
-  expect(screen.getByRole('dialog', { name: COPY.title, exact: true })).toBe(review);
+  expect(screen.getByRole('dialog', { name: COPY.title })).toBe(review);
   expect(useEditorStore.getState().effectDraft).toBeNull();
   expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
 });

@@ -62,6 +62,12 @@ measurements and headroom must be recorded below after the frozen build.
 
 ## Final qualification
 
+The first frozen gate stopped at TypeScript: a new Testing Library fixture used Playwright's
+unsupported `exact` option. Removing that option preserves Testing Library's exact string-name
+matching; all six retirement tests still pass. No later gate stage ran in this attempt. Independent
+Astra source review finds no actionable issue in the final browser-repair delta, with runtime
+qualification still owned by the gate.
+
 Pending the combined frozen-tree gate, production-artifact suites, privacy inspections and
 publication. Focused tests and source review above must not be presented as their substitutes.
 OS VoiceOver, real OS IME, paid live-provider calls and hosted backend execution remain separate
