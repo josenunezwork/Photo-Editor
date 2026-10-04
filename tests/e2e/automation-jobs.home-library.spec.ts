@@ -1836,7 +1836,7 @@ test('acknowledges unresolved Jobs attention without changing its durable review
   ).toBeFocused();
   const dialogLiveStatus = jobs.locator('main > div[aria-live="polite"]');
   await expect(dialogLiveStatus).toHaveText(
-    'Alert acknowledged. The next job needing attention is focused.',
+    'Alert acknowledged. The saved job remains operational.',
   );
   await expect(dialogLiveStatus).toHaveText(
     /\d+ running, \d+ queued, and 2 needing attention\./,
