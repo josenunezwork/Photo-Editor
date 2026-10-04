@@ -202,7 +202,13 @@ Two behaviours are easy to trip over and are worth stating plainly:
 - **Width %** is stored for CSS/SVG handoff. The current renderer's percentage assignment does
   not change canvas pixels.
 
-Every field change is one History step labelled **Edit text**.
+The thirteen numeric fields keep local drafts. Bare **Enter** or ordinary blur settles one changed
+value as an **Edit text** History step; **Escape** discards it. Enter and Escape keep focus in the
+field. Arrow stepping changes the draft until settlement. Blank, incomplete, composing and
+normalized unchanged values create no edit. Entering an unchanged effective Box dimension does
+not convert point text into boxed text. A change to the document, target or editing context retires
+the draft; refocus the field to start from its current value. Content settlement must finish before
+a numeric edit can begin. Other changed text controls retain their native Edit text commands.
 
 The lock is enforced on the canvas too, and it says so. A Text-tool click or a double-click inside a
 locked text layer refuses instead of editing, and names the layer: *“Poster title” is locked. Unlock

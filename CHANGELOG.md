@@ -14,6 +14,22 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Editing and recovery continuity (2026-10-03, UX268)
+
+- Settle Move and Transform coordinates with Enter or blur, with Escape to discard a draft.
+- Preview blend modes across the complete explicit layer selection before applying one Undo step.
+- Enter Inspector text metrics as drafts, avoiding edits for incomplete or unchanged values.
+- Load saved composites from linked layered files in Cull and retry unavailable snapshot previews.
+- Revise quality and byte limits for unfinished exports while retaining previous delivery receipts.
+- Restore tiled recovery metadata and pixels from one coherent capture, then clean up only the
+  offered checkpoint identity.
+- Keep Jobs cancellation outcomes visible alongside explicit saved-state recovery.
+- View either Ask comparison candidate on the photo separately from choosing a preference.
+
+Implementation and independent source review are recorded in `.codex/ux268-workflow-continuity.md`.
+This work remains local. Tests, builds, browser acceptance, emitted measurements and publication
+remain deferred until the owner authorizes closeout.
+
 ### Complete everyday workflows (2026-10-03, UX267)
 
 - Create a rectangle or ellipse selection with precise position, size, combine mode and feather.

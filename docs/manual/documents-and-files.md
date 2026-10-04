@@ -706,6 +706,13 @@ are unchanged. Replaced, missing or legacy entries require another selection. A 
 lists eligible recognized records; it does not validate every stored record or all checkpoint pixels.
 Closing retires a pending read so its result cannot reopen the review.
 
+Tiled restoration captures the selected record, manifests and tiles together before rebuilding the
+document. A replaced modern checkpoint, incomplete resource set or invalid selected payload is
+refused. It does not substitute newer pixels under the same tab key. Older tiled checkpoints without
+a saved identity can establish a coherent current capture whose metadata matches the offer; they
+cannot prove historical pixel identity that was never recorded. Unrelated malformed records do not
+prevent a valid selected checkpoint from being restored.
+
 To remove only unwanted checkpoints, select them and choose **Delete Selected…**. Both deletion
 entries show the names and supported subset before confirmation. Cancelling an all-offered review
 preserves your checked selection. Legacy archives and older tiled checkpoints without an exact
@@ -724,6 +731,10 @@ usable even if deleting its older checkpoint later fails; the cleanup warning de
 separate result. Recently handled identities stay suppressed during this editor session through
 failed inventory reads. This cache keeps 24 record keys, so an older undeleted checkpoint can be
 offered again after eviction; legacy checkpoint matching is best effort.
+
+Automatic cleanup after restore uses the offered modern identity, including on retry. It cannot
+delete a replacement autosave. Older offers without that identity skip automatic deletion, even
+when restoration succeeds.
 
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
 24 session records), it normally clears when you save that tab's project or close its tab, and it

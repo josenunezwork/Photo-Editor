@@ -477,8 +477,10 @@ Light, Hard Mix, Exclusion, or Luma Darken/Lighten equivalents, matching GIMP.
 
 ### Previewing a mode on the canvas
 
-With exactly one raster or group layer selected, open the blend-mode menu and hover a mode, or move
-through the list with **Arrow Up / Down**: the canvas shows that mode applied, live. The menu footer
+Open the blend-mode menu and hover a mode, or move through the list with **Arrow Up / Down**: the
+canvas previews that mode on every explicitly selected property target. Hidden, filtered and
+collapsed selected members remain part of the set. A selected group and its selected child are
+separate targets; unselected descendants are not added. The menu footer
 names the mode being previewed while the trigger, the checkmark, the row metadata, history, save
 state, and project data all continue to show the *applied* mode.
 
@@ -486,9 +488,10 @@ state, and project data all continue to show the *applied* mode.
 - **Escape** or dismissing the menu restores the applied result without creating history or marking
   the document dirty.
 
-Preview is unavailable for a multi-selection, because the canvas preview seam can truthfully show
-only one layer at a time. Applying a mode to several layers still works and is still one exact,
-undoable command — but it is all-or-nothing: if any selected layer is an adjustment layer the
+Applying a mode to several layers is one native undoable command. An unchanged choice creates no
+History entry. Changing the selection or document, leaving the panel, or another preview taking
+over retires the open exploration; reopen it from the current state. If the native outcome cannot
+be confirmed, inspect Layers and History before trying again. If any selected layer is an adjustment layer the
 control is disabled with the tooltip "Remove adjustment layers from the selection before changing
 blend mode", and **Pass-through** is offered only when every selected layer is a group. A selection
 whose layers disagree shows **Mixed** in the trigger until you choose a mode.

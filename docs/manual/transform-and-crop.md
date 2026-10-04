@@ -85,6 +85,13 @@ history command labelled **Move layer** (or **Move group** when the target is a 
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
 - **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
 
+X, Y and the Free Transform **Angle** field keep a draft while you type. Bare **Enter** or leaving
+the field settles one changed value; **Escape** discards it. Enter and Escape leave focus in the
+field. Blank, incomplete and unchanged values create no History entry. Changing the target,
+document or editing context retires the draft; begin again from the current value. Composition is
+allowed to finish before the field restores a retired value. Angle remains unavailable for a
+perspective quad; X and Y retain the native whole-quad translation behavior.
+
 **Modifiers and keys:**
 
 - **Shift+drag** constrains the move to the dominant axis (whichever of the horizontal or vertical

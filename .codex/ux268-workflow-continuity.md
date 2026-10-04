@@ -196,6 +196,11 @@ publication/Undo and existing tileStore/sessionRecovery/Canvas readers. All exec
 
 ## Source review and integration ledger
 
+D: isolated commit12320b56, full Sol source review and focused focus-repair readback clear. All four
+optional routing consumers are integrated. Adapter uses native public File parser admission;
+permission-prompt cancellation remains the inherited limitation priced in ADR0068. No codec,
+pixel, storage or Cloud authority change. Actual runtime focus, formats, offline and heap unrun.
+
 Material review corrections admitted before integration:
 
 - A must read nullable Canvas actions and keep absent admission fail-closed. Retired composition
