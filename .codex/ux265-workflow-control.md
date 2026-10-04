@@ -466,3 +466,14 @@ overlay4, blur/key-up1each, captureloss2(+1). beginPaint8(+1), continue6 unchang
 cancel4. Existing dispatch adds pointerdown3, move/end/touchcancel/cursorclear1each, keyboard2.
 Native coverage/scratch/backup/symmetry/tilepairs or fullfallback remain. Eager bytes unmeasured;
 browser hide/return without a local blur stays explicit acceptance. Review pending.
+
+A's independent Astra review returned five concrete corrections before integration:
+preflight both native segment endpoints with nullable transforms/bounds before allocation;
+include settled foreground color in post-focus freshness; retire on actual window/page departure;
+exclude existing transient checkpoint comparison; suppress stale preview during Space-pan.
+Root admits three owner-scoped departure listeners (window blur/pagehide, document visibilitychange)
+or reuse of equivalent existing native lifecycle forwarding. Remove them on retirement; no polling.
+This replaces the estimated zero-listener allowance because sampling current focus cannot detect
+away-and-back. Existing keyboard dispatch may forward preview hiding before its default-prevented
+return without changing keyboard mutation authority; retain text/IME gates. No paint math changes.
+Also avoid unchanged hidden-preview state updates and record native DOM geometry reads.
