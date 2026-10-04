@@ -1902,3 +1902,10 @@ Caps stay unchanged. Package behavior and open readers are recorded in UX268.
   historical-identity limitation. The longer transaction may delay writers. No new React state,
   ref, subscription, observer, timer, worker, schema, persistence write or network path. Existing
   recovery residency and all writer budgets remain; actual heap/duration/emitted costs unmeasured.
+
+F2 review correction rejects custom own enumerable properties on arrays before cloning. The byte
+bounded index traversal precedes a key pass over the admitted array; that pass adds scalar key
+conversion/iteration and no retained object or closure. It closes an uncounted-buffer path without
+relaxing supported metadata. Geometry correction adds endComposition (4 outside bindings),
+beginFreshInput (1), and changes finish to 6 including the module currentValue helper; no parent
+dispatch or native authority is added. These are manual source prices, not executable measurements.

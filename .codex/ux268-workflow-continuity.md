@@ -205,7 +205,7 @@ cleanup contract must follow the new token-scoped helper. No tests changed or ru
 A correction retains eight refs/one aggregate/two layouts and adds a three-member composition
 record in the existing ref. Callback expressions total19/23 for Move/Transform. Both original
 findings are implemented; native proof unchanged. Existing simultaneous X/Y and immediate Angle
-reader expectations remain deferred. Independent focused readback is pending.
+reader expectations remain deferred. Independent Sol focused readback is clear.
 
 C correction checks normalized Box no-op before supplying a missing companion. A detached native
 number input provides step-base and empty/incomplete stepping; one temporary node per step, none
@@ -221,7 +221,12 @@ conservatively as null. Accounting creates no full serialized/encoded copy. Exis
 recoverySessionCopy module owns the new refusal sentence. Five old sessionRecovery test calls
 still pass StoredTiledSession rather than the new consuming snapshot handle; their source-visible
 type incompatibility is recorded for authorized reader reconciliation, without restoring fallback.
-Independent focused readback pending. Source prices are in ADR0068 before import.
+Independent Astra focused readback cleared target isolation, atomicity, accounting arithmetic and
+legacy ordering, but found custom enumerable array properties could escape accounting before
+cloning. After ownership return root rejects non-index own enumerable array properties. The index
+traversal reaches its byte bound first, and a second pass over accepted keys refuses unsupported
+shape before any clone. This adds scalar conversion/iteration, no new lifecycle or retained object.
+Combined source review must inspect this exact correction. Source prices are in ADR0068 before import.
 
 D: isolated commit12320b56, full Sol source review and focused focus-repair readback clear. All four
 optional routing consumers are integrated. Adapter uses native public File parser admission;
