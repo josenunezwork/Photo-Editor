@@ -238,9 +238,9 @@ export function CanvasGuideWorkflowLauncher({ hasDocument, editIsActive }: Props
   const Body = review.Body;
   return <>
     <Tooltip content={hasDocument ? COPY.tooltip : COPY.noDocument} side="top">
-      <button aria-disabled={review.visit !== null || undefined} aria-haspopup="dialog" disabled={!hasDocument}
-        className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary disabled:opacity-40 [@media(pointer:coarse)]:h-11"
-        onClick={(event) => { void open(new WeakRef(event.currentTarget)); }} type="button">{COPY.launch}</button>
+      <button aria-disabled={!hasDocument || review.visit !== null || undefined} aria-haspopup="dialog"
+        className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary aria-disabled:opacity-40 [@media(pointer:coarse)]:h-11"
+        onClick={(event) => { if (hasDocument) void open(new WeakRef(event.currentTarget)); }} type="button">{COPY.launch}</button>
     </Tooltip>
     {review.visit && Body ? <Body visit={review.visit} message={review.message} available={available} present={present}
       retire={retire} reviewCurrent={reviewCurrent} close={close} /> : null}

@@ -37,7 +37,11 @@ describe('toolHintText', () => {
     expect(toolHintText('brush', { ...rasterContext, activeLayer: { locked: true, type: 'raster' } })).toBe(
       'Select an unlocked raster layer to paint.',
     );
-    expect(toolHintText('eraser', { ...rasterContext, editingMask: true })).toBe('Drag to paint mask; [/] changes brush size.');
+    const maskHint = toolHintText('eraser', { ...rasterContext, editingMask: true });
+    expect(maskHint).toContain('paint mask');
+    expect(maskHint).toContain('Shift-click');
+    expect(maskHint).toContain('Escape');
+    expect(maskHint).toContain(SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp);
   });
 
   it('states that transform release commits and Undo remains available', () => {
@@ -128,7 +132,12 @@ describe('toolHintText', () => {
   });
 
   it('covers navigation tools with visible viewport behavior', () => {
-    expect(toolHintText('zoom', rasterContext)).toBe('Click to zoom in, Alt-click to zoom out, or use the viewport controls.');
+    const zoomHint = toolHintText('zoom', rasterContext);
+    expect(zoomHint).toContain('Alt-click');
+    expect(zoomHint).toContain('Shift-drag');
+    expect(zoomHint).toContain('without changing the selection');
+    expect(zoomHint).toContain('Escape');
+    expect(zoomHint).toContain('keyboard zoom');
     expect(toolHintText('hand', rasterContext)).toBe('Drag to pan the canvas; Space temporarily pans from most tools.');
   });
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { RECOVERY_REVIEW_COPY, recoveryReviewDiscardSummary } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY, RECOVERY_SELECTED_DELETE_COPY } from '@/ui/canvas/recoverySessionCopy';
 
 import { collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
 
@@ -198,8 +198,12 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   }
   await expect(recovery).toBeVisible();
   await expect(recovery.getByRole('list', { name: RECOVERY_REVIEW_COPY.identities }).getByRole('listitem')).toHaveCount(1);
-  await recovery.getByRole('button', { name: RECOVERY_REVIEW_COPY.discard, exact: true }).click();
-  await expect(recovery.getByRole('status')).toHaveText(recoveryReviewDiscardSummary(1, 0));
+  await recovery.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.openAll, exact: true }).click();
+  const deletionReview = page.getByRole('dialog', { name: RECOVERY_SELECTED_DELETE_COPY.title });
+  await expect(deletionReview).toBeVisible();
+  await deletionReview.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.confirm, exact: true }).click();
+  await expect(deletionReview.getByRole('status')).toHaveText(RECOVERY_SELECTED_DELETE_COPY.settled(1, 1));
+  await deletionReview.getByRole('button', { name: RECOVERY_SELECTED_DELETE_COPY.back, exact: true }).click();
   await expect
     .poll(() => page.evaluate(async () => {
       const { loadRecoverySessions } = await import('/src/lib/platform/sessionRecovery.ts');

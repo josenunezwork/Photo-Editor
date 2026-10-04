@@ -1742,6 +1742,14 @@
             "opensDialog": true
           },
           {
+            "label": "Manage Saved Selections…",
+            "disabled": true,
+            "disabledReason": "Open or create a document to manage stored selections",
+            "commandId": "editor.select.manage-saved-selections",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Delete Saved Selection…",
             "disabled": true,
             "disabledReason": "Open or create a document before deleting a stored selection",
@@ -2117,6 +2125,12 @@
             "commandId": "editor.window.project-hub"
           },
           {
+            "label": "Open Documents…",
+            "commandId": "editor.window.open-documents",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Creative Studio…",
             "disabled": true,
             "disabledReason": "Open or create a document before opening Creative Studio",
@@ -2215,6 +2229,51 @@
                 "label": "Focus Automation Panel in Pro Workspace",
                 "disabled": false,
                 "commandId": "editor.window.focus-automation-panel"
+              }
+            ]
+          },
+          {
+            "label": "Go to Panel",
+            "children": [
+              {
+                "label": "Go to Layers Panel",
+                "commandId": "editor.window.go-to-layers-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Inspector Panel",
+                "commandId": "editor.window.go-to-properties-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to History Panel",
+                "commandId": "editor.window.go-to-history-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Color Panel",
+                "commandId": "editor.window.go-to-color-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Scopes Panel in Pro Workspace",
+                "commandId": "editor.window.go-to-scopes-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Navigator Panel in Pro Workspace",
+                "commandId": "editor.window.go-to-navigator-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Channels Panel in Pro Workspace",
+                "commandId": "editor.window.go-to-channels-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Project Panel in Pro Workspace",
+                "commandId": "editor.window.go-to-project-panel",
+                "sideEffect": "view"
               }
             ]
           },
@@ -4007,6 +4066,14 @@
             "opensDialog": true
           },
           {
+            "label": "Manage Saved Selections…",
+            "disabled": true,
+            "disabledReason": "Open or create a document to manage stored selections",
+            "commandId": "editor.select.manage-saved-selections",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Delete Saved Selection…",
             "disabled": true,
             "disabledReason": "Open or create a document before deleting a stored selection",
@@ -4382,6 +4449,12 @@
             "commandId": "editor.window.project-hub"
           },
           {
+            "label": "Open Documents…",
+            "commandId": "editor.window.open-documents",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Creative Studio…",
             "disabled": true,
             "disabledReason": "Open or create a document before opening Creative Studio",
@@ -4475,6 +4548,51 @@
                 "label": "Focus Automation Panel",
                 "disabled": false,
                 "commandId": "editor.window.focus-automation-panel"
+              }
+            ]
+          },
+          {
+            "label": "Go to Panel",
+            "children": [
+              {
+                "label": "Go to Layers Panel",
+                "commandId": "editor.window.go-to-layers-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Inspector Panel",
+                "commandId": "editor.window.go-to-properties-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to History Panel",
+                "commandId": "editor.window.go-to-history-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Color Panel",
+                "commandId": "editor.window.go-to-color-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Scopes Panel",
+                "commandId": "editor.window.go-to-scopes-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Navigator Panel",
+                "commandId": "editor.window.go-to-navigator-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Channels Panel",
+                "commandId": "editor.window.go-to-channels-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Project Panel",
+                "commandId": "editor.window.go-to-project-panel",
+                "sideEffect": "view"
               }
             ]
           },
@@ -6231,6 +6349,14 @@
             "opensDialog": true
           },
           {
+            "label": "Manage Saved Selections…",
+            "disabled": false,
+            "disabledReason": "Open or create a document to manage stored selections",
+            "commandId": "editor.select.manage-saved-selections",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Delete Saved Selection…",
             "disabled": false,
             "disabledReason": "Open or create a document before deleting a stored selection",
@@ -6598,6 +6724,12 @@
             "commandId": "editor.window.project-hub"
           },
           {
+            "label": "Open Documents…",
+            "commandId": "editor.window.open-documents",
+            "sideEffect": "view",
+            "opensDialog": true
+          },
+          {
             "label": "Creative Studio…",
             "disabled": false,
             "commandId": "editor.window.creative-studio"
@@ -6690,6 +6822,51 @@
                 "label": "Focus Automation Panel",
                 "disabled": false,
                 "commandId": "editor.window.focus-automation-panel"
+              }
+            ]
+          },
+          {
+            "label": "Go to Panel",
+            "children": [
+              {
+                "label": "Go to Layers Panel",
+                "commandId": "editor.window.go-to-layers-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Inspector Panel",
+                "commandId": "editor.window.go-to-properties-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to History Panel",
+                "commandId": "editor.window.go-to-history-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Color Panel",
+                "commandId": "editor.window.go-to-color-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Scopes Panel",
+                "commandId": "editor.window.go-to-scopes-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Navigator Panel",
+                "commandId": "editor.window.go-to-navigator-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Channels Panel",
+                "commandId": "editor.window.go-to-channels-panel",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Go to Project Panel",
+                "commandId": "editor.window.go-to-project-panel",
+                "sideEffect": "view"
               }
             ]
           },

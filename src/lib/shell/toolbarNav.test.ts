@@ -18,12 +18,12 @@ const proStops: ToolbarStop[] = [
 ];
 
 describe('toolbarRovingKeyboardAction', () => {
-  it('moves focus and selects the target tool with arrow keys', () => {
+  it('moves focus without selecting a tool with arrow keys', () => {
     expect(toolbarRovingKeyboardAction('ArrowDown', 'move', essentialsStops)).toEqual({
-      type: 'select', key: 'brush', toolId: 'brush',
+      type: 'focus', key: 'brush',
     });
     expect(toolbarRovingKeyboardAction('ArrowUp', 'text', essentialsStops)).toEqual({
-      type: 'select', key: 'brush', toolId: 'brush',
+      type: 'focus', key: 'brush',
     });
   });
 
@@ -42,19 +42,19 @@ describe('toolbarRovingKeyboardAction', () => {
     });
     // Pro mode has no trigger, so wrap goes tool-to-tool.
     expect(toolbarRovingKeyboardAction('ArrowDown', 'text', proStops)).toEqual({
-      type: 'select', key: 'move', toolId: 'move',
+      type: 'focus', key: 'move',
     });
     expect(toolbarRovingKeyboardAction('ArrowUp', 'move', proStops)).toEqual({
-      type: 'select', key: 'text', toolId: 'text',
+      type: 'focus', key: 'text',
     });
   });
 
   it('jumps to the ends with Home and End', () => {
     expect(toolbarRovingKeyboardAction('Home', 'text', essentialsStops)).toEqual({
-      type: 'select', key: 'move', toolId: 'move',
+      type: 'focus', key: 'move',
     });
     expect(toolbarRovingKeyboardAction('End', 'move', proStops)).toEqual({
-      type: 'select', key: 'text', toolId: 'text',
+      type: 'focus', key: 'text',
     });
   });
 
@@ -65,7 +65,7 @@ describe('toolbarRovingKeyboardAction', () => {
 
   it('still roves away from the trigger with Home and End', () => {
     expect(toolbarRovingKeyboardAction('Home', TOOLBAR_MORE_STOP_KEY, essentialsStops)).toEqual({
-      type: 'select', key: 'move', toolId: 'move',
+      type: 'focus', key: 'move',
     });
     expect(toolbarRovingKeyboardAction('End', TOOLBAR_MORE_STOP_KEY, essentialsStops)).toEqual({
       type: 'focus', key: TOOLBAR_MORE_STOP_KEY,
@@ -80,7 +80,7 @@ describe('toolbarRovingKeyboardAction', () => {
 
   it('falls back to the first stop when the focused key is unknown', () => {
     expect(toolbarRovingKeyboardAction('ArrowDown', 'nonexistent', essentialsStops)).toEqual({
-      type: 'select', key: 'brush', toolId: 'brush',
+      type: 'focus', key: 'brush',
     });
     expect(toolbarRovingKeyboardAction('ArrowUp', 'nonexistent', essentialsStops)).toEqual({
       type: 'focus', key: TOOLBAR_MORE_STOP_KEY,

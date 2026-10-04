@@ -384,7 +384,7 @@ export const DIMENSION_SEPARATOR_RULE =
   + 'from @/lib/shell/copyFormat. An ASCII `x` between numbers is a filename, never copy.';
 
 export const DIMENSION_SEPARATOR_PATTERN =
-  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d|\}\s*x\s*\{|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
+  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d+(?![\d\w]|\s*=)|\}\s*x\s*\{|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
 
 /**
  * Rule 15 — the ASCII arrow.

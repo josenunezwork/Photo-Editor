@@ -265,7 +265,6 @@ export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
   'src/lib/automation/studio/council/designCouncilRoles.ts': 1,
   'src/ui/automation/agentRun/AgentRunWorkspace.tsx': 1,
   'src/ui/automation/agentRun/hooks/useAgentRunKeyboard.ts': 1,
-  'src/ui/automation/agentRun/plan/PlanStepBoard.tsx': 1,
   'src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.tsx': 1,
   'src/ui/automation/agentRun/run/AgentRunIntakeRegion.tsx': 1,
   'src/ui/automation/agentRun/autopilot/steps/ReviewedProcedureWorkspaceV3.tsx': 1,

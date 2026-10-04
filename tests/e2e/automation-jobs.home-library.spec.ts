@@ -1149,7 +1149,7 @@ test('queues a project recipe into Jobs with identity and a durable receipt', as
   await expect.poll(async () => (await readLocalJobInvariants(page, jobId!)).pinned).toBe(true);
   await expect(job).toContainText(automationJobControlReturnedText(
     { kind: 'pin', requested: true },
-    { status: 'succeeded', control: 'none', pinned: true, notBeforeAt: null, updatedAt: 0 },
+    { status: 'succeeded', control: 'none', pinned: true, notBeforeAt: null, updatedAt: 0, attentionReviewedAt: null, needsAttention: false },
   ));
 });
 
@@ -1340,7 +1340,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect.poll(async () => (await readLocalJobInvariants(page, 'queued-first')).notBeforeAt ?? null).toBeNull();
   await expect(queuedResumed).toContainText(automationJobControlReturnedText(
     { kind: 'start-now', requested: null },
-    { status: 'queued', control: 'none', pinned: false, notBeforeAt: null, updatedAt: 0 },
+    { status: 'queued', control: 'none', pinned: false, notBeforeAt: null, updatedAt: 0, attentionReviewedAt: null, needsAttention: false },
   ));
   await queuedResumed.getByRole('button', { name: 'Cancel' }).click();
   const cancelRemaining = page.getByRole('alertdialog', {
@@ -1421,7 +1421,7 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
   await expect.poll(async () => (await readLocalJobInvariants(page, 'running-batch')).control).toMatchObject({ kind: 'pause' });
   await expect(running).toContainText(automationJobControlReturnedText(
     { kind: 'pause', requested: 'pause' },
-    { status: 'running', control: 'pause', pinned: false, notBeforeAt: null, updatedAt: 0 },
+    { status: 'running', control: 'pause', pinned: false, notBeforeAt: null, updatedAt: 0, attentionReviewedAt: null, needsAttention: false },
   ));
 
   await running.getByRole('button', { name: 'Cancel' }).click();

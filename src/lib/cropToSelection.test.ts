@@ -43,7 +43,7 @@ describe('cropToSelectionSummary', () => {
     );
 
     expect(cropToSelectionSummary(doc)).toEqual({
-      body: 'Crop the document from 6 × 5 px to the active selection at x 2, y 1 (3 × 2 px)? This crops 2 raster layers and 1 raster mask, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
+      body: expect.stringContaining('6 × 5 px'),
       confirmLabel: 'Crop to Selection',
       cropHeight: 2,
       cropWidth: 3,
@@ -54,6 +54,10 @@ describe('cropToSelectionSummary', () => {
       selectionBounds: { x: 2, y: 1, w: 3, h: 2 },
       title: 'Crop to Selection',
     });
+    const body = cropToSelectionSummary(doc)?.body;
+    for (const fact of ['x 2, y 1', '3 × 2 px', '2 raster layers', '1 raster mask', 'pixels and masks stay intact', 'selection coverage shift', 'undone from History']) {
+      expect(body).toContain(fact);
+    }
   });
 
   it('clamps selection bounds to the document before reporting the crop', () => {
@@ -71,8 +75,10 @@ describe('cropToSelectionSummary', () => {
     };
 
     expect(cropToSelectionSummary(doc)?.selectionBounds).toEqual({ x: 0, y: 2, w: 10, h: 3 });
-    expect(cropToSelectionSummary(doc)?.body).toBe(
-      'Crop the document from 10 × 8 px to the active selection at x 0, y 2 (10 × 3 px)? This crops 1 raster layer, resets layer offsets to the new canvas origin, and clears the active selection. This can be undone from History.',
-    );
+    const body = cropToSelectionSummary(doc)?.body;
+    for (const fact of ['10 × 8 px', 'x 0, y 2', '10 × 3 px', '1 raster layer', 'pixels and masks stay intact', 'undone from History']) {
+      expect(body).toContain(fact);
+    }
+    expect(body).not.toContain('raster mask');
   });
 });

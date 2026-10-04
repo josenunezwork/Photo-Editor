@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { LayerOpacityToken } from '@/state/layerOpacityDraft';
 
 import { collectBrowserErrors, getStatus, libraryApi, mainCanvas, openFreshEditor } from './helpers';
 
@@ -9,6 +10,7 @@ const ONE_PIXEL_PNG = Buffer.from(
 );
 
 interface AutomationLockWindow extends Window {
+  __opacityToken?: LayerOpacityToken;
   __automationLockReady?: boolean;
   __releaseAutomationLock?: () => void;
   __automationMutationCalls?: number;
@@ -460,7 +462,9 @@ test('keeps a queued ordinary open from discarding a document draft started whil
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId!);
+      const begun = state.beginLayerOpacityChange(state.document.activeLayerId!);
+      if (begun.status !== 'started') throw new Error('The opacity gesture was refused.');
+      (window as AutomationLockWindow).__opacityToken = begun.token;
       return useEditorStore.getState().opacityDraft !== null;
     })).toBe(true);
 
@@ -479,7 +483,9 @@ test('keeps a queued ordinary open from discarding a document draft started whil
     await page.evaluate(async () => {
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
-      if (state.document) state.commitLayerOpacityChange(state.document.activeLayerId!);
+      const token = (window as AutomationLockWindow).__opacityToken;
+      if (token) state.cancelLayerOpacityChange(token);
+      delete (window as AutomationLockWindow).__opacityToken;
     }).catch(() => undefined);
     browserErrors.assertClean();
   }
@@ -573,8 +579,10 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId!);
-      state.previewLayerOpacity(state.document.activeLayerId!, 0.5);
+      const begun = state.beginLayerOpacityChange(state.document.activeLayerId!);
+      if (begun.status !== 'started') throw new Error('The opacity gesture was refused.');
+      (window as AutomationLockWindow).__opacityToken = begun.token;
+      state.previewLayerOpacity(begun.token, 0.5);
       return useEditorStore.getState().opacityDraft !== null;
     })).toBe(true);
 
@@ -588,7 +596,10 @@ test('refuses Place as Layer when a draft starts while it waits for the executio
       let state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
       const layerId = state.document.activeLayerId!;
-      state.commitLayerOpacityChange(layerId);
+      const token = (window as AutomationLockWindow).__opacityToken;
+      if (!token) throw new Error('The opacity gesture token is unavailable.');
+      state.commitLayerOpacityChange(token);
+      delete (window as AutomationLockWindow).__opacityToken;
       useEditorStore.getState().undo();
       state = useEditorStore.getState();
       return {
@@ -684,8 +695,10 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
       const { useEditorStore } = await import('/src/state/editorStore.ts');
       const state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
-      state.beginLayerOpacityChange(state.document.activeLayerId!);
-      state.previewLayerOpacity(state.document.activeLayerId!, 0.5);
+      const begun = state.beginLayerOpacityChange(state.document.activeLayerId!);
+      if (begun.status !== 'started') throw new Error('The opacity gesture was refused.');
+      (window as AutomationLockWindow).__opacityToken = begun.token;
+      state.previewLayerOpacity(begun.token, 0.5);
     });
     await page.evaluate(() => {
       (window as OrdinaryOpenRaceWindow).__releaseOrdinaryOpenDecode?.();
@@ -704,7 +717,10 @@ test('serializes Place as Layer and refuses to publish a decoded layer when a dr
       let state = useEditorStore.getState();
       if (!state.document) throw new Error('The source document is unavailable.');
       const layerId = state.document.activeLayerId!;
-      state.commitLayerOpacityChange(layerId);
+      const token = (window as AutomationLockWindow).__opacityToken;
+      if (!token) throw new Error('The opacity gesture token is unavailable.');
+      state.commitLayerOpacityChange(token);
+      delete (window as AutomationLockWindow).__opacityToken;
       useEditorStore.getState().undo();
       state = useEditorStore.getState();
       return {

@@ -958,6 +958,13 @@ describe('the dimension separator (rule 14)', () => {
     expect(fires('<span>{target.width} x {target.height}</span>', DIMENSION_RULE)).toBe(true);
   });
 
+  it('distinguishes SVG coordinate attributes from JSX dimensions', () => {
+    expect(fires('<line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />', DIMENSION_RULE)).toBe(false);
+    expect(fires('<g data-value={value} x20 = {position} />', DIMENSION_RULE)).toBe(false);
+    expect(fires('<span>{width} x 20 px</span>', DIMENSION_RULE)).toBe(true);
+    expect(fires('<span>{width}x2</span>', DIMENSION_RULE)).toBe(true);
+  });
+
   it('is silent on the bare axis key, which is what `x` almost always means here', () => {
     expect(fires("const keys = ['x', 'y', 'width', 'height'];", DIMENSION_RULE)).toBe(false);
     expect(fires("function axis(a: 'x' | 'y'): void {}", DIMENSION_RULE)).toBe(false);
