@@ -24,7 +24,7 @@ import {
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { assessProjectSnapshotCapacity, loadProjectDocumentSnapshot, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
   editsSinceAdded,
   formatMegapixels,

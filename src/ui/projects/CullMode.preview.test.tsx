@@ -15,6 +15,7 @@ vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission }));
 
 import { CullMode } from './CullMode';
 import { CullPreviewCache } from './cullPreviewCache';
+import { CULL_PREVIEW_RETRY_LABEL, CULL_PREVIEW_UNAVAILABLE } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 const putImageData = vi.fn();
@@ -168,6 +169,44 @@ describe('CullMode preview cache wiring', () => {
 
     const finalImage = putImageData.mock.calls.at(-1)?.[0] as TestImageData;
     expect(finalImage.data[0]).toBe(22);
+  });
+
+  it('retries a failed saved preview only on an explicit gesture and keeps the control through settlement', async () => {
+    const retried = deferred<PixelBuffer | null>();
+    loadComposite.mockRejectedValueOnce(new Error('unavailable')).mockReturnValueOnce(retried.promise);
+    open([snapshot('first', 'first-tile')]);
+    expect((await screen.findByRole('alert')).textContent).toBe(CULL_PREVIEW_UNAVAILABLE);
+    expect(loadComposite).toHaveBeenCalledTimes(1);
+    const retry = screen.getByRole('button', { name: CULL_PREVIEW_RETRY_LABEL });
+    fireEvent.click(retry);
+    expect(loadComposite).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: CULL_PREVIEW_RETRY_LABEL })).toBe(retry);
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(retry);
+    expect(loadComposite).toHaveBeenCalledTimes(2);
+    await act(async () => retried.resolve(pixels()));
+    await waitFor(() => expect(putImageData).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: CULL_PREVIEW_RETRY_LABEL })).toBe(retry);
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('refuses publication from a replaced snapshot source while the old read is pending', async () => {
+    const oldRead = deferred<PixelBuffer | null>();
+    const newRead = deferred<PixelBuffer | null>();
+    loadComposite.mockImplementation((tileId: string) => tileId === 'old-tile' ? oldRead.promise : newRead.promise);
+    open([snapshot('first', 'old-tile')]);
+    await waitFor(() => expect(loadComposite).toHaveBeenCalledExactlyOnceWith('old-tile'));
+    act(() => useLibraryStore.setState({ projects: [project([snapshot('first', 'new-tile')])] }));
+    await waitFor(() => expect(loadComposite).toHaveBeenCalledTimes(2));
+    const oldPixels = pixels();
+    oldPixels.data[0] = 11;
+    await act(async () => oldRead.resolve(oldPixels));
+    expect(putImageData).not.toHaveBeenCalled();
+    const newPixels = pixels();
+    newPixels.data[0] = 22;
+    await act(async () => newRead.resolve(newPixels));
+    await waitFor(() => expect(putImageData).toHaveBeenCalled());
+    expect((putImageData.mock.calls.at(-1)?.[0] as TestImageData).data[0]).toBe(22);
   });
 
   it('rearms a fresh cache under StrictMode and still serves a prefetched snapshot from it', async () => {

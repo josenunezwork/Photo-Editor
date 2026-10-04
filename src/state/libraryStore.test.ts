@@ -1313,6 +1313,7 @@ describe('useLibraryStore', () => {
       backupNow: vi.fn(async () => {}),
       downloadRemoteProject: vi.fn(async () => {}),
       downloadRemoteDocument: vi.fn(async () => {}),
+      recoverRemoteDocument: vi.fn(async () => ({ status: 'refused' as const })),
       deleteRemoteProject: vi.fn(async () => {}),
       deleteLocalAndCloudProject: vi.fn(async () => {}),
       invalidateForAuthChange: vi.fn(),

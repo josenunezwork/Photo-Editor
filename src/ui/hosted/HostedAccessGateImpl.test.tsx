@@ -398,6 +398,7 @@ describe('HostedAccessGateImpl admission states', () => {
       backupNow: vi.fn(),
       downloadRemoteProject: vi.fn(),
       downloadRemoteDocument: vi.fn(),
+      recoverRemoteDocument: vi.fn(async () => ({ status: 'refused' as const })),
       deleteRemoteProject: vi.fn(),
       deleteLocalAndCloudProject: vi.fn(),
       invalidateForAuthChange,

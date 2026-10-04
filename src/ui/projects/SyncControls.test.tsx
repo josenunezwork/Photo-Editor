@@ -38,6 +38,7 @@ import {
   PlaceholderDownloadButton,
   RemoteProjectActions,
 } from './SyncControls';
+import { PROJECT_SOURCE_RECOVERY_COPY as RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import {
   CLOUD_BACKUP_CHECKING,
   CLOUD_BACKUP_CHECK_FAILED,
@@ -45,7 +46,6 @@ import {
   CLOUD_COPY_RETAINED,
   CLOUD_DELETE_COPY,
   CLOUD_DELETE_PENDING,
-  CLOUD_DOCUMENT_DOWNLOAD_FAILED,
   CLOUD_PROJECT_CONTENT_UNAVAILABLE,
   CLOUD_PROJECT_DELETE_FAILED,
   CLOUD_PROJECTS_REFRESH_FAILED,
@@ -80,6 +80,7 @@ function backend(overrides: Partial<ProjectSyncBackend> = {}): ProjectSyncBacken
     backupNow: vi.fn(async () => undefined),
     downloadRemoteProject: vi.fn(async () => undefined),
     downloadRemoteDocument: vi.fn(async () => undefined),
+    recoverRemoteDocument: vi.fn(async () => ({ status: 'refused' as const })),
     deleteRemoteProject: vi.fn(async () => undefined),
     deleteLocalAndCloudProject: vi.fn(async () => undefined),
     invalidateForAuthChange: vi.fn(),
@@ -215,23 +216,53 @@ describe('Cloud backup authority controls', () => {
     expect(screen.queryByRole('button', { name: CLOUD_RETRY_DELETE_COPY })).toBeNull();
   });
 
-  it('keeps refresh and placeholder download failures visible for retry', async () => {
+  it('keeps refresh failures visible for explicit retry', async () => {
     controls.backend = backend({
       refresh: vi.fn(async () => { throw new Error('offline'); }),
-      downloadRemoteDocument: vi.fn(async () => { throw new Error('offline'); }),
     });
-    renderControls(<>
-      <BrowserRefreshButton />
-      <PlaceholderDownloadButton documentId="doc-1" projectId={project.id} title="Photo" />
-    </>);
+    renderControls(<BrowserRefreshButton />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh cloud projects' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Download Photo from cloud' }));
 
     await waitFor(() => expect(screen.getByText(CLOUD_PROJECTS_REFRESH_FAILED)).toBeTruthy());
-    expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED)).toBeTruthy();
     expect(screen.getByText(CLOUD_PROJECTS_REFRESH_FAILED).className).not.toContain('sr-only');
-    expect(screen.getByText(CLOUD_DOCUMENT_DOWNLOAD_FAILED).className).not.toContain('sr-only');
+  });
+
+  it('launches an explicit recovery review without starting a cloud transfer', () => {
+    const onRecover = vi.fn();
+    renderControls(<PlaceholderDownloadButton documentId="doc-1" projectId={project.id} title="Photo"
+      source={{ kind: 'placeholder', reason: 'remote-pending' }} busy={false} onRecover={onRecover} />);
+    const opener = screen.getByRole('button', { name: RECOVERY_COPY.launchOne('Photo') });
+
+    fireEvent.click(opener);
+
+    expect(onRecover).toHaveBeenCalledExactlyOnceWith(opener, 'doc-1');
+    expect(controls.backend?.downloadRemoteDocument).not.toHaveBeenCalled();
+    expect(controls.backend?.recoverRemoteDocument).not.toHaveBeenCalled();
+  });
+
+  it('explains another-device handles without offering recovery', () => {
+    const onRecover = vi.fn();
+    renderControls(<PlaceholderDownloadButton documentId="doc-1" projectId={project.id} title="Photo"
+      source={{ kind: 'placeholder', reason: 'remote-handle' }} busy={false} onRecover={onRecover} />);
+
+    expect(screen.getByText(RECOVERY_COPY.remoteHandle)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(onRecover).not.toHaveBeenCalled();
+    expect(controls.backend?.recoverRemoteDocument).not.toHaveBeenCalled();
+  });
+
+  it.each(['backend', 'project', 'review'] as const)('refuses recovery launch while %s is unavailable or busy', (reason) => {
+    if (reason === 'backend') controls.backend = null;
+    if (reason === 'project') controls.state.syncBusy[project.id] = 'Downloading';
+    const onRecover = vi.fn();
+    renderControls(<PlaceholderDownloadButton documentId="doc-1" projectId={project.id} title="Photo"
+      source={{ kind: 'placeholder', reason: 'remote-pending' }} busy={reason === 'review'} onRecover={onRecover} />);
+
+    const launch = screen.getByRole('button', { name: RECOVERY_COPY.launchOne('Photo') });
+    expect(launch.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(launch);
+    expect(onRecover).not.toHaveBeenCalled();
   });
 
   it('offers only explicit Delete for unreadable cloud content and keeps failures retryable', async () => {

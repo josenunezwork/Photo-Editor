@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import {
+  EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoCameraOptions,
+  projectPhotoDateError, projectPhotoHitNeedsReset, projectPhotoQueryActive, type ProjectPhotoQuery,
+} from './projectPhotoQueryModel';
+import { projectSourceInventory } from './projectSourceDiscoveryModel';
+import { projectTileCullViewKey } from './projectTileCullModel';
+
+function ref(id: string, overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+  return { id, title: `${id} portrait`, width: 8, height: 6, layerCount: 2, thumbnail: null,
+    addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `tile-${id}` }, ...overrides };
+}
+function query(patch: Partial<ProjectPhotoQuery> = {}): ProjectPhotoQuery {
+  return { ...EMPTY_PROJECT_PHOTO_QUERY, ...patch };
+}
+const version = { id: 'older', tileDocumentId: 'older-tile', savedAt: 1, estimatedBytes: 4, revisionAtSave: 1 };
+
+describe('compound project photo discovery', () => {
+  it('intersects source, fidelity, versions and editorial criteria without changing source membership', () => {
+    const refs = [
+      ref('match', { flag: 'pick', rating: 5, versions: [version], source: { kind: 'snapshot', tileDocumentId: 'match', fidelity: 'editable' } }),
+      ref('flat', { flag: 'pick', rating: 5, versions: [version], source: { kind: 'snapshot', tileDocumentId: 'flat', fidelity: 'flattened' } }),
+      ref('unrated', { flag: 'pick', versions: [version], source: { kind: 'snapshot', tileDocumentId: 'unrated', fidelity: 'editable' } }),
+      ref('no-version', { flag: 'pick', rating: 5, source: { kind: 'snapshot', tileDocumentId: 'no-version', fidelity: 'editable' } }),
+      ref('cloud', { flag: 'pick', rating: 5, versions: [version], source: { kind: 'placeholder', reason: 'remote-pending' } }),
+    ];
+    const before = structuredClone(refs);
+    expect(filterProjectPhotos(refs, query({ title: ' PORTRAIT ', flag: 'pick', rating: 4,
+      source: 'snapshot', structure: 'editable', versions: 'recorded' }))).toEqual([refs[0]]);
+    expect(refs).toEqual(before);
+    expect(filterProjectPhotos(refs, query())).toEqual(refs);
+  });
+
+  it('treats unspecified fidelity as a snapshot metadata state and refuses impossible combinations', () => {
+    const legacy = ref('legacy');
+    const cloud = ref('cloud', { source: { kind: 'placeholder', reason: 'remote-pending' } });
+    const device = ref('device', { source: { kind: 'placeholder', reason: 'remote-handle' } });
+    expect(filterProjectPhotos([legacy, cloud, device], query({ structure: 'unspecified' }))).toEqual([legacy]);
+    expect(filterProjectPhotos([legacy, cloud, device], query({ source: 'remote-pending', structure: 'editable' }))).toEqual([]);
+    expect(filterProjectPhotos([legacy, cloud, device], query({ source: 'remote-handle' }))).toEqual([device]);
+    expect(filterProjectPhotos([legacy, cloud, device], query({ versions: 'none' }))).toEqual([legacy, cloud, device]);
+  });
+
+  it('keeps whole-project counts independent of the shown subset and performs no source access', () => {
+    const handle = { getFile: () => { throw new Error('discovery must not read files'); } } as unknown as FileSystemFileHandle;
+    const refs = [ref('editable', { source: { kind: 'snapshot', tileDocumentId: 'e', fidelity: 'editable' }, versions: [version] }),
+      ref('flat', { source: { kind: 'snapshot', tileDocumentId: 'f', fidelity: 'flattened' } }), ref('legacy'),
+      ref('linked', { source: { kind: 'handle', handle } }),
+      ref('cloud', { source: { kind: 'placeholder', reason: 'remote-pending' } }),
+      ref('device', { source: { kind: 'placeholder', reason: 'remote-handle' } })];
+    expect(filterProjectPhotos(refs, query({ source: 'snapshot', structure: 'editable' }))).toEqual([refs[0]]);
+    expect(projectSourceInventory(refs)).toEqual({ snapshots: 3, linkedFiles: 1, cloudPlaceholders: 1,
+      otherDeviceFiles: 1, editableSnapshots: 1, flattenedSnapshots: 1, unspecifiedSnapshots: 1,
+      withVersions: 1, withoutVersions: 5 });
+  });
+
+  it.each([{ from: '2026-02-30' }, { toInvalid: true }, { from: '2026-10-04', to: '2026-10-03' }])(
+    'refuses malformed or inverted date scopes: %j', (patch) => {
+      expect(projectPhotoDateError(query(patch))).not.toBeNull();
+      expect(filterProjectPhotos([ref('photo')], query(patch))).toEqual([]);
+    });
+
+  it('includes the full local To day and excludes missing capture facts under a date bound', () => {
+    const refs = [ref('start', { capture: { capturedAt: new Date(2026, 9, 3, 0).getTime() } }),
+      ref('end', { capture: { capturedAt: new Date(2026, 9, 3, 23, 59, 59, 999).getTime() } }),
+      ref('next', { capture: { capturedAt: new Date(2026, 9, 4, 0).getTime() } }), ref('unknown')];
+    expect(filterProjectPhotos(refs, query({ from: '2026-10-03', to: '2026-10-03' }))).toEqual(refs.slice(0, 2));
+    expect(filterProjectPhotos(refs, query({ capture: 'unknown' }))).toEqual([refs[3]]);
+  });
+
+  it('retains a missing camera choice as an empty scope and distinguishes a camera named Unknown', () => {
+    const known = ref('known', { capture: { model: 'Unknown' } });
+    const missing = ref('missing');
+    expect(projectPhotoCameraOptions([known, missing], 'camera:Removed')).toEqual([
+      { value: 'camera:Removed', label: 'Removed' }, { value: 'camera:Unknown', label: 'Unknown' },
+    ]);
+    expect(filterProjectPhotos([known, missing], query({ camera: 'camera:Removed' }))).toEqual([]);
+    expect(filterProjectPhotos([known, missing], query({ camera: 'camera:Unknown' }))).toEqual([known]);
+    expect(filterProjectPhotos([known, missing], query({ camera: 'unknown' }))).toEqual([missing]);
+  });
+
+  it.each([{ source: 'remote-pending' }, { structure: 'flattened' }, { versions: 'recorded' }] as const)(
+    'includes each new criterion in active, reveal and focus identity: %j', (patch) => {
+      const refs = [ref('target')];
+      const narrowed = query(patch);
+      expect(projectPhotoQueryActive(narrowed)).toBe(true);
+      expect(projectPhotoHitNeedsReset(refs, narrowed, 'target')).toBe(true);
+      expect(projectPhotoHitNeedsReset(refs, narrowed, 'missing')).toBe(false);
+      expect(projectTileCullViewKey(narrowed, 'title-asc', 0)).not.toBe(projectTileCullViewKey(query(), 'title-asc', 0));
+      expect(projectPhotoQueryActive(query())).toBe(false);
+      expect(projectPhotoHitNeedsReset(refs, query(), 'target')).toBe(false);
+    });
+});

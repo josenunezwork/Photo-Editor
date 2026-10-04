@@ -353,10 +353,11 @@ function createFakeStore(projects: LibraryProject[] = []) {
         }
       }
     },
-    materializeRemotePendingDocument: async (projectId, documentId, saved) => {
+    materializeRemotePendingDocument: async (projectId, documentId, saved, expectedIncarnation, onAttached) => {
       const project = state.projects.find((candidate) => candidate.id === projectId);
       const ref = project?.documents.find((candidate) => candidate.id === documentId);
       if (!project) return { status: 'missing' };
+      if (expectedIncarnation !== incarnation) return { status: 'no-op', project };
       if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') {
         return { status: 'no-op', project };
       }
@@ -374,6 +375,7 @@ function createFakeStore(projects: LibraryProject[] = []) {
       };
       state.applied.push(next);
       state.projects = [...state.projects.filter((candidate) => candidate.id !== projectId), next];
+      onAttached?.(saved.tileDocumentId);
       return { status: 'changed', project: next };
     },
     setRemoteProjects: (list) => {
@@ -1601,6 +1603,72 @@ describe('createSyncEngine — download', () => {
 
     expect(calls.download).toEqual([]);
     expect(state.applied).toEqual([]);
+  });
+
+  it('returns exact durable attachment proof from reviewed recovery', async () => {
+    const local = makeProject({ id: 'p1', documents: [snapshotRef('b', {
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    })] });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })] });
+    await expect(harness.engine.recoverRemoteDocument('p1', 'b')).resolves.toEqual({ status: 'confirmed', tileDocumentId: 'saved-tile-1' });
+    expect(last(harness.state.applied)?.documents[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'saved-tile-1' });
+    expect(harness.snapshots.deleted).toEqual([]);
+    expect(harness.calls.upload).toEqual([]);
+    expect(harness.state.syncBusy).toEqual({});
+  });
+
+  it('retains attached tiles and reports uncertainty when cache notification throws after attachment', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync(), documents: [snapshotRef('b', {
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    })] });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })] });
+    const attach = harness.store.materializeRemotePendingDocument;
+    harness.store.materializeRemotePendingDocument = async (...args) => {
+      await attach(...args);
+      throw new Error('cache subscriber failed after commit');
+    };
+    await expect(harness.engine.recoverRemoteDocument('p1', 'b')).resolves.toEqual({ status: 'uncertain', tileDocumentId: 'saved-tile-1' });
+    expect(last(harness.state.applied)?.documents[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'saved-tile-1' });
+    expect(harness.snapshots.deleted).toEqual([]);
+    expect(harness.state.syncBusy).toEqual({});
+  });
+
+  it('retains potentially attached tiles when attachment settlement has no durable proof', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync(), documents: [snapshotRef('b', {
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    })] });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })] });
+    harness.store.materializeRemotePendingDocument = async () => { throw new Error('transaction settlement unavailable'); };
+    await expect(harness.engine.recoverRemoteDocument('p1', 'b')).resolves.toEqual({ status: 'uncertain' });
+    expect(harness.snapshots.deleted).toEqual([]);
+    expect(harness.state.applied).toEqual([]);
+    expect(harness.state.syncBusy).toEqual({});
+  });
+
+  it('cleans temporary tiles only after confirmed materialization refusal', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync(), documents: [snapshotRef('b', {
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    })] });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })] });
+    harness.store.materializeRemotePendingDocument = async () => ({ status: 'no-op', project: local });
+    await expect(harness.engine.recoverRemoteDocument('p1', 'b')).resolves.toEqual({ status: 'refused' });
+    expect(harness.snapshots.deleted).toEqual(['saved-tile-1']);
+    expect(harness.state.applied).toEqual([]);
+    expect(harness.state.syncBusy).toEqual({});
+  });
+
+  it('returns a pre-attachment failure without mutation or upload', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync(), documents: [snapshotRef('b', {
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+    })] });
+    const harness = createHarness({ projects: [local], rows: [makeRow({ id: 'p1', documents: [remoteDoc('b')] })] });
+    harness.api.downloadDocumentArchive = async () => { throw new Error('offline'); };
+    await expect(harness.engine.recoverRemoteDocument('p1', 'b')).resolves.toEqual({ status: 'failed', reason: 'offline' });
+    expect(harness.snapshots.saved).toEqual([]);
+    expect(harness.snapshots.deleted).toEqual([]);
+    expect(harness.state.applied).toEqual([]);
+    expect(harness.calls.upload).toEqual([]);
+    expect(harness.state.syncBusy).toEqual({});
   });
 });
 

@@ -158,7 +158,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // can re-run the per-project filter reset; without this the querySelector
     // matches nothing and both the scroll and the flash are silent no-ops.
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      'searchHitNeedsFilterReset(project.documents, cullFilter, searchHitRefId)',
+      'projectPhotoHitNeedsReset(project.documents, photoQuery.query, searchHitRefId)',
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('window.requestAnimationFrame(scrollToHit)');
     expect(PROJECT_DETAIL_SOURCE).toContain('window.cancelAnimationFrame(frame)');
@@ -180,7 +180,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // The button is gated on the visible set too: culling an empty filtered grid
     // would open an overlay that immediately closes itself.
     expect(PROJECT_DETAIL_SOURCE).toContain('{visibleDocuments.length > 0 ? (');
-    expect(PROJECT_DETAIL_SOURCE).toContain('cullTooltip(cullFilter, visibleDocuments.length)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('photoQueryCullTooltip(photoQuery.query, visibleDocuments.length)');
   });
 
   it('counts edits only for the exact project/ref link of the live document', () => {
@@ -287,14 +287,14 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id);');
   });
 
-  it('reverts only the current refused rename to its live stored name', () => {
-    const refusal = "'Could not rename the project.', 'error');";
-    const index = PROJECT_DETAIL_SOURCE.indexOf(refusal);
-    expect(index).toBeGreaterThan(-1);
-    const refusalBranch = PROJECT_DETAIL_SOURCE.slice(index - 250, index + 650);
-    expect(refusalBranch).toContain('shownProjectIdRef.current !== projectId || titleEditGenerationRef.current !== generation');
-    expect(refusalBranch).toContain('setTitleDraft((current) => {');
-    expect(refusalBranch).toContain('useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId)?.name ?? current');
+  it('routes rename drafts and unconfirmed outcomes through the owned workflow', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain("useProjectRenameWorkflow('detail', project.id, project.name)");
+    expect(PROJECT_DETAIL_SOURCE).toContain('rename.changeName(project.id, project.name, event.currentTarget.value)');
+    expect(PROJECT_DETAIL_SOURCE).toContain('rename.submit()');
+    expect(PROJECT_DETAIL_SOURCE).toContain('rename.cancelDraft()');
+    expect(PROJECT_DETAIL_SOURCE).toContain('readOnly={rename.readOnly}');
+    expect(PROJECT_DETAIL_SOURCE).toContain('value={rename.view?.name ?? project.name}');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<ProjectRenameOutcome id="project-detail-rename-outcome" workflow={rename} />');
   });
 
   it('shares the typed-first account-bound cloud deletion retry projection', () => {
