@@ -235,3 +235,74 @@ visit/weakDOM only. No new subscription/observer/timer/polling/native resource. 
 outcomes/latest summary and uncapped distinct-job pending map retain their costs. Price actual
 captures. Defer horizon/elapsed/claim-order/concurrenttabs/delayedrefusal/closedvisits/focus/IME/speech/
 Cancel/nativeauthority/budgets plus Jobs/outcome/Shift/source/routing reader reconciliation.
+
+### C — Complete Channel Mixer recipe review
+
+Evidence: generic ParamControl exposes nine weights and Monochrome as separate gestures. Native
+channelMixerFragmentShader uses only Red output weights for monochrome and retains other rows.
+Existing param draft tokens accept successive parameters and one final commit; contextual
+useInspectorEffectUndo assumes one transition and must not be widened. Auto White Balance can
+produce2.5gains above the generic2control maximum.
+
+Suggested design: Edit Channel Mix stages all nine weights/Monochrome in optional detached review,
+original/candidate values, Reset Output Row, Restore Original, Apply/Cancel. Keep all fields mounted;
+explain Red grayscale recipe and retained color rows, descriptive totals, no normalization/sampling/
+separate image preview. Preserve strength/enabled. No-op makes no call. Apply changedfields through
+one owned native draft token then commit once, retain factual result until Close and require fresh
+review for another edit. Success offers ordinary Edit Undo/Redo; no synthetic contextual offer.
+
+Ownership: PropertiesPanel selected-node mount/preview predicate only; properties launcher/hook/
+owner/copy; channel-mixer-review-lazy review/model/apply. ParamControl/useEffectStackBrowser/
+useInspectorEffectUndo/store/registry/shader/model/codecs stay read-only. Root owns optional
+four-consumer routing and protected-parent prices. Exact settled document/History/epoch/layer/
+selection/node/edit/presentation ownership and previous/live observation reject foreign transitions.
+Validate every expected intermediate preview successor/token and final publication, preserving all
+untouched fields/assets. Native LUT pruning beyond the candidate prevents exact-success reporting.
+
+Preserve finite original values verbatim, including2.5; untouched originals may stay beyond UI bounds,
+newly authored replacements follow registry bounds. Unsupported originals refuse unchanged. Consume
+review on uncertain/refused Apply, leave actual draft recovery to native Finish/Cancel/Keep Current
+State; no guessed rollback/automatic retry/token substitution or compensating Undo. No authority.
+
+Estimate: resident1state/6refs/2layouts; one scoped editor observation/presentation observer and
+4departure listeners,≤1focus frame. Optional2states/3refs/layout/ID;9strings≤64chars,9numbers+Boolean
+original/candidate and weak owners. Apply adds synchronous verification observation removed finally;
+native intermediate copies/History/render/LUT traversal remain. Parent mount~7locals+import, preview2.
+Record actualcost before import. Defer multi-preview/reentry/partialdraft/Undo/2.5/asset/no-op/
+duplicateID/foreignpreview/IME/textUndo/focus/speech/pixels/alpha/persistence/offline and all affected
+Inspector/native token/History/recipe/LUT/AutoWB/source readers. No new test material.
+
+### H — Reviewed historical draft replacement and recovery
+
+Evidence: historical Use as Draft is disabled for any unsent words; Clear Unsent Words loses those
+words. UX252 deliberately required empty reuse; native AskDraft/generation ownership can support
+an explicit reviewed transition without an empty interval. Shared saved-context staging must retain
+its existing empty-only rule.
+
+> **DEVIATION (admission, 2026-10-03):** amend only UX252 historical-request reuse: occupied text
+> alone may open Review Replacement. Other refusals stay blocking. Saved-context drafting and Clear
+> Unsent Words keep their current semantics. One retained previous draft is presentation state,
+> not native History, permission, persistence or browser text-Undo history.
+
+Suggested design: compare current exact words and numbered historical request in a bounded dialog.
+Cancel changes nothing. Replace Draft atomically stages historical words against current context and
+retains displaced AskDraft, without Clear-then-stage. Offer reviewed Restore Previous Draft and
+explicit Discard. One slot only; another replacement requires restore/discard, no silent eviction.
+Restoration consumes the slot and restores original inert context metadata; stale Send remains
+blocked. Preserve slot through same-session edits/navigation/collapse/submission, clear on discard/
+successful restore/session replacement/End/unmount. Sending remains separate and explicit.
+
+Ownership: CreativePartnerWorkspaceHost live admission/subscription forwarding; AskConversation
+action; AskExperience forwarding/recovery/focus; askPresentationTypes optional props/askCopy; new
+host/useAskDraftReplacement/AskDraftReplacementReview/askDraftReplacementCopy. No runtime/controller/
+storage/Canvas/native state/scheduler/AgentRunWorkspace mutation. Existing Agent prefix route.
+Validate exact draft object+generation/messageidentity/text/session/assignment/current input context/
+foreground/IME/source/ingress; observe all host direct draft updates, not typing only. Consume review
+before transition. No onInput/planner/provider/Keep/Undo/contextinstallation/external authority.
+
+Estimate:1aggregate state/2refs/layout; dialogfocusref/ID; reuse existing host observers/selectors,
+zero new subscriptions/global listeners/observers/timers/frames/asyncjobs. Drafts use2000codeunit
+limit, refuse oversize rather than truncate;≤4000extra referenced units during review,2000retained.
+Compact metadata/focus only, no sessiongraph/document/command/grant/pixel/Blob/URL. Price actual
+captures before import. Defer exact generation/sametext/delayedsubmission/ingress/retirement/stale
+context/Stop/IME/caret/focus/layout/zero-sideeffects/budgets and Ask/ingress/permission reader debt.
