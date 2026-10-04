@@ -153,6 +153,8 @@ import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
 import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
 import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
+import { EffectSettingsReuseLauncher } from './properties/EffectSettingsReuseLauncher';
+import { supportsSettingsReuse } from './properties/effectSettingsReuseOwner';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './properties/EffectColorReviewLauncher';
 import { useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
@@ -1169,6 +1171,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
               soloing={effectSoloActive}
             />
+            {hasOp(selectedNode.type) && supportsSettingsReuse(selectedNode.type) ? <EffectSettingsReuseLauncher
+              active={active}
+              documentId={document?.id ?? null}
+              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              layerId={activeLayer.id}
+              nodeId={selectedNode.id}
+              previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
+              sectionRef={effectSectionRef}
+            /> : null}
             {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
               active={active}
               browser={effectBrowser}
