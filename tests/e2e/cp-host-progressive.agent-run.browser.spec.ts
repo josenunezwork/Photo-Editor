@@ -73,6 +73,7 @@ test('CP19 public Ask: a displayed draft is labelled and unkeepable until the ex
   await expect(receipt.getByText(ASK_COPY.keptReceipt, { exact: true })).toBeVisible();
   await expect(host.getByRole('button', { name: ASK_COPY.keep, exact: true })).toHaveCount(0);
   await expect(receipt.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);
+  await expect(host.getByText(ASK_REFUSAL_COPY['proof-unavailable'], { exact: true })).toHaveCount(0);
   const announcement = host.locator('[role="status"][id$="-status"][aria-live="polite"][aria-atomic="true"]');
   await expect(announcement).toHaveText(ASK_ANNOUNCEMENT_COPY.committed);
   await expect(composer).toHaveValue('Leave these next words unsent');

@@ -42,6 +42,10 @@ function propertyValue(property: PropertyChoice): string {
   return property.axis === 'exposure' ? copy.currentExposure(property.value) : copy.currentWarmth(property.value);
 }
 
+function comparisonRefusal(reason: keyof typeof ASK_REFUSAL_COPY): string {
+  return reason === 'proof-unavailable' ? copy.comparisonUnavailable : ASK_REFUSAL_COPY[reason];
+}
+
 /** Only scalar choices are retained; opening and dismissal never dispatch an activity. */
 export function TasteComparisonLauncher({ view, onStart }: Readonly<{
   view: CreativeAssignmentViewV1;
@@ -62,7 +66,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
   const available = availability.enabled && binding !== null && properties.length > 0;
   const choices = state.choices;
   const stale = choices !== null && !tasteComparisonBindingMatchesView(choices.binding, view);
-  const unavailable = availability.enabled ? copy.comparisonUnavailable : ASK_REFUSAL_COPY[availability.reason];
+  const unavailable = availability.enabled ? copy.comparisonUnavailable : comparisonRefusal(availability.reason);
   const message = stale ? copy.staleChoice : state.failure ?? (!available ? unavailable : null);
 
   function close(owner: HTMLButtonElement | null) {
@@ -79,7 +83,7 @@ export function TasteComparisonLauncher({ view, onStart }: Readonly<{
     try {
       const result = onStart(shown.binding, property.instanceId);
       setState({ choices: result.code === 'accepted' ? null : shown,
-        failure: result.code === 'accepted' ? null : result.code === 'refused' ? ASK_REFUSAL_COPY[result.reason] : copy.startUnconfirmed });
+        failure: result.code === 'accepted' ? null : result.code === 'refused' ? comparisonRefusal(result.reason) : copy.startUnconfirmed });
     } catch { setState({ choices: shown, failure: copy.startUnconfirmed }); }
   }
 
