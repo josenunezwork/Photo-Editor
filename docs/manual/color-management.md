@@ -226,9 +226,13 @@ color."* The panel provides **Undo Palette Change** for the most recent palette 
 including a full-palette eviction; it restores the exact prior palette for this workspace session.
 Header actions:
 
-- **Extract palette from image** — median-cut quantizes the current composite
-  into **eight** representative swatches and adds them. Disabled with no document
-  open.
+- **Extract palette from image** — captures up to **eight** representative swatches from the
+  current composite and opens a review. All start selected; choose a subset and inspect the exact
+  resulting Saved order and displaced colors before **Add Selected Colors**. Cancel writes nothing.
+  The capture identifies its source document and revision. Later image edits do not change those
+  captured colors. If Saved changes, **Recalculate** admits the new palette while preserving the
+  selected subset. Adding makes one palette change with the existing palette Undo. Disabled with
+  no document open.
 - **Paste HEX/CSS palette from clipboard** — accepts a HEX list or CSS colour
   tokens; reviews the first 24 recognized unique colors in their incoming order.
 - **Clear**, **Copy** (HEX list), **Copy CSS tokens** (numbered `:root`

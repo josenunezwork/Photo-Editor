@@ -678,8 +678,11 @@ Checkpoints** offers eligible checkpoints. Open the same review at any time from
 or the Project Hub, including while another document is open.
 
 Each row names its saved document state and age. The review states the boundary plainly: recovery
-preserves visible 8-bit pixels, masks and selection, but not undo history or full float precision.
-It also restores viewport and document metadata. Checkpoints belonging to currently open tabs are
+preserves visible 8-bit pixels, masks and the active selection, but not undo history or full float
+precision. New tiled checkpoints also preserve named selections; older checkpoints may omit them.
+The complete named collection must fit native capacity when restored. Malformed or oversized
+collections refuse restoration without deleting the checkpoint. It also restores viewport and
+document metadata. Checkpoints belonging to currently open tabs are
 excluded. Check the documents you need and choose **Restore Selected**, or use **Restore All**.
 Fresh review starts with none selected; Select All and Clear Selection help adjust the set.
 **Delete All Offered…** reviews every offered checkpoint regardless of selection. Deletion starts

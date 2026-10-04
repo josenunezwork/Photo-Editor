@@ -281,7 +281,8 @@ with transparent formats: JPEG uses white for that choice, while PNG and WebP ke
 Each planned file states whether it carries authored metadata. Other primary formats retain their
 single-format workflow.
 
-New dialog visits, preset application and primary-format changes clear companions. During a run,
+New dialog visits and ordinary primary-format changes clear companions. Applying a delivery preset
+restores its recorded companions; older presets use only their primary format. During a run,
 the format choices stay fixed; per-file settings remain in Export details for recovery.
 
 ### 16-bit TIFF (deep colour)
@@ -313,7 +314,8 @@ sixteen independent bits of scene information, and the app does not claim it is.
 
 Enable **Maximum File Size** to set an optional limit in Bytes, decimal kB or decimal MB. The
 dialog shows the exact byte count and captures the limit with the run. It applies separately to
-each selected file and is not saved in export presets. The default is unlimited.
+each selected file. Delivery presets store the exact byte limit, including unlimited; applying a
+preset displays a saved limit in Bytes. The default is unlimited.
 
 A current encoded-size preview can help you choose settings; unavailable or stale measurements
 cannot predict whether the file will fit. Export checks the actual encoded file before asking the
@@ -327,8 +329,9 @@ automatically change image quality or dimensions.
 You can prepare up to **8** output sizes and choose which ones to export in one action.
 
 Each row has an inclusion checkbox independent of the row used for preview and size editing.
-**Include All** selects every prepared size. New visits, presets, width-set replacements and added
-rows begin included. The footer shows selected and queued counts; **Export N Selected Files** uses
+**Include All** selects every prepared size. New visits, width-set replacements and added rows begin
+included. Delivery presets restore each size's inclusion; older presets include all saved sizes.
+The footer shows selected and queued counts; **Export N Selected Files** uses
 the selected subset. With none selected, export stays unavailable and explains what to choose.
 Unchecking a size keeps its settings and suffix. Full-queue filename resolution happens before
 selection, so exporting one row from a larger queue preserves the reviewed suffix and order.
@@ -405,8 +408,9 @@ Points worth knowing:
 
 ### Saved presets
 
-**Saved preset** stores a named setup — export scope, format, output matte, quality, preview
-backdrop, and the whole size queue — in this browser, up to 12 presets, names up to 40 characters.
+**Saved preset** stores a named setup — export scope, primary and companion formats, authored output
+matte, quality, preview backdrop, the whole size queue with its inclusion choices, and the maximum
+file size — in this browser, up to 12 presets, names up to 40 characters.
 Type a name in **Name this setup** and press **Save** (or Enter). If that name already exists,
 review the proposed settings and choose **Replace Preset** or **Cancel**. Changing the candidate
 settings retires that replacement review. At capacity, delete a preset or choose an existing name;
@@ -414,9 +418,12 @@ saving a new name never silently evicts another preset.
 
 Applying one reports its name and explains when its stored scope falls back to Document. The
 trash button deletes the selected preset. Editing an applied setup marks it **Modified** until
-you save it again or apply another preset. File names, metadata, bit depth, file inclusion and
-companion formats are excluded; applying a preset uses 8-bit output with the complete saved queue
-included and only its primary format.
+you save it again or apply another preset. File names, metadata and bit depth are excluded;
+applying a preset uses 8-bit output. Older presets use their complete saved queue, primary format
+only, and unlimited file size. A preset with unsupported or invalid delivery settings is refused
+without changing the current setup. Authored transparency remains available to PNG/WebP companions
+when JPEG is primary; JPEG itself uses white. Presets retain relative scales, so output dimensions
+follow the document and selected scope when applied.
 
 If browser storage is unavailable, feedback says the preset is saved for this session. This does
 not promise it will survive closing the browser.

@@ -641,6 +641,14 @@ Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the
 Custom presets appear beside the built-ins with a `×` to delete them. Deletion reports unavailable
 or uncertain storage outcomes while leaving applied document settings intact.
 
+For a complete explicit selection, use **Style Selected Layers…** in Layers. Choose an existing
+built-in or custom preset and review every member, its ancestry, current stack and appended styles.
+Hidden, filtered and collapsed selected layers remain included. Pagination changes only the view.
+Groups and adjustment layers refuse the whole application; layer locks follow the existing style
+metadata policy and do not block it. Apply appends fresh style instances in one Undo step, preserving
+each existing stack. Cancel and an empty preset make no change. A changed source or preset requires
+a fresh review; uncertain application asks you to inspect History instead of automatically retrying.
+
 ## Blend If
 
 **Inspector ▸ Blend If** hides parts of a layer by *tone* instead of by mask — Photoshop's Blending

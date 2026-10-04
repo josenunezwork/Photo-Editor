@@ -86,6 +86,16 @@ clamped inside the canvas. You can keep dragging to reposition the same-size box
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 
+**Create Shape Selection…** in the Marquee options lets you enter document-space X, Y, Width and
+Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
+seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
+geometry stays visible for correction. Opening and cancelling make no selection change.
+
+Apply uses the same native selection operations and creates one History step. A changed document,
+selection, editing session or departed review requires reopening. The action is document-wide,
+including when the active layer is locked. If publication cannot be confirmed, inspect the canvas
+and History before making another selection.
+
 ### Lasso — freehand and polygon (L)
 
 The **Free / Poly** toggle chooses the mode.
@@ -479,9 +489,12 @@ retained History, opening refuses instead of silently dropping capacity-exceedin
 documents and records needed for Undo are protected from cache pruning. Permanently retiring
 History releases its saved-selection reservations; ordinary Undo keeps them for Redo.
 
-Save Project captures the exact stored-record list together with the document. Session recovery
-and Library tile snapshots still do not preserve these named records; use a `.gimpshop` file when
-you need to retain them across reopening.
+Save Project captures the exact stored-record list together with the document. New tiled crash
+checkpoints also preserve the complete named collection, including parked tabs. Older checkpoints
+may omit it. Invalid or over-capacity recovery records refuse restoration and keep the checkpoint
+available. Recovery counts each serialized coverage record against its limits, even when native
+records share memory. Library tile snapshots still omit named selections; use a `.gimpshop` file
+for a deliberate portable save.
 
 ## Building selections from layers
 
