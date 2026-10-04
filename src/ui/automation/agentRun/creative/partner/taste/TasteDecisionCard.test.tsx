@@ -30,7 +30,7 @@ describe('controlled taste decision content', () => {
     const value = props(); const user = userEvent.setup(); render(<TasteDecisionCard {...value} />);
     expect((screen.getByRole('button', { name: copy.preferA }) as HTMLButtonElement).disabled).toBe(true);
     loadImages();
-    await user.click(screen.getByRole('button', { name: copy.b }));
+    await user.click(screen.getByRole('button', { name: copy.viewOnPhoto(copy.b) }));
     expect(value.onView).toHaveBeenCalledWith('B'); expect(value.onAnswer).not.toHaveBeenCalled();
     const images = screen.getAllByRole('img', { hidden: true });
     expect(images[0]!.getAttribute('style')).toBe(images[1]!.getAttribute('style'));
@@ -38,6 +38,39 @@ describe('controlled taste decision content', () => {
     expect(value.onAnswer).toHaveBeenCalledExactlyOnceWith('q', 'prefer-b');
     expect((screen.getByRole('button', { name: copy.preferB }) as HTMLButtonElement).disabled).toBe(true);
   });
+  it('exposes native photo views on desktop, preserves focus while pending, and never records a preference by viewing', async () => {
+    const value = props(), user = userEvent.setup();
+    const mounted = render(<TasteDecisionCard {...value} compact={false} />); loadImages();
+    const viewA = screen.getByRole('button', { name: copy.viewOnPhoto(copy.a) });
+    const viewB = screen.getByRole('button', { name: copy.viewOnPhoto(copy.b) });
+    expect(viewA.getAttribute('aria-pressed')).toBe('true'); expect(viewB.getAttribute('aria-pressed')).toBe('false');
+    await user.click(viewA); expect(value.onView).not.toHaveBeenCalled();
+    viewB.focus(); await user.keyboard('{Enter}'); expect(value.onView).toHaveBeenCalledExactlyOnceWith('B');
+    expect(value.onAnswer).not.toHaveBeenCalled(); expect(value.onDone).not.toHaveBeenCalled();
+    mounted.rerender(<TasteDecisionCard {...value} compact={false} status="preparing" />);
+    expect(document.activeElement).toBe(viewB); expect(viewB.getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Enter}'); expect(value.onView).toHaveBeenCalledOnce();
+    mounted.rerender(<TasteDecisionCard {...value} compact={false} viewedBranchId="B" />);
+    expect(document.activeElement).toBe(viewB); expect(viewB.getAttribute('aria-pressed')).toBe('true');
+    expect(viewA.getAttribute('aria-pressed')).toBe('false');
+    await user.click(viewA); expect(value.onView).toHaveBeenLastCalledWith('A'); expect(value.onView).toHaveBeenCalledTimes(2);
+    expect(value.onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('never implies a native A view for an unknown identity and keeps view actions unavailable after preview failure', async () => {
+    const value = props(), user = userEvent.setup();
+    render(<TasteDecisionCard {...value} compact={false} viewedBranchId="unknown-branch" />);
+    const viewA = screen.getByRole('button', { name: copy.viewOnPhoto(copy.a) });
+    const viewB = screen.getByRole('button', { name: copy.viewOnPhoto(copy.b) });
+    expect(viewA.getAttribute('aria-pressed')).toBe('false'); expect(viewB.getAttribute('aria-pressed')).toBe('false');
+    await user.click(viewB); expect(value.onView).not.toHaveBeenCalled();
+    loadImages(); await user.click(viewB); expect(value.onView).toHaveBeenCalledExactlyOnceWith('B');
+    fireEvent.error(screen.getAllByRole('img', { hidden: true })[0]);
+    expect(screen.getByRole('status').textContent).toBe(copy.previewUnavailable);
+    expect(viewA.getAttribute('aria-disabled')).toBe('true'); expect(viewB.getAttribute('aria-disabled')).toBe('true');
+    await user.click(viewA); expect(value.onView).toHaveBeenCalledOnce(); expect(value.onAnswer).not.toHaveBeenCalled();
+  });
+
   it('sends Neither distinctly and Done only returns to the favorite', async () => {
     const value = props(); const user = userEvent.setup(); render(<TasteDecisionCard {...value} compact={false} />); loadImages();
     screen.getByRole('button', { name: copy.neither }).focus(); await user.keyboard('{Enter}');

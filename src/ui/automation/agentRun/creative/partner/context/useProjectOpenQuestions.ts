@@ -147,8 +147,9 @@ export function useAskOpenQuestionsNavigation(options: OpenQuestionsNavigationOp
   const bridgeRef = useRef<AskOpenQuestionsBridge | null>(null);
   const ownerRef = useRef<{ options: OpenQuestionsNavigationOptions | null; focus: QuestionFocusRequest | null }>({ options: null, focus: null });
   useLayoutEffect(() => {
-    ownerRef.current.options = options;
-    return () => { if (ownerRef.current.options === options) ownerRef.current.options = null; };
+    const owner = ownerRef.current;
+    owner.options = options;
+    return () => { if (owner.options === options) owner.options = null; };
   }, [options]);
   const observe = useCallback<ObserveAskOpenQuestions>(next => {
     bridgeRef.current = next;

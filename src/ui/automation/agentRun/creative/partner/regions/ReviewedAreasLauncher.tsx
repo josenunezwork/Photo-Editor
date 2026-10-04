@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react';
 import type { CreativeAssignmentDispatchResultV1, CreativeAssignmentReviewedRegionsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentScopeV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -64,23 +64,23 @@ export function ReviewedAreasLauncher(props: Props) {
   const root = useRef<HTMLElement | null>(null);
   const id = useId();
 
-  function foreground(visit?: Visit): boolean {
+  const foreground = useCallback((visit?: Visit): boolean => {
     const live = latest.current;
     const shell = useAgentWorkspaceStore.getState();
     return live.foreground && document.visibilityState === 'visible' && shell.open && shell.surface === 'ask' && !shell.editorPanelsVisible
       && !!root.current?.isConnected && root.current.getClientRects().length > 0
       && (!visit || !visit.retired && visitRef.current === visit && visit.session.deref() === live.session);
-  }
-  function releaseInspection(visit: Visit) {
+  }, []);
+  const releaseInspection = useCallback((visit: Visit) => {
     const inspection = visit.inspection; visit.inspection = null; visit.acceptanceId = null;
     inspection?.release();
-  }
-  function retire(visit: Visit) {
+  }, []);
+  const retire = useCallback((visit: Visit) => {
     visit.retired = true;
     const dispose = visit.disposeDeparture; visit.disposeDeparture = null; dispose?.();
     releaseInspection(visit);
-  }
-  function observe() {
+  }, [releaseInspection]);
+  const observe = useCallback(() => {
     const visit = visitRef.current;
     if (!visit || visit.retired) return;
     const session = visit.session.deref();
@@ -89,7 +89,7 @@ export function ReviewedAreasLauncher(props: Props) {
       ? reviewedAreasMatchV1(visit.snapshot, current, 1, visit.dispatching)
       : reviewedAreasMatchV1(visit.snapshot, current))) return;
     retire(visit); setOutcome(COPY.stale);
-  }
+  }, [foreground, retire]);
   useLayoutEffect(() => {
     const previous = latest.current;
     latest.current = { ...props, deliver(visit, body) {
@@ -103,7 +103,7 @@ export function ReviewedAreasLauncher(props: Props) {
       retire(visit); setOutcome(COPY.stale);
     }
     props.observer.current = observe;
-  });
+  }, [props, foreground, observe, retire]);
   useLayoutEffect(() => () => {
     const visit = visitRef.current; visitRef.current = null;
     if (visit) retire(visit);

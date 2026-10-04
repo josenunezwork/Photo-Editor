@@ -2,9 +2,10 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
-import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativePartnerCanvasSessionV1, CreativePartnerProtectionControlsV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,10 +13,12 @@ import { publishAskWorkspaceDraft, useAskWorkspaceDraftStore } from '@/lib/shell
 import { useAgentWorkspaceStore, openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { publishProjectContextHandoffV1, useProjectContextHandoffStore } from '@/lib/shell/projectContextHandoff';
 import { CREATIVE_PARTNER_HOST_COPY as HOST_COPY } from './creativePartnerHostCopy';
-import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { ASK_REFUSAL_COPY, ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentInputContextV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import type { DemonstrationWorkspaceControllerV1, DemonstrationWorkspaceViewV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
+import type { DemonstrationWorkspaceControllerV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceController';
+import { demonstrationWorkspaceFixtureV1 } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationWorkspaceFixtures';
+import { TASTE_COPY } from '@/ui/automation/agentRun/creative/partner/taste/tasteCopy';
+import { DEMONSTRATION_RANGE_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy';
 import { FOLLOW_THIS_EDIT_COPY } from '@/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy';
 import type { AskDraft, AskProgressiveDisplay } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { seriesDraftManifestFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -30,9 +33,10 @@ import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, 
 const actions = vi.hoisted(() => ({ createCreativePartnerSession: vi.fn(), openFilePicker: vi.fn() }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => actions }));
 
-const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn() }));
+const seriesHost = vi.hoisted(() => ({ runtime: { dispose: vi.fn(), stop: vi.fn(), prepare: vi.fn() }, get: vi.fn(), peek: vi.fn(() => null) }));
 vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', () => ({
   getCreativePartnerSeriesRuntimeV1: seriesHost.get,
+  peekCreativePartnerSeriesRuntimeV1: seriesHost.peek,
   bindCreativePartnerSeriesSourceV1: () => () => undefined,
   creativePartnerSeriesTargetIsOpenV1: () => false,
   disposeCreativePartnerSeriesHostV1: () => undefined,
@@ -40,7 +44,15 @@ vi.mock('@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost', (
 const savedRecords = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: { listSeriesDraftRecordsV1: savedRecords.list } }));
 
+beforeEach(() => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return (this.isConnected && !this.closest('[hidden]') ? [new DOMRect(0, 0, 100, 40)] : []) as unknown as DOMRectList;
+  });
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
@@ -74,45 +86,18 @@ function sessionFixture(consumed: ReturnType<CreativePartnerCanvasSessionV1['con
   const contextRecoveryView = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
     context: { admission: { begin: () => null }, recovery: { getView: () => contextRecoveryView, subscribe: () => () => undefined, startFresh: async () => false }, getConsumed: () => consumed, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
-    demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
+    demonstration: createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null, subscribeInvalidation: () => () => undefined, reconciled: () => false, assignment: { client: { getReviewedRegions: () => null, getView: () => view, subscribe: () => () => undefined, dispatch }, host: { notify: vi.fn(), dispose: vi.fn() } } }),
     provider: { getView: () => providerView, subscribe: () => () => undefined, setRoute: vi.fn(), setProvider: vi.fn(), approve: vi.fn(() => false), cancel: vi.fn() },
     protection: protectionFixture(),
-    client: { getView: () => view, subscribe: () => () => undefined, dispatch },
+    client: { getReviewedRegions: () => null, getView: () => view, subscribe: () => () => undefined, dispatch },
     admitSource, keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
-    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(),
+    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), cancelRegionMark: vi.fn(() => false),
     dispose: vi.fn(),
   };
   actions.createCreativePartnerSession.mockResolvedValue(session);
   return { session, dispatch, admitSource };
-}
-
-/** A controlled Follow This Edit surface: the propose step alone decides when a direction lands. */
-function demonstrationStub(onPrepared: () => void): DemonstrationWorkspaceControllerV1 {
-  const example = { code: 'classified' as const, source: creativeAssignmentSourceFixtureV1(), instanceId: 'instance-1',
-    scope: { kind: 'whole-photo' as const }, before: { kind: 'exposure' as const, exposureMilliEv: 250 },
-    after: { kind: 'exposure' as const, exposureMilliEv: 500 }, commandCount: 1, changed: true };
-  const listeners = new Set<() => void>();
-  let state: DemonstrationWorkspaceViewV1 = { open: false, history: null, selectedCount: null, checking: false, refusal: null,
-    review: { phase: 'idle', reviewId: null, example: null, explanation: '', refusal: null } };
-  const set = (next: Partial<DemonstrationWorkspaceViewV1>) => { state = { ...state, ...next }; for (const listener of [...listeners]) listener(); };
-  return {
-    getView: () => state,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    open() { set({ open: true, history: { listId: 'list-1', rows: [{ commandId: 'command-1', label: 'Exposure', count: 1 }] },
-      selectedCount: 1, review: { phase: 'review', reviewId: 'review-1', example, explanation: '', refusal: null } }); },
-    close() { set({ open: false, history: null, selectedCount: null, review: { phase: 'idle', reviewId: null, example: null, explanation: '', refusal: null } }); },
-    select: async () => undefined,
-    explain: () => undefined,
-    async propose(reviewId: string) {
-      set({ review: { phase: 'preparing', reviewId, example, explanation: '', refusal: null } });
-      // The native anchor is adopted before the review settles, exactly as CP16 orders it.
-      onPrepared();
-      set({ review: { phase: 'proposed', reviewId, example, explanation: '', refusal: null } });
-    },
-    stop: () => undefined,
-    dispose: () => undefined,
-  };
 }
 
 /** A session whose view really changes and notifies, so the host observes native adoption. */
@@ -122,6 +107,7 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
   let view = creativeAssignmentViewFixtureV1();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const client = {
+    getReviewedRegions: () => null,
     getView: () => view,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispatch,
@@ -129,6 +115,7 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
   const contextRecoveryView = Object.freeze({ retirement: null, busy: false, failure: null, notice: null });
   const session: CreativePartnerCanvasSessionV1 = {
     getTasteReview: () => null,
+    reviewedAreas: { getSnapshot: () => null, isCurrent: () => false, inspect: () => ({ code: 'unavailable' }), releasePreview: vi.fn() },
     context: { admission: { begin: () => null }, recovery: { getView: () => contextRecoveryView, subscribe: () => () => undefined, startFresh: async () => false }, getConsumed: () => null, install: vi.fn(() => false), invalidate: vi.fn(), canCaptureDirection: () => false, captureDirection: async () => null },
     demonstration: demonstration ?? createCreativePartnerDemonstrationAdapterV1({ native: () => null, readEnvironment: () => null,
       subscribeInvalidation: () => () => undefined, reconciled: () => false,
@@ -138,7 +125,7 @@ function liveSessionFixture(demonstration?: DemonstrationWorkspaceControllerV1) 
     client,
     admitSource: vi.fn(async () => ({ code: 'admitted' as const })),
     keep: vi.fn(async review => ({ code: 'refused' as const, reviewId: review.reviewId, reason: 'publication-refused' as const })),
-    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), dispose: vi.fn(),
+    createRegionReview: vi.fn(() => null), markRegion: vi.fn(async () => false), cancelRegionReview: vi.fn(), cancelRegionMark: vi.fn(() => false), dispose: vi.fn(),
   };
   actions.createCreativePartnerSession.mockResolvedValue(session);
   const adoptAnchor = () => {
@@ -197,7 +184,7 @@ describe('Follow This Edit host rebinding', () => {
 
   it('preserves the exact unsent words and rebinds only their context after Use This Direction', async () => {
     let adopt = () => undefined as void;
-    const demonstration = demonstrationStub(() => { adopt(); });
+    const { controller: demonstration } = demonstrationWorkspaceFixtureV1(() => { adopt(); });
     const live = liveSessionFixture(demonstration);
     adopt = live.adoptAnchor;
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
@@ -207,6 +194,8 @@ describe('Follow This Edit host rebinding', () => {
     const submit = screen.getByRole('button', { name: ASK_COPY.steer }) as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
     act(() => { demonstration.open(); });
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: DEMONSTRATION_RANGE_COPY.check })); });
     fireEvent.click(screen.getByRole('button', { name: FOLLOW_THIS_EDIT_COPY.propose }));
     await waitFor(() => { expect(screen.getByText(FOLLOW_THIS_EDIT_COPY.proposed)).toBeTruthy(); });
     expect(composer.value).toBe(pendingWords);
@@ -307,7 +296,7 @@ describe('Ask series mount and saved Activity', () => {
 describe('Ask written intention dispatch', () => {
   function intentionSession(view: CreativeAssignmentViewV1) {
     const dispatch = vi.fn<(input: unknown) => { code: 'accepted' | 'queued' } | { code: 'refused'; reason: 'busy' }>(() => ({ code: 'accepted' }));
-    const session = { client: { getView: () => view, subscribe: () => () => undefined, dispatch } } as unknown as CreativePartnerCanvasSessionV1;
+    const session = { client: { getReviewedRegions: () => null, getView: () => view, subscribe: () => () => undefined, dispatch } } as unknown as CreativePartnerCanvasSessionV1;
     return { session, dispatch, view };
   }
 
@@ -414,18 +403,26 @@ describe('Ask production workspace host', () => {
     sessionFixture(null, { brief: assigned.brief });
     const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
     const compare = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
-    expect(compare.disabled).toBe(true);
+    expect(compare.getAttribute('aria-disabled')).toBe('true');
     const reason = compare.getAttribute('aria-describedby');
     expect(reason).not.toBeNull();
-    expect(document.getElementById(reason!)?.textContent).toBe(HOST_COPY.compareUnavailable);
+    expect(document.getElementById(reason!)?.textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
     mounted.unmount();
 
     // Available again, the sentence and its idref both go: nothing explains an offered control.
-    sessionFixture(null, { brief: assigned.brief, actions: { ...unboundView().actions, 'start-taste': { enabled: true } } });
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const draft = await createCreativeAssignmentDraftV1({ assignmentId: checked.assignmentId, branchId: checked.currentDraft!.branchId,
+      parentBranchId: checked.currentDraft!.parentBranchId, intentRevision: checked.currentDraft!.intentRevision,
+      graph: { ...checked.currentDraft!.graph, regions: [],
+        operations: checked.currentDraft!.graph.operations.filter(operation => operation.kind === 'temperature' && operation.scope.kind === 'whole-photo') } });
+    expect(draft).not.toBeNull();
+    sessionFixture(null, { ...checked, currentDraft: draft, actions: { ...checked.actions, 'start-taste': { enabled: true } } });
     render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
-    const offered = await screen.findByRole('button', { name: HOST_COPY.compareTaste }) as HTMLButtonElement;
-    expect(offered.disabled).toBe(false);
-    expect(offered.getAttribute('aria-describedby')).toBeNull();
+    const offered = await screen.findByRole('button', { name: TASTE_COPY.compareWarmth }) as HTMLButtonElement;
+    expect(offered.getAttribute('aria-disabled')).toBe('false');
+    const valueId = offered.getAttribute('aria-describedby');
+    expect(valueId).not.toBeNull();
+    expect(document.getElementById(valueId!)?.textContent).toBe(TASTE_COPY.currentWarmth(180));
     expect(screen.queryByText(HOST_COPY.compareUnavailable)).toBeNull();
   });
 
@@ -437,7 +434,7 @@ describe('Ask production workspace host', () => {
     await waitFor(() => { expect(screen.getAllByRole('button', { name: HOST_COPY.compareTaste })).toHaveLength(2); });
     const ids = screen.getAllByRole('button', { name: HOST_COPY.compareTaste }).map(node => node.getAttribute('aria-describedby'));
     expect(new Set(ids).size).toBe(2);
-    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(HOST_COPY.compareUnavailable);
+    for (const id of ids) expect(document.getElementById(id!)?.textContent).toBe(ASK_REFUSAL_COPY['proof-unavailable']);
   });
 
   it('consumes an Ask-only draft once on activation without admission or execution', async () => {
@@ -577,6 +574,57 @@ describe('Ask production workspace host', () => {
     expect(admitSource).toHaveBeenCalledExactlyOnceWith(document);
     expect(dispatch).toHaveBeenCalledWith({ type: 'submit', text: 'Warmer overall', context: null });
     expect((composer as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('preserves newer same-text editing across initial source admission', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Warmer overall' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    fireEvent.change(composer, { target: { value: 'Brighter overall' } });
+    fireEvent.change(composer, { target: { value: 'Warmer overall' } });
+    await act(async () => { finish({ code: 'admitted' }); });
+    expect(admitSource).toHaveBeenCalledOnce(); expect(dispatch).toHaveBeenCalledOnce();
+    expect(composer.value).toBe('Warmer overall');
+  });
+
+  it('cancels queued dispatch while keeping the native source check busy, the words intact, and later focus owned', async () => {
+    const { dispatch, admitSource } = sessionFixture();
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    const cancel = screen.getByRole('button', { name: HOST_COPY.cancelPendingRequest }); cancel.focus(); fireEvent.click(cancel);
+    expect(document.activeElement).toBe(composer);
+    expect(screen.getByText(HOST_COPY.pendingRequestCancelledChecking)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    expect(admitSource).toHaveBeenCalledOnce(); expect(dispatch).not.toHaveBeenCalled();
+    const later = screen.getByRole('button', { name: ASK_COPY.activity }); later.focus();
+    await act(async () => { finish({ code: 'admitted' }); });
+    expect(screen.getByText(HOST_COPY.pendingRequestCancelled)).toBeTruthy();
+    expect(dispatch).not.toHaveBeenCalled(); expect(composer.value).toBe('Keep these unsent words');
+    expect(document.activeElement).toBe(later);
+  });
+
+  it('retires initial dispatch on unmount and ignores late admission', async () => {
+    const { session, dispatch, admitSource } = sessionFixture();
+    let finish!: (value: Readonly<{ code: 'admitted' }>) => void;
+    admitSource.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useEditorStore.setState({ document: createBlankDocument(9, 5) });
+    const mounted = render(<CreativePartnerWorkspaceHost active presentation="column" onLegacy={vi.fn()} />);
+    const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+    fireEvent.change(composer, { target: { value: 'Keep these unsent words' } });
+    fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
+    mounted.unmount(); await act(async () => { finish({ code: 'admitted' }); });
+    expect(admitSource).toHaveBeenCalledOnce(); expect(session.dispose).toHaveBeenCalledOnce();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('retains newer typing while source admission is pending and rejects duplicate admission', async () => {

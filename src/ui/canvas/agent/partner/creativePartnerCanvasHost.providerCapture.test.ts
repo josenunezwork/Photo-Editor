@@ -66,6 +66,7 @@ async function fixture(answers: (request: CreativePartnerProviderRequestV1) => u
     }, clauseIds: [], channel: 'mechanical' as const, kind: 'whole-photo-exact' as const, status: 'proven' as const, proofDigest: 'd'.repeat(64), reason: null }] };
   };
   const adapter: CreativePartnerCandidateAdapterV1 = {
+    inspectAcceptedRegion: vi.fn<CreativePartnerCandidateAdapterV1['inspectAcceptedRegion']>(() => ({ code: 'refused', reason: 'stale-region' })),
     readOnlyKeptGraph: () => null,
     prepareManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),
     acceptManualDemonstration: vi.fn(async () => ({ code: 'refused' as const, reason: 'unsupported' as const })),

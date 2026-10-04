@@ -563,7 +563,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       || operation?.kind !== 'temperature' || operation.scope.kind !== 'whole-photo' || operation.tintPermille !== 0) return null;
     return { raw, draft, operation };
   };
-  const reviewedAreas: ReviewedAreasControlsV1 = Object.freeze({
+  const reviewedAreas: ReviewedAreasControlsV1 = Object.freeze<ReviewedAreasControlsV1>({
     getSnapshot() {
       const view = controller.client.getView();
       if (disposed || publishing || recovering || preparingReview || reviewedWork > 0 || currentRegion || !native || !environmentCurrent()
@@ -581,7 +581,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         || demonstration.getView().working || provider.controls.getView().status === 'preparing'
         || view.execution !== 'idle' || view.publication === 'committing') return { code: 'busy' };
       const current = reviewedAreas.getSnapshot();
-      if (current?.sessionId === snapshot.sessionId && current.assignmentId === snapshot.assignmentId
+      if (current && current.sessionId === snapshot.sessionId && current.assignmentId === snapshot.assignmentId
         && !current.regions.some(value => value.acceptanceId === acceptanceId)) return { code: 'stale-binding' };
       if (!reviewedAreasMatchV1(snapshot, current) || !snapshot.source || !native) return { code: 'unavailable' };
       const region = snapshot.regions.find(value => value.acceptanceId === acceptanceId);

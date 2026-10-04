@@ -454,6 +454,32 @@ describe('Creative Partner W1 local lifecycle', () => {
     expect(f.stages.interpret.mock.calls[1]![0].graph.regions).toHaveLength(1);
   });
 
+  it('projects newly accepted regions from the current graph as detached frozen metadata without native work', async () => {
+    const f = fixture(); f.send(); await finished(f.controller);
+    const previousDraft = f.controller.client.getView().currentDraft!;
+    const frame = f.controller.client.getView().displayedFrame!;
+    f.controller.host.notify({ type: 'region-review-started', decisionId: 'area-choice', frame });
+    const region = { ...creativeAssignmentRegionFixtureV1(), referenceBranchId: frame.branchId, referenceFrameId: frame.frameId };
+    expect(f.controller.client.dispatch({ type: 'accept-region', region, context: f.controller.client.getView().inputContext! }).code).toBe('accepted');
+    expect(f.controller.client.getView().currentDraft).toBe(previousDraft);
+    expect(previousDraft.graph.regions).toHaveLength(0);
+    const snapshot = f.controller.client.getReviewedRegions()!;
+    expect(snapshot.regions).toEqual([region]); expect(snapshot.regions[0]).not.toBe(region);
+    expect(snapshot.regions[0].source).not.toBe(region.source);
+    expect(snapshot.source).not.toBe(f.controller.client.getView().source);
+    for (const value of [snapshot, snapshot.regions, snapshot.regions[0], snapshot.regions[0].source,
+      snapshot.source, snapshot.context, snapshot.scope]) expect(Object.isFrozen(value)).toBe(true);
+    expect(() => Reflect.set(snapshot.regions[0].source, 'sourceDigest', 'forged')).not.toThrow();
+    expect(snapshot.regions[0].source.sourceDigest).toBe(region.source.sourceDigest);
+    const revision = snapshot.viewRevision;
+    expect(f.controller.client.dispatch({ type: 'set-scope', scope: { kind: 'whole-photo' }, context: snapshot.context! }).code).toBe('accepted');
+    const next = f.controller.client.getReviewedRegions()!;
+    expect(next.viewRevision).toBe(revision + 1); expect(next.scope).toEqual({ kind: 'whole-photo' });
+    expect(snapshot.scope).toEqual({ kind: 'region', regionId: region.regionId }); expect(next.regions).toEqual(snapshot.regions);
+    expect(f.stages.render).toHaveBeenCalledOnce(); expect(f.coverage.admit).not.toHaveBeenCalled();
+    f.controller.host.dispose(); expect(f.controller.client.getReviewedRegions()).toBeNull();
+  });
+
   it('cancels only the matching region decision and preserves the exact candidate', async () => {
     const f = fixture(); f.send(); await finished(f.controller);
     const frame = f.controller.client.getView().displayedFrame!;

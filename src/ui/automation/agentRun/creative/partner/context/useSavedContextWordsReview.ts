@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ProjectContextController, ProjectContextControllerSnapshot, SavedContextWordsAcknowledgementV1,
   SavedContextWordsBasisV1 } from './projectContextController';
 import { savedContextWordsBasisIsCurrent } from './projectContextController';
@@ -55,7 +55,8 @@ function visible(element: HTMLElement | null, modalBackground = false): element 
 /** One scalar preimage and one authored proposal. Re-review replaces the preimage without merging words. */
 export function useSavedContextWordsReview(options: Options) {
   const { controller, state, sessionOwner, foreground, competingOperation, inspectedRecordId, competingForm, root, fallback } = options;
-  const view = { controller, sessionOwner, foreground, inspectedRecordId, competingForm, root, fallback };
+  const view = useMemo(() => ({ controller, sessionOwner, foreground, inspectedRecordId, competingForm, root, fallback }),
+    [controller, sessionOwner, foreground, inspectedRecordId, competingForm, root, fallback]);
   const [draft, setDraft] = useState<Review | null>(null);
   const draftRef = useRef<Review | null>(null);
   const ownerRef = useRef<{ lifetime: Lifetime; view: typeof view | null } | null>(null);
@@ -84,7 +85,7 @@ export function useSavedContextWordsReview(options: Options) {
       }
     }
     return () => { if (owner.view === view) owner.view = null; };
-  });
+  }, [view, foreground, retire, competingOperation, inspectedRecordId, state]);
 
   const owned = foreground && draft?.lifetime === ownerRef.current?.lifetime
     && draft?.lifetime.controller === controller && draft?.lifetime.sessionOwner === sessionOwner ? draft : null;

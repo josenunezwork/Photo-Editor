@@ -137,11 +137,12 @@ export function useAskDraftReplacement(ports: DraftReplacementPorts) {
   const reset = () => { owner.current.closing = null; publish(EMPTY); };
 
   useLayoutEffect(() => {
-    owner.current.mounted = true;
+    const lifetime = owner.current;
+    lifetime.mounted = true;
     return () => {
-      owner.current.mounted = false;
-      owner.current.state = EMPTY;
-      owner.current.closing = null;
+      lifetime.mounted = false;
+      lifetime.state = EMPTY;
+      lifetime.closing = null;
     };
   }, []);
 

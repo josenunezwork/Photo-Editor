@@ -14,7 +14,7 @@ function fixture(acknowledging = true) {
   const changed = vi.fn();
   let outcome: CreativeAssignmentContextInstallationResultV1 = { code: 'installed' };
   const installContext = vi.fn(() => { view = { ...view, viewRevision: view.viewRevision + 1 }; return outcome; });
-  const assignment = { client: { getView: () => view, subscribe: () => () => undefined, dispatch: vi.fn(() => ({ code: 'accepted' as const })) },
+  const assignment = { client: { getReviewedRegions: () => null, getView: () => view, subscribe: () => () => undefined, dispatch: vi.fn(() => ({ code: 'accepted' as const })) },
     host: acknowledging ? { notify, installContext, dispose: vi.fn() } : { notify, dispose: vi.fn() } };
   const host = createCreativePartnerContextHostV1({ assignment: () => assignment, changed });
   const ticket = Object.freeze({}) as ProjectContextTicketV1;

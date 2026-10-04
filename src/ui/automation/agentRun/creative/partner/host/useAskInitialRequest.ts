@@ -17,11 +17,12 @@ export function useAskInitialRequest() {
   const draftGeneration = useRef(0);
 
   useEffect(() => {
-    owner.current.live = true;
+    const lifetime = owner.current;
+    lifetime.live = true;
     return () => {
-      owner.current.live = false;
-      if (owner.current.request) owner.current.request.phase = 'retired';
-      owner.current.request = null;
+      lifetime.live = false;
+      if (lifetime.request) lifetime.request.phase = 'retired';
+      lifetime.request = null;
     };
   }, []);
 

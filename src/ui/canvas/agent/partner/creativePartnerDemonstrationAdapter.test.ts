@@ -38,7 +38,7 @@ async function setup() {
   let finishImmediately = true;
   const subscribers = new Set<() => void>();
   const assignment: CreativeAssignmentControllerV1 = {
-    client: { getView: () => view, subscribe(listener) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
+    client: { getReviewedRegions: () => null, getView: () => view, subscribe(listener) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
       dispatch: vi.fn<CreativeAssignmentControllerV1['client']['dispatch']>(input => {
         if (input.type !== 'accept-demonstration' || !demonstration) return { code: 'refused', reason: 'invalid-input' };
         view = { ...view, source: demonstration.currentSource, sourceStatus: 'current', execution: 'awaiting-choice',
@@ -151,6 +151,23 @@ describe('private demonstration native and Ask join', () => {
     finish({ code: 'reconciled', source: snapshot.source, graph: snapshot.graph }); await work;
     expect(assignment.host.notify).not.toHaveBeenCalled(); expect(assignment.client.dispatch).not.toHaveBeenCalled();
     expect(assignment.client.getView().execution).toBe('stopped');
+  });
+  it('global Stop retires staged choices while preserving the issued ticket for native stopped classification', async () => {
+    const { controller, native, assignment, snapshot, globalStop } = await setup();
+    controller.open(); await controller.select(1);
+    const reviewId = controller.getView().review.reviewId!, checkedRange = controller.getView().checkedRange;
+    let finish!: (value: Awaited<ReturnType<typeof native.acceptManualDemonstration>>) => void;
+    vi.mocked(native.acceptManualDemonstration).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const work = controller.propose(reviewId);
+    globalStop(); controller.retireStagingForStop();
+    expect(vi.mocked(native.acceptManualDemonstration).mock.calls[0][1].aborted).toBe(true);
+    expect(controller.getView()).toMatchObject({ stagedRange: null, checkedRange, rangeMatches: false,
+      noteRecovery: null, working: true, review: { phase: 'preparing', reviewId } });
+    await controller.select(1); expect(native.prepareManualDemonstration).toHaveBeenCalledOnce();
+    finish({ code: 'reconciled', source: snapshot.source, graph: snapshot.graph }); await work;
+    expect(controller.getView()).toMatchObject({ working: false, stagedRange: null, review: { phase: 'stopped', refusal: null } });
+    expect(assignment.host.notify).not.toHaveBeenCalled(); expect(assignment.client.dispatch).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).toBe(snapshot.document); expect(useEditorStore.getState().history).toBe(snapshot.history);
   });
   it('rejects a native result that substitutes a different graph before any Ask registration', async () => {
     const { controller, native, snapshot, assignment } = await setup(); controller.open(); await controller.select(1);

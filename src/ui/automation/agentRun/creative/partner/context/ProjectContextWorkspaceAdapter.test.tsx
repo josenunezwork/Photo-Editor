@@ -13,6 +13,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CreativeProjectExampleV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createProjectContextController, type ProjectContextController } from './projectContextController';
 import { ProjectContextWorkspaceAdapter, ProjectContextWorkspaceMount } from './ProjectContextWorkspaceAdapter';
+import { CONTEXT_SELECTION_COPY as SELECTION_COPY } from './contextSelectionCopy';
+import { SAVED_CONTEXT_WORDS_COPY as WORDS_COPY } from './savedContextWordsCopy';
 import { CONTEXT_COPY as COPY } from './contextCopy';
 import { useProjectContextController } from './useProjectContextController';
 
@@ -32,11 +34,11 @@ beforeEach(async () => {
 });
 afterEach(async () => { cleanup(); for (const owner of owners.splice(0)) owner.dispose(); await Promise.resolve(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function setup(presentation: Partial<ComponentProps<typeof ProjectContextWorkspaceAdapter>> = {}) {
-  const install = vi.fn(() => true), capture = vi.fn(async () => ({ example, preview: pngFixture(), isCurrent: () => true }));
-  const owner = createProjectContextController({ projectId: 'project', assignmentId: 'assignment', installContext: install, invalidateContext: vi.fn(), captureDirection: capture });
+  const install = vi.fn(() => true), invalidate = vi.fn(), capture = vi.fn(async () => ({ example, preview: pngFixture(), isCurrent: () => true }));
+  const owner = createProjectContextController({ projectId: 'project', assignmentId: 'assignment', installContext: install, invalidateContext: invalidate, captureDirection: capture });
   owners.push(owner); await owner.refresh();
   render(<ProjectContextWorkspaceAdapter controller={owner} consumedManifest={null} canCaptureDirection onReturnToConversation={vi.fn()} {...presentation} />);
-  return { owner, install, capture };
+  return { owner, install, invalidate, capture };
 }
 
 describe('mounted context adapter with real persistence', () => {
@@ -143,7 +145,7 @@ describe('mounted context adapter with real persistence', () => {
       canCaptureDirection={false} consumedManifest={null} onReturnToConversation={vi.fn()}
       handoff={{ recipient: 'creative-partner-ask-v1', id: 'handoff', mode: 'preview', projectId: 'project', projectRevision: inventory.projectRevision,
         records: [], briefRevision: inventory.brief?.updatedAt ?? null }} />);
-    await waitFor(() => expect((screen.getByRole('button', { name: COPY.includeReviewed }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.includeReviewed }).getAttribute('aria-disabled')).toBe('false'));
     expect(install).not.toHaveBeenCalled();
     expect((screen.getByRole('combobox', { name: COPY.projectSelection }) as HTMLSelectElement).value).toBe('project');
     fireEvent.click(screen.getByRole('button', { name: COPY.includeReviewed }));
@@ -494,5 +496,77 @@ describe('CP13 project Forget and live preference leaf actions', () => {
     fireEvent.click(await screen.findByRole('button', { name: COPY.markResolved }));
     await waitFor(() => expect(within(article).getByText(COPY.resolved)).not.toBeNull());
     expect(await loadProjectContextV1('project')).toMatchObject({ code: 'ready', records: [{ payload: { status: 'resolved' } }] });
+  });
+});
+
+describe('reviewed context staging and saved words', () => {
+  async function saveQuestion() {
+    const inventory = await loadProjectContextV1('project');
+    if (inventory.code !== 'ready') throw new Error('Missing inventory');
+    const result = await saveProjectContextRecordV1({ projectId: 'project', assignmentId: 'assignment-original', id: 'question',
+      expectedProjectRevision: inventory.projectRevision, expectedRevision: null,
+      payload: { version: 'project-context-payload-v1', scope: 'project', kind: 'unresolved-choice',
+        text: 'Keep the window light natural', status: 'unresolved', reference: null } });
+    expect(result.code).toBe('saved');
+  }
+  function visibleLayout() {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+      return (this.isConnected && !this.closest('[hidden]') ? [new DOMRect(0, 0, 100, 40)] : []) as unknown as DOMRectList;
+    });
+  }
+  it('stages a complete context selection and cancels without installation, invalidation, capture or storage changes', async () => {
+    await saveQuestion(); const f = await setup();
+    const before = await loadProjectContextV1('project');
+    fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.edit }));
+    const choice = screen.getByRole('checkbox', { name: `${SELECTION_COPY.proposed} ${COPY.kind['unresolved-choice']}` });
+    fireEvent.click(choice); expect((choice as HTMLInputElement).checked).toBe(true);
+    expect(f.owner.getSnapshot().includedManifest).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.cancel }));
+    expect(f.install).not.toHaveBeenCalled(); expect(f.invalidate).not.toHaveBeenCalled(); expect(f.capture).not.toHaveBeenCalled();
+    expect(await loadProjectContextV1('project')).toEqual(before);
+  });
+
+  it('applies the exact staged selection once and treats unchanged Apply as a native no-op', async () => {
+    await saveQuestion(); const f = await setup();
+    fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.edit }));
+    fireEvent.click(screen.getByRole('checkbox', { name: `${SELECTION_COPY.proposed} ${COPY.kind['unresolved-choice']}` }));
+    const apply = screen.getByRole('button', { name: SELECTION_COPY.apply });
+    fireEvent.click(apply); fireEvent.click(apply);
+    await screen.findByText(SELECTION_COPY.included);
+    expect(f.install).toHaveBeenCalledOnce(); expect(f.capture).not.toHaveBeenCalled();
+    expect(f.owner.getSnapshot().includedManifest?.dependencies).toEqual([expect.objectContaining({ id: 'question', kind: 'unresolved-choice', revision: 1 })]);
+    const included = f.owner.getSnapshot().includedManifest;
+    fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.close }));
+    fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.edit }));
+    f.invalidate.mockClear(); fireEvent.click(screen.getByRole('button', { name: SELECTION_COPY.apply }));
+    expect(screen.getByText(SELECTION_COPY.unchanged)).toBeTruthy(); expect(f.install).toHaveBeenCalledOnce();
+    expect(f.invalidate).not.toHaveBeenCalled(); expect(f.owner.getSnapshot().includedManifest).toBe(included);
+  });
+
+  it('keeps cancelled and unchanged saved-word proposals inert, then saves one exact native revision with provenance intact', async () => {
+    visibleLayout(); await saveQuestion(); const f = await setup();
+    const before = await loadProjectContextV1('project');
+    if (before.code !== 'ready') throw new Error('Missing inventory');
+    fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.launch }));
+    const proposed = await screen.findByRole('textbox', { name: WORDS_COPY.proposed });
+    fireEvent.change(proposed, { target: { value: 'An unsaved proposal' } });
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.cancel }));
+    expect(await loadProjectContextV1('project')).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.launch }));
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.save }));
+    expect(screen.getByText(WORDS_COPY.unchanged)).toBeTruthy();
+    expect(f.invalidate).not.toHaveBeenCalled(); expect(await loadProjectContextV1('project')).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.close }));
+    fireEvent.click(screen.getByRole('button', { name: WORDS_COPY.launch }));
+    fireEvent.change(screen.getByRole('textbox', { name: WORDS_COPY.proposed }), { target: { value: 'Keep the revised window light natural' } });
+    const save = screen.getByRole('button', { name: WORDS_COPY.save }); fireEvent.click(save); fireEvent.click(save);
+    await screen.findByText(WORDS_COPY.saved);
+    const after = await loadProjectContextV1('project');
+    expect(after).toMatchObject({ code: 'ready', projectRevision: before.projectRevision + 1,
+      records: [{ id: 'question', assignmentId: 'assignment-original', revision: 2,
+        payload: { ...before.records[0].payload, text: 'Keep the revised window light natural' } }] });
+    expect(f.install).not.toHaveBeenCalled(); expect(f.capture).not.toHaveBeenCalled();
   });
 });
