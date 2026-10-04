@@ -38,6 +38,7 @@ import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
 import { createLayerStyleSlice, type LayerStyleSlice } from './slices/layerStyleSlice';
 import { createLayerPlacementSlice, type LayerPlacementSlice } from './slices/layerPlacementSlice';
+import { createLayerAlignmentSlice, type LayerAlignmentSlice } from './slices/layerAlignmentSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
@@ -797,7 +798,7 @@ function assertSynchronousDocumentResourceReplayCallbackResult(result: unknown):
 
 // ── 5. Editor state contract ─────────────────────────────────────────────────
 
-interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerAlignmentSlice, LayerStyleSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -6748,6 +6749,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         options?.coalesceKey ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument } : undefined,
       ),
     }), createLayerPlacementSlice({
+      get,
+      commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
+    }), createLayerAlignmentSlice({
       get,
       commitDocumentChange: (label, buildNext) => runDocumentCommand(label, buildNext),
     }), createLayerStyleSlice({
