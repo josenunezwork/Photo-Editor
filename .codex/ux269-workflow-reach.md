@@ -128,3 +128,13 @@ ranges and restores authored words only into a fresh empty review.
 Root host wiring for H must forward live foreground independent of the Ask body and synchronously
 call `retireStagingForStop` after accepted Stop. That method aborts selection checks but preserves
 the already-issued direction ticket needed for UX191 native stopped-outcome classification.
+
+F returns its seven-file source package for independent review. Native Undo publishes document
+state before the History cursor; its synchronous observer accepts that staged native sequence
+while detecting divergence/reentry. The Return and Close focus seats remain mounted through
+settlement/loading. Native replay, persistence and resource disposal remain untouched.
+
+> **DEVIATION (implementation, 2026-10-03):** ordinary timeline reveal is private to its existing
+> outcome owner. F reuses the timeline ref, preview cleanup and filter-clearing callback while its
+> optional controller owns a bounded focus request. Its actual listener/closure costs exceed the
+> early estimate and are priced in ADR0068. All focus and native-replay acceptance is deferred.

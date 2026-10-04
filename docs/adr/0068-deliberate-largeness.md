@@ -1990,3 +1990,13 @@ product-source integration.
   preflight normalization/pruning adds temporary structural copies per changed field before native
   draft/render/History work. Weak witnesses add no retained native graph. Existing algorithms and
   resource policy remain; new body uses the registered optional root. Heap/emitted costs unknown.
+
+- **Named History return review:** resident2states/3refs/2layouts/7memoized callbacks; optional
+  1aggregate/2refs/2layouts. Visit1editor subscription/6listeners/≤1drawer observer; an explicit
+  reveal adds4temporary capture listeners. Retains one detached bookmark/anchor, weak witnesses,
+  scalar counters, one result and≤50labels capped160UTF16units. Bookmark resolution remains O(N)
+  transient work; replay observation compares the timeline O(N) per notification. Synchronous
+  dispatch temporarily holds its pre-dispatch source until finish/retirement. Module/body cache
+  remains after closing; no native pixel/URL/GPU/storage/worker/timer ownership. Parent jump9,
+  create10/rename5/review4/recipe4/forwards1–2; satellitebegin18/submit10/reveal11/showCurrent11
+  outside bindings, globals/types excluded. Optional family already registered; emitted fit unknown.
