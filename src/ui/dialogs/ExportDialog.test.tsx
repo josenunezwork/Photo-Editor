@@ -1355,6 +1355,136 @@ describe('ExportDialog exact source and visit ownership', () => {
 });
 
 describe('ExportDialog historical delivery and fresh submission', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  async function pendingDelivery() {
+    const user = userEvent.setup();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      await pending;
+      await requestDownloads(request, controls);
+    });
+    const onOpenChange = vi.fn();
+    const view = renderExportDialog({ onSubmit, onOpenChange });
+    const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) }) as HTMLButtonElement;
+    const rect = new DOMRect(0, 0, 100, 30);
+    vi.spyOn(primary, 'getClientRects').mockReturnValue(Object.assign([rect], { item: () => rect }));
+    await clickWhenEnabled(user, primary);
+    await waitFor(() => expect(primary.disabled).toBe(true));
+    // jsdom cannot blur a disabled button; model Chromium's disabling blur while keeping the guard.
+    primary.disabled = false;
+    primary.blur();
+    primary.disabled = true;
+    expect(document.activeElement).toBe(document.body);
+    const finish = async () => { await act(async () => { release(); await pending; }); };
+    return { user, primary, onSubmit, onOpenChange, view, finish };
+  }
+
+  it('restores the primary seat after native disabled-button blur and successful delivery', async () => {
+    const { user, primary, onSubmit, onOpenChange, finish } = await pendingDelivery();
+    fireEvent.submit(primary.closest('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await finish();
+    const configure = await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    expect(configure).toBe(primary);
+    expect(document.activeElement).toBe(primary);
+    expect(primary.disabled).toBe(false);
+    fireEvent.submit(primary.closest('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: RECEIPT_COPY.done }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('restores the primary seat after Radix recovers disabled-button blur to the same dialog', async () => {
+    const { primary, finish } = await pendingDelivery();
+    const surface = screen.getByRole('dialog');
+    surface.focus();
+    expect(document.activeElement).toBe(surface);
+    await finish();
+    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    expect(document.activeElement).toBe(primary);
+  });
+
+  it.each(['later focus', 'focus returned to body', 'pointer gesture', 'keyboard gesture',
+    'window departure', 'unfocused document', 'hidden view', 'closed surface'] as const)(
+    'does not restore the primary seat after %s', async (departure) => {
+      const { primary, finish } = await pendingDelivery();
+      const name = screen.getByRole('textbox', { name: 'File name' });
+      if (departure === 'later focus' || departure === 'focus returned to body') {
+        name.focus();
+        if (departure === 'focus returned to body') name.blur();
+      } else if (departure === 'pointer gesture') {
+        fireEvent.pointerDown(screen.getByRole('dialog'));
+      } else if (departure === 'keyboard gesture') {
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+      } else if (departure === 'window departure') {
+        fireEvent.blur(window);
+        fireEvent.focus(window);
+      } else if (departure === 'unfocused document') {
+        vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      } else if (departure === 'hidden view') {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        fireEvent(document, new Event('visibilitychange'));
+        visibility.mockReturnValue('visible');
+        fireEvent(document, new Event('visibilitychange'));
+      } else {
+        screen.getByRole('dialog').setAttribute('data-state', 'closed');
+      }
+      await finish();
+      await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+      expect(document.activeElement).not.toBe(primary);
+      if (departure === 'later focus') expect(document.activeElement).toBe(name);
+    },
+  );
+
+  it('retires the old primary focus intent when the dialog closes and reopens before delivery settles', async () => {
+    const { primary, onSubmit, onOpenChange, view, finish } = await pendingDelivery();
+    view.rerender(<ExportHarness actions={view.actions} onSubmit={onSubmit} onOpenChange={onOpenChange} open={false} />);
+    view.rerender(<ExportHarness actions={view.actions} onSubmit={onSubmit} onOpenChange={onOpenChange} open />);
+    const scale = screen.getByRole('spinbutton', { name: 'Scale %' });
+    await waitFor(() => expect(document.activeElement).toBe(scale));
+    await finish();
+    expect(document.activeElement).toBe(scale);
+    expect(primary.isConnected).toBe(false);
+    expect(screen.queryByRole('button', { name: RECEIPT_COPY.configure })).toBeNull();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restore primary focus when Stop aborts a queue whose final file still completes', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const onSubmit = vi.fn(async ({ targets }: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onDelivery(0, { status: 'download-requested', fileName: targets[0]!.fileName });
+      controls.onProgress(1, targets.length, 1);
+      await pending;
+      controls.onDelivery(1, { status: 'download-requested', fileName: targets[1]!.fileName });
+      controls.onProgress(2, targets.length, null);
+    });
+    renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+    const primary = screen.getByRole('button', { name: exportSelectedActionLabel(2) }) as HTMLButtonElement;
+    const rect = new DOMRect(0, 0, 100, 30);
+    vi.spyOn(primary, 'getClientRects').mockReturnValue(Object.assign([rect], { item: () => rect }));
+    await clickWhenEnabled(user, primary);
+    await waitFor(() => expect(primary.disabled).toBe(true));
+    primary.disabled = false;
+    primary.blur();
+    primary.disabled = true;
+    // Click without pointer/focus movement isolates Stop's revocation from gesture retirement.
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
+    expect(onSubmit.mock.calls[0]![1].signal.aborted).toBe(true);
+    await act(async () => { release(); await pending; });
+    await screen.findByRole('button', { name: RECEIPT_COPY.configure });
+    expect(document.activeElement).not.toBe(primary);
+    expect(screen.getByRole('button', { name: RECEIPT_COPY.done })).toBeTruthy();
+    fireEvent.submit(primary.closest('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn(requestDownloads);

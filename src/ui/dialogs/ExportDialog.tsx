@@ -233,6 +233,11 @@ export function ExportDialog({
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
   const scaleInputRef = useRef<HTMLInputElement>(null);
   const fileNameInputRef = useRef<HTMLInputElement>(null);
+  const primaryActionRef = useRef<HTMLButtonElement>(null);
+  const terminalFocusRef = useRef<{
+    target: HTMLButtonElement; surface: Element; visit: ExportDialogVisit;
+    controller: AbortController; retired: boolean; dispose: () => void;
+  } | null>(null);
   const exportAbortRef = useRef<AbortController | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(false);
@@ -551,6 +556,8 @@ export function ExportDialog({
     if (open && visit.active) setQueue((current) => editExportQueue(current, { type: 'include-all' }));
     return () => {
       mountedRef.current = false;
+      terminalFocusRef.current?.dispose();
+      terminalFocusRef.current = null;
       exportAbortRef.current?.abort();
       exportAbortRef.current = null;
     };
@@ -953,6 +960,30 @@ export function ExportDialog({
       exportAbortRef.current = null;
       return;
     }
+    const primary = primaryActionRef.current;
+    const surface = primary?.closest('[role="dialog"]');
+    if (primary && surface && document.activeElement === primary
+      && document.hasFocus() && document.visibilityState === 'visible') {
+      const intent = { target: primary, surface, visit, controller, retired: false, dispose: () => {} };
+      const retire = () => { intent.retired = true; };
+      const focusChanged = (event: FocusEvent) => {
+        // Radix may focus the same surface after native disabled-button blur.
+        if (event.target !== primary && !(event.target === surface && primary.disabled)) retire();
+      };
+      document.addEventListener('focusin', focusChanged, true);
+      document.addEventListener('pointerdown', retire, true);
+      document.addEventListener('keydown', retire, true);
+      document.addEventListener('visibilitychange', retire);
+      window.addEventListener('blur', retire);
+      intent.dispose = () => {
+        document.removeEventListener('focusin', focusChanged, true);
+        document.removeEventListener('pointerdown', retire, true);
+        document.removeEventListener('keydown', retire, true);
+        document.removeEventListener('visibilitychange', retire);
+        window.removeEventListener('blur', retire);
+      };
+      terminalFocusRef.current = intent;
+    }
     setExporting(true);
     setExportError(null);
     setExportProgress({ completed: completedBeforeRun, total, activeIndex: runIndices[0] ?? null, singleFileName, stopRequested: false });
@@ -1059,6 +1090,23 @@ export function ExportDialog({
   const canStopExportBatch = exporting && (exportProgress?.total ?? 0) > 1;
   const exportFooterAction = exportFooterActionMeta(exporting, canStopExportBatch, exportProgress?.stopRequested);
   const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
+  useLayoutEffect(() => {
+    if (exporting) return;
+    const intent = terminalFocusRef.current;
+    terminalFocusRef.current = null;
+    if (!intent) return;
+    intent.dispose();
+    const { target, surface } = intent;
+    // Restore only the native disabled seat's unclaimed focus, never a later gesture or view.
+    if (settledComplete && !exportError && !intent.retired && !intent.controller.signal.aborted
+      && open && visit.active && intent.visit === visit && mountedRef.current
+      && document.hasFocus() && document.visibilityState === 'visible'
+      && (document.activeElement === document.body || document.activeElement === surface)
+      && target === primaryActionRef.current && target.isConnected && !target.disabled
+      && surface === target.closest('[role="dialog"]') && surface.getAttribute('data-state') === 'open'
+      && !target.closest('[hidden], [inert], [aria-hidden="true"]')
+      && target.getClientRects().length > 0) target.focus();
+  }, [exportError, exporting, open, settledComplete, visit]);
   /*
    * `exportEncodingLabel` names the file in flight on the primary button and
    * progressbar. The footer's mounted polite region shares it until Stop is
@@ -1727,6 +1775,7 @@ export function ExportDialog({
                 ) : null}
                 <Tooltip content={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint : primaryDisabledReason ?? exportPrimaryLabel} side="top">
                   <button
+                    ref={primaryActionRef}
                     aria-label={settledComplete ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configure : exportActionLabel(exportPrimaryLabel, primaryDisabledReason)}
                     className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white disabled:cursor-not-allowed disabled:opacity-40`}
                     disabled={!settledComplete && primaryDisabledReason !== null}
