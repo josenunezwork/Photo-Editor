@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { LayeredExportAction, LayeredExportDetails, LayeredExportMode, LayeredExportResult } from '@/lib/project/layeredExportWorkflow';
 import { errorMessage } from '@/lib/platform/errors';
 import { LAYERED_EXPORT_DIALOG_COPY } from './layeredExportCopy';
+import { captureLayeredExportReportReference } from './layeredExportReportReference';
 
 export interface LayeredExportDialogRequest {
   readonly mode: LayeredExportMode;
@@ -13,6 +14,10 @@ interface WorkflowState {
   details: LayeredExportDetails | null;
   result: LayeredExportResult | null;
   error: string | null;
+}
+interface ReferenceState {
+  details: LayeredExportDetails | null;
+  message: string | null;
 }
 type ExportActions = Readonly<Record<LayeredExportMode, LayeredExportAction | null>>;
 interface Attempt {
@@ -26,6 +31,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
   const [fileName, setFileName] = useState(request?.fileName ?? '');
   const [mode, setMode] = useState<LayeredExportMode>(request?.mode ?? 'openraster');
   const [state, setState] = useState<WorkflowState>(emptyState);
+  const [reference, setReference] = useState<ReferenceState>({ details: null, message: null });
   const stateRef = useRef(state);
   const requestRef = useRef(request);
   const attemptRef = useRef<Attempt | null>(null);
@@ -34,6 +40,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
   const publish = useCallback((next: WorkflowState) => {
     stateRef.current = next;
     setState(next);
+    setReference(previous => previous.message === null ? previous : { ...previous, message: null });
   }, []);
   const retire = useCallback(() => {
     const attempt = attemptRef.current;
@@ -51,6 +58,7 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
     setFileName(request?.fileName ?? '');
     setMode(request?.mode ?? 'openraster');
     publish(emptyState());
+    setReference({ details: null, message: null });
     return () => {
       requestRef.current = null;
       retire();
@@ -123,9 +131,22 @@ export function useLayeredExportWorkflow(request: LayeredExportDialogRequest | n
     publish({ ...stateRef.current, phase: 'requesting' });
     resolve('download');
   };
+  const keepReference = () => {
+    if (!request || requestRef.current !== request || stateRef.current.phase !== 'ready'
+      || !stateRef.current.details) return;
+    const captured = captureLayeredExportReportReference(stateRef.current.details);
+    setReference(previous => captured
+      ? { details: captured, message: previous.details ? LAYERED_EXPORT_DIALOG_COPY.referenceReplaced : LAYERED_EXPORT_DIALOG_COPY.referenceKept }
+      : { ...previous, message: LAYERED_EXPORT_DIALOG_COPY.referenceTooLarge });
+  };
+  const clearReference = () => {
+    if (!request || requestRef.current !== request) return;
+    setReference(previous => previous.details ? { details: null, message: LAYERED_EXPORT_DIALOG_COPY.referenceCleared } : previous);
+  };
   const dismiss = () => {
     requestRef.current = null;
     retire();
+    setReference({ details: null, message: null });
   };
-  return { fileName, setFileName, mode, setMode, state, prepare, changeSettings, download, dismiss };
+  return { fileName, setFileName, mode, setMode, state, reference, prepare, changeSettings, download, keepReference, clearReference, dismiss };
 }
