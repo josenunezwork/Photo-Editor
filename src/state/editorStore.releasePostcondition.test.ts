@@ -17,12 +17,14 @@ describe('document isolation release postconditions', () => {
     const layerId = officialMutation.activeLayerId;
     if (!layerId) throw new Error('Expected a permissive ownership layer.');
     useEditorStore.getState().setActiveLayer(layerId);
-    useEditorStore.getState().previewLayerOpacity(layerId, 0.6);
+    const layerOpacity = useEditorStore.getState().beginLayerOpacityChange(layerId);
+    if (layerOpacity.status !== 'started') throw new Error('Expected a layer opacity token.');
+    expect(useEditorStore.getState().previewLayerOpacity(layerOpacity.token, 0.6).status).toBe('previewed');
     const opacityPreview = useEditorStore.getState().document;
     expect(opacityPreview).not.toBeNull();
     expect(useEditorStore.getState().isolationOwnsDocument(token, opacityPreview!)).toBe(true);
 
-    useEditorStore.getState().commitLayerOpacityChange(layerId);
+    expect(useEditorStore.getState().commitLayerOpacityChange(layerOpacity.token)).toEqual({ status: 'committed', undoReady: true });
     useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
     const effect = useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.effects[0];
     if (!effect) throw new Error('Expected a permissive ownership effect.');

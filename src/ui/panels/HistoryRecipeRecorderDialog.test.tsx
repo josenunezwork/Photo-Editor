@@ -1,67 +1,127 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { TooltipProvider } from '@/ui/primitives';
+import { HISTORY_RECORDER_COPY as COPY, historyRecorderRangeRow, historyRecorderSaved } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
-import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
-import { createBlankDocument } from '@/model/Document';
-import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
-import type { Command } from '@/state/history';
-import { TooltipProvider } from '@/ui/primitives';
-
+import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
-function command(label: string, step?: unknown): Command {
-  const value: Command = { label, do: () => undefined, undo: () => undefined };
-  if (step) {
-    const before = createBlankDocument(2, 2);
-    const witness = createExactHistoryRecipeMintWitnessV1(step as never, { parentRecipeDigest: null, parentRecipeId: null, producer: 'agent-resize-canvas', stepIndex: null }, before);
-    const resize = step as { width: number; height: number };
-    const after = { ...before, revision: before.revision + 1, width: resize.width, height: resize.height };
-    bindHistoryRecipeMintWitnessPlanV1(witness, before, after);
-    value.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, after, value) ?? undefined;
-  }
-  return value;
+function RecorderHarness() {
+  const workflow = useHistoryRecipeWorkflow();
+  return <TooltipProvider>
+    <button onClick={(event) => workflow.begin(event.currentTarget)} type="button">Review history</button>
+    {workflow.review ? <HistoryRecipeRecorderDialog workflow={workflow} /> : null}
+  </TooltipProvider>;
+}
+
+function openRecorder() {
+  render(<RecorderHarness />);
+  const opener = screen.getByRole('button', { name: 'Review history' });
+  const rect = new DOMRect(0, 0, 100, 30);
+  vi.spyOn(opener, 'getClientRects').mockReturnValue(Object.assign([rect], { item: (index: number) => index === 0 ? rect : null }));
+  fireEvent.click(opener);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+}
+
+function installHistory() {
+  useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Recipe source'));
+  useEditorStore.getState().setHubOpen(false);
+  useEditorStore.getState().commitCompletedResourceCommand('Paint Stroke', () => undefined, () => undefined);
+  const layerId = useEditorStore.getState().activeLayerId;
+  if (!layerId) throw new Error('Expected an active layer.');
+  useEditorStore.getState().setLayerOpacity(layerId, 0.42);
+}
+
+function chooseRange(from: number, through: number) {
+  fireEvent.change(screen.getByLabelText(COPY.fromLabel), { target: { value: String(from) } });
+  fireEvent.change(screen.getByLabelText(COPY.throughLabel), { target: { value: String(through) } });
 }
 
 describe('HistoryRecipeRecorderDialog', () => {
-  it('previews and explicitly saves an exact selected history range into the local custom library', () => {
-    const onSaved: string[] = [];
-    render(<TooltipProvider><HistoryRecipeRecorderDialog
-      commands={[
-        command('Paint Stroke'),
-        command('Resize', { type: 'resize-canvas', width: 1200, height: 628, anchor: 'center' }),
-      ]}
-      onOpenChange={() => undefined}
-      onSaved={(name) => onSaved.push(name)}
-      open
-    /></TooltipProvider>);
+  it('requires both endpoints and retains the exact saved result for the captured source', () => {
+    installHistory();
+    openRecorder();
+    const save = screen.getByRole('button', { name: COPY.save });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByLabelText(COPY.fromLabel), { target: { value: '1' } });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByLabelText(COPY.throughLabel), { target: { value: '1' } });
+    expect(screen.getByText(COPY.values)).toBeTruthy();
+    expect(save.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(save);
 
-    fireEvent.change(screen.getByLabelText('From history step'), { target: { value: '1' } });
-    expect(screen.getByText(/resize canvas/i)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save Recipe' }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Save Recipe' }));
-
-    expect(onSaved).toEqual(['Recorded History Recipe']);
-    expect(loadCustomAutomationRecipes()).toMatchObject([{ name: 'Recorded History Recipe', steps: [{ type: 'resize-canvas', width: 1200, height: 628 }] }]);
+    const recipes = loadCustomAutomationRecipes();
+    expect(recipes).toMatchObject([{ name: COPY.defaultName, steps: [{ type: 'minted-layer-property', opacityBps: 4200 }] }]);
+    expect(recipes).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toContain(historyRecorderSaved(COPY.defaultName, recipes[0]!.id, 1));
+    expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.close }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('names the unsupported command and refuses to save a partial range', () => {
-    render(<TooltipProvider><HistoryRecipeRecorderDialog
-      commands={[command('Paint Stroke')]}
-      onOpenChange={() => undefined}
-      onSaved={() => undefined}
-      open
-    /></TooltipProvider>);
+  it('names an unsupported selected command and refuses to save a partial range', () => {
+    installHistory();
+    openRecorder();
+    chooseRange(0, 1);
+    expect(within(screen.getByRole('region', { name: COPY.blockers })).getByText(historyRecorderRangeRow(0, 'Paint Stroke'))).toBeTruthy();
+    expect(screen.getByText(COPY.blocked)).toBeTruthy();
+    expect(screen.getByText(COPY.boundary)).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect(loadCustomAutomationRecipes()).toEqual([]);
+  });
 
-    expect(screen.getByText('Commands Not Included')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Commands Not Included' })).getByText('Paint Stroke')).toBeTruthy();
-    expect(screen.getByText(/Adjustments, effects, and layer visibility, opacity, or blend mode can be recorded/)).toBeTruthy();
-    expect(screen.getByText(/Layer-scoped steps replay on the active layer of each batch target/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save Recipe' }) as HTMLButtonElement).disabled).toBe(true);
+  it('retires a changed source preview and preserves drafts through explicit renewal', () => {
+    installHistory();
+    openRecorder();
+    chooseRange(1, 1);
+    const name = screen.getByLabelText<HTMLInputElement>(COPY.nameLabel);
+    const description = screen.getByLabelText<HTMLTextAreaElement>(COPY.descriptionLabel);
+    fireEvent.change(name, { target: { value: 'My treatment' } });
+    fireEvent.change(description, { target: { value: 'Keep this draft' } });
+    act(() => useEditorStore.getState().setLayerOpacity(useEditorStore.getState().activeLayerId!, 0.6));
+    expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByText(COPY.values)).toBeNull();
+    expect(loadCustomAutomationRecipes()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: COPY.refresh }));
+    expect(screen.getByLabelText(COPY.nameLabel)).toBe(name);
+    expect(name).toBeInstanceOf(HTMLInputElement);
+    expect(name.value).toBe('My treatment');
+    expect(screen.getByLabelText(COPY.descriptionLabel)).toBe(description);
+    expect(description).toBeInstanceOf(HTMLTextAreaElement);
+    expect(description.value).toBe('Keep this draft');
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.fromLabel).value).toBe('1');
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.throughLabel).value).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect(loadCustomAutomationRecipes()).toMatchObject([{ name: 'My treatment', steps: [{ type: 'minted-layer-property', opacityBps: 4200 }] }]);
+  });
+
+  it('does not substitute an equal-position command after source replacement and renewal', () => {
+    installHistory();
+    openRecorder();
+    chooseRange(1, 1);
+    act(() => {
+      const state = useEditorStore.getState();
+      useEditorStore.setState({ history: { ...state.history, undoStack: state.history.undoStack.map((command, index) => index === 1 ? { ...command } : command) } });
+    });
+    expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.refresh }));
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.fromLabel).value).toBe('');
+    expect(screen.getByLabelText<HTMLSelectElement>(COPY.throughLabel).value).toBe('');
+    expect(screen.getByText(COPY.endpointLost)).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.save }).hasAttribute('disabled')).toBe(true);
+    expect(loadCustomAutomationRecipes()).toEqual([]);
   });
 });

@@ -120,7 +120,6 @@ import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
   createBlankDocument,
-  getLayerAndDescendantIds,
   replaceLayers,
   setDocumentActiveLayer,
   setDocumentSelection,

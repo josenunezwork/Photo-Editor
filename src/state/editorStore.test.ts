@@ -932,17 +932,27 @@ describe('editorStore live document sessions', () => {
   it('gates ordinary strict-isolation mutation entry points but keeps permissive variant branches compatible', async () => {
     const source = createBlankDocument(20, 20, 'Strict source');
     useEditorStore.getState().setDocument(source);
-    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
     const activeLayerId = source.activeLayerId;
     if (!activeLayerId) throw new Error('Expected an active layer.');
+
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(activeLayerId);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    expect(useEditorStore.getState().cancelLayerOpacityChange(opacity.token).status).toBe('cancelled');
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+    const guarded = useEditorStore.getState();
 
     expect(() => useEditorStore.getState().addLayer({ name: 'Blocked layer' })).toThrow('Automation owns');
     expect(() => useEditorStore.getState().previewDocument({ ...source, name: 'Blocked preview' })).toThrow('Automation owns');
     expect(() => useEditorStore.getState().setActiveLayer(activeLayerId)).toThrow('Automation owns');
     expect(() => useEditorStore.getState().setActiveEditTarget({ kind: 'layer', layerId: activeLayerId })).toThrow('Automation owns');
-    expect(() => useEditorStore.getState().beginLayerOpacityChange(activeLayerId)).toThrow('Automation owns');
-    expect(() => useEditorStore.getState().previewLayerOpacity(activeLayerId, 0.5)).toThrow('Automation owns');
-    expect(() => useEditorStore.getState().commitLayerOpacityChange(activeLayerId)).toThrow('Automation owns');
+    expect(useEditorStore.getState().beginLayerOpacityChange(activeLayerId).status).toBe('refused');
+    expect(useEditorStore.getState().previewLayerOpacity(opacity.token, 0.5).status).toBe('refused');
+    expect(useEditorStore.getState().commitLayerOpacityChange(opacity.token).status).toBe('refused');
+    expect(useEditorStore.getState().cancelLayerOpacityChange(opacity.token).status).toBe('refused');
+    expect(useEditorStore.getState().keepLayerOpacityCurrentState(opacity.token).status).toBe('refused');
+    expect(useEditorStore.getState().document).toBe(guarded.document);
+    expect(useEditorStore.getState().history).toBe(guarded.history);
+    expect(useEditorStore.getState().opacityDraft).toBeNull();
     expect(() => useEditorStore.getState().markDocumentDirty()).toThrow('Automation owns');
     expect(() => useEditorStore.getState().undo()).toThrow('Automation owns');
     expect(() => useEditorStore.getState().redo()).toThrow('Automation owns');
@@ -1724,13 +1734,14 @@ describe('editorStore fresh blank canvas lifecycle', () => {
       throw new Error('Expected an active layer');
     }
 
-    useEditorStore.getState().beginLayerOpacityChange(layerId);
-    useEditorStore.getState().previewLayerOpacity(layerId, 0.5);
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(layerId);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    expect(useEditorStore.getState().previewLayerOpacity(opacity.token, 0.5).status).toBe('previewed');
 
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    useEditorStore.getState().previewDocument(before);
+    expect(useEditorStore.getState().cancelLayerOpacityChange(opacity.token).status).toBe('cancelled');
 
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
     expect(useEditorStore.getState().document).toBe(before);
@@ -6418,26 +6429,29 @@ describe('editorStore layer multi-selection', () => {
     const before = useEditorStore.getState().document!;
     const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
 
-    useEditorStore.getState().beginLayerOpacityChange(top.id);
-    useEditorStore.getState().previewLayerOpacity(top.id, 0.4);
-    useEditorStore.getState().previewLayerOpacity(top.id, 0.25);
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(top.id);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    useEditorStore.getState().previewLayerOpacity(opacity.token, 0.4);
+    useEditorStore.getState().previewLayerOpacity(opacity.token, 0.25);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    useEditorStore.getState().commitLayerOpacityChange(top.id);
+    useEditorStore.getState().commitLayerOpacityChange(opacity.token);
 
     const after = useEditorStore.getState().document!;
     expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.opacity === 0.25)).toBe(true);
     expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
   });
 
-  it('lazily begins and commits a keyboard-style opacity preview as one command', () => {
+  it('commits an explicitly owned keyboard-style opacity preview as one command', () => {
     const { middle, top } = installFlatDocument();
     const before = useEditorStore.getState().document!;
     const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
 
-    useEditorStore.getState().previewLayerOpacity(top.id, 0.99);
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(top.id);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    useEditorStore.getState().previewLayerOpacity(opacity.token, 0.99);
     expect(useEditorStore.getState().opacityDraft).not.toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    useEditorStore.getState().commitLayerOpacityChange(top.id);
+    useEditorStore.getState().commitLayerOpacityChange(opacity.token);
 
     const after = useEditorStore.getState().document!;
     expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => layer.opacity === 0.99)).toBe(true);

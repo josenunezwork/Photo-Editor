@@ -11,6 +11,9 @@ describe('permissive ownership advancement', () => {
     const token = useEditorStore.getState().acquireDocumentIsolation(source.id, { mode: 'permissive' });
     const layerId = source.activeLayerId;
     if (!layerId) throw new Error('Expected a layer.');
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(layerId);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    expect(useEditorStore.getState().cancelLayerOpacityChange(opacity.token).status).toBe('cancelled');
     useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
     const owned = useEditorStore.getState().document!;
     const effect = owned.layers.find((layer) => layer.id === layerId)?.effects[0];
@@ -24,13 +27,18 @@ describe('permissive ownership advancement', () => {
     const mutators = [
       () => useEditorStore.getState().previewDocument({ ...rawClone, name: 'Foreign preview' }),
       () => useEditorStore.getState().setActiveLayer(layerId),
-      () => useEditorStore.getState().previewLayerOpacity(layerId, 0.5),
     ];
     for (const [index, mutate] of mutators.entries()) {
       expect(mutate, `mutator ${index}`).toThrow('lost ownership');
       expect(useEditorStore.getState().document).toBe(rawClone);
       expect(useEditorStore.getState().isolationOwnsDocument(token, rawClone)).toBe(false);
     }
+
+    expect(useEditorStore.getState().beginLayerOpacityChange(layerId).status).toBe('refused');
+    expect(useEditorStore.getState().previewLayerOpacity(opacity.token, 0.5).status).toBe('refused');
+    expect(useEditorStore.getState().commitLayerOpacityChange(opacity.token).status).toBe('refused');
+    expect(useEditorStore.getState().cancelLayerOpacityChange(opacity.token).status).toBe('refused');
+    expect(useEditorStore.getState().keepLayerOpacityCurrentState(opacity.token).status).toBe('refused');
 
     expect(useEditorStore.getState().previewEffectOpacity(draft.token, 0.5).status).toBe('refused');
     expect(useEditorStore.getState().previewEffectParam(draft.token, 'brightness', 0.1).status).toBe('refused');

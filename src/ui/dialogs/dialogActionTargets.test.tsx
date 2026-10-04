@@ -15,9 +15,13 @@
 // substring of `md:min-h-8`, and the viewport half alone was defeated by the
 // device it exists for: a tablet in landscape is a coarse pointer at desktop
 // width, so `[@media(pointer:coarse)]:min-h-11` is what keeps the target there.
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useHistoryRecipeWorkflow } from '@/ui/panels/useHistoryRecipeWorkflow';
+import { HISTORY_RECORDER_COPY } from '@/ui/panels/history-recorder-lazy/historyRecorderCopy';
 import { HistoryRecipeRecorderDialog } from '@/ui/panels/HistoryRecipeRecorderDialog';
 import { TooltipProvider } from '@/ui/primitives';
 import { ProjectArchiveResultDialog } from '@/ui/projects/ProjectArchiveResultDialog';
@@ -30,7 +34,15 @@ import { ShortcutsDialog } from './ShortcutsDialog';
 
 // Radix measures its own tooltip/scroll chrome; jsdom ships no ResizeObserver.
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+function HistoryRecorderHarness() {
+  const workflow = useHistoryRecipeWorkflow();
+  return <>
+    <button onClick={(event) => workflow.begin(event.currentTarget)} type="button">Review history</button>
+    {workflow.review ? <HistoryRecipeRecorderDialog workflow={workflow} /> : null}
+  </>;
+}
 
 /**
  * A height utility under any variant prefix: `[@media(pointer:coarse)]:h-11`
@@ -163,13 +175,21 @@ describe('dialog actions reach the 44px floor on every device', () => {
   });
 
   it('gives the history recipe recorder both actions at a pressable size', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2));
+    useEditorStore.getState().setHubOpen(false);
+    useEditorStore.getState().setLayerOpacity(useEditorStore.getState().activeLayerId!, 0.5);
     render(
       <TooltipProvider>
-        <HistoryRecipeRecorderDialog commands={[]} onOpenChange={vi.fn()} onSaved={vi.fn()} open />
+        <HistoryRecorderHarness />
       </TooltipProvider>,
     );
 
-    expectPressableByEveryHand(['Cancel', 'Save Recipe']);
+    const opener = screen.getByRole('button', { name: 'Review history' });
+    const rect = new DOMRect(0, 0, 100, 30);
+    vi.spyOn(opener, 'getClientRects').mockReturnValue(Object.assign([rect], { item: (index: number) => index === 0 ? rect : null }));
+    fireEvent.click(opener);
+
+    expectPressableByEveryHand([HISTORY_RECORDER_COPY.close, HISTORY_RECORDER_COPY.save]);
   });
 
   it('keeps Close Document on the floor the coarse pointer needs', () => {

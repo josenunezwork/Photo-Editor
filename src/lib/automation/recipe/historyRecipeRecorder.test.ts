@@ -271,10 +271,11 @@ describe('mintHistoryRecipeV1', () => {
     useEditorStore.getState().setLayerOpacity(layer.id, 0.42);
     useEditorStore.getState().setLayerBlendMode(layer.id, 'multiply', false);
     const beforeGestureRevision = useEditorStore.getState().document!.revision;
-    useEditorStore.getState().beginLayerOpacityChange(layer.id);
-    useEditorStore.getState().previewLayerOpacity(layer.id, 0.55);
-    useEditorStore.getState().previewLayerOpacity(layer.id, 0.63);
-    useEditorStore.getState().commitLayerOpacityChange(layer.id);
+    const opacity = useEditorStore.getState().beginLayerOpacityChange(layer.id);
+    if (opacity.status !== 'started') throw new Error('Expected an opacity token.');
+    useEditorStore.getState().previewLayerOpacity(opacity.token, 0.55);
+    useEditorStore.getState().previewLayerOpacity(opacity.token, 0.63);
+    useEditorStore.getState().commitLayerOpacityChange(opacity.token);
 
     expect(useEditorStore.getState().document?.revision).toBe(beforeGestureRevision + 1);
     const result = mintWholeOperatorHistory('Layer properties');
