@@ -104,7 +104,7 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
 
   return (
     <div
-      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 [@media(pointer:coarse)]:gap-0.5"
+      className="absolute right-3 z-20 flex max-w-[calc(100%-24px)] flex-nowrap items-center gap-1 overflow-x-auto rounded border border-border bg-panel p-1 shadow-xl shadow-black/20 [@media(min-width:700px)_and_(pointer:coarse)]:gap-0.5"
       // Every interactive control in here carries the product's 44 px coarse
       // floor, byte for byte the strings the crop pair already uses: on a
       // tablet this bar is the only zoom, fit, compare and rulers route
@@ -113,9 +113,10 @@ export function CanvasViewBar({ onZoomReadout, guideEditIsActive }: CanvasViewBa
       //
       // This bottom-right bar stays one row and scrolls horizontally so its
       // height remains a stable seat for the corner controls. CropActionStrip
-      // measures this bar and places its actions above it. Coarse pointers use
-      // 2 px gaps around the 44 px targets so the complete row fits beside Ask
-      // on a tablet without spending touch-target area on extra spacing.
+      // measures this bar and places its actions above it. Above AppShell's
+      // narrow dock breakpoint, coarse pointers use 2 px gaps around the
+      // 44 px targets so the complete row fits beside Ask. Narrow screens
+      // retain the 4 px spacing of the horizontally scrolling row.
       //
       // Right-aligned by the first control's `ml-auto`, NOT by `justify-end`:
       // a flex container that overflows with `justify-content: flex-end`
