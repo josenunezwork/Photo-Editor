@@ -75,6 +75,9 @@ import { usePaletteReview } from '@/ui/panels/color/usePaletteReview';
 import { ColorChannelField } from '@/ui/panels/color/ColorChannelField';
 import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/colorEntryModel';
 import { useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
+import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
+import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
+import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPaletteCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
@@ -116,6 +119,7 @@ const COLOR_SWATCHES = [
 function ColorPanelBody() {
   const actions = useCanvasActions();
   const paletteReview = usePaletteReview();
+  const extractedPalette = useExtractedPaletteWorkflow();
   const [activeColorTarget, setActiveColorTarget] = useState<ColorTarget>('foreground');
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
   const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
@@ -681,14 +685,14 @@ function ColorPanelBody() {
       </p>
       <SavedColorGrid
         activeColor={activeColor}
-        canExtract={hasDocument}
+        canExtract={hasDocument && extractedPalette.available}
         colors={savedColors}
         onAdd={saveActiveColor}
         onClear={() => setClearSavedColorsOpen(true)}
         onCopy={() => void copySavedPalette()}
         onCopyCssTokens={() => void copySavedPaletteCssTokens()}
         onDelete={removeSavedColor}
-        onExtract={() => actions?.extractImagePalette()}
+        onExtract={extractedPalette.controller.open}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedPalette}
@@ -755,6 +759,7 @@ function ColorPanelBody() {
       />
       <PaletteReviewDialog controller={paletteReview.controller} snapshot={paletteReview.snapshot}
         hasCanvasActions={actions !== null} onOutcome={notifyPaletteOutcome} />
+      <ExtractedPaletteLauncher onOutcome={notifyPaletteOutcome} workflow={extractedPalette} />
     </div>
   );
 }
@@ -1537,7 +1542,7 @@ function SavedColorGrid({
   onCopy: () => void;
   onCopyCssTokens: () => void;
   onDelete: (color: string) => { evicted: readonly string[] };
-  onExtract: () => void;
+  onExtract: (element: HTMLButtonElement) => void;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -1607,11 +1612,11 @@ function SavedColorGrid({
         <div className="ml-auto flex items-center gap-1">
           <TooltipIconButton
             disabled={!canExtract}
-            label="Extract palette from image"
-            onClick={onExtract}
+            label={EXTRACTED_PALETTE_WORKFLOW_COPY.launch}
+            onClick={event => onExtract(event.currentTarget)}
             side="bottom"
             size="sm"
-            tooltip="Extract a color palette from the current image into swatches"
+            tooltip={EXTRACTED_PALETTE_WORKFLOW_COPY.tooltip}
           >
             <Palette aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
