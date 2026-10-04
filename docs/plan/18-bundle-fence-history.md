@@ -746,3 +746,40 @@ Entry, boot, non-Agent aggregates (356 / 357 kB), source-shape rules, privacy bo
 WASM/resource budgets remain fixed. Literal policy pins and over-cap rejection tests move
 with the authorized constants. This grants bounded allowance for the accumulated workflows;
 it does not qualify behavior or authorize further feature work.
+
+
+## 6. Accumulated workflow closeout (2026-10-04)
+
+The owner authorized a justified size-budget increase during the UX255–UX269 closeout.
+An independent source and emitted-graph audit found reachable workflow growth, no new
+dependency and no duplicated source beyond the established four main/Worker copies.
+Thirty-four new optional roots account for 136.681 kB of the initial non-Agent aggregate.
+Resident controllers also increase startup work; deferring those safely requires preserving
+subscriptions, cancellation, admission and focus ownership. This allowance pays for accepted
+workflows and is not a performance improvement or permission for additional features.
+
+The audit removed an orphan Cloud-recovery stub by restricting its manual source pin to hosted
+builds. Standalone and agentic tree-shake that unavailable backend path. The sourcemap-source
+rejection, source pins, first-use boundaries and precache exclusions remain enforced.
+
+Fresh diagnostic builds at `28816fcaa`, Node 26.3.0 / zlib 1.2.12, measured the following
+decimal gzip kB after that correction. These precede remaining qualification fixes; the final
+closeout receipt records the frozen release measurements.
+
+| Artifact | Install | Agent | Non-Agent |
+| --- | ---: | ---: | ---: |
+| Standalone | 1433.32 | 713.67 | 486.53 |
+| Agentic | 1433.51 | 748.10 | 490.28 |
+| Hosted | Not installed | 713.51 | 489.92 |
+
+The install cap changes from 1220 to **1460 kB** (26.49 kB above the larger offline artifact).
+Agent changes from 675/710 to **735/770 kB**, retaining the 35 kB artifact premium and
+21.90 kB or more headroom. Non-Agent changes from 356/357 to **510/511 kB**, leaving
+20.08 kB or more headroom. Entry stays **340 kB**, boot **700 kB**; WASM hashes/bytes,
+privacy and all source-shape guards remain unchanged.
+
+The initial pre-correction build measured 1025.74 kB startup residency versus 865.11 kB in
+the qualified `94eb32eaf` receipt. That comparison uses recorded baseline evidence, not a
+new matched rebuild. Entry plus HTML preloads measured 633.11 kB versus 572.23 kB.
+The greater startup/install cost is disclosed rather than hidden by optional aggregate splitting.
+Browser timing, cold loading and offline behavior require their own acceptance evidence.

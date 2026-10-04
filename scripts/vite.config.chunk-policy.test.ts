@@ -761,7 +761,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   { chunk: 'mask-reuse', match: 'prefix', path: 'src/ui/panels/mask-reuse-lazy/' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
-  { chunk: 'library-source-recovery', match: 'prefix', path: 'src/ui/projects/source-recovery-lazy/' },
+  { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
@@ -808,7 +808,8 @@ describe('reviewed workflow source routing', () => {
       expect(members.length, `dead source admission: ${pin.path}`).toBeGreaterThan(0);
       for (const path of members) {
         for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-          expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe(pin.chunk);
+          const expected = 'modes' in pin && !pin.modes.some(allowed => allowed === mode) ? undefined : pin.chunk;
+          expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe(expected);
         }
       }
     }
