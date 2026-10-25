@@ -1,33 +1,75 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-
-import { describe, expect, it, vi } from 'vitest';
-
-import { GeneralImageDockerRunner, GENERAL_IMAGE_DOCKER_LIMITS, type GeneralImageSpawn } from './dockerRunner';
-
-function child(): ReturnType<GeneralImageSpawn> {
-  const process = new EventEmitter() as ReturnType<GeneralImageSpawn>;
-  process.stdin = new PassThrough(); process.stdout = new PassThrough(); process.stderr = new PassThrough(); process.kill = () => true;
-  return process;
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
+vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => true })) }));
+const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
+const input = { version: 'general-image-v1' as const, taskId: 'task', program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
+function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean } = {}) {
+  const calls: string[][] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
+  const finish = (child: ReturnType<GeneralImageSpawn>, output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
+  const spawn: GeneralImageSpawn = (_command, args) => {
+    const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
+    child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
+    calls.push([...args]); const command = args.slice(2).join(' ');
+    queueMicrotask(() => {
+      if (command.startsWith('info ')) finish(child, JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true }));
+      else if (command.startsWith('image inspect ')) finish(child, image);
+      else if (command.startsWith('create ')) { created = child; if (!options.holdCreate) finish(child, container); }
+      else if (command.startsWith('container inspect')) { const value = config(); if (options.badConfig) value.HostConfig.NetworkMode = 'host'; finish(child, JSON.stringify([value])); }
+      else if (command.startsWith('start ')) {
+        started = child;
+        if (options.flood) child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
+        else if (!options.holdStart) finish(child, JSON.stringify({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'ok', measurements: {} }));
+      } else if (command.startsWith('rm ')) { finish(child, '', options.failedRemoval ? 1 : 0); if (started) finish(started, '', 137); }
+      else if (command.startsWith('ps ')) finish(child, options.failedRemoval && !command.includes('label=') ? container : '');
+      else finish(child, '', 1);
+    }); return child;
+  };
+  return { spawn, calls, finishCreate: () => { if (created) finish(created, container); } };
 }
-
-describe('GeneralImageDockerRunner', () => {
-  it('uses a fixed no-network, non-root, resource-bounded Docker invocation', async () => {
-    const calls: Array<readonly string[]> = []; const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
-    const runner = new GeneralImageDockerRunner({ dockerSocket: '/tmp/docker.sock', spawn: (_command, arguments_) => {
-      calls.push(arguments_); const process = child(); const command = arguments_.join(' ');
-      queueMicrotask(() => {
-        if (command.includes('image inspect')) (process.stdout as PassThrough).end(image + '\n');
-        else if (command.includes(' create ')) (process.stdout as PassThrough).end(container + '\n');
-        else if (command.includes('container inspect') && !command.includes('rm')) (process.stdout as PassThrough).end(JSON.stringify([{ Image: image, Config: { User: '65534:65534' }, HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'] } }]));
-        else if (command.includes(' start ')) (process.stdout as PassThrough).end(JSON.stringify({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'ok', measurements: {} }));
-        else (process.stdout as PassThrough).end(); process.emit('close', command.includes('container inspect') && command.endsWith(container) && calls.filter(call => call.join(' ').includes('container inspect')).length > 1 ? 1 : 0);
-      }); return process;
-    } });
-    (runner as unknown as { resolvedImage: string }).resolvedImage = image;
-    vi.spyOn(runner, 'available').mockResolvedValue(true);
-    const task = runner.experiment({ version: 'general-image-v1', taskId: 'task', program: 'def edit(images, context): pass', assets: [] }, new AbortController().signal);
-    await expect(task).resolves.toMatchObject({ summary: 'ok' });
-    expect(calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--host', 'unix:///tmp/docker.sock', 'create', '--pull', 'never', '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--user', '65534:65534', image]));
+afterEach(() => vi.useRealTimers());
+describe('isolated Docker lifecycle', () => {
+  it('pins the image, verifies effective controls and proves removal for every result', async () => {
+    const fake = fakeDocker(); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ summary: 'ok' });
+    expect(fake.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL', '--user', '65534:65534', image]));
+    expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
+    await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
+  });
+  it('waits for in-flight creation on every cancellation caller and never starts it', async () => {
+    const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const controller = new AbortController(); const result = runner.experiment(input, controller.signal).catch(error => error as Error);
+    await vi.waitFor(() => expect(fake.calls.some(call => call.includes('create'))).toBe(true));
+    controller.abort(); let cancelled = false; const first = runner.cancel('task').then(() => { cancelled = true; }); const second = runner.cancel('task');
+    await Promise.resolve(); expect(cancelled).toBe(false); fake.finishCreate();
+    await Promise.all([first, second]); expect(await result).toMatchObject({ name: 'GeneralImageExperimentCancelledError' });
+    expect(fake.calls.some(call => call.includes('start'))).toBe(false);
+    expect(fake.calls.filter(call => call.includes('rm'))).toHaveLength(1);
+  });
+  it('refuses altered effective confinement before executing a program', async () => {
+    const fake = fakeDocker({ badConfig: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment(input, new AbortController().signal)).rejects.toThrow('confinement');
+    expect(fake.calls.some(call => call.includes('start'))).toBe(false);
+  });
+  it('bounds stderr and removes its container without an unhandled rejection', async () => {
+    const fake = fakeDocker({ flood: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment(input, new AbortController().signal)).rejects.toThrow();
+    expect(fake.calls.filter(call => call.includes('rm'))).toHaveLength(1);
+  });
+  it('quarantines uncertain cleanup and reports cancellation failure', async () => {
+    const fake = fakeDocker({ failedRemoval: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment(input, new AbortController().signal)).rejects.toThrow('remained');
+    await expect(runner.available()).resolves.toBe(false);
+    await expect(runner.cancel('task')).rejects.toThrow('uncertain');
+  });
+  it('bounds a stalled create command and preserves quarantine instead of claiming Stop succeeded', async () => {
+    vi.useFakeTimers(); const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const result = runner.experiment(input, new AbortController().signal).catch(error => error as Error);
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(await result).toMatchObject({ message: expect.stringContaining('deadline') });
+    await expect(runner.available()).resolves.toBe(false);
+    await expect(runner.cancel('task')).rejects.toThrow('uncertain');
   });
 });

@@ -33,6 +33,7 @@ export interface GeneralImageTaskControllerOptions {
 }
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
+const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
 
 function createInitialView(): GeneralImageTaskView {
   return {
@@ -188,6 +189,11 @@ export function createGeneralImageTaskController(
     return live(run) ? result : null;
   };
 
+  const experimentAssets = (): readonly GeneralImageAsset[] => {
+    if (input === null || lastCandidate === null) return input?.assets ?? [];
+    return Object.freeze([...input.assets, Object.freeze({ id: PREVIOUS_CANDIDATE_ID, name: 'Previous candidate', role: 'reference' as const, ...lastCandidate.pixels })]);
+  };
+
   const plannerRequest = async (run: number, feedback: string): Promise<GeneralImageModelRequest | null> => {
     if (input === null) return null;
     const shared = await previews(run, lastCandidate?.pixels ?? null);
@@ -195,7 +201,7 @@ export function createGeneralImageTaskController(
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: view.journal,
-      previews: shared, feedback: `${feedback}\nPrevious bounded method:\n${lastProgram.slice(0, 16_000)}`.trim(), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      previews: shared, feedback: `${feedback.slice(0, 6000)}\n${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}Previous bounded method:\n${lastProgram.slice(0, 9750)}`.trim(), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null && input.maxImageCostMicros > view.imageCostMicros,
       maxImageCostMicros: input.maxImageCostMicros,
     };
@@ -275,7 +281,7 @@ export function createGeneralImageTaskController(
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
         lastProgram = proposal.program.slice(0, 16_000);
         set({ phase: 'experimenting', experiments: view.experiments + 1 }); journal('plan', proposal.explanation);
-        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: input!.assets }, abort!.signal); }
+        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets() }, abort!.signal); }
         catch { if (live(runEpoch)) { journal('failure', 'The experiment failed.'); feedback = 'The prior experiment did not return an admissible candidate. Propose a different bounded method.'; continue; } return; }
       } else if (proposal.kind === 'image-edit') {
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
@@ -333,7 +339,7 @@ export function createGeneralImageTaskController(
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
       const ids = new Set(nextInput.assets.map((asset) => asset.id));
-      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets || totalPixels > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000) {
+      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.has(PREVIOUS_CANDIDATE_ID) || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets - 1 || totalPixels + (source?.width ?? 0) * (source?.height ?? 0) > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000) {
         set({ phase: 'failed', error: 'The submitted task has invalid assets, source binding, or limits.' }); return;
       }
       input = Object.freeze({
@@ -358,7 +364,7 @@ export function createGeneralImageTaskController(
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
-    selectCandidate(id) { if (view.phase === 'ready' && view.candidates.some((candidate) => candidate.id === id && candidate.review === 'accepted')) set({ selectedCandidateId: id }); },
+    selectCandidate(id) { if (!running && !keeping && view.candidates.some((candidate) => candidate.id === id)) set({ selectedCandidateId: id }); },
     async keep(): Promise<GeneralImagePublication> {
       if (disposed || keeping || running || input === null || view.phase !== 'ready' || view.selectedCandidateId === null || abort === null || abort.signal.aborted || now() >= deadline) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);

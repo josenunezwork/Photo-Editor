@@ -1,7 +1,8 @@
 # General image agent — problem solving, experiments and verified results
 
 **Design baseline:** 2026-10-24, clean `main` at `3534c6bd1`.
-**Status:** product direction recorded; architecture proposed; implementation not started.
+**Status:** first programmable vertical slice implemented locally; combined qualification and the
+broader program remain open.
 
 ## Read first
 
@@ -330,3 +331,19 @@ passed. `npm run verify:quick` passed on Node 26.3.0: application/scripts typech
 cached lint passed; changed-file Vitest selected no tests for this documentation-only
 change. No browser, sandbox, live-provider, task-quality or full landing-gate result is
 claimed.
+
+## Implementation status — 2026-10-25
+
+GIA-A through GIA-D now have a first integrated programmable vertical slice: an agentic-only
+browser client pairs with an optional local loopback worker; the worker runs an admitted Python
+program in a fresh constrained OCI container; a closed planner/critic loop makes bounded
+experiments, asks a clarification, or proposes an explicitly enabled image-service request; and
+the browser independently measures candidates before one reversible native publication. The task
+panel shows the selected assets, preview sharing, image-service recipient and allowance, activity,
+candidate comparison, correction, Stop and Keep.
+
+The slice is intentionally narrower than the full product requirement. It does not yet implement
+collection execution, verified reuse, resumable item delivery, a reusable method library, or
+general native-tool composition in the new loop. A local container run and deterministic tests are
+not live-provider quality, live billing, every-task generality, cross-platform isolation, or the
+combined browser and repository qualification gate. Those remain open before any release claim.

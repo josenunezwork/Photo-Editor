@@ -84,6 +84,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 src/
   main.tsx, App.tsx
   automationRuntime/ # automation coordinators, bridges, and runtime composition
+    generalImage/    # optional investigation, experiment, critique, and candidate lifecycle
     creativePartner/ # bounded assignment lifecycle and stage scheduling
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
@@ -105,6 +106,7 @@ src/
       color-comparison-lazy/ # first-use comparison of explicitly captured colors
     canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
       agent/         # bounded Agent Run image-inspection and selection-coverage helpers
+        generalImage/ # lazy checked source capture and native candidate publication
         partner/     # lazy private Ask session and native canvas composition
       creativeStudio/ # reviewed Creative Studio canvas artifacts, witnesses, and publication
       geometry/      # canvas-local rectangle and transform geometry
@@ -117,6 +119,7 @@ src/
     automation/      # review, consent, previews, recovery, and operator controls
       agentBrief/     # Agent Brief attachments and handoff surfaces
       agentRun/       # Agent Run orchestration, review, history, and trust surfaces
+        generalImage/ # on-demand paired image-task setup, activity, and review
         workspace/    # shell, composer, cards, copy, types, and focus pieces extracted around the workspace
         run/          # run regions, controls, telemetry presentation, receipts, and rollback UI
         plan/         # reviewed plan cards, scorecards, and tighten-only plan editing
@@ -622,7 +625,8 @@ future agent at once.
   admission leases, billing, audit, runtime configuration, and opt-in project backup.
 - Uploads are default-off and opt-in only, in two parts:
   - **(a) Unconditional.** Standalone/static builds have **no upload path of any kind**.
-    In every build, nothing is uploaded without an explicit **per-project user opt-in**.
+    Nothing is uploaded without an explicit **per-project user opt-in**, except the separately
+    opted-in, task-scoped agentic provider sharing in ADRs 0090–0093.
     Analytics counters, the recents side-table, undo history, recovery data, and captured
     File System Access `FileSystemFileHandle`s **never leave the device under any
     circumstances** — they stay in the client-only `gimpshop-library` /

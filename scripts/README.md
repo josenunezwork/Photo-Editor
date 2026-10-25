@@ -145,3 +145,13 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 The seven `playwright*.config.ts` files stay at the root because Playwright discovers the default
 one there and the npm aliases forward `--port`/`--strictPort` to the others. Which config runs
 which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
+
+## Optional Image Compute
+
+| Script | Alias | Purpose |
+|---|---|---|
+| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. |
+| `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
+| `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
+| `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
+| `generalImageWorker/qualifyDocker.ts` | `automation:image-worker:qualify` | Runs actual container denial and execution probes against the installed runtime. |

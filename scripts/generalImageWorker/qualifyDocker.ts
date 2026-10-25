@@ -1,20 +1,77 @@
-/** Exercises the actual OCI boundary after the fixed worker image is built locally. */
-import { GeneralImageDockerRunner } from './dockerRunner';
+/** Actual-container checks supplement the runner's inspected confinement contract. */
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { GeneralImageDockerRunner, GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
+import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 
-const source = { id: 'source', name: 'Source', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
-const program = `
-def edit(images, context):
-    import socket
-    denied = 0
-    try: socket.create_connection(("1.1.1.1", 53), 0.25)
-    except OSError: denied += 1
-    try: open("/gimpshop-escape-proof", "wb")
-    except OSError: denied += 1
-    if denied != 2: raise RuntimeError("OCI denial proof failed")
-    return {"pixels": images["source"].copy(), "summary": "OCI network and root-write denial confirmed.", "measurements": {"denials": denied}}
-`;
-const runner = new GeneralImageDockerRunner({ dockerSocket: process.argv[2] ?? '/var/run/docker.sock' });
-if (!(await runner.available())) throw new Error('A supported local Unix Docker socket is required.');
-const result = await runner.experiment({ version: 'general-image-v1', taskId: 'qualification', program, assets: [source] }, new AbortController().signal);
-if (result.measurements.denials !== 2) throw new Error('The worker did not report both required denials.');
-process.stdout.write('GENERAL_IMAGE_OCI_QUALIFICATION=PASS\n');
+const socket = process.argv[2] ?? '/var/run/docker.sock';
+const exec = promisify(execFile);
+async function docker(args: string[]): Promise<string> {
+  return (await exec('docker', ['--host', `unix://${socket}`, ...args], { timeout: 10_000, maxBuffer: 1024 * 1024, env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null' } })).stdout.trim();
+}
+const runner = new GeneralImageDockerRunner({ dockerSocket: socket });
+const ownership = createServer(connection => connection.destroy());
+await new Promise<void>((resolve, reject) => { ownership.once('error', reject); ownership.listen(48732, '127.0.0.1', resolve); });
+const bytes = Buffer.alloc(4 * 4 * 4);
+for (let i = 0; i < bytes.length; i += 4) bytes.set([100, 60, 30, 255], i);
+const source: GeneralImageAsset = { id: 'source', name: 'Fixture', role: 'source', width: 4, height: 4, rgbaBase64: bytes.toString('base64') };
+const reference: GeneralImageAsset = { ...source, id: 'reference', role: 'reference', rgbaBase64: Buffer.alloc(bytes.length, 128).toString('base64') };
+const program = (body: string) => `def edit(images, context):\n${body.split('\n').map(line => `    ${line}`).join('\n')}\n    return {"pixels": out, "summary": "qualified fixture", "measurements": {}}`;
+async function experiment(name: string, body: string, assets: GeneralImageAsset[] = [source]) {
+  const result = await runner.experiment({ version: 'general-image-v1', taskId: name, assets, program: program(body) }, new AbortController().signal);
+  return Buffer.from(result.pixels.rgbaBase64, 'base64');
+}
+const positive = `gimpshop-readonly-control-${randomBytes(8).toString('hex')}`;
+try {
+  if (!await runner.available()) throw new Error('A supported local Linux Docker socket and fixed image are required.');
+  // The same UID can write this path when the root is writable; EROFS below
+  // therefore tests the mount restriction, rather than ordinary UID permissions.
+  assert.equal(await docker(['run', '--name', positive, '--rm', '--network', 'none', '--user', '65534:65534', '--cap-drop', 'ALL', '--entrypoint', 'python', GENERAL_IMAGE_DOCKER_IMAGE, '-c', 'open("/var/tmp/gimpshop-control", "w").write("ok"); print("WRITABLE")']), 'WRITABLE');
+  await experiment('confinement', `import os, errno
+assert os.getuid() == 65534
+assert os.stat("/var/tmp").st_mode & 0o002
+try:
+    open("/var/tmp/gimpshop-control", "w")
+    raise AssertionError("root unexpectedly writable")
+except OSError as error:
+    assert error.errno == errno.EROFS
+open("/tmp/scratch", "w").write("ok")
+assert os.listdir("/sys/class/net") == ["lo"]
+assert not any(line.split()[1] == "00000000" for line in open("/proc/net/route").readlines()[1:])
+assert "OPENAI_API_KEY" not in os.environ
+assert not os.path.exists("/host")
+out = images["source"].copy()`);
+  const recolor = await experiment('recolor', 'out = images["source"].copy()\nout[:, :, 1] = 200');
+  const expectedRecolor = Buffer.from(bytes);
+  for (let i = 1; i < expectedRecolor.length; i += 4) expectedRecolor[i] = 200;
+  assert.deepEqual(recolor, expectedRecolor);
+  const transparent = await experiment('removal', 'out = images["source"].copy()\nout[:, :2, :] = 0');
+  const expectedTransparent = Buffer.from(bytes);
+  for (let y = 0; y < 4; y += 1) expectedTransparent.fill(0, y * 16, y * 16 + 8);
+  assert.deepEqual(transparent, expectedTransparent);
+  const pasted = await experiment('reference-paste', 'out = images["source"].copy()\nout[1:3, 1:3, :] = images["reference"][1:3, 1:3, :]', [source, reference]);
+  const expectedPaste = Buffer.from(bytes);
+  for (let y = 1; y < 3; y += 1) expectedPaste.fill(128, y * 16 + 4, y * 16 + 12);
+  assert.deepEqual(pasted, expectedPaste);
+  const abort = new AbortController();
+  const pending = runner.experiment({ version: 'general-image-v1', taskId: 'stop-proof', assets: [source], program: 'def edit(images, context):\n    while True: pass' }, abort.signal).then(() => false, () => true);
+  const deadline = Date.now() + 10_000;
+  let running = '';
+  while (!running && Date.now() < deadline) running = await docker(['ps', '--quiet', '--filter', 'label=gimpshop.general-image-worker=1']);
+  assert.ok(running, 'The Stop probe must reach a running container.');
+  abort.abort();
+  await runner.cancel('stop-proof');
+  assert.equal(await pending, true);
+  assert.equal(await docker(['ps', '--all', '--quiet', '--filter', 'label=gimpshop.general-image-worker=1']), '');
+  assert.deepEqual(await experiment('after-stop', 'out = images["source"].copy()'), bytes);
+  process.stdout.write('GENERAL_IMAGE_OCI_QUALIFICATION=PASS\nThree pixel methods, inspected confinement, EROFS positive control, Stop/removal, and next-job recovery passed.\nNetwork evidence is effective no-network configuration plus interface/route inspection; no external connectivity claim is made.\n');
+} finally {
+  try {
+    await runner.drain();
+    const leftover = await docker(['ps', '--all', '--quiet', '--filter', `name=^/${positive}$`]);
+    if (leftover) await docker(['rm', '--force', positive]);
+  } finally { await new Promise<void>(resolve => ownership.close(() => resolve())); }
+}

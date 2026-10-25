@@ -62,7 +62,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return Object.freeze({ status: 'stale' as const });
         const layer = createRasterLayer({ name: sanitizeFileName(name.trim() || 'General image candidate'), width: pixels.width, height: pixels.height });
-        const draft = { ...addLayer(target, layer), revision: target.revision };
+        // A candidate is a complete composite; visible source roots would refill
+        // transparent output pixels. History retains their original visibility.
+        const hiddenSource = { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) };
+        const draft = { ...addLayer(hiddenSource, layer), revision: target.revision };
         const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };
         const dispose = () => {
           try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* A refused provisional resource must not publish. */ }
@@ -103,8 +106,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const command = published.history.undoStack[published.history.undoStack.length - 1];
           if (witness?.documentId === target.id && witness.revision === target.revision + 1
             && published.document?.id === target.id && published.document.revision === witness.revision
-            && published.history.undoStack.length === historyBefore.undoStack.length + 1
-            && command?.label === label) return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${witness.revision}`, binding });
+            && command?.label === label && !historyBefore.undoStack.includes(command)
+            && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)) return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${witness.revision}`, binding });
           if (published.document?.id === target.id && published.document.revision === target.revision + 1
             && published.document.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
         } catch {

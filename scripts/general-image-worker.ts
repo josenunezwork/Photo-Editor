@@ -25,5 +25,5 @@ const backend = createGeneralImageProviderBackend({ environment: process.env, wo
 const service = createGeneralImageWorkerService({ backend, runner, port, origin, workerId });
 await service.listen();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
-const stop = () => { void service.close().finally(() => process.exit(0)); };
+const stop = () => { void service.close().then(() => process.exit(0), () => { process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers.\n'); process.exit(1); }); };
 process.once('SIGINT', stop); process.once('SIGTERM', stop);

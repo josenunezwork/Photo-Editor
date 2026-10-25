@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createServer } from 'node:net';
+import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService } from './service';
+import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+const origin = 'http://127.0.0.1:38481'; const token = 'a'.repeat(64);
+const payload: GeneralImageModelRequest = { version: 'general-image-v1', taskId: 'task', role: 'planner', goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', remainingExperiments: 8, imageServicesAllowed: true, maxImageCostMicros: 250000 };
+let service: GeneralImageWorkerService | null = null;
+const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
+async function fixture() {
+ const port = await freePort();
+ const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v1', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: 'fixture', providerReady: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => request.role === 'critic' ? ({ kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] }) : ({ kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
+ const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn(async request => ({ pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, summary: 'computed', measurements: {} })), cancel: vi.fn(async () => undefined) };
+ service = createGeneralImageWorkerService({ backend, runner, port, origin, token }); await service.listen();
+ const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
+ return { call, backend, runner, port };
+}
+afterEach(async () => { await service?.close(); service = null; });
+describe('paired worker HTTP boundary', () => {
+ it('requires exact authentication and Origin and sends direct inert proposals', async () => {
+  const {call} = await fixture();
+  expect((await call('status', null, { Origin: 'https://untrusted.example' })).status).toBe(403);
+  expect((await call('status', null, { Authorization: 'Bearer wrong' })).status).toBe(403);
+  expect((await call('status')).status).toBe(200);
+  expect(await (await call('turn', payload)).json()).toMatchObject({kind:'question'});
+  expect((await call('turn', {...payload,role:'critic',imageServicesAllowed:false})).status).toBe(200);
+ });
+ it('retains task revocation and independently enforces model-call limits', async () => {
+  const {call,backend} = await fixture();
+  for(let i=0;i<24;i+=1) expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('turn',payload)).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(24);
+  expect((await call('cancel',{taskId:'future'})).status).toBe(200);
+  expect((await call('turn',{...payload,taskId:'future'})).status).toBe(409);
+ });
+ it('keeps the operation slot while cancellation waits for provider settlement', async () => {
+  const {call,backend} = await fixture();
+  let finish!:()=>void;
+  backend.propose = vi.fn<GeneralImageWorkerBackend['propose']>(async (_request,signal) => { await new Promise<void>(resolve => {finish=resolve;signal.addEventListener('abort',()=>resolve(),{once:true});}); return {kind:'question',question:'stale',options:[]}; });
+  const turn=call('turn',payload); await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(1));
+  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(409);
+  expect((await call('status')).status).toBe(200);
+  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(409);
+  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+  expect((await turn).status).toBe(409); finish();
+  expect((await call('turn',payload)).status).toBe(409);
+ });
+ it('reserves a complete external image allowance before a billed request', async () => {
+  const {call,backend} = await fixture(); await call('turn',payload);
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const edit={version:'general-image-v1',taskId:'task',prompt:'edit',source,mask:null,maxCostMicros:249999};
+  expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
+  await call('image-edit',{...edit,maxCostMicros:250000});
+  expect((await call('image-edit',{...edit,maxCostMicros:250000})).status).toBe(409);expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+});

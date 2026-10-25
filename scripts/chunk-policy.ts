@@ -39,6 +39,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agent-reviewed-areas',
   'agent-request-composer',
+  'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
   'agent-run-contracts',

@@ -14,6 +14,10 @@ export async function readGeneralImageAsset(file: File, role: GeneralImageAssetR
   if (!file.type.startsWith('image/') || file.size > MAX_FILE_BYTES) return null;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) {
+      const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (generalImageByteLength(header.getUint32(16), header.getUint32(20)) === null) return null;
+    }
     const image = canDecodePngWithoutColorConversion(bytes)
       ? await decodePngPixels(bytes)
       : await decodeBlobToImageData(file);

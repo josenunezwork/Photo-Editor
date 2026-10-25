@@ -39,11 +39,11 @@ describe('CSP build modes', () => {
     expect(hosted).toContain('frame-src https://challenges.cloudflare.com');
   });
 
-  it('allows only the two reviewed provider origins in the agentic artifact', () => {
+  it('allows reviewed providers and the fixed paired worker only in the agentic artifact', () => {
     // ADR 0046. The agentic build is the only one that may reach a provider from
     // the browser, and only these two origins: enumerated, never wildcarded.
     expect(AGENTIC_CONNECT_SOURCES).toEqual([
-      "'self'", 'https://api.openai.com', 'https://generativelanguage.googleapis.com',
+      "'self'", 'https://api.openai.com', 'https://generativelanguage.googleapis.com', 'http://127.0.0.1:48732',
     ]);
     const agentic = buildCspHeaderValue('agentic');
     expect(agentic).toContain(
@@ -57,10 +57,10 @@ describe('CSP build modes', () => {
     expect(agentic).toContain("script-src 'self' 'wasm-unsafe-eval'");
     // A bare `https:` scheme source would authorize every host on the web. Agent
     // web fetch is a separate decision with its own consent model, so this must
-    // stay an enumeration of exactly two origins.
+    // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(3);
+    expect(connect?.values).toHaveLength(4);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {
@@ -71,6 +71,8 @@ describe('CSP build modes', () => {
     expect(buildCspHeaderValue('standalone')).not.toContain('generativelanguage');
     expect(buildCspHeaderValue('hosted')).not.toContain('api.openai.com');
     expect(buildCspHeaderValue('hosted')).not.toContain('generativelanguage');
+    expect(buildCspHeaderValue('standalone')).not.toContain('127.0.0.1:48732');
+    expect(buildCspHeaderValue('hosted')).not.toContain('127.0.0.1:48732');
   });
 
   it('permits only WebAssembly compilation, never JavaScript string evaluation', () => {

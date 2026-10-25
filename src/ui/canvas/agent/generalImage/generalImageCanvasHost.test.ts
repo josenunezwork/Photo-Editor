@@ -13,12 +13,13 @@ beforeEach(() => {
 });
 
 describe('general image canvas host', () => {
-  it('keeps one checked raster candidate through native Undo and Redo after the task signal is gone', async () => {
+  it.each([false, true])('keeps native Undo and Redo after task disposal with history trimming %s', async (trimHistory) => {
     const source = createDocument({
       id: 'general-image-source', name: 'Source', width: 2, height: 2,
       layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base',
     });
     useEditorStore.getState().setDocument(source);
+    if (trimHistory) useEditorStore.setState({ history: { ...useEditorStore.getState().history, maxDepth: 1, undoStack: [{ label: 'Prior edit', do: () => {}, undo: () => {} }] } });
     const install = vi.fn(() => true);
     const dispose = vi.fn();
     useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
@@ -32,9 +33,11 @@ describe('general image canvas host', () => {
     if (!candidate) throw new Error('Expected candidate pixels.');
     expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', signal: controller.signal })).toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(useEditorStore.getState().document?.layers.find(layer => layer.id === 'base')?.visible).toBe(false);
     controller.abort();
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    expect(useEditorStore.getState().document?.layers[0]?.visible).toBe(true);
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(install).toHaveBeenCalledTimes(2);

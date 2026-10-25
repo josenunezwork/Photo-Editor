@@ -22,6 +22,108 @@ Two neighbouring surfaces are deliberately *not* covered here:
 
 ---
 
+## Optional General Image Task
+
+**General Image Task** is an optional, local-worker path for a broader request such as
+“replace this old logo with the supplied new one,” a targeted repair, an exact composition,
+or a constrained visual correction. It is a first programmable task loop, not a recipe,
+a filesystem batch runner, or a promise that every image request can be completed without
+review. The default offline, browser-only editor does not load or connect to this worker.
+
+The task entry is available only in the separately built `agentic` artifact. It needs all
+of the following before it can start:
+
+1. A local Linux Docker-compatible runtime reachable through a Unix socket, with the fixed
+   General Image worker image built locally. The generated program runs in a fresh, non-root,
+   networkless, read-only container; it cannot read host files, open network connections,
+   install packages, or publish into the editor.
+2. An app served from the `agentic` build on a loopback origin. The worker is paired to that
+   exact origin and rejects other origins, hosts, and pairing tokens.
+3. An `OPENAI_API_KEY` supplied to the local worker by the operator's normal secret-management
+   setup. Do not place a key in a command, a project, or a browser field. The worker reports
+   unavailable until a configured text-model provider is ready.
+
+For a local development setup using Docker's default Unix socket and Vite's default loopback
+origin, first build the fixed worker image and start the `agentic` app:
+
+```sh
+docker --host unix:///var/run/docker.sock build --tag gimpshop/general-image-worker:1 runtime/general-image-worker
+npm run agentic:build
+VITE_AGENTIC_BUILD=true npm run dev -- --host 127.0.0.1
+```
+
+With the key already injected into the worker process environment, start the paired worker in a
+separate terminal:
+
+```sh
+npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin http://127.0.0.1:5173
+```
+
+The worker prints a loopback pairing address with a one-session token. Paste that whole address
+into the task panel; it is held only in the browser session. If the app is served at a different
+loopback origin, pass that exact origin to `--origin`. If the Docker runtime uses another local
+Unix socket, pass that absolute socket path to `--docker-socket`. The worker refuses a remote
+Docker endpoint.
+
+Optional external image editing is disabled unless the worker starts with a per-call allowance,
+for example:
+
+```sh
+npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin http://127.0.0.1:5173 --image-cost-micros 500000
+```
+
+That value is an operator-configured upper estimate of **$0.50 per image-service call**, not an
+invoice. In the task panel, image service use remains off until you enable it and set a total task
+allowance. Text-model requests are separately charged by the selected provider and are not covered
+by that image-service allowance. A model/provider request is made only after **Start Task**.
+
+### Run one task
+
+1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
+   **General Image Task** in the Ask workspace.
+2. Paste the pairing address and choose **Check Paired Worker**. This is a metadata-only
+   readiness check; it does not capture or share image pixels.
+3. Write the outcome in **Describe the result you want**, then choose **Use Current Photo** to
+   make one explicit snapshot of the current composite. You can attach relevant reference images
+   and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
+   any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
+4. Read **What will be shared**. Image previews go to the displayed model provider only when you
+   select **Share image previews with the model provider**. Those previews are PNGs downsampled to
+   a maximum 512-pixel edge; they are not the pixels used for publication. Optional image-service
+   sharing is a separate switch and sends only the approved source, mask, and edit prompt to the
+   displayed service when the planner selects that method.
+5. Choose **Start Task**. The planner can request a focused clarification, propose a bounded local
+   Python experiment, or use the separately enabled image service. The browser measures each
+   candidate itself, and a separate critic accepts, requests revision, or rejects it. **Stop Task**
+   revokes the task and asks the worker to cancel its active container.
+6. Compare the source and a selected candidate, read the local change and mask-preservation
+   measurement, and use a correction in ordinary language if needed. Only a critic-accepted,
+   locally checked candidate enables **Keep Selected Candidate**.
+7. **Keep** installs one new raster candidate layer. The full original composite is preserved by
+   hiding the original root layers in the same Undoable transaction, so transparent and removed
+   pixels remain exact. Ordinary Undo removes the candidate and restores those layer visibilities;
+   Redo reapplies the same result. A stale source, failed resource installation, Stop, or uncertain
+   publication does not silently retry or modify the document.
+
+### Limits and current boundary
+
+Each source, reference, or mask asset is limited to 4,194,304 pixels; a task admits at most seven
+input assets. One source-sized intermediate is reserved within the eight-asset, 8,388,608-pixel
+execution limit. Later local methods can use that previous candidate at full resolution, including
+an image-service result, while preservation checks still compare against the original source.
+A task has at most eight experiments, 24 text-model calls,
+six retained candidates, a 30-second experiment deadline, and a 10-minute overall deadline.
+The local generated program is limited to 32,768 characters and receives only the approved image
+bytes through the worker protocol.
+
+This slice establishes one-image investigation, candidate repair, review, and reversible native
+publication. It does not yet provide collection/batch execution, cross-image reuse, a reusable
+method library, or general native-tool composition inside this new loop. Mocked and local-container
+checks establish protocol and confinement behavior; they do not establish paid provider quality,
+actual provider cost, or success on every visual task.
+
+---
+
 ## Where automation lives
 
 | Surface | What it is | How to open it |

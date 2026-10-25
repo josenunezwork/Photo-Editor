@@ -126,6 +126,24 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', imageCostMicros: 0 });
   });
 
+  it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'paste reference', explanation: 'Refine the service result locally.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+    vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 50, 60, 255]), summary: 'Service result.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
+    vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([70, 80, 90, 255]), summary: 'Local repair.', measurements: {} });
+
+    await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 });
+    const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
+    expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
+    expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('“previous-candidate”');
+  });
+
   it('keeps one deadline across a pending worker check and cancels the exact task when it expires', async () => {
     vi.useFakeTimers();
     const { controller, worker, source } = fixture();

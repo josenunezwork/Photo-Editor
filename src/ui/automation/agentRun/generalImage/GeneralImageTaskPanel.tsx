@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type {
   GeneralImageAsset,
@@ -10,15 +10,15 @@ import type {
   GeneralImageTaskView,
   GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
-import { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
-import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { generalImageCostDisclosure, generalImageMeasurementCopy, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
   readonly onClose: () => void;
-  readonly pairWorker: (pairingAddress: string) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
+  readonly pairWorker: (pairingAddress: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: () => Promise<GeneralImageCapture | null>;
 }
@@ -30,7 +30,7 @@ interface PanelState {
   readonly error: string | null;
 }
 
-const MAX_ASSETS = 8;
+const MAX_ASSETS = 7;
 
 function isActive(view: GeneralImageTaskView | null): boolean {
   return view?.phase === 'planning' || view?.phase === 'experimenting' || view?.phase === 'reviewing' || view?.phase === 'publishing';
@@ -40,11 +40,12 @@ function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandi
   if (!view?.selectedCandidateId) return null;
   return view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
 }
-function currencyFromMicros(micros: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(micros / 1_000_000);
-}
 
 export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+  const pairingRequest = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const [pairing, setPairing] = useState(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; pairingRequest.current?.abort(); }; }, []);
   const [goal, setGoal] = useState(initialGoal);
   const [pairingAddress, setPairingAddress] = useState('');
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
@@ -57,9 +58,10 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [correction, setCorrection] = useState('');
   const id = useId();
   const source = assets.find(asset => asset.role === 'source') ?? null;
-  const mask = assets.find(asset => asset.role === 'mask') ?? null;
   const active = isActive(state.view);
   const selected = selectedCandidate(state.view);
+  const locked = active || !!state.view?.taskId;
+  const canCorrect = !!state.view && ['ready', 'partial', 'unsupported'].includes(state.view.phase);
 
   useEffect(() => {
     const controller = state.controller;
@@ -81,26 +83,34 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setLoadingAsset(true);
     try {
       const asset = await readAsset(file, role);
+      if (!mounted.current) return;
       if (!asset) { setState(previous => ({ ...previous, error: COPY.decodeFailed })); return; }
       if (role === 'mask' && source && (asset.width !== source.width || asset.height !== source.height)) {
         setState(previous => ({ ...previous, error: COPY.maskDimensions })); return;
       }
+      if (role === 'mask') {
+        const bytes = decodeGeneralImagePixels(asset);
+        let editable = 0;
+        for (let index = 3; bytes && index < bytes.length; index += 4) if (bytes[index] !== 0) editable += 1;
+        if (!bytes || editable === 0 || editable === asset.width * asset.height) { setState(previous => ({ ...previous, error: COPY.maskCoverage })); return; }
+      }
       setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
       if (role === 'source') setSourceCapture(null);
       setState(previous => ({ ...previous, error: null }));
-    } finally { setLoadingAsset(false); }
+    } catch { if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed })); } finally { if (mounted.current) setLoadingAsset(false); }
   }
 
-  async function useCurrentPhoto() {
+  async function capturePhoto() {
     if (loadingAsset || assets.length >= MAX_ASSETS) return;
     setLoadingAsset(true);
     try {
       const capture = await captureCurrentPhoto();
+      if (!mounted.current) return;
       if (!capture) { setState(previous => ({ ...previous, error: COPY.noSource })); return; }
-      setAssets(previous => [...previous.filter(asset => asset.role !== 'source'), capture.asset]);
+      setAssets(previous => [...previous.filter(asset => asset.role !== 'source' && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
       setSourceCapture(capture);
       setState(previous => ({ ...previous, error: null }));
-    } finally { setLoadingAsset(false); }
+    } catch { if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed })); } finally { if (mounted.current) setLoadingAsset(false); }
   }
 
   async function start() {
@@ -115,11 +125,15 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
 
   async function pair() {
     if (!pairingAddress.trim() || active) { if (!pairingAddress.trim()) setState(previous => ({ ...previous, error: COPY.noPairing })); return; }
+    pairingRequest.current?.abort();
+    const request = new AbortController(); pairingRequest.current = request; setPairing(true);
     try {
-      const paired = await pairWorker(pairingAddress.trim());
+      const paired = await pairWorker(pairingAddress.trim(), request.signal);
+      if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return; }
       if (!paired) { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(), error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
-    } catch { setState(previous => ({ ...previous, error: COPY.unavailable })); }
+    } catch { if (!request.signal.aborted && mounted.current) setState(previous => ({ ...previous, error: COPY.unavailable })); }
+    finally { if (pairingRequest.current === request && mounted.current) setPairing(false); }
   }
 
   return <section className="grid gap-3 rounded border border-border bg-panel p-3" aria-labelledby={`${id}-title`} data-general-image-task="true">
@@ -127,31 +141,32 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.intro}</p></div>
       <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button></div>
     <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-goal`}>{COPY.prompt}
-      <textarea id={`${id}-goal`} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={goal} onChange={event => setGoal(event.target.value)} disabled={active} /></label>
+      <textarea id={`${id}-goal`} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={goal} maxLength={4000} onChange={event => setGoal(event.target.value)} disabled={locked} /></label>
     <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairing}
-      <input id={`${id}-pairing`} aria-label={COPY.pairing} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={pairingAddress} onChange={event => { state.controller?.dispose(); setPairingAddress(event.target.value); setState({ controller: null, worker: null, view: null, error: null }); }} disabled={active} />
+      <input id={`${id}-pairing`} aria-label={COPY.pairing} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={pairingAddress} onChange={event => { pairingRequest.current?.abort(); setPairing(false); state.controller?.dispose(); setPairingAddress(event.target.value); setState({ controller: null, worker: null, view: null, error: null }); }} disabled={locked} />
       <span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label>
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={active} onClick={() => void pair()}>{COPY.pair}</button>
+    <div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={locked || pairing} onClick={() => void pair()}>{pairing ? COPY.pairingBusy : COPY.pair}</button>
       {state.worker ? <p role="status" className="text-[11px] leading-4 text-secondary">{state.worker.runtime === 'ready' && state.worker.providerReady ? COPY.paired : COPY.unavailable} {state.worker.workerId} · {state.worker.provider} / {state.worker.model}</p> : null}</div>
-    <div className="grid gap-2"><div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => void useCurrentPhoto()} disabled={loadingAsset || active}>{COPY.useCurrentPhoto}</button>
-      <label className={ASK_CONTROL_CLASS}>{COPY.addReference}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('reference', event)} disabled={loadingAsset || active} /></label>
-      <label className={ASK_CONTROL_CLASS}>{COPY.addMask}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('mask', event)} disabled={loadingAsset || active} /></label></div>
-      <p className="text-[11px] leading-4 text-secondary">{COPY.currentPhotoMeaning}</p>
+    <div className="grid gap-2"><div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => void capturePhoto()} disabled={loadingAsset || locked}>{COPY.useCurrentPhoto}</button>
+      <label className={ASK_CONTROL_CLASS}>{COPY.addReference}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('reference', event)} disabled={loadingAsset || locked} /></label>
+      <label className={ASK_CONTROL_CLASS}>{COPY.addMask}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('mask', event)} disabled={loadingAsset || locked} /></label></div>
+      <p className="text-[11px] leading-4 text-secondary">{COPY.currentPhotoMeaning} {COPY.maskMeaning}</p>
       {assets.map(asset => <div key={asset.id} className="flex items-center gap-2 rounded border border-border p-2"><GeneralImageThumbnail pixels={asset} assetId={asset.id} role={asset.role === 'source' ? 'source' : 'reference'} />
         <p className="min-w-0 flex-1 truncate text-[12px] text-primary">{asset.role}: {asset.name} <span className="text-secondary">{dimensionText(asset.width, asset.height)}</span></p>
-        <button type="button" className={ASK_CONTROL_CLASS} disabled={active} onClick={() => { setAssets(previous => previous.filter(value => value.id !== asset.id)); if (asset.role === 'source') setSourceCapture(null); }}>{COPY.remove}</button></div>)}</div>
+        <button type="button" className={ASK_CONTROL_CLASS} disabled={locked} onClick={() => { setAssets(previous => previous.filter(value => value.id !== asset.id)); if (asset.role === 'source') setSourceCapture(null); }}>{COPY.remove}</button></div>)}</div>
     <fieldset className="grid gap-2 rounded border border-border p-3"><legend className="px-1 text-[12px] text-primary">{COPY.sharing}</legend>
-      <p className="text-[11px] leading-4 text-secondary">{sharing || COPY.noSharing}</p>
-      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={sharePreviews} disabled={active} onChange={event => setSharePreviews(event.target.checked)} /><span>{COPY.previews}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.previewsMeaning}</span></span></label>
-      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={allowImageServices} disabled={active} onChange={event => setAllowImageServices(event.target.checked)} /><span>{COPY.imageServices}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.imageServicesMeaning}</span></span></label>
-      {allowImageServices ? <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maxCost}<input id={`${id}-cost`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" step="0.01" value={maxCostMicros / 1_000_000} disabled={active} onChange={event => setMaxCostMicros(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /><span className="text-[11px] text-secondary">{currencyFromMicros(maxCostMicros)} maximum. Planner calls may use the paired provider. {state.worker?.imageService ? `${state.worker.imageService.provider} / ${state.worker.imageService.model}: up to ${currencyFromMicros(state.worker.imageService.maxCostMicrosPerCall)} per image call.` : ''}</span></label> : null}</fieldset>
+      <p className="text-[11px] leading-4 text-secondary">{sharing || COPY.noSharing}</p><p className="text-[11px] leading-4 text-secondary">{COPY.modelSharing}</p>
+      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={sharePreviews} disabled={locked} onChange={event => setSharePreviews(event.target.checked)} /><span>{COPY.previews}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.previewsMeaning} {state.worker ? `${state.worker.provider} / ${state.worker.model}` : ''}</span></span></label>
+      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={allowImageServices} disabled={locked} onChange={event => setAllowImageServices(event.target.checked)} /><span>{COPY.imageServices}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.imageServicesMeaning}</span></span></label>
+      {allowImageServices ? <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maxCost}<input id={`${id}-cost`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={maxCostMicros / 1_000_000} disabled={locked} onChange={event => setMaxCostMicros(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /><span className="text-[11px] text-secondary">{generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null)}</span></label> : null}</fieldset>
     {state.error ? <p role="status" className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error}</p> : null}
     {state.view ? <TaskActivity view={state.view} source={source} selected={selected} onSelect={candidate => state.controller?.selectCandidate(candidate)} /> : null}
     {state.view?.phase === 'needs-input' && state.view.question ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (correction.trim()) { void state.controller?.answer(correction.trim()); setCorrection(''); } }}><p className="text-[12px] text-primary">{COPY.question}</p><p className="text-[12px] text-secondary">{state.view.question.text}</p><div className="flex flex-wrap gap-2">{state.view.question.options.map(option => <button key={option} type="button" className={ASK_CONTROL_CLASS} onClick={() => void state.controller?.answer(option)}>{option}</button>)}</div><input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} aria-label={COPY.answer} /><button type="submit" className={`${ASK_PRIMARY_CLASS} w-fit`}>{COPY.answer}</button></form> : null}
-    {state.view?.candidates.length ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (correction.trim()) { void state.controller?.correct(correction.trim()); setCorrection(''); } }}><label className="grid gap-1 text-[12px] text-primary">{COPY.correction}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} /></label><button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={active}>{COPY.sendCorrection}</button></form> : null}
-    <div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={active || !source || !sourceCapture || !goal.trim() || !state.worker?.providerReady || state.worker.runtime !== 'ready'} onClick={() => void start()}>{active ? COPY.starting : COPY.start}</button>
+    {canCorrect || (active && !!state.view?.candidates.length) ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (canCorrect && correction.trim()) { void state.controller?.correct(correction.trim()); setCorrection(''); } }}><label className="grid gap-1 text-[12px] text-primary">{COPY.correction}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} /></label><button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!canCorrect}>{COPY.sendCorrection}</button></form> : null}
+    <div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={locked || loadingAsset || pairing || !source || !sourceCapture || !goal.trim() || !state.worker?.providerReady || state.worker.runtime !== 'ready'} onClick={() => void start()}>{active ? COPY.starting : COPY.start}</button>
       {state.view && !['idle', 'published', 'failed', 'stopped', 'unsupported'].includes(state.view.phase) ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => state.controller?.stop()}>{COPY.stop}</button> : null}
-      {selected?.review === 'accepted' && (state.view?.phase === 'ready' || state.view?.phase === 'partial') ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => void state.controller?.keep()}>{COPY.keep}</button> : null}</div>
+      {state.view?.taskId && !active ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { state.controller?.dispose(); setState({ controller: null, worker: null, view: null, error: null }); setAssets([]); setSourceCapture(null); setSharePreviews(false); setAllowImageServices(false); }}>{COPY.newTask}</button> : null}
+      {selected?.review === 'accepted' && state.view?.phase === 'ready' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => void state.controller?.keep()}>{COPY.keep}</button> : null}</div>
   </section>;
 }
 
@@ -166,8 +181,8 @@ function GeneralImageThumbnail({ pixels, assetId, role, className = 'h-10 w-10' 
 }
 
 function TaskActivity({ view, source, selected, onSelect }: Readonly<{ view: GeneralImageTaskView; source: GeneralImageAsset | null; selected: GeneralImageCandidate | null; onSelect: (id: string) => void }>) {
-  return <div className="grid gap-2"><p className="text-[12px] text-primary">{COPY.phase}: <span className="text-secondary">{view.phase}</span></p>
-    {selected ? <div className="grid gap-2 rounded border border-border p-2"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{source ? <div className="grid gap-1"><span className="text-[11px] text-secondary">Source</span><GeneralImageThumbnail pixels={source} assetId="source-review" role="source" className="max-h-64 min-h-32 w-full" /></div> : null}<div className="grid gap-1"><span className="text-[11px] text-secondary">Candidate</span><GeneralImageThumbnail pixels={selected.pixels} assetId={selected.id} role="candidate" className="max-h-64 min-h-32 w-full" /></div></div><p className="text-[12px] text-primary">{selected.reviewSummary}</p><p className="text-[11px] text-secondary">Changed {selected.measurement.changedPixels} of {selected.measurement.totalPixels} pixels. {selected.measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : selected.measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask changed by up to ${selected.measurement.maxOutsideMaskDelta}.`}</p>{view.unmet.length ? <p className="text-[11px] text-secondary">Unmet: {view.unmet.join(' ')}</p> : null}{view.error ? <p role="status" className="text-[12px] text-primary">{view.error}</p> : null}</div> : null}
+  return <div className="grid gap-2">{view.summary ? <p className="text-[12px] text-secondary">{view.summary}</p> : null}{view.error ? <p role="status" className="text-[12px] text-primary">{view.error}</p> : null}{view.unmet.length ? <p className="text-[12px] text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}<p className="text-[12px] text-primary">{COPY.phase}: <span className="text-secondary">{view.phase}</span></p>
+    {selected ? <div className="grid gap-2 rounded border border-border p-2"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{source ? <div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.source}</span><GeneralImageThumbnail pixels={source} assetId="source-review" role="source" className="max-h-64 min-h-32 w-full" /></div> : null}<div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.candidate}</span><GeneralImageThumbnail pixels={selected.pixels} assetId={selected.id} role="candidate" className="max-h-64 min-h-32 w-full" /></div></div><p className="text-[12px] text-primary">{selected.reviewSummary}</p><p className="text-[11px] text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p></div> : null}
     {view.journal.length ? <div className="grid gap-1"><p className="text-[12px] text-primary">{COPY.activity}</p>{view.journal.map(entry => <p key={entry.sequence} className="text-[11px] leading-4 text-secondary">{entry.summary}</p>)}</div> : null}
     {view.candidates.length ? <div className="grid gap-2"><p className="text-[12px] text-primary">{COPY.candidates}</p>{view.candidates.map(candidate => <button type="button" key={candidate.id} className={`grid gap-1 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`} onClick={() => onSelect(candidate.id)}>
       <GeneralImageThumbnail pixels={candidate.pixels} assetId={candidate.id} role="candidate" /><span className="text-[12px] text-primary">{candidate.summary}</span><span className="text-[11px] text-secondary">{candidate.review}</span></button>)}</div> : null}

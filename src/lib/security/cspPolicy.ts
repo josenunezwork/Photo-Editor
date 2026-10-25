@@ -17,16 +17,12 @@ export const HOSTED_CONNECT_SOURCES = [
   'wss://*.supabase.co',
   'https://challenges.cloudflare.com',
 ] as const;
-// ADR 0046. The agentic artifact is the only one whose Agent Run may call a
-// provider directly from the browser with a key the *user* supplied. Exactly
-// two origins, enumerated rather than wildcarded: a `https:` blanket would also
-// authorize every other host, and agent web fetch is a separate, later decision
-// with its own consent model. Everything else — script-src, frame-src, the
-// absence of Supabase and Turnstile — is standalone's policy verbatim.
+// ADRs 0046 and 0090 enumerate provider and paired compute recipients only in the agentic artifact.
 export const AGENTIC_CONNECT_SOURCES = [
   "'self'",
   'https://api.openai.com',
   'https://generativelanguage.googleapis.com',
+  'http://127.0.0.1:48732',
 ] as const;
 
 function connectSources(mode: CspBuildMode): readonly string[] {

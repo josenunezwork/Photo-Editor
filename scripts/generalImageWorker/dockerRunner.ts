@@ -1,115 +1,181 @@
 import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-
+import { isRecord } from '@/lib/guards';
+import { parseGeneralImageExperimentRequest, parseGeneralImageExperimentResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentRequest, type GeneralImageExperimentResult } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_DOCKER_IMAGE = 'gimpshop/general-image-worker:1' as const;
 export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
 export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 512 * 1024 * 1024, outputBytes: 24 * 1024 * 1024, pids: 32, scratchBytes: 64 * 1024 * 1024 });
-
+const LABEL = 'gimpshop.general-image-worker=1';
+const CLI_TIMEOUT = 10_000;
 export type GeneralImageSpawn = (command: string, arguments_: readonly string[]) => ChildProcessWithoutNullStreams;
 export interface GeneralImageDockerRunnerOptions { readonly dockerCommand?: string; readonly dockerSocket?: string; readonly image?: string; readonly spawn?: GeneralImageSpawn }
 export class GeneralImageRuntimeUnavailableError extends Error { constructor() { super('The isolated image-compute runtime is unavailable.'); this.name = 'GeneralImageRuntimeUnavailableError'; } }
 export class GeneralImageExperimentCancelledError extends Error { constructor() { super('The image experiment was cancelled.'); this.name = 'GeneralImageExperimentCancelledError'; } }
-interface RunningJob { readonly name: string; containerId: string | null; cancelled: boolean; cleanup: Promise<void> | null }
+interface RunningJob {
+  readonly name: string; containerId: string | null; cancelled: boolean; created: boolean;
+  cleanup: Promise<void> | null; readonly settled: Promise<void>; settle(): void;
+  cleanupError: Error | null;
+}
+interface CommandResult { readonly stdout: string; readonly code: number | null }
+const empty = (value: unknown): boolean => value === null || value === undefined || (Array.isArray(value) && value.length === 0) || (isRecord(value) && Object.keys(value).length === 0);
 
-function socketArgument(socket: string): string {
-  if (!socket.startsWith('/') || socket.includes('\0')) throw new GeneralImageRuntimeUnavailableError();
-  return 'unix://' + socket;
-}
-function dockerArguments(socket: string, name: string, image: string): readonly string[] {
-  return ['--host', socketArgument(socket), 'create', '--name', name, '--pull', 'never', '--label', 'gimpshop.general-image-worker=1', '--label', 'gimpshop.general-image-owner=' + name, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--memory-swap', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--cpus', String(GENERAL_IMAGE_DOCKER_LIMITS.cpuCount), '--user', '65534:65534', '--tmpfs', '/tmp:rw,noexec,nosuid,size=' + String(GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes), '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', '--interactive', image];
-}
-function parseResult(text: string): GeneralImageExperimentResult {
-  const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The isolated worker returned malformed JSON.');
-  const record = value as Record<string, unknown>;
-  const pixels = record.pixels;
-  if (!pixels || typeof pixels !== 'object' || Array.isArray(pixels)) throw new Error('The isolated worker returned no pixels.');
-  const raw = pixels as Record<string, unknown>;
-  if (typeof raw.width !== 'number' || typeof raw.height !== 'number' || !Number.isInteger(raw.width) || !Number.isInteger(raw.height) || raw.width < 1 || raw.height < 1 || raw.width * raw.height > GENERAL_IMAGE_LIMITS.maxPixels || typeof raw.rgbaBase64 !== 'string' || typeof record.summary !== 'string' || !record.measurements || typeof record.measurements !== 'object' || Array.isArray(record.measurements)) throw new Error('The isolated worker returned an invalid result.');
-  if (Buffer.from(raw.rgbaBase64, 'base64').byteLength !== raw.width * raw.height * 4) throw new Error('The isolated worker returned an invalid pixel length.');
-  const measurements: Record<string, number> = {};
-  for (const [key, number] of Object.entries(record.measurements as Record<string, unknown>)) {
-    if (typeof number !== 'number' || !Number.isFinite(number)) throw new Error('The isolated worker returned an invalid measurement.');
-    measurements[key] = number;
-  }
-  return { pixels: { width: raw.width, height: raw.height, rgbaBase64: raw.rgbaBase64 }, summary: record.summary, measurements };
-}
-
+/** The trusted supervisor owns container lifetime; generated code only sees bounded stdin and stdout. */
 export class GeneralImageDockerRunner {
   private readonly dockerCommand: string;
   private readonly dockerSocket: string;
   private readonly image: string;
   private readonly spawn: GeneralImageSpawn;
   private readonly jobs = new Map<string, RunningJob>();
+  private initialization: Promise<void> | null = null;
   private resolvedImage: string | null = null;
   private quarantined = false;
   constructor(options: GeneralImageDockerRunnerOptions = {}) {
-    this.dockerCommand = options.dockerCommand ?? 'docker'; this.dockerSocket = options.dockerSocket ?? GENERAL_IMAGE_DOCKER_SOCKET; this.image = options.image ?? GENERAL_IMAGE_DOCKER_IMAGE;
-    this.spawn = options.spawn ?? ((command, arguments_) => nodeSpawn(command, [...arguments_], { stdio: 'pipe' }));
+    this.dockerCommand = options.dockerCommand ?? 'docker';
+    this.dockerSocket = options.dockerSocket ?? GENERAL_IMAGE_DOCKER_SOCKET;
+    if (!this.dockerSocket.startsWith('/') || this.dockerSocket.includes('\0')) throw new GeneralImageRuntimeUnavailableError();
+    this.image = options.image ?? GENERAL_IMAGE_DOCKER_IMAGE;
+    this.spawn = options.spawn ?? ((command, args) => nodeSpawn(command, [...args], { stdio: 'pipe', env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: '/dev/null', LANG: 'C' } }));
   }
   async available(): Promise<boolean> {
     if (this.quarantined) return false;
     try {
-      if (!(await stat(this.dockerSocket)).isSocket()) return false;
-      const inspected = await this.run(['--host', socketArgument(this.dockerSocket), 'image', 'inspect', '--format', '{{.Id}}', this.image]);
-      const image = inspected.stdout.trim(); if (!/^sha256:[a-f0-9]{64}$/.test(image)) return false;
-      this.resolvedImage = image; return true;
-    } catch { return false; }
+      if (!this.initialization) this.initialization = this.initialize();
+      await this.initialization;
+      return !this.quarantined && this.resolvedImage !== null;
+    } catch { this.initialization = null; return false; }
   }
-  async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult> {
-    if (!(await this.available())) throw new GeneralImageRuntimeUnavailableError();
-    if (signal.aborted) throw new GeneralImageExperimentCancelledError();
-    const name = 'gimpshop-general-image-' + randomBytes(16).toString('hex');
-    const job: RunningJob = { name, containerId: null, cancelled: false, cleanup: null }; this.jobs.set(request.taskId, job);
-    const abort = () => { void this.cancel(request.taskId).catch(() => undefined); }; signal.addEventListener('abort', abort, { once: true });
-    const deadline = setTimeout(abort, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
+  private async initialize(): Promise<void> {
+    if (!(await stat(this.dockerSocket)).isSocket()) throw new GeneralImageRuntimeUnavailableError();
+    const info = await this.command(['info', '--format', '{{json .}}']);
+    const daemon: unknown = JSON.parse(info.stdout);
+    if (!isRecord(daemon) || daemon.OSType !== 'linux' || daemon.MemoryLimit !== true || daemon.PidsLimit !== true || daemon.CpuCfsQuota !== true) throw new GeneralImageRuntimeUnavailableError();
+    const image = (await this.command(['image', 'inspect', '--format', '{{.Id}}', this.image])).stdout.trim();
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new GeneralImageRuntimeUnavailableError();
+    // The CLI claims its fixed listening port before initialization; only this worker namespace is reconciled.
+    const orphans = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', `label=${LABEL}`]);
+    for (const id of orphans.stdout.trim().split(/\s+/).filter(Boolean)) {
+      if (!/^[a-f0-9]{64}$/.test(id)) throw new GeneralImageRuntimeUnavailableError();
+      await this.remove(id);
+    }
+    this.resolvedImage = image;
+  }
+  async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult> {
+    const request = parseGeneralImageExperimentRequest(value);
+    if (!request || this.jobs.size > 0) throw new GeneralImageRuntimeUnavailableError();
+    let settle!: () => void;
+    const job: RunningJob = { name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`, containerId: null, cancelled: signal.aborted, created: false, cleanup: null, cleanupError: null, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
+    this.jobs.set(request.taskId, job);
+    const revoke = () => {
+      job.cancelled = true;
+      if (job.containerId) void this.cleanup(job).catch(() => undefined);
+    };
+    signal.addEventListener('abort', revoke, { once: true });
+    const deadline = setTimeout(revoke, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
     try {
-      const image = this.resolvedImage; if (image === null) throw new GeneralImageRuntimeUnavailableError();
-      const created = await this.run(dockerArguments(this.dockerSocket, name, image)); job.containerId = created.stdout.trim();
-      if (!/^[a-f0-9]{64}$/.test(job.containerId)) throw new Error('Docker did not return a container ID.');
+      if (!(await this.available())) throw new GeneralImageRuntimeUnavailableError();
+      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
+      const image = this.resolvedImage!;
+      job.created = true;
+      let created: CommandResult;
+      try { created = await this.command(this.createArguments(job.name, image)); }
+      catch (error) { this.quarantined = true; throw error; }
+      job.containerId = created.stdout.trim();
+      if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
       if (job.cancelled) throw new GeneralImageExperimentCancelledError();
       await this.verifyContainer(job.containerId, image);
-      return await this.start(job, request);
-    } finally { clearTimeout(deadline); signal.removeEventListener('abort', abort); await this.cleanup(job); this.jobs.delete(request.taskId); }
+      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
+      const result = await this.command(['start', '--attach', '--interactive', job.containerId], {
+        input: JSON.stringify({ program: request.program, assets: request.assets }),
+        timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
+        maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
+        onLimit: revoke,
+      });
+      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
+      const parsed = parseGeneralImageExperimentResult(JSON.parse(result.stdout) as unknown);
+      if (!parsed) throw new Error('The isolated worker returned invalid pixels.');
+      return parsed;
+    } finally {
+      clearTimeout(deadline); signal.removeEventListener('abort', revoke);
+      try { await this.cleanup(job); }
+      finally { if (!job.cleanupError && !this.quarantined) this.jobs.delete(request.taskId); job.settle(); }
+    }
   }
   async cancel(taskId: string): Promise<void> {
-    const job = this.jobs.get(taskId); if (!job || job.cancelled) return;
-    job.cancelled = true; await this.cleanup(job);
+    const job = this.jobs.get(taskId);
+    if (!job) return;
+    job.cancelled = true;
+    if (job.containerId) void this.cleanup(job).catch(() => undefined);
+    await job.settled;
+    if (job.cleanupError || this.quarantined) throw new Error('Container cleanup is uncertain; restart the worker to reconcile it.');
   }
-  private async cleanup(job: RunningJob): Promise<void> {
+  async drain(): Promise<void> {
+    const results = await Promise.allSettled([...this.jobs.keys()].map(id => this.cancel(id)));
+    if (results.some(result => result.status === 'rejected') || this.quarantined) throw new Error('Container cleanup requires reconciliation.');
+  }
+  private cleanup(job: RunningJob): Promise<void> {
     if (job.cleanup) return job.cleanup;
-    // Creation may still be resolving. Leave cleanup unset so its finally path removes the returned ID.
-    if (job.containerId === null) return;
-    job.cleanup = (async () => { try { if (job.containerId) { await this.run(['--host', socketArgument(this.dockerSocket), 'rm', '--force', job.containerId]); const absent = await this.run(['--host', socketArgument(this.dockerSocket), 'container', 'inspect', job.containerId], true); if (absent.code === 0) throw new Error('Container remained after removal.'); } } catch (error) { this.quarantined = true; throw error; } })();
+    if (!job.created) return Promise.resolve();
+    const identity = job.containerId && /^[a-f0-9]{64}$/.test(job.containerId) ? job.containerId : job.name;
+    job.cleanup = this.remove(identity).catch((error: unknown) => {
+      this.quarantined = true;
+      job.cleanupError = error instanceof Error ? error : new Error('Container cleanup failed.');
+      throw job.cleanupError;
+    });
     return job.cleanup;
   }
-  private async start(job: RunningJob, request: GeneralImageExperimentRequest): Promise<GeneralImageExperimentResult> {
-    const stdout: Buffer[] = [], stderr: Buffer[] = []; let outputBytes = 0;
-    const retain = (target: Buffer[], chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) void this.cancel(request.taskId); else target.push(chunk); };
-    const process = this.spawn(this.dockerCommand, ['--host', socketArgument(this.dockerSocket), 'start', '--attach', '--interactive', job.containerId!]);
-    process.stdout.on('data', (chunk: Buffer) => { retain(stdout, chunk); }); process.stderr.on('data', (chunk: Buffer) => { retain(stderr, chunk); });
-    const outcome = new Promise<number | null>((resolve, reject) => { process.once('error', reject); process.once('close', resolve); }); process.stdin.end(JSON.stringify({ program: request.program, assets: request.assets }));
-    const code = await outcome;
-    if (job.cancelled) throw new GeneralImageExperimentCancelledError();
-    if (code !== 0 || outputBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) throw new Error('The isolated worker failed: ' + Buffer.concat(stderr).toString('utf8').slice(0, 2048));
-    return parseResult(Buffer.concat(stdout).toString('utf8'));
+  private async remove(identity: string): Promise<void> {
+    await this.command(['rm', '--force', identity], { allowFailure: true });
+    // A successful list distinguishes absence from an unreachable daemon or an inspect permission failure.
+    const filter = /^[a-f0-9]{64}$/.test(identity) ? `id=${identity}` : `name=^/${identity}$`;
+    const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
+    if (remaining.stdout.trim()) throw new Error('The container remained after removal.');
   }
-  private async verifyContainer(containerId: string, image: string): Promise<void> {
-    const inspected = await this.run(['--host', socketArgument(this.dockerSocket), 'container', 'inspect', containerId]);
-    const value: unknown = JSON.parse(inspected.stdout); const entry = Array.isArray(value) ? value[0] : null;
-    if (!entry || typeof entry !== 'object') throw new Error('Docker did not return container configuration.');
-    const record = entry as { Image?: unknown; Config?: { User?: unknown }; HostConfig?: { NetworkMode?: unknown; ReadonlyRootfs?: unknown; PidsLimit?: unknown; Memory?: unknown; MemorySwap?: unknown; NanoCpus?: unknown; CapDrop?: unknown; CapAdd?: unknown; Privileged?: unknown; Binds?: unknown; Devices?: unknown; SecurityOpt?: unknown } };
-    const host = record.HostConfig;
-    if (record.Image !== image || record.Config?.User !== '65534:65534' || !host || host.NetworkMode !== 'none' || host.ReadonlyRootfs !== true || host.PidsLimit !== GENERAL_IMAGE_DOCKER_LIMITS.pids || host.Memory !== GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes || host.MemorySwap !== GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes || host.NanoCpus !== 1_000_000_000 || host.Privileged !== false || !Array.isArray(host.CapDrop) || !host.CapDrop.includes('ALL') || (Array.isArray(host.CapAdd) && host.CapAdd.length > 0) || (Array.isArray(host.Binds) && host.Binds.length > 0) || (Array.isArray(host.Devices) && host.Devices.length > 0) || !Array.isArray(host.SecurityOpt) || !host.SecurityOpt.includes('no-new-privileges') || !host.SecurityOpt.includes('seccomp=builtin')) throw new Error('Docker confinement verification failed.');
+  private createArguments(name: string, image: string): readonly string[] {
+    return ['create', '--name', name, '--pull', 'never', '--label', LABEL, '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--security-opt', 'seccomp=builtin', '--pids-limit', String(GENERAL_IMAGE_DOCKER_LIMITS.pids), '--memory', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--memory-swap', String(GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes), '--cpus', '1', '--user', '65534:65534', '--tmpfs', `/tmp:rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`, '--ulimit', 'nofile=64:64', '--ulimit', 'fsize=67108864:67108864', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1', '--entrypoint', 'python', '--interactive', image, '/opt/gimpshop/bootstrap.py'];
   }
-  private async run(arguments_: readonly string[], allowFailure = false): Promise<{ readonly stdout: string; readonly code: number | null }> {
-    const process = this.spawn(this.dockerCommand, arguments_); const stdout: Buffer[] = [], stderr: Buffer[] = [];
-    let size = 0; const retain = (target: Buffer[], chunk: Buffer) => { size += chunk.length; if (size <= GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) target.push(chunk); else process.kill('SIGKILL'); };
-    process.stdout.on('data', (chunk: Buffer) => retain(stdout, chunk)); process.stderr.on('data', (chunk: Buffer) => retain(stderr, chunk));
-    const code = await new Promise<number | null>((resolve, reject) => { process.once('error', reject); process.once('close', resolve); });
-    if (!allowFailure && (code !== 0 || size > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes)) throw new Error('Docker command failed: ' + Buffer.concat(stderr).toString('utf8').slice(0, 2048)); return { stdout: Buffer.concat(stdout).toString('utf8'), code };
+  private async verifyContainer(id: string, image: string): Promise<void> {
+    const value: unknown = JSON.parse((await this.command(['container', 'inspect', id])).stdout);
+    const entry: unknown = Array.isArray(value) ? value[0] : null;
+    if (!isRecord(entry) || !isRecord(entry.Config) || !isRecord(entry.HostConfig) || !isRecord(entry.NetworkSettings)) throw new Error('Invalid container configuration.');
+    const config = entry.Config; const host = entry.HostConfig; const networks = entry.NetworkSettings.Networks;
+    const exact = (v: unknown, wanted: unknown) => JSON.stringify(v) === JSON.stringify(wanted);
+    if (entry.Image !== image || config.User !== '65534:65534' || !exact(config.Entrypoint, ['python']) || !exact(config.Cmd, ['/opt/gimpshop/bootstrap.py'])
+      || host.NetworkMode !== 'none' || host.ReadonlyRootfs !== true || host.PidsLimit !== GENERAL_IMAGE_DOCKER_LIMITS.pids
+      || host.Memory !== GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes || host.MemorySwap !== GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes || host.NanoCpus !== 1_000_000_000
+      || host.Privileged !== false || !exact(host.CapDrop, ['ALL']) || !empty(host.CapAdd) || !empty(host.Binds) || !empty(host.Devices) || !empty(host.DeviceRequests)
+      || !empty(host.PortBindings) || !empty(host.VolumesFrom) || !empty(host.Links) || !empty(entry.Mounts)
+      || (host.PidMode !== '' && host.PidMode !== 'private') || (host.IpcMode !== 'private' && host.IpcMode !== '') || host.UTSMode !== ''
+      || !isRecord(host.Tmpfs) || Object.keys(host.Tmpfs).length !== 1 || host.Tmpfs['/tmp'] !== `rw,noexec,nosuid,size=${GENERAL_IMAGE_DOCKER_LIMITS.scratchBytes}`
+      || !Array.isArray(host.SecurityOpt) || !host.SecurityOpt.includes('no-new-privileges') || !host.SecurityOpt.includes('seccomp=builtin')
+      || !isRecord(networks) || Object.keys(networks).some(key => key !== 'none')) throw new Error('Docker confinement verification failed.');
+  }
+  private command(args: readonly string[], options: Readonly<{ input?: string; timeout?: number; maximum?: number; allowFailure?: boolean; onLimit?: () => void }> = {}): Promise<CommandResult> {
+    const child = this.spawn(this.dockerCommand, ['--host', `unix://${this.dockerSocket}`, ...args]);
+    const maximum = options.maximum ?? 1024 * 1024;
+    return new Promise((resolve, reject) => {
+      let settled = false; let size = 0; const output: Buffer[] = [];
+      const finish = (error: Error | null, code: number | null = null) => {
+        if (settled) return; settled = true; clearTimeout(timer);
+        if (error) reject(error); else resolve({ stdout: Buffer.concat(output).toString('utf8'), code });
+      };
+      const limit = (message: string) => {
+        options.onLimit?.(); child.kill('SIGKILL'); finish(new Error(message));
+      };
+      const timer = setTimeout(() => limit('The Docker command deadline was reached.'), options.timeout ?? CLI_TIMEOUT);
+      const receive = (chunk: Buffer, retain: boolean) => {
+        size += chunk.length;
+        if (size > maximum) limit('The Docker output limit was reached.');
+        else if (retain && !settled) output.push(chunk);
+      };
+      child.stdout.on('data', (chunk: Buffer) => receive(chunk, true));
+      child.stderr.on('data', (chunk: Buffer) => receive(chunk, false));
+      child.once('error', error => finish(error));
+      child.stdin.on('error', () => { /* Early container exit can close stdin before the bounded request is written. */ });
+      child.once('close', code => finish(code !== 0 && !options.allowFailure ? new Error('The isolated Docker command failed.') : null, code));
+      child.stdin.end(options.input);
+    });
   }
 }

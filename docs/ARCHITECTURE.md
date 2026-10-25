@@ -1911,3 +1911,9 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 - Export PNG, save/reopen a `.gimpshop` project, and exercise affected OpenRaster/PSD paths.
 - Switch between two document tabs and confirm pixels, history, dirty state, and close confirmation remain tab-local.
 - Confirm the console is clean.
+
+### Optional General Image Agent
+
+`src/lib/automation/generalImage/` holds bounded inert task contracts, exact pixel interchange, numerical preservation checks, and the paired loopback client. `src/automationRuntime/generalImage/` runs the planner, isolated experiments, independent critique, clarification and correction loop. `src/ui/automation/agentRun/generalImage/` is opened explicitly inside Ask; `src/ui/canvas/agent/generalImage/` owns the lazy source capture and checked native layer publication. ADRs 0090–0093 describe their authority boundaries.
+
+The optional Node service in `scripts/generalImageWorker/` brokers requests and starts fixed Python containers through a local Unix socket. It is outside the browser build and hosted control plane. Provider credentials never enter compute containers. The first supported result is a new native raster layer with Undo/Redo; references and masks are explicitly task-selected.

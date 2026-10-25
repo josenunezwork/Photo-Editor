@@ -17,10 +17,10 @@ export function GeneralImageTaskHost({ initialGoal, actions, onClose }: GeneralI
       if (!actions?.generalImage) return null;
       return actions.generalImage.capture(new AbortController().signal);
     }}
-    pairWorker={async pairingAddress => {
+    pairWorker={async (pairingAddress, signal) => {
       if (!actions?.generalImage) return null;
       const worker = createGeneralImageWorkerClient(pairingAddress);
-      const status = await worker.status(new AbortController().signal);
+      const status = await worker.status(signal);
       return { controller: createGeneralImageTaskController(worker, actions.generalImage), status };
     }} />;
 }

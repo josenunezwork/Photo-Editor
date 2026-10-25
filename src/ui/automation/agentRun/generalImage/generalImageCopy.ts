@@ -1,7 +1,14 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+import type { GeneralImageMeasurement, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'General Image Task',
   launchMeaning: 'Use a paired local worker to explore a broader image-editing request.',
-  close: 'Return to Ask',
+  close: 'Close Task and Return to Ask',
+  newTask: 'New Task',
+  pairingBusy: 'Checking…',
+  maskMeaning: 'Mask transparency protects pixels; nontransparent pixels may change. Use a mask with both transparent and nontransparent areas.',
+  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply, with at most 24 requests. Full image pixels go to the local worker for computation.',
   title: 'General Image Task',
   intro: 'Describe the result you want. The task can test bounded local methods, then keep one checked editable candidate.',
   prompt: 'Describe the result you want',
@@ -18,10 +25,10 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   useCurrentPhoto: 'Use Current Photo',
   currentPhotoMeaning: 'Capture the current composite only when you select this button.',
   remove: 'Remove',
-  previews: 'Share previews with the paired worker',
-  previewsMeaning: 'Previews help the planner inspect the approved images. Full-resolution pixels are sent only after you start a task.',
+  previews: 'Share image previews with the model provider',
+  previewsMeaning: 'Previews help the planner inspect the approved images. Source, reference and result previews go to the displayed external model provider after Start.',
   imageServices: 'Allow optional image services',
-  imageServicesMeaning: 'When enabled, an image service may receive the approved source, references, mask, and edit prompt. The worker reports the configured maximum cost before Start.',
+  imageServicesMeaning: 'When enabled, an image service may receive the approved source, mask, and edit prompt. The displayed per-call allowance is an operator-configured upper estimate, not an invoice.',
   maxCost: 'Maximum image-service cost',
   start: 'Start Task',
   starting: 'Starting…',
@@ -33,12 +40,15 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   answer: 'Answer',
   activity: 'Activity',
   candidates: 'Candidates',
+  candidate: 'Candidate',
+  unmet: 'Unmet requirements:',
   unavailable: 'The paired worker is unavailable. Check the pairing address and try again.',
   noSource: 'Add a source image or capture the current photo before starting.',
   noPairing: 'Enter a pairing address before starting.',
   noCandidate: 'Select an accepted candidate before keeping it.',
   fileLimit: 'This file exceeds the task image limit.',
   maskDimensions: 'A mask must have the same dimensions as the source image.',
+  maskCoverage: 'A mask needs both transparent protected pixels and nontransparent editable pixels.',
   decodeFailed: 'This image could not be decoded.',
   selection: 'Selected',
   phase: 'Status',
@@ -47,3 +57,12 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   noSharing: 'No image bytes will leave this device until you start the task.',
   uncertain: 'The publication result is uncertain. Check the document before trying again.',
 });
+
+export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
+  const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
+  return `${money(micros)} total image-service allowance.${service ? ` ${service.provider} / ${service.model}: up to ${money(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+}
+export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
+  const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;
+  return `Changed ${countNoun(measurement.changedPixels, 'pixel')} of ${countNoun(measurement.totalPixels, 'pixel')}. ${preservation}`;
+}

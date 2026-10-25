@@ -79,13 +79,17 @@ This list separates active work from historical proposals and unqualified checks
 A completed round may retain explicitly deferred work; its completion marker applies
 only to its accepted scope. Recheck a dated candidate before scheduling it.
 
-- ⬜ **General image agent (2026-10-24)** — the owner requests broad visual problem
+- 🔵 **General image agent (2026-10-24–25)** — the owner requests broad visual problem
   solving, using the catalogue playbook as one example, and selected native tools plus
-  optional image services and a sandboxed local programmable worker. The
-  [program design](.codex/north-star-general-image-agent.md) records current gaps,
-  proposed runtime boundaries, reserved ADRs and a varied task-quality gate.
-  Architecture is recorded; implementation, sandbox qualification and live quality
-  evidence are open. Existing runtime authority is unchanged.
+  optional image services and a sandboxed local programmable worker. The first programmable
+  vertical slice is implemented locally: an agentic-only paired loopback worker, bounded
+  container experiments, optional explicitly disclosed image-service calls, a planner/critic
+  repair loop, browser-measured mask preservation, and one checked Keep/Undo/Redo publication.
+  [ADRs 0090–0093](docs/adr/README.md) and the [program design](.codex/north-star-general-image-agent.md)
+  record the authority boundary and remaining program. Combined qualification, public-browser
+  evidence, cross-platform worker isolation evidence, live provider quality/cost evidence, and
+  GIA4 collection/reuse/delivery work remain open. Existing default-build and hosted authority
+  remain unchanged.
 
 - ✅ **Node 24 bundle qualification** — resolved on 2026-09-12 by AUTOPILOT1's
   production minification and dependency-routing work. The final standalone
