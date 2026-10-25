@@ -1,0 +1,229 @@
+/**
+ * Node-only model and optional image-edit broker for the General Image worker.
+ * It translates bounded task data into provider requests; it never publishes a
+ * result or gives generated programs a network path.
+ */
+import { Buffer } from 'node:buffer';
+
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { isRecord } from '@/lib/guards';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageModelRequest,
+  type GeneralImageProposal,
+  type GeneralImageServiceRequest,
+  type GeneralImageServiceResult,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+
+const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
+const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
+const DEFAULT_MODEL = 'gpt-5-mini';
+const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
+const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
+const MAX_PREVIEW_DATA_URL_CHARACTERS = 8 * 1024 * 1024;
+
+export interface GeneralImageProviderBackend {
+  status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageProposal>;
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
+}
+
+export interface GeneralImageProviderEnvironment {
+  readonly OPENAI_API_KEY?: string;
+}
+
+export interface GeneralImageImageServiceConfiguration {
+  readonly maxCostMicrosPerCall: number;
+  readonly model?: string;
+}
+
+export interface GeneralImageProviderOptions {
+  readonly environment: GeneralImageProviderEnvironment;
+  readonly fetcher?: typeof fetch;
+  readonly imageService?: GeneralImageImageServiceConfiguration | null;
+  readonly model?: string;
+  readonly workerId: string;
+}
+
+function validString(value: unknown, maximum: number, minimum = 0): value is string {
+  return typeof value === 'string' && value.length >= minimum && value.length <= maximum;
+}
+
+function finiteInteger(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+function proposalAllowedForRole(proposal: GeneralImageProposal, role: GeneralImageModelRequest['role']): boolean {
+  return role === 'critic' ? proposal.kind === 'critique' : proposal.kind !== 'critique';
+}
+
+function dataUrl(value: string): string | null {
+  return value.length <= MAX_PREVIEW_DATA_URL_CHARACTERS
+    && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+    ? value
+    : null;
+}
+
+function instructions(role: GeneralImageModelRequest['role']): string {
+  if (role === 'critic') {
+    return 'You are the independent critic for a bounded image-editing task. Return exactly one JSON object. Evaluate only the supplied request, previews, journal, and measurements. Choose accept only when the candidate meets the stated goal and preservation evidence; otherwise choose revise or reject. You cannot publish, invoke tools, browse, or assume omitted pixels.';
+  }
+  return 'You are a planner for a bounded image-editing task. Return exactly one JSON object. You may propose a deterministic Python experiment, an explicitly allowed image-edit request, one focused question, or a factual finish. Prefer deterministic code for precise placement, compositing, masking, geometry, color matching, cleanup, and measurement. Use image editing only when enabled and necessary. A Python program must define edit(images, context) and return {pixels: numpy uint8 HxWx4, summary: string, measurements: numeric dict}. It has no network, files, packages, editor controls, or publication authority.';
+}
+
+function responseSchema(role: GeneralImageModelRequest['role']): Record<string, unknown> {
+  const plannerKinds = ['experiment', 'image-edit', 'question', 'finish'];
+  return {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      kind: { type: 'string', enum: role === 'critic' ? ['critique'] : plannerKinds },
+      program: { type: 'string' }, explanation: { type: 'string' }, prompt: { type: 'string' },
+      sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] },
+      question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } },
+      outcome: { type: 'string', enum: ['complete', 'partial', 'unsupported'] }, summary: { type: 'string' },
+      unmet: { type: 'array', items: { type: 'string' } }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject'] },
+      issues: { type: 'array', items: { type: 'string' } },
+    },
+    required: role === 'critic' ? ['kind', 'verdict', 'summary', 'issues'] : ['kind'],
+  };
+}
+
+function requestMetadata(request: GeneralImageModelRequest): string {
+  return JSON.stringify({
+    taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
+    journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
+    imageServicesAllowed: request.imageServicesAllowed,
+    previewSharing: request.previews.length > 0,
+  });
+}
+
+function extractOutputText(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  if (validString(value.output_text, MAX_PROVIDER_RESPONSE_BYTES, 1)) return value.output_text;
+  if (!Array.isArray(value.output)) return null;
+  let text = '';
+  for (const item of value.output) {
+    if (!isRecord(item) || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (!isRecord(part) || part.type !== 'output_text' || !validString(part.text, MAX_PROVIDER_RESPONSE_BYTES, 1)) continue;
+      text += part.text;
+      if (text.length > MAX_PROVIDER_RESPONSE_BYTES) return null;
+    }
+  }
+  return text || null;
+}
+
+async function boundedJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Provider response was unavailable.');
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      length += next.value.byteLength;
+      if (length > MAX_PROVIDER_RESPONSE_BYTES) throw new Error('Provider response exceeded the configured size limit.');
+      parts.push(next.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
+function pngBlob(width: number, height: number, rgbaBase64: string): Blob {
+  const rgba = decodeGeneralImagePixels({ width, height, rgbaBase64 });
+  if (rgba === null) throw new Error('Image pixels did not match their declared dimensions.');
+  const png = encodeRgba8Png({ width, height, data: rgba });
+  const bytes = new ArrayBuffer(png.byteLength);
+  new Uint8Array(bytes).set(png);
+  return new Blob([bytes], { type: 'image/png' });
+}
+
+function serviceConfiguration(value: GeneralImageImageServiceConfiguration | null | undefined): GeneralImageImageServiceConfiguration | null {
+  if (!value || !finiteInteger(value.maxCostMicrosPerCall, 1, Number.MAX_SAFE_INTEGER)) return null;
+  if (value.model !== undefined && !validString(value.model, 128, 1)) return null;
+  return value;
+}
+
+function apiKey(environment: GeneralImageProviderEnvironment): string {
+  return environment.OPENAI_API_KEY?.trim() ?? '';
+}
+
+export function createGeneralImageProviderBackend(options: GeneralImageProviderOptions): GeneralImageProviderBackend {
+  const key = apiKey(options.environment);
+  const model = options.model?.trim() || DEFAULT_MODEL;
+  const imageService = serviceConfiguration(options.imageService);
+  const fetcher = options.fetcher ?? fetch;
+
+  return {
+    async status(signal) {
+      if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      return {
+        version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'openai', model,
+        providerReady: key.length > 0,
+        imageService: key.length > 0 && imageService !== null
+          ? { provider: 'openai', model: imageService.model?.trim() || DEFAULT_IMAGE_MODEL, maxCostMicrosPerCall: imageService.maxCostMicrosPerCall }
+          : null,
+      };
+    },
+    async propose(request, signal) {
+      if (!key) throw new Error('The configured model provider is unavailable.');
+      const content: Array<Record<string, string>> = [{ type: 'input_text', text: requestMetadata(request) }];
+      for (const preview of request.previews) {
+        const imageUrl = dataUrl(preview.dataUrl);
+        if (imageUrl === null) throw new Error('A shared preview was invalid.');
+        content.push({ type: 'input_text', text: 'Preview ' + preview.assetId + ' (' + preview.role + ', ' + preview.width + 'x' + preview.height + ')' });
+        content.push({ type: 'input_image', image_url: imageUrl, detail: 'high' });
+      }
+      const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
+        method: 'POST', signal,
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: false, schema: responseSchema(request.role) } }, max_output_tokens: 8192 }),
+      });
+      if (!response.ok) throw new Error('The model provider rejected the task.');
+      const outputText = extractOutputText(await boundedJson(response));
+      if (outputText === null) throw new Error('The model provider did not return a usable proposal.');
+      let parsed: unknown;
+      try { parsed = JSON.parse(outputText) as unknown; } catch { throw new Error('The model provider returned malformed proposal JSON.'); }
+      const proposal = parseGeneralImageProposal(parsed);
+      if (proposal === null || !proposalAllowedForRole(proposal, request.role)) throw new Error('The model provider returned an inadmissible proposal.');
+      return proposal;
+    },
+    async imageEdit(request, signal) {
+      if (!key || imageService === null) throw new Error('The optional image service is unavailable.');
+      const configuredCap = imageService.maxCostMicrosPerCall;
+      if (!finiteInteger(request.maxCostMicros, 1, configuredCap)) throw new Error('The image service request exceeds its disclosed cost ceiling.');
+      const form = new FormData();
+      form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
+      form.set('prompt', request.prompt);
+      form.set('n', '1');
+      form.set('output_format', 'png');
+      form.append('image[]', pngBlob(request.source.width, request.source.height, request.source.rgbaBase64), 'source.png');
+      if (request.mask !== null) form.set('mask', pngBlob(request.mask.width, request.mask.height, request.mask.rgbaBase64), 'mask.png');
+      const response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key }, body: form });
+      if (!response.ok) throw new Error('The image service request did not complete.');
+      const payload = await boundedJson(response);
+      const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
+      const imageBase64 = isRecord(data) && validString(data.b64_json, MAX_PROVIDER_RESPONSE_BYTES, 1) ? data.b64_json : null;
+      if (imageBase64 === null) throw new Error('The image service did not return a PNG result.');
+      const decoded = await decodePngPixels(Buffer.from(imageBase64, 'base64'));
+      if (decoded.width !== request.source.width || decoded.height !== request.source.height) throw new Error('The image service changed the candidate dimensions.');
+      const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
+      if (pixels === null) throw new Error('The image service returned invalid pixel data.');
+      return {
+        pixels,
+        summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: configuredCap, costStatus: 'upper-bound',
+      };
+    },
+  };
+}
