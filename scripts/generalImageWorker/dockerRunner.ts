@@ -63,7 +63,8 @@ export class GeneralImageDockerRunner {
     const job = this.jobs.get(taskId); if (!job || job.cancelled) return;
     job.cancelled = true; job.process.kill('SIGTERM');
     const process = this.spawn(this.dockerCommand, ['--host', socketArgument(this.dockerSocket), 'rm', '--force', job.name]);
-    await new Promise<void>(resolve => process.once('close', () => resolve()));
+    const code = await new Promise<number | null>((resolve, reject) => { process.once('error', reject); process.once('close', resolve); });
+    if (code !== 0) throw new Error('The isolated worker could not be removed.');
   }
   private async collect(job: RunningJob, request: GeneralImageExperimentRequest): Promise<GeneralImageExperimentResult> {
     const stdout: Buffer[] = [], stderr: Buffer[] = []; let outputBytes = 0;
