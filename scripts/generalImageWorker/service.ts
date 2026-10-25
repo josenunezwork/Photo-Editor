@@ -59,6 +59,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       json(response, 404, { code: 'not-found' }, origin);
     } catch { json(response, 502, { code: 'worker-failed' }, origin); } finally { if (taskId !== null) controllers.delete(taskId); completed = true; }
   });
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 35_000;
   return {
     pairUri: 'http://' + LOOPBACK + ':' + String(port) + '#' + token, token,
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); resolve(); }); }),
