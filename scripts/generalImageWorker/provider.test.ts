@@ -86,13 +86,20 @@ describe('general image provider backend', () => {
     const resultPng = encodeRgba8Png({ width: 2, height: 1, data: Uint8Array.from([20, 30, 40, 255, 20, 30, 40, 255]) });
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
     const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
-    await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('changed the candidate dimensions');
+    await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('same-dimension PNG');
   });
 
-  it('refuses an image edit whose allowance exceeds the fixed disclosed ceiling', async () => {
+  it('refuses an image edit when the remaining allowance cannot reserve the disclosed ceiling', async () => {
     const fetcher = vi.fn<typeof fetch>();
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 250_001 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 249_999 };
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('cost ceiling');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('rejects a provider PNG before decompression when its header dimensions differ from the admitted source', async () => {
+    const enormousHeader = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 64, 0, 0, 0, 64, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(enormousHeader).toString('base64') }] }), { status: 200 }));
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
+    await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('same-dimension PNG');
   });
 });

@@ -9,7 +9,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
@@ -24,7 +24,9 @@ const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
 const DEFAULT_MODEL = 'gpt-5-mini';
 const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
+const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
 const MAX_PREVIEW_DATA_URL_CHARACTERS = 8 * 1024 * 1024;
+const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export interface GeneralImageProviderBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -118,7 +120,7 @@ function extractOutputText(value: unknown): string | null {
   return text || null;
 }
 
-async function boundedJson(response: Response): Promise<unknown> {
+async function boundedJson(response: Response, maximumBytes = MAX_PROVIDER_RESPONSE_BYTES): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Provider response was unavailable.');
   const parts: Uint8Array[] = [];
@@ -128,7 +130,7 @@ async function boundedJson(response: Response): Promise<unknown> {
       const next = await reader.read();
       if (next.done) break;
       length += next.value.byteLength;
-      if (length > MAX_PROVIDER_RESPONSE_BYTES) throw new Error('Provider response exceeded the configured size limit.');
+      if (length > maximumBytes) throw new Error('Provider response exceeded the configured size limit.');
       parts.push(next.value);
     }
   } finally {
@@ -138,6 +140,15 @@ async function boundedJson(response: Response): Promise<unknown> {
   let offset = 0;
   for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
+function providerPngBytes(value: string, expectedWidth: number, expectedHeight: number): Uint8Array | null {
+  if (value.length === 0 || value.length > MAX_IMAGE_PROVIDER_RESPONSE_BYTES || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.toString('base64') !== value || bytes.byteLength < 33 || !PNG_SIGNATURE.every((part, index) => bytes[index] === part)) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8, false) !== 13 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') return null;
+  return view.getUint32(16, false) === expectedWidth && view.getUint32(20, false) === expectedHeight ? bytes : null;
 }
 
 function pngBlob(width: number, height: number, rgbaBase64: string): Blob {
@@ -202,7 +213,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     async imageEdit(request, signal) {
       if (!key || imageService === null) throw new Error('The optional image service is unavailable.');
       const configuredCap = imageService.maxCostMicrosPerCall;
-      if (!finiteInteger(request.maxCostMicros, 1, configuredCap)) throw new Error('The image service request exceeds its disclosed cost ceiling.');
+      if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new Error('The image service request cannot reserve its disclosed cost ceiling.');
       const form = new FormData();
       form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
       form.set('prompt', request.prompt);
@@ -212,12 +223,13 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (request.mask !== null) form.set('mask', pngBlob(request.mask.width, request.mask.height, request.mask.rgbaBase64), 'mask.png');
       const response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key }, body: form });
       if (!response.ok) throw new Error('The image service request did not complete.');
-      const payload = await boundedJson(response);
+      const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
       const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
-      const imageBase64 = isRecord(data) && validString(data.b64_json, MAX_PROVIDER_RESPONSE_BYTES, 1) ? data.b64_json : null;
-      if (imageBase64 === null) throw new Error('The image service did not return a PNG result.');
-      const decoded = await decodePngPixels(Buffer.from(imageBase64, 'base64'));
-      if (decoded.width !== request.source.width || decoded.height !== request.source.height) throw new Error('The image service changed the candidate dimensions.');
+      const imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
+        ? providerPngBytes(data.b64_json, request.source.width, request.source.height)
+        : null;
+      if (imageBytes === null) throw new Error('The image service did not return a same-dimension PNG result.');
+      const decoded = await decodePngPixels(imageBytes);
       const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
       if (pixels === null) throw new Error('The image service returned invalid pixel data.');
       return {
