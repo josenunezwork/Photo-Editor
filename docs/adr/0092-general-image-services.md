@@ -13,3 +13,9 @@ Start identifies the planner recipient/model, prompt and metadata being shared, 
 The browser reserves the disclosed upper bound before each service call, never refunds uncertain failures and never retries a billed call automatically. The worker enforces the same ceiling. Responses report an upper bound or known actual charge honestly; estimates are not labeled invoices. Generated code cannot reach the service broker. Model proposals are closed inert actions; provider text is never editor authority.
 
 Network adapters must use current primary provider documentation, timeouts, abort and bounded response parsing. Sharing tests inspect the actual outbound request, not copy alone. Live paid/provider evidence remains separate from deterministic fixtures. No Cloud backup or general hosted pixel processing is introduced.
+
+## Investigation amendment — 2026-10-25
+
+The owner authorized the review-follow-up implementation. Start discloses that visual-evidence sharing permits previews, bounded requested close-ups of the same admitted source/reference/candidate buffers, and bounded program findings to the planner. The existing sharePreviews flag records that choice for V2. When off, no program reports or crops leave the device. The critic never receives author programs, reports or previous verdicts. Recipient, inputs and sharing cannot widen mid-run. Billing, image-service retry and credential authority are unchanged.
+
+Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).

@@ -15,3 +15,9 @@ A memory-only controller owns all counters, cancellation, source binding, select
 Follow-up corrections retain explicitly submitted assets and task context within the original budget. New assets or sharing scope require a new Start. Journals and candidates are bounded. A candidate may be displayed with failed checks but cannot masquerade as successful. Exhaustion yields partial/unsupported/failed with factual unmet criteria. Publication uncertainty prohibits retry; a fresh source capture is required.
 
 The surface is loaded on demand from the existing Ask workspace. Opening it neither captures pixels nor connects to a worker. Setup, task activity, candidate comparison, correction, Stop and Keep are available without navigating to another application. Tests cover successful experiments, failed-critic repair, questions, Stop at each await, counter exhaustion, malformed outputs, preservation failures and double publication.
+
+## Investigation amendment — 2026-10-25
+
+The owner authorized the review-follow-up implementation. V2 adds read-only inspect for planner or critic: at most two native-resolution crops per request,512 pixels per edge, wholly inside admitted source/reference/current-candidate buffers, four requests/task. Original visual-sharing opt-in is mandatory; no selection/mutation authority is granted. Planner receives permitted untrusted program reports and fixed diagnostics; critic receives direct user requirements and independent browser/image evidence. No images means skip critic and retain unreviewed for explicit human review. One corrective turn may repair incomplete/malformed proposals, spending the same call budget/deadline. Transport uncertainty, Stop/expiry and image-service calls never enter that retry path.
+
+Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).

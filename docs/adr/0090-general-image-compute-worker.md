@@ -17,3 +17,9 @@ The supported compute backend is a fixed OCI image inside a local Linux VM throu
 The supervisor reserves limits before dispatch, kills the exact container on abort/deadline, removes it, and rejects late results. Runtime configuration and isolation must be tested on the supported host before claiming qualified execution. Treat every result as untrusted: closed shape, dimensions, byte length and numerical bounds are independently checked. Partial, malformed, interrupted and unknown results cannot publish. The browser remains the sole publication authority.
 
 Receipts contain task/job outcomes, measured checks and cost reservations, never tokens, host paths or hidden project bytes. Tests must cover hostile origins/hosts/tokens, cancellation races, resource exhaustion, unavailable runtime and output validation. Actual isolation tests supplement command-argument unit tests; mocks do not prove confinement.
+
+## Investigation amendment — 2026-10-25
+
+The owner authorized the review-follow-up implementation. Protocol V2 distinguishes candidate, observation-only and refused experiment outcomes. Observations spend the same compute allowance and cannot publish. Fixed supervisor diagnostics contain closed categories and optional generated-code lines, never arbitrary exception messages, host paths or raw output. Reports remain untrusted and bounded. V1 pairing requires an update, with no weaker fallback.
+
+Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
