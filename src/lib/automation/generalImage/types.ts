@@ -19,6 +19,7 @@ export interface GeneralImageModelRequest {
   readonly feedback: string;
   readonly remainingExperiments: number;
   readonly imageServicesAllowed: boolean;
+  readonly maxImageCostMicros: number;
 }
 export type GeneralImageProposal =
   | Readonly<{ kind: 'experiment'; program: string; explanation: string }>

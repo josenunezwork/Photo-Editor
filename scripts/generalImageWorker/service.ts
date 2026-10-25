@@ -1,69 +1,22 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentRequest, parseGeneralImageExperimentResult, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { parseGeneralImageExperimentRequest, parseGeneralImageExperimentResult, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 
-export interface GeneralImageWorkerBackend {
-  status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
-  propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageProposal>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
-}
-export interface GeneralImageComputeRunner {
-  available(): Promise<boolean>;
-  experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult>;
-  cancel(taskId: string): Promise<void>;
-}
+export interface GeneralImageWorkerBackend { status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>; propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageProposal>; imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>; }
+export interface GeneralImageComputeRunner { available(): Promise<boolean>; experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult>; cancel(taskId: string): Promise<void>; initialize?(): Promise<void>; drain?(): Promise<void>; }
 export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
-
-const LOOPBACK = '127.0.0.1';
-const DEFAULT_PORT = 48732; const TOMBSTONE_MS = 10 * 60_000;
-function loopback(remote: string | undefined): boolean { return remote === LOOPBACK || remote === '::1' || remote === '::ffff:127.0.0.1'; }
-function json(response: ServerResponse, status: number, value: unknown, origin?: string): void {
-  response.writeHead(status, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) }); response.end(JSON.stringify(value));
-}
-async function body(request: IncomingMessage): Promise<unknown> {
-  const declared = Number(request.headers['content-length'] ?? 0); if (!Number.isFinite(declared) || declared > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('body-too-large');
-  const chunks: Buffer[] = []; let length = 0;
-  for await (const part of request) { const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part); length += chunk.length; if (length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('body-too-large'); chunks.push(chunk); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown; } catch { throw new Error('invalid-json'); }
-}
-function authorized(request: IncomingMessage, origin: string, token: string, port: number): boolean {
-  if (!loopback(request.socket.remoteAddress) || request.headers.host !== LOOPBACK + ':' + String(port) || request.headers.origin !== origin) return false;
-  return request.headers.authorization === 'Bearer ' + token;
-}
-function allowedOrigin(origin: string): boolean { try { const url = new URL(origin); return url.origin === origin && !url.username && !url.password && !url.search && !url.hash && (url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === LOOPBACK)); } catch { return false; } }
-
-export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
-  const port = options.port ?? DEFAULT_PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
-  if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin)) throw new TypeError('Invalid local worker pairing configuration.');
-  const controllers = new Map<string, AbortController>(); const tombstones = new Map<string, number>();
-  const revoked = (taskId: string) => { const expiry = tombstones.get(taskId); if (expiry !== undefined && expiry > Date.now()) return true; tombstones.delete(taskId); return false; };
-  const abort = async (taskId: string) => { tombstones.set(taskId, Date.now() + TOMBSTONE_MS); controllers.get(taskId)?.abort(); controllers.delete(taskId); await options.runner.cancel(taskId); };
-  const server: Server = createServer(async (request, response) => {
-    const exactLocalOrigin = loopback(request.socket.remoteAddress) && request.headers.host === LOOPBACK + ':' + String(port) && request.headers.origin === origin;
-    if (request.method === 'OPTIONS' && exactLocalOrigin) { response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }); response.end(); return; }
-    if (!authorized(request, origin, token, port)) { json(response, 403, { code: 'forbidden' }); return; }
-    const path = new URL(request.url ?? '/', 'http://' + LOOPBACK).pathname;
-    const controller = new AbortController(); let taskId: string | null = null; let completed = false;
-    request.once('aborted', () => controller.abort()); response.once('close', () => { if (!completed && taskId !== null) void abort(taskId); });
-    try {
-      if (request.method === 'GET' && path === '/v1/status') { const status = await options.backend.status(controller.signal); json(response, 200, { ...status, runtime: (await options.runner.available()) ? 'ready' : 'unavailable' }, origin); return; }
-      if (request.method !== 'POST') { json(response, 405, { code: 'method-not-allowed' }, origin); return; }
-      const value = await body(request);
-      if (path === '/v1/turn') { const parsed = parseGeneralImageModelRequest(value); if (!parsed || revoked(parsed.taskId) || controllers.size > 0) { json(response, 409, { code: 'task-unavailable' }, origin); return; } taskId = parsed.taskId; controllers.set(taskId, controller); const proposal = parseGeneralImageProposal(await options.backend.propose(parsed, controller.signal)); json(response, proposal ? 200 : 502, proposal ?? { code: 'invalid-provider-result' }, origin); return; }
-      if (path === '/v1/experiment') { const parsed = parseGeneralImageExperimentRequest(value); if (!parsed || revoked(parsed.taskId) || controllers.size > 0) { json(response, 409, { code: 'task-unavailable' }, origin); return; } taskId = parsed.taskId; controllers.set(taskId, controller); const result = parseGeneralImageExperimentResult(await options.runner.experiment(parsed, controller.signal)); json(response, result ? 200 : 502, result ?? { code: 'invalid-worker-result' }, origin); return; }
-      if (path === '/v1/image-edit') { const parsed = parseGeneralImageServiceRequest(value); if (!parsed || revoked(parsed.taskId) || controllers.size > 0) { json(response, 409, { code: 'task-unavailable' }, origin); return; } taskId = parsed.taskId; controllers.set(taskId, controller); const result = parseGeneralImageServiceResult(await options.backend.imageEdit(parsed, controller.signal)); json(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin); return; }
-      if (path === '/v1/cancel') { const valueRecord = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null; const cancelling = valueRecord?.taskId; if (typeof cancelling !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(cancelling)) { json(response, 400, { code: 'invalid-request' }, origin); return; } await abort(cancelling); json(response, 200, { cancelled: true }, origin); return; }
-      json(response, 404, { code: 'not-found' }, origin);
-    } catch { json(response, 502, { code: 'worker-failed' }, origin); } finally { if (taskId !== null) controllers.delete(taskId); completed = true; }
-  });
-  server.headersTimeout = 10_000;
-  server.requestTimeout = 35_000;
-  return {
-    pairUri: 'http://' + LOOPBACK + ':' + String(port) + '#' + token, token,
-    listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, LOOPBACK, () => { server.off('error', reject); resolve(); }); }),
-    close: async () => { await Promise.allSettled([...controllers.keys()].map(abort)); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); },
-  };
+const HOST = '127.0.0.1', PORT = 48732, MAX = 48 * 1024 * 1024, CANCEL = 256, LIFE = 600000, CAP = 128;
+type Entry = { until: number; calls: number; experiments: number; cost: number; maxCost: number; images: boolean };
+function send(r: ServerResponse, s: number, v: unknown, o?: string) { if (!r.writableEnded) { r.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(o ? { 'Access-Control-Allow-Origin': o, Vary: 'Origin' } : {}) }); r.end(JSON.stringify(v)); } }
+function local(v: string | undefined) { return v === HOST || v === '::1' || v === '::ffff:127.0.0.1'; }
+async function read(r: IncomingMessage, max: number): Promise<unknown> { if (r.headers['content-type'] !== 'application/json') throw Error('type'); const n = r.headers['content-length']; if (n !== undefined && (!/^\d+$/.test(n) || Number(n) > max)) throw Error('size'); const chunks: Buffer[] = []; let size = 0; for await (const x of r) { const b = Buffer.from(x); size += b.length; if (size > max) throw Error('size'); chunks.push(b); } return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown; }
+export function createGeneralImageWorkerService(o: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
+ const port=o.port??PORT, origin=o.origin??'http://127.0.0.1:5173', token=o.token??randomBytes(32).toString('hex'); if (!/^[a-f0-9]{64}$/.test(token)) throw TypeError('Invalid local worker pairing configuration.');
+ const ledger=new Map<string,Entry>(), dead=new Map<string,number>(), active=new Map<string,{c:AbortController; cleanup:Promise<void>|null}>(); let busy=false;
+ const prune=()=>{const now=Date.now(); for(const [k,v] of ledger)if(v.until<=now)ledger.delete(k);for(const[k,v]of dead)if(v<=now)dead.delete(k);};
+ const cancel=async(id:string)=>{dead.set(id,Date.now()+LIFE);const a=active.get(id);a?.c.abort();const p=a?.cleanup??o.runner.cancel(id);if(a)a.cleanup=p;try{await p;}finally{if(active.get(id)===a)active.delete(id);}};
+ const server=createServer(async(q,r)=>{const ok=local(q.socket.remoteAddress)&&q.headers.host===`${HOST}:${port}`&&q.headers.origin===origin&&q.headers.authorization===`Bearer ${token}`;if(q.method==='OPTIONS'&&local(q.socket.remoteAddress)&&q.headers.host===`${HOST}:${port}`&&q.headers.origin===origin){r.writeHead(204,{'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization, content-type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'});r.end();return;}if(!ok){send(r,403,{code:'forbidden'});return;}const path=new URL(q.url??'/','http://x').pathname,c=new AbortController();const timer=setTimeout(()=>c.abort(),30000);let id:string|null=null,done=false;const close=()=>{if(!done&&id)void cancel(id).catch(()=>undefined);else c.abort();};q.once('aborted',close);r.once('close',close);try{if(q.method==='GET'&&path==='/v1/status'){const s=await o.backend.status(c.signal),ready=await o.runner.available();if(!c.signal.aborted)send(r,200,{...s,runtime:ready?'ready':'unavailable'},origin);return;}if(q.method!=='POST'){send(r,405,{code:'method-not-allowed'},origin);return;}const operation=['/v1/turn','/v1/experiment','/v1/image-edit'].includes(path);if(operation&&busy){send(r,409,{code:'task-unavailable'},origin);return;}if(operation)busy=true;const value=await read(q,path==='/v1/cancel'?CANCEL:MAX);if(c.signal.aborted)return;if(path==='/v1/cancel'){const x=value&&typeof value==='object'?(value as Record<string,unknown>).taskId:null;if(typeof x!=='string'){send(r,400,{code:'invalid-request'},origin);return;}await cancel(x);send(r,200,{cancelled:true},origin);return;}prune();if(path==='/v1/turn'){const x=parseGeneralImageModelRequest(value);let e=x?ledger.get(x.taskId):undefined;if(!x||dead.has(x.taskId)||(e===undefined&&ledger.size>=CAP)){send(r,409,{code:'task-unavailable'},origin);return;}if(!e){e={until:Date.now()+LIFE,calls:0,experiments:0,cost:0,maxCost:x.maxImageCostMicros,images:x.imageServicesAllowed};ledger.set(x.taskId,e);}if(e.calls>=24||e.maxCost!==x.maxImageCostMicros||e.images!==x.imageServicesAllowed){send(r,409,{code:'task-unavailable'},origin);return;}e.calls++;id=x.taskId;active.set(id,{c,cleanup:null});const v=parseGeneralImageProposal(await o.backend.propose(x,c.signal));if(!c.signal.aborted)send(r,v?200:502,v??{code:'invalid-provider-result'},origin);return;}if(path==='/v1/experiment'){const x=parseGeneralImageExperimentRequest(value),e=x?ledger.get(x.taskId):undefined;if(!x||!e||e.experiments>=8||dead.has(x.taskId)){send(r,409,{code:'task-unavailable'},origin);return;}e.experiments++;id=x.taskId;active.set(id,{c,cleanup:null});const v=parseGeneralImageExperimentResult(await o.runner.experiment(x,c.signal));if(!c.signal.aborted)send(r,v?200:502,v??{code:'invalid-worker-result'},origin);return;}if(path==='/v1/image-edit'){const x=parseGeneralImageServiceRequest(value),e=x?ledger.get(x.taskId):undefined,s=await o.backend.status(c.signal),per=s.imageService?.maxCostMicrosPerCall??0;if(!x||!e||!e.images||x.maxCostMicros!==per||e.maxCost-e.cost<per||dead.has(x.taskId)){send(r,409,{code:'task-unavailable'},origin);return;}e.cost+=per;id=x.taskId;active.set(id,{c,cleanup:null});const v=parseGeneralImageServiceResult(await o.backend.imageEdit(x,c.signal));if(!c.signal.aborted)send(r,v?200:502,v??{code:'invalid-provider-result'},origin);return;}send(r,404,{code:'not-found'},origin);}catch{if(!c.signal.aborted)send(r,502,{code:'worker-failed'},origin);}finally{clearTimeout(timer);if(id&&active.get(id)?.c===c)active.delete(id);busy=false;done=true;}});server.headersTimeout=10000;server.requestTimeout=35000;
+ return {pairUri:`http://${HOST}:${port}#${token}`,token,listen:async()=>{await o.runner.initialize?.();await new Promise<void>((yes,no)=>{server.once('error',no);server.listen(port,HOST,()=>{server.off('error',no);yes();});});},close:async()=>{const out=await Promise.allSettled([...active.keys()].map(cancel));await o.runner.drain?.();await new Promise<void>((yes,no)=>server.close(e=>e?no(e):yes()));const bad=out.find(x=>x.status==='rejected');if(bad&&bad.status==='rejected')throw bad.reason;}};
 }

@@ -13,7 +13,7 @@ const source = { id: 'source', name: 'source', role: 'source' as const, width: 1
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner', goal: 'replace the old logo',
   assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [],
-  feedback: '', remainingExperiments: 8, imageServicesAllowed: false,
+  feedback: '', remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0,
 };
 const signal = new AbortController().signal;
 

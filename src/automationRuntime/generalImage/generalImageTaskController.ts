@@ -197,6 +197,7 @@ export function createGeneralImageTaskController(
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: view.journal,
       previews: shared, feedback: `${feedback}\nPrevious bounded method:\n${lastProgram.slice(0, 16_000)}`.trim(), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null && input.maxImageCostMicros > view.imageCostMicros,
+      maxImageCostMicros: input.maxImageCostMicros,
     };
   };
 
@@ -212,6 +213,7 @@ export function createGeneralImageTaskController(
       feedback: `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`,
       remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false,
+      maxImageCostMicros: input.maxImageCostMicros,
     };
     try {
       const proposal = await worker.propose(request, abort!.signal);
