@@ -1,0 +1,57 @@
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentResult, parseGeneralImageProposal, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
+import type { GeneralImageWorkerPort } from './types';
+
+export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
+export function parseGeneralImagePairing(value: string): Readonly<{ origin: string; token: string }> | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.origin !== GENERAL_IMAGE_WORKER_ORIGIN || url.pathname !== '/' || url.search || url.username || url.password || !/^#[a-f0-9]{64}$/.test(url.hash)) return null;
+    return { origin: url.origin, token: url.hash.slice(1) };
+  } catch { return null; }
+}
+
+/** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
+export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
+  if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
+  const pairing = parseGeneralImagePairing(pairingUri);
+  if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
+  async function request(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+    const payload = body === null ? null : JSON.stringify(body);
+    if (payload && new TextEncoder().encode(payload).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
+    const response = await fetch(`${pairing!.origin}/v1/${path}`, {
+      method: payload === null ? 'GET' : 'POST',
+      headers: { Authorization: `Bearer ${pairing!.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
+      body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+    });
+    if (!response.ok) throw new Error(`The local image worker refused the request (${response.status}).`);
+    const length = response.headers.get('Content-Length');
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('The image worker returned an empty response.');
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let size = 0; let content = '';
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image worker response exceeds the limit.');
+        content += decoder.decode(part.value, { stream: true });
+      }
+      content += decoder.decode();
+      return JSON.parse(content) as unknown;
+    } finally { await reader.cancel().catch(() => undefined); }
+  }
+  function admitted<T>(value: T | null): T {
+    if (value === null) throw new Error('The image worker returned an invalid response.');
+    return value;
+  }
+  return {
+    async status(signal) { return admitted(parseGeneralImageWorkerStatus(await request('status', null, signal))); },
+    async propose(input, signal) { return admitted(parseGeneralImageProposal(await request('turn', input, signal))); },
+    async experiment(input, signal) { return admitted(parseGeneralImageExperimentResult(await request('experiment', input, signal))); },
+    async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
+    async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
+  };
+}
