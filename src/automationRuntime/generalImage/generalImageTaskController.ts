@@ -151,8 +151,8 @@ export function createGeneralImageTaskController(
     if (id !== null) void worker.cancel(id).catch(() => undefined);
   };
 
-  const stopForDeadline = (run: number) => {
-    if (disposed || run !== epoch || abort === null || abort.signal.aborted) return;
+  const stopForDeadline = (task: string) => {
+    if (disposed || view.taskId !== task || abort === null || abort.signal.aborted) return;
     abort?.abort(); abortWorker(); epoch += 1; running = false; endDeadline();
     set({ phase: 'partial', summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null });
     journal('failure', 'The task time limit was reached.');
@@ -329,8 +329,8 @@ export function createGeneralImageTaskController(
       });
       candidateSequence = 0; status = null; view = { ...createInitialView(), taskId: makeTaskId(), goal: input.goal }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
-      const initialRunEpoch = epoch + 1;
-      endDeadline(); deadlineTimer = setTimeout(() => stopForDeadline(initialRunEpoch), GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      const scheduledTaskId = view.taskId!;
+      endDeadline(); deadlineTimer = setTimeout(() => stopForDeadline(scheduledTaskId), GENERAL_IMAGE_LIMITS.taskTimeoutMs);
       await begin('Start from the submitted goal.');
     },
     async answer(answer) {

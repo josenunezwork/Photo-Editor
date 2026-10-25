@@ -134,6 +134,44 @@ describe('general image task controller', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the original deadline while a clarification answer starts a new planner turn', async () => {
+    vi.useFakeTimers();
+    const { controller, worker, source } = fixture();
+    let release: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void = () => { throw new Error('Planner promise was not created.'); };
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'question', question: 'Keep the existing shadows?', options: ['Yes', 'No'] })
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    await controller.start(input(source));
+    const pending = controller.answer('Yes.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(worker.cancel).toHaveBeenCalledWith('task-1');
+    release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
+    await pending;
+    vi.useRealTimers();
+  });
+
+  it('keeps the original deadline while a correction starts a new planner turn', async () => {
+    vi.useFakeTimers();
+    const { controller, worker, source } = fixture();
+    let release: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void = () => { throw new Error('Planner promise was not created.'); };
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] })
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    await controller.start(input(source));
+    const pending = controller.correct('Make the highlights softer.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(worker.cancel).toHaveBeenCalledWith('task-1');
+    release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
+    await pending;
+    vi.useRealTimers();
+  });
+
   it('allows only the first Keep while publication is pending', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
