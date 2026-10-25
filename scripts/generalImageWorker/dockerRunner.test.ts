@@ -19,7 +19,7 @@ describe('GeneralImageDockerRunner', () => {
       queueMicrotask(() => {
         if (command.includes('image inspect')) (process.stdout as PassThrough).end(image + '\n');
         else if (command.includes(' create ')) (process.stdout as PassThrough).end(container + '\n');
-        else if (command.includes('container inspect') && !command.includes('rm')) (process.stdout as PassThrough).end(JSON.stringify([{ Image: image, Config: { User: '65534:65534' }, HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges'] } }]));
+        else if (command.includes('container inspect') && !command.includes('rm')) (process.stdout as PassThrough).end(JSON.stringify([{ Image: image, Config: { User: '65534:65534' }, HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'] } }]));
         else if (command.includes(' start ')) (process.stdout as PassThrough).end(JSON.stringify({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'ok', measurements: {} }));
         else (process.stdout as PassThrough).end(); process.emit('close', command.includes('container inspect') && command.endsWith(container) && calls.filter(call => call.join(' ').includes('container inspect')).length > 1 ? 1 : 0);
       }); return process;
