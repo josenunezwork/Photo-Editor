@@ -15,13 +15,14 @@ function stringArgument(name: string): string | null {
 const port = numberArgument('--port', 48732);
 if (port !== 48732) throw new Error('The General Image worker uses fixed port 48732.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
+const origin = stringArgument('--origin') ?? 'http://127.0.0.1:5173';
 const maxCost = stringArgument('--image-cost-micros');
 const imageCost = maxCost === null ? null : Number(maxCost);
 if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000)) throw new Error('Invalid --image-cost-micros value.');
 const workerId = 'gia-' + randomBytes(12).toString('hex');
 const runner = new GeneralImageDockerRunner({ dockerSocket });
 const backend = createGeneralImageProviderBackend({ environment: process.env, workerId, imageService: imageCost === null ? null : { maxCostMicrosPerCall: imageCost } });
-const service = createGeneralImageWorkerService({ backend, runner, port, workerId });
+const service = createGeneralImageWorkerService({ backend, runner, port, origin, workerId });
 await service.listen();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 const stop = () => { void service.close().finally(() => process.exit(0)); };
