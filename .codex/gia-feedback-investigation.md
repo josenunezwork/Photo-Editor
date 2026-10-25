@@ -220,3 +220,35 @@ The initial unknown-usage reserve remains consumed, not an observed bill. Two ex
 requests count against the original six-request limit: one generation attempt and one
 non-generating credential check. Any separately authorized continuation must retain
 that accounting and the remaining USD 0.583616 reserve; the allowance is not reset.
+
+
+## Qualified code-resend follow-up — 2026-10-25
+
+Executable source `45cab3651a2322eff3b924dbf7566d8d3b67bf09` passes the frozen Node
+24.19.0 release gate in 17m15s: 1,616 unit files with 20,648 passing tests and 32
+existing skips, 212 standard browser cases, 282 Agent Run browser cases, all five
+UI-census contexts, and unchanged bundle, shape, WASM and precache limits. The four
+built image-task browser cases pass separately in 27.8s. Both standalone and agentic
+artifacts pass privacy inspection. Development boot returns HTTP 200, shows the
+New Document entry and reports no page errors.
+
+Focused regressions cover same-provider code resend with visual sharing disabled,
+full bounded code retention, task reset, late stopped proposals, critic exclusion and
+the real loopback HTTP boundary. Mutation controls remove redirect rejection, restore
+the obsolete visual-sharing gate and admit arbitrary provider error identifiers one
+at a time; each corresponding assertion fails and the source is restored. Independent
+security review finds no remaining actionable issue. No guard or budget is weakened.
+
+The code-resend follow-up has no live-provider quality evidence. The earlier canary
+belongs to source `b26213bbf` and remains owner-deferred after credential rejection.
+Its raw `criteria-unmet` label is a harness termination result, not a measured image
+quality failure: no candidate or oracle exists. The conservative reserve is not a bill.
+The built browser cases use mocked worker HTTP and real native publication; the earlier
+actual OCI/full-chain receipts retain their original source and scope. No new claim of
+an integrated live browser-to-container-to-GPU run is made.
+
+Logs and a hash-indexed machine-readable receipt are retained in the primary checkout
+under `.artifacts/test-results/general-image-feedback-20261025/code-resend/`.
+The separate `live-authorized/continuation-status.json` retains the owner deferral and
+original allowance accounting. Local integration is authorized; push and deployment
+are not part of this closeout.

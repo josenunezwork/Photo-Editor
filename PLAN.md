@@ -94,7 +94,11 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   full-chain qualification fixtures. Its [final receipt](.codex/gia-feedback-investigation.md#qualified-feedback-milestone--2026-10-25)
   records a green 17m21s gate at `ddaa1ce46`, 20,644 passing unit tests, 498 passing browser
   cases across the separate suites, five UI-census contexts, both artifact privacy checks,
-  and actual OCI/full-chain mechanical proof. Mocked responses do not establish model quality.
+  and actual OCI/full-chain mechanical proof. The [authorized code-resend follow-up](.codex/gia-feedback-investigation.md#qualified-code-resend-follow-up--2026-10-25)
+  passes a fresh 17m15s gate at `45cab3651`, with 20,648 passing unit tests, the same 498
+  browser cases across separate suites, five UI-census contexts, both privacy inspections
+  and unchanged bundle limits. The owner deferred the live canary after a rejected key;
+  no candidate or model-quality result was produced. Mocked responses do not establish model quality.
   Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.
