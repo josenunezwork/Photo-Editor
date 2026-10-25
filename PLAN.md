@@ -86,9 +86,11 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   container experiments, optional explicitly disclosed image-service calls, a planner/critic
   repair loop, browser-measured mask preservation, and one checked Keep/Undo/Redo publication.
   [ADRs 0090–0093](docs/adr/README.md) and the [program design](.codex/north-star-general-image-agent.md)
-  record the authority boundary and remaining program. Combined qualification, public-browser
-  evidence, cross-platform worker isolation evidence, live provider quality/cost evidence, and
-  GIA4 collection/reuse/delivery work remain open. Existing default-build and hosted authority
+  record the authority boundary and remaining program. The first slice passed the full Node 24
+  gate, built-agentic native browser proofs and actual local OCI qualification at `aacd7302f`;
+  see the [qualification ledger](.codex/north-star-general-image-agent.md#local-qualification).
+  Cross-platform worker isolation, live provider quality/cost evidence, and GIA4
+  collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.
 
 - ✅ **Node 24 bundle qualification** — resolved on 2026-09-12 by AUTOPILOT1's

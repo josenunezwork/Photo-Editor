@@ -1,8 +1,8 @@
 # General image agent — problem solving, experiments and verified results
 
 **Design baseline:** 2026-10-24, clean `main` at `3534c6bd1`.
-**Status:** first programmable vertical slice implemented locally; combined qualification and the
-broader program remain open.
+**Status:** first programmable vertical slice implemented and locally qualified on 2026-10-25;
+live-provider quality and the broader collection/reuse program remain open.
 
 ## Read first
 
@@ -344,6 +344,83 @@ candidate comparison, correction, Stop and Keep.
 
 The slice is intentionally narrower than the full product requirement. It does not yet implement
 collection execution, verified reuse, resumable item delivery, a reusable method library, or
-general native-tool composition in the new loop. A local container run and deterministic tests are
-not live-provider quality, live billing, every-task generality, cross-platform isolation, or the
-combined browser and repository qualification gate. Those remain open before any release claim.
+general native-tool composition in the new loop. The evidence below qualifies the integrated
+source, native browser flow and one local OCI runtime. It does not establish live-provider quality,
+live billing, every-task generality or cross-platform isolation.
+
+
+## Local qualification
+
+Qualified implementation: `aacd7302f5341c6f0be1c3f602dcc1d90afaad39`, using Node **24.19.0**.
+The integration checkout was clean and frozen throughout the final gate. Documentation closeout
+changes do not change the qualified executable source. No push or deployment was performed.
+
+| Evidence | Result |
+| --- | --- |
+| `E2E_PORT_BASE=38300 npm run gate` | `GATE_RESULT=GREEN`, 23m41s |
+| Verify: types, lint, documentation, policy checks and production build | PASS, 1m39s |
+| Complete unit/process corpus | 1,611 files; 20,610 passed, 32 existing skips; 5m31s |
+| Default editor browser suite | 212 passed; 4m53s |
+| Agent Run browser suite | 282 passed; 9m45s |
+| UI census | All five desktop/tablet/touch/phone/short-window viewports passed; 1m51s |
+| Bundle, shape, WASM and install-precache gates | PASS with unchanged budgets; 1s |
+| Built-agentic General Image Task browser spec | 2 passed; 39.7s |
+| Actual local OCI worker qualifier | PASS: three pixel methods, confinement inspection, EROFS control, Stop/removal and next-job recovery |
+| Agentic client privacy inspection | PASS against the built `dist-agentic` artifact |
+
+The final standalone bundle measured 270.72 kB gzip for entry, 632.32 kB boot, 1436.19 kB
+install-precache, 717.47 kB on-demand Agent Run and 487.19 kB other on-demand code. Shape and
+approved WASM/hash guards remained intact. The full gate log is retained locally at
+`/private/tmp/gia-gate-qualified.log`.
+
+The built browser command was:
+
+```sh
+npm run test:e2e:agent-run:agentic -- tests/e2e/general-image.agent-run.agentic.browser.spec.ts
+```
+
+It uses mocked worker/provider replies with the real production UI, GPU capture and native
+history. It proves planner/critic repair sequencing, explicit Keep, transparent output within one
+byte of native readback, exact Undo/Redo restoration, rejection of a valid late result after Stop,
+keyboard traversal and visible file-control focus, and selected-candidate/status semantics. It is
+not a live-model quality result or a native screen-reader audit.
+
+The actual worker command was:
+
+```sh
+npm run automation:image-worker:qualify -- /Users/josenunez/.colima/gimpshop-image-agent/docker.sock
+```
+
+Three deterministic programs exercised recoloring, transparent removal and reference placement
+through the same container path. The qualifier inspects effective container restrictions, compares
+writable-root and read-only-root behavior as the same non-root user, verifies the tmpfs, starts and
+stops a running infinite program, confirms removal and then executes another healthy job. Network
+evidence is effective no-network configuration plus interface/route inspection, not an external
+connectivity experiment. The trusted host/daemon assumption remains. The isolated Colima profile
+has no host mounts; its image is retained and its VM was stopped after qualification.
+
+The worker log is `/private/tmp/gia-oci-final.log`; built-browser and privacy logs are
+`/private/tmp/gia-browser-a11y.log` and `/private/tmp/gia-privacy-final.log`. No paid provider call,
+live image-service edit or billing verification was performed. Collection execution, reusable
+methods and general native-tool composition remain separate program work.
+
+### Baseline tooltip repair
+
+The first full gate stopped at the existing successful-PNG-delivery tooltip browser assertion.
+The same focused command was run on the implementation and a clean throwaway `a520cebde` baseline,
+using the same Node version, port band and default browser configuration:
+
+```sh
+E2E_PORT_BASE=38300 npm run test:e2e -- tests/e2e/workflow-closeout.editor-canary.spec.ts --grep 'successful PNG delivery'
+```
+
+The implementation failed (27.3s test duration). Baseline run one passed (16.3s test / 18.7s suite),
+and baseline run two reproduced the failure (25.6s test duration). Failed-run output did not record
+a suite wall total. The fixed focused run passed (19.4s test / 21.4s suite), and the final full
+editor suite also passed the case. Thus baseline reproduction is **yes**; this was a latent
+reopen race, not a reason to skip the assertion.
+
+The trace showed a hover arriving 65ms into the tooltip's 100ms exit animation. Its mounted Radix
+content retained a listener that closed the same tooltip when it reopened. Removing only the exit
+animation unmounts that listener promptly while retaining entrance animation, button identity and
+keyboard focus transfer. No test delay, retry or assertion was weakened.

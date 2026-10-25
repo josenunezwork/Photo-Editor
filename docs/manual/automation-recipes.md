@@ -77,10 +77,25 @@ invoice. In the task panel, image service use remains off until you enable it an
 allowance. Text-model requests are separately charged by the selected provider and are not covered
 by that image-service allowance. A model/provider request is made only after **Start Task**.
 
+### Optional macOS runtime with Colima
+
+A separate Colima profile can provide the local Linux runtime without mounting host folders or
+changing your default Docker context:
+
+```sh
+colima start gimpshop-image-agent --cpu 4 --memory 4 --disk 20 --mount none --activate=false --ssh-agent=false --ssh-config=false --port-forwarder none
+docker --host "unix://$HOME/.colima/gimpshop-image-agent/docker.sock" build --tag gimpshop/general-image-worker:1 runtime/general-image-worker
+npm run automation:image-worker -- --docker-socket "$HOME/.colima/gimpshop-image-agent/docker.sock" --origin http://127.0.0.1:5173
+```
+
+Start the app and supply the worker's key as described above. Stop the worker before stopping the
+VM with `colima stop gimpshop-image-agent`. The initial macOS qualification used this profile;
+other operating systems and runtime configurations need their own qualification.
+
 ### Run one task
 
 1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
-   **General Image Task** in the Ask workspace.
+   **Choose How Ask Helps**, then **General Image Task** in the Ask workspace.
 2. Paste the pairing address and choose **Check Paired Worker**. This is a metadata-only
    readiness check; it does not capture or share image pixels.
 3. Write the outcome in **Describe the result you want**, then choose **Use Current Photo** to
