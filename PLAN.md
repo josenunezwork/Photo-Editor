@@ -91,7 +91,10 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   see the [qualification ledger](.codex/north-star-general-image-agent.md#local-qualification).
   The [feedback follow-up](.codex/gia-feedback-investigation.md) adds safe diagnostic repair,
   gated findings and close-ups, independent critic evidence, explicit human review, and frozen
-  full-chain qualification fixtures; its combined qualification is in progress.
+  full-chain qualification fixtures. Its [final receipt](.codex/gia-feedback-investigation.md#qualified-feedback-milestone--2026-10-25)
+  records a green 17m21s gate at `ddaa1ce46`, 20,644 passing unit tests, 498 passing browser
+  cases across the separate suites, five UI-census contexts, both artifact privacy checks,
+  and actual OCI/full-chain mechanical proof. Mocked responses do not establish model quality.
   Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.

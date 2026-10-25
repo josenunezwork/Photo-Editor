@@ -349,6 +349,11 @@ source, native browser flow and one local OCI runtime. It does not establish liv
 live billing, every-task generality or cross-platform isolation.
 
 
+The subsequent investigation/feedback milestone is separately qualified at `ddaa1ce46`;
+its [receipt](gia-feedback-investigation.md#qualified-feedback-milestone--2026-10-25) records
+observation-only experiments, safe diagnostics, exact crops, independent critique and
+explicit human review. Live-provider quality remains unproven.
+
 ## Local qualification
 
 Qualified implementation: `aacd7302f5341c6f0be1c3f602dcc1d90afaad39`, using Node **24.19.0**.

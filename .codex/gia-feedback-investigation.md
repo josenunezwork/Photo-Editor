@@ -4,7 +4,7 @@
 
 Read AGENTS.md, CLAUDE.md, PLAN.md, docs/agents/automation-contracts.md,
 docs/agents/e2e-discipline.md and north-star-general-image-agent.md first.
-Clean baseline97bdb5bf419d56c95d3c14fce7da14c009a4973c, 2026-10-25.
+Clean baseline 97bdb5bf419d56c95d3c14fce7da14c009a4973c, 2026-10-25.
 The owner authorized the Fable-review follow-up sequence. This is its first dependency
 milestone; native layered editing and collection/reuse remain subsequent milestones.
 Root integrates in codex/general-image-agent; main remains unchanged until qualification.
@@ -25,7 +25,7 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    {kind:'refused',diagnostic}. The experiment port returns Outcome. Observation creates
    no candidate and consumes one experiment. Python edit returns the existing pixel
    shape or {kind:'observation',summary,measurements}; the supervisor wraps the result.
-2. Report limits: summary4000 chars;32 measurements; existing80-character key grammar;
+2. Report limits: summary 4000 chars; 32 measurements; existing 80-character key grammar;
    finite absolute values<=1e12. Show locally. Forward to planner only with sharePreviews
    true at Start. Never send author reports/program/prior verdicts to critic.
 3. Diagnostic fields: stage compile|execute|result|runtime; code syntax-error|
@@ -36,8 +36,8 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    stdout/stderr, traceback paths or provider bodies. Parse valid structured refusals
    on expected nonzero exit; malformed nonzero output remains a generic refusal.
 4. Proposal adds {kind:'inspect',views:[{assetId,rect:{x,y,width,height}}]} for planner
-   or critic. At most2 views, integer positive rect<=512x512 fully within admitted
-   source/reference/current candidate;4 inspection requests/task. Requires sharing.
+   or critic. At most 2 views, integer positive rect<=512x512 fully within admitted
+   source/reference/current candidate; 4 inspection requests/task. Requires sharing.
    No mask discovery, clipping invalid rectangles, new assets or mutation authority.
    Crop helper emits straight-alpha1:1 PNG and optional preview crop metadata
    {x,y,width,height,sourceWidth,sourceHeight}; whole previews omit crop.
@@ -47,14 +47,14 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    diagnostic. Reports require shareEvidence. Critic observations/journal always empty;
    feedback contains independent browser checks and userDirections holds only direct
    user input, with the associated clarification question when needed. Each bound
-   direction permits two4000-character fields plus64 characters of formatting. A required previousProgram:string|null carries the last provider-generated
-   program (up to32768 characters) back to that planner only with evidence sharing; it
+   direction permits two 4000-character fields plus 64 characters of formatting. A required previousProgram:string|null carries the last provider-generated
+   program (up to 32768 characters) back to that planner only with evidence sharing; it
    is null for critics and parser-enforced. Same-provider code resend while sharing is
    disabled remains pending the explicit owner choice after automatic approval review
-   rejected that edit. The implementation uses the stricter sharing-gated alternative. This prevents the6000-character feedback
+   rejected that edit. The implementation uses the stricter sharing-gated alternative. This prevents the 6000-character feedback
    cap from truncating repair context. Planner-only question context binds short answers. Planner journal must never leak local reports with sharing disabled.
-6. Keep budgets unchanged, adding maxInspections4/maxInspectionViews2/
-   maxModelRepairsPerTurn1. All inspection/repaired continuations reserve an existing
+6. Keep budgets unchanged, adding maxInspections 4/maxInspectionViews 2/
+   maxModelRepairsPerTurn 1. All inspection/repaired continuations reserve an existing
    model call and retain the overall deadline. Typed GeneralImageModelTurnError reason:
    output-incomplete|invalid-json|invalid-proposal|wrong-role|provider-refused.
    HTTP record {code:'model-turn-refused',reason}; no provider raw text. Only the first
@@ -106,7 +106,7 @@ a reason to claim mocked intelligence or silently spend on another provider.
 
 ## Verification and continuation
 
-Node24.19.0 exists at /Users/josenunez/.npm/_npx/09ae5d3560c7b1f2/node_modules/node/bin.
+Node 24.19.0 exists at /Users/josenunez/.npm/_npx/09ae5d3560c7b1f2/node_modules/node/bin.
 Focused tests plus meaningful mutation controls for diagnostic loss, report egress,
 blind critic, crop admission and protected Keep. verify:quick before coherent commit.
 Then built-agentic browser, actual OCI/full-chain and privacy checks; npm install and
@@ -117,3 +117,79 @@ Subsequent authorized work extends ADR0091 for closed exact-previewed native lay
 transforms, masks and adjustments. After diverse single-image quality, reserved GIA-E/
 ADR0094 governs collection manifests, per-target binding, verified reuse and delivery.
 Do not mark those milestones complete from this feedback implementation.
+
+
+## Qualified feedback milestone — 2026-10-25
+
+Executable source: `ddaa1ce4663c61e343fdbd86a21967ed178a3393`, from baseline
+`97bdb5bf419d56c95d3c14fce7da14c009a4973c`, on Node **24.19.0**. The final
+integration tree was clean and frozen throughout qualification. `npm install`
+completed without changing the lockfile. This receipt is documentation-only.
+
+| Evidence | Result |
+| --- | --- |
+| `npm run gate` | **GREEN**, 17m21s; all six stages passed |
+| Complete unit corpus | 1,616 files; 20,644 passed; 32 existing skips |
+| Standard / Agent Run browser suites | 212 / 282 passed |
+| UI census | All five viewport contexts passed |
+| Bundle and runtime budgets | Existing size, shape, precache and WASM limits passed unchanged |
+| Built image-task browser suite | 4 passed in 27.8s on the final source |
+| Artifact privacy inspection | Standalone and agentic policies passed separately |
+| Development boot | HTTP 200; Project Hub New Document control visible; no page errors |
+| Actual OCI qualifier | Candidate and observation outputs, bounded compile/execute/result diagnostics, confinement, EROFS control, Stop/removal and recovery passed |
+| Full-chain mechanical harness | All six frozen fixtures passed exact byte oracles; explicit human Keep and active-container Stop passed |
+
+The built browser scenarios exercise real native publication and Undo/Redo, late-result
+Stop, findings and exact crops, critic repair and explicit human review. They mock the
+worker HTTP routes. The full-chain harness separately runs the production controller,
+client, HTTP service, provider adapter and real OCI runtime, with deterministic provider
+responses and a canvas stub. These are complementary proofs, not a single live
+browser-to-container-to-GPU run. The mock programs contain the expected output bytes;
+their zero-error results establish mechanics, not model intelligence.
+
+The frozen fixture manifest is
+`9461464f08efc0bd44c285920d6794b33e27cf8b209f97c1f3a7f82acbc6b332`.
+The qualified OCI image is
+`sha256:56e44c811de72bcd77a1c1d726f2aa3e907ff0f1e3301638cd4c42e931bc0e4e`.
+Task containers were absent after the run; the dedicated Colima profile was stopped
+and Docker context remained `default`. Raw logs, machine-readable receipts and local
+review screenshots are retained in the primary checkout under
+`.artifacts/general-image-feedback-20261025/`.
+
+Independent security, behavior and UX reviews found no remaining material blocker for
+this milestone. Mutation controls removed diagnostic retention, critic independence,
+crop bounds, protected-pixel Keep admission, report-sharing admission and strict
+structured output individually; the corresponding checks failed and source was restored.
+
+The first gate identified a named generic viewer container; it now has an explicit
+keyboard-focusable region role and a covering assertion. The second gate identified
+two missing entries in the exact lazy-chunk collision inventory. The focused inventory
+check passed 43/43 on clean baseline in 402ms, failed 42/43 on the implementation before
+the correction, and passed 43/43 after the two literal additions in 476ms. No routing,
+guard or budget was weakened. The final full gate above supersedes both failed attempts.
+
+### Remaining evidence and continuation
+
+No paid live model or image-service request was made. The prepared synthetic placement
+canary remains pending the owner's explicit allowance and credential setup: at most
+six requests, USD 0.70 maximum reserve, image edits disabled. It covers one development
+fixture and cannot establish diverse task-family quality by itself. Actual model billing,
+image-service quality, cross-platform isolation, browser-only general planning, native
+layered composition and collection/reuse remain open. The current product discloses
+model request count; it does not yet give a text-model dollar estimate.
+
+Previous generated code is resent to the planner only with evidence sharing enabled.
+Automatic approval review rejected enabling that resend while sharing is disabled
+because it widens the provider payload beyond the gated boundary. The safer gate stays
+in place pending the owner's explicit choice. Critic input excludes author reports,
+journal and previous program in every mode.
+
+The read-only native-composition handoff recommends an append-only closed layer graph,
+exact native preview and private preparation ticket, checked mask upload/readback and
+one native history transaction. Reuse generic compositor/executor primitives and only
+neutral mask-conversion arithmetic; do not fabricate Creative Partner accepted-region
+records or reuse its authority-bearing tickets. Preserve original layers and resources.
+Keep checks the live task, while committed Undo/Redo owns independent retained bytes and
+resolves the current renderer bridge after task disposal or renderer recovery. Amend
+ADRs 0091/0093 before implementing that new proposal grammar; ADR 0094 remains reserved
+for collections after varied single-image live quality is established.
