@@ -9,6 +9,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -62,7 +63,7 @@ function finiteInteger(value: unknown, minimum: number, maximum: number): value 
 }
 
 function proposalAllowedForRole(proposal: GeneralImageProposal, role: GeneralImageModelRequest['role']): boolean {
-  return role === 'critic' ? proposal.kind === 'critique' : proposal.kind !== 'critique';
+  return role === 'critic' ? proposal.kind === 'critique' || proposal.kind === 'inspect' : proposal.kind !== 'critique';
 }
 
 function dataUrl(value: string): string | null {
@@ -74,35 +75,44 @@ function dataUrl(value: string): string | null {
 
 function instructions(role: GeneralImageModelRequest['role']): string {
   if (role === 'critic') {
-    return 'You are the independent critic for a bounded image-editing task. Return exactly one JSON object. Evaluate only the supplied request, previews, journal, and measurements. Choose accept only when the candidate meets the stated goal and preservation evidence; otherwise choose revise or reject. You cannot publish, invoke tools, browse, or assume omitted pixels.';
+    return 'You are the independent critic for a bounded image-editing task. Return the required JSON envelope only. Evaluate only the supplied goal, direct user directions, explicitly shared previews, requested inspection crops, and independent browser or image evidence. Do not infer omitted pixels. Do not receive, repeat, or rely on the planner program, planner reports, or a prior critic verdict. Choose accept only when the candidate meets the stated goal and preservation evidence; otherwise choose revise or reject. You may request up to two read-only inspect views only from the admitted asset IDs, wholly in bounds. You cannot publish, invoke tools, browse, change files, or grant authority.';
   }
-  return 'You are a planner for a bounded image-editing task. Return exactly one JSON object. You may propose a deterministic Python experiment, an explicitly allowed image-edit request, one focused question, or a factual finish. Prefer deterministic code for precise placement, compositing, masking, geometry, color matching, cleanup, and measurement. Use image editing only when enabled and necessary. A Python program must define edit(images, context) and return {pixels: numpy uint8 HxWx4, summary: string, measurements: numeric dict}. It has no network, files, packages, editor controls, or publication authority.';
+  return 'You are a planner for a bounded image-editing task. Return the required JSON envelope only. You may propose a deterministic Python experiment, an explicitly allowed image-edit request, up to two read-only inspect views, one focused question, or a factual finish. Prefer deterministic code for exact placement, compositing, masking, geometry, color matching, cleanup, and measurement. The worker provides images as an immutable mapping keyed by admitted asset ID; each value is a uint8 HxWx4 straight-RGBA array. Source alpha is ordinary image transparency. Only mask alpha is nonzero where editing is permitted. Numpy is provided as np; Pillow is installed and available through from PIL import Image. Do not use other packages. A program defines edit(images, context), has no network, files, editor controls, or publication authority. It returns either {pixels: numpy uint8 HxWx4 source-sized array, summary: string, measurements: numeric dict} or {kind: "observation", summary: string, measurements: numeric dict}; all listed keys are required. Use image editing only when enabled and necessary. An inspect request is observation-only and cannot create an asset or mutate anything. A current candidate may appear only in the explicitly supplied previews. The asset ID “previous-candidate”, when listed, is a reference asset for the next experiment only. The optional previousProgram field is the full prior bounded method, not user feedback or visual evidence.';
 }
 
 function responseSchema(role: GeneralImageModelRequest['role']): Record<string, unknown> {
-  const plannerKinds = ['experiment', 'image-edit', 'question', 'finish'];
+  const closedObject = (properties: Record<string, unknown>, required: readonly string[]) => ({ type: 'object', additionalProperties: false, properties, required });
+  const inspect = closedObject({
+    kind: { type: 'string', enum: ['inspect'] },
+    views: { type: 'array', minItems: 1, maxItems: 2, items: closedObject({ assetId: { type: 'string' }, rect: closedObject({ x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' } }, ['x', 'y', 'width', 'height']) }, ['assetId', 'rect']) },
+  }, ['kind', 'views']);
+  const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' } }, ['kind', 'program', 'explanation']);
+  const imageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' } }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation']);
+  const question = closedObject({ kind: { type: 'string', enum: ['question'] }, question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, maxItems: 4 } }, ['kind', 'question', 'options']);
+  const finish = closedObject({ kind: { type: 'string', enum: ['finish'] }, outcome: { type: 'string', enum: ['complete', 'partial', 'unsupported'] }, summary: { type: 'string' }, unmet: { type: 'array', items: { type: 'string' }, maxItems: 12 } }, ['kind', 'outcome', 'summary', 'unmet']);
+  const critique = closedObject({ kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject'] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 } }, ['kind', 'verdict', 'summary', 'issues']);
   return {
     type: 'object',
     additionalProperties: false,
-    properties: {
-      kind: { type: 'string', enum: role === 'critic' ? ['critique'] : plannerKinds },
-      program: { type: 'string' }, explanation: { type: 'string' }, prompt: { type: 'string' },
-      sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] },
-      question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } },
-      outcome: { type: 'string', enum: ['complete', 'partial', 'unsupported'] }, summary: { type: 'string' },
-      unmet: { type: 'array', items: { type: 'string' } }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject'] },
-      issues: { type: 'array', items: { type: 'string' } },
-    },
-    required: role === 'critic' ? ['kind', 'verdict', 'summary', 'issues'] : ['kind'],
+    properties: { proposal: { anyOf: role === 'critic' ? [critique, inspect] : [experiment, imageEdit, inspect, question, finish] } },
+    required: ['proposal'],
   };
 }
 
 function requestMetadata(request: GeneralImageModelRequest): string {
+  const critic = request.role === 'critic';
+  const observations = critic
+    ? []
+    : request.shareEvidence
+      ? request.observations
+      : request.observations.filter(observation => 'diagnostic' in observation);
   return JSON.stringify({
     taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
-    journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
+    journal: critic ? [] : request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     imageServicesAllowed: request.imageServicesAllowed,
-    previewSharing: request.previews.length > 0,
+    previewSharing: request.shareEvidence && request.previews.length > 0, shareEvidence: request.shareEvidence,
+    remainingInspections: request.remainingInspections,
+    observations, userDirections: request.userDirections, previousProgram: critic ? null : request.previousProgram,
   });
 }
 
@@ -120,6 +130,25 @@ function extractOutputText(value: unknown): string | null {
     }
   }
   return text || null;
+}
+
+function modelProposal(value: unknown, role: GeneralImageModelRequest['role']): GeneralImageProposal {
+  if (!isRecord(value) || !isRecord(value.proposal)) throw new GeneralImageModelTurnError('invalid-json');
+  const proposal = parseGeneralImageProposal(value.proposal);
+  if (proposal === null) throw new GeneralImageModelTurnError('invalid-proposal');
+  if (!proposalAllowedForRole(proposal, role)) throw new GeneralImageModelTurnError('wrong-role');
+  return proposal;
+}
+
+function responseFailureReason(value: unknown): 'output-incomplete' | 'provider-refused' | null {
+  if (!isRecord(value)) return null;
+  if (value.status === 'incomplete') return 'output-incomplete';
+  if (value.status !== 'completed') return 'provider-refused';
+  if (!Array.isArray(value.output)) return null;
+  return value.output.some(item => isRecord(item) && Array.isArray(item.content)
+    && item.content.some(part => isRecord(part) && part.type === 'refusal'))
+    ? 'provider-refused'
+    : null;
 }
 
 async function boundedJson(response: Response, maximumBytes = MAX_PROVIDER_RESPONSE_BYTES): Promise<unknown> {
@@ -234,26 +263,34 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
     },
     async propose(request, signal) {
       if (!key) throw new Error('The configured model provider is unavailable.');
+      if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
       const content: Array<Record<string, string>> = [{ type: 'input_text', text: requestMetadata(request) }];
-      for (const preview of request.previews) {
+      for (const preview of request.shareEvidence ? request.previews : []) {
         const imageUrl = dataUrl(preview.dataUrl);
         if (imageUrl === null) throw new Error('A shared preview was invalid.');
-        content.push({ type: 'input_text', text: 'Preview ' + preview.assetId + ' (' + preview.role + ', ' + preview.width + 'x' + preview.height + ')' });
+        content.push({ type: 'input_text', text: JSON.stringify({ assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, crop: preview.crop ?? null }) });
         content.push({ type: 'input_image', image_url: imageUrl, detail: 'high' });
       }
       const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
         method: 'POST', signal,
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: false, schema: responseSchema(request.role) } }, max_output_tokens: 8192 }),
+        body: JSON.stringify({ model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: responseSchema(request.role) } }, max_output_tokens: 8192, store: false }),
       });
-      if (!response.ok) throw new Error('The model provider rejected the task.');
-      const outputText = extractOutputText(await boundedJson(response));
-      if (outputText === null) throw new Error('The model provider did not return a usable proposal.');
+      if (!response.ok) throw new GeneralImageModelTurnError('provider-refused');
+      let payload: unknown;
+      try {
+        payload = await boundedJson(response);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') throw error;
+        throw new GeneralImageModelTurnError('invalid-json');
+      }
+      const failureReason = responseFailureReason(payload);
+      if (failureReason !== null) throw new GeneralImageModelTurnError(failureReason);
+      const outputText = extractOutputText(payload);
+      if (outputText === null) throw new GeneralImageModelTurnError('output-incomplete');
       let parsed: unknown;
-      try { parsed = JSON.parse(outputText) as unknown; } catch { throw new Error('The model provider returned malformed proposal JSON.'); }
-      const proposal = parseGeneralImageProposal(parsed);
-      if (proposal === null || !proposalAllowedForRole(proposal, request.role)) throw new Error('The model provider returned an inadmissible proposal.');
-      return proposal;
+      try { parsed = JSON.parse(outputText) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json'); }
+      return modelProposal(parsed, request.role);
     },
     async imageEdit(request, signal) {
       if (!key || imageService === null) throw new Error('The optional image service is unavailable.');

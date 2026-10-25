@@ -13,7 +13,7 @@ const source = { id: 'source', name: 'source', role: 'source' as const, width: 1
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner', goal: 'replace the old logo',
   assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [],
-  feedback: '', remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0,
+  feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0,
 };
 const signal = new AbortController().signal;
 
@@ -25,7 +25,11 @@ function provider(fetcher: typeof fetch, imageService = false) {
 }
 
 function proposalResponse(value: unknown): Response {
-  return new Response(JSON.stringify({ output_text: JSON.stringify(value) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify({ status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
+  return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: { proposal: { anyOf: Array<{ additionalProperties: boolean; required: string[] }> } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
 function outputPng(width: number, height: number, firstPixel: readonly number[]): Uint8Array {
@@ -45,18 +49,82 @@ describe('general image provider backend', () => {
     expect(JSON.stringify(init?.body)).not.toContain('input_image');
   });
 
+  it('does not send previews or program reports when visual evidence sharing is disabled, but retains normalized diagnostics', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
+    const preview = 'data:image/png;base64,' + Buffer.from('private-preview').toString('base64');
+    await provider(fetcher).propose({ ...request, previews: [{ assetId: source.id, role: 'source', dataUrl: preview, width: 1, height: 1 }], observations: [{ sequence: 1, report: { summary: 'private report', measurements: { changed: 1 } } }, { sequence: 2, diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 4 } }] }, signal);
+    const body = outbound(fetcher);
+    expect(JSON.stringify(body)).not.toContain(preview);
+    expect(JSON.stringify(body)).not.toContain('private report');
+    expect(JSON.stringify(body)).toContain('program-error');
+  });
+
+  it('defensively removes planner evidence from a critic request', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
+    await provider(fetcher).propose({ ...request, role: 'critic', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    const body = JSON.stringify(outbound(fetcher));
+    expect(body).not.toContain('author program secret');
+    expect(body).not.toContain('author report secret');
+  });
+
+  it('retains the complete planner program independently of evidence sharing', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
+    const previousProgram = 'x'.repeat(32_768);
+    await provider(fetcher).propose({ ...request, previousProgram }, signal);
+    expect(JSON.stringify(outbound(fetcher))).toContain(previousProgram);
+  });
+
   it('sends only explicitly admitted preview pixels to the model provider', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'question', question: 'Which logo should be retained?', options: ['New logo', 'Old logo'] }));
     const preview = 'data:image/png;base64,' + Buffer.from('preview-only').toString('base64');
-    await provider(fetcher).propose({ ...request, previews: [{ assetId: source.id, role: 'source', dataUrl: preview, width: 1, height: 1 }] }, signal);
-    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { input: Array<{ content: Array<{ image_url?: string; type: string }> }> };
+    await provider(fetcher).propose({ ...request, shareEvidence: true, previews: [{ assetId: source.id, role: 'source', dataUrl: preview, width: 1, height: 1, crop: { x: 3, y: 4, width: 1, height: 1, sourceWidth: 10, sourceHeight: 10 } }] }, signal);
+    const body = outbound(fetcher);
     const content = body.input[0]?.content ?? [];
     expect(content.filter(part => part.type === 'input_image')).toEqual([{ type: 'input_image', image_url: preview, detail: 'high' }]);
+    expect(content.find(part => part.type === 'input_text' && part.text?.includes('"crop"'))?.text).toContain('"sourceWidth":10');
+    expect(body.store).toBe(false);
+    expect(body.max_output_tokens).toBe(8192);
+  });
+
+  it('uses a strict root envelope with closed role-specific proposals', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'question', question: 'Which color?', options: [] }));
+    await provider(fetcher).propose(request, signal);
+    const schema = outbound(fetcher).text.format.schema;
+    expect(outbound(fetcher).text.format.strict).toBe(true);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.required).toEqual(['proposal']);
+    expect(schema.properties.proposal.anyOf).toHaveLength(5);
+    for (const choice of schema.properties.proposal.anyOf) {
+      expect(choice.additionalProperties).toBe(false);
+      expect(choice.required.length).toBeGreaterThan(0);
+    }
   });
 
   it('rejects malformed model output before it can become a proposal', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'x', explanation: 4 }));
-    await expect(provider(fetcher).propose(request, signal)).rejects.toThrow('inadmissible proposal');
+    await expect(provider(fetcher).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'invalid-proposal' });
+  });
+
+  it('classifies malformed JSON, incomplete output, refusals, and role mismatches without provider text', async () => {
+    const malformed = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status: 'completed', output_text: '{' }), { status: 200 }));
+    await expect(provider(malformed).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'invalid-json' });
+    const incomplete = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), { status: 200 }));
+    await expect(provider(incomplete).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'output-incomplete' });
+    const refusal = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ output: [{ content: [{ type: 'refusal', refusal: 'private details' }] }] }), { status: 200 }));
+    await expect(provider(refusal).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused' });
+    const wrongRole = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'x', issues: [] }));
+    await expect(provider(wrongRole).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'wrong-role' });
+  });
+
+  it.each(['failed', 'cancelled', 'queued', 'in_progress'])('rejects non-completed Responses status %s even when it carries text', async status => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status, output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'complete', summary: 'must not be accepted', unmet: [] } }) }), { status: 200 }));
+    await expect(provider(fetcher).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused' });
+  });
+
+  it('rejects an unsupported runtime role without sending a provider request', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(provider(fetcher).propose({ ...request, role: 'unsupported' as GeneralImageModelRequest['role'] }, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'wrong-role' });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('passes cancellation through to the outbound model request', async () => {

@@ -25,8 +25,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   useCurrentPhoto: 'Use Current Photo',
   currentPhotoMeaning: 'Capture the current composite only when you select this button.',
   remove: 'Remove',
-  previews: 'Share image previews with the model provider',
-  previewsMeaning: 'Previews help the planner inspect the approved images. Source, reference and result previews go to the displayed external model provider after Start.',
+  previews: 'Share visual evidence with the model provider',
+  previewsMeaning: 'The provider may receive approved previews, requested close-ups, and local program findings for this task. Source, reference, and result previews go to the displayed external model provider after Start.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'When enabled, an image service may receive the approved source, mask, and edit prompt. The displayed per-call allowance is an operator-configured upper estimate, not an invoice.',
   maxCost: 'Maximum image-service cost',
@@ -34,6 +34,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   starting: 'Starting…',
   stop: 'Stop Task',
   keep: 'Keep Selected Candidate',
+  keepAfterReview: 'Keep After My Review',
   correction: 'Describe what to correct',
   sendCorrection: 'Send Correction',
   question: 'The worker needs clarification.',
@@ -41,8 +42,18 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   activity: 'Activity',
   candidates: 'Candidates',
   candidate: 'Candidate',
+  localFindings: 'Local Findings',
+  reviewBasis: 'Review basis',
+  modelAccepted: 'Model accepted this candidate after reviewing the shared evidence.',
+  modelReviewInProgress: 'The model is reviewing the shared evidence.',
+  modelRequestedChanges: 'The model did not accept this candidate. You may keep it only after your review.',
+  notReviewed: 'No visual evidence was shared with the model, so this candidate is unreviewed.',
+  criticUnavailable: 'The critic was unavailable, so this candidate is unreviewed.',
+  hardChecksPassed: 'Browser checks passed.',
+  hardChecksFailed: 'Browser checks failed. This candidate cannot be kept.',
   unmet: 'Unmet requirements:',
   unavailable: 'The paired worker is unavailable. Check the pairing address and try again.',
+  workerUpdateRequired: 'Update the paired worker before starting this task.',
   noSource: 'Add a source image or capture the current photo before starting.',
   noPairing: 'Enter a pairing address before starting.',
   noCandidate: 'Select an accepted candidate before keeping it.',
@@ -65,4 +76,10 @@ export function generalImageCostDisclosure(micros: number, service: GeneralImage
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;
   return `Changed ${countNoun(measurement.changedPixels, 'pixel')} of ${countNoun(measurement.totalPixels, 'pixel')}. ${preservation}`;
+}
+
+export function generalImageProgramFindingCopy(summary: string, measurements: Readonly<Record<string, number>>): string {
+  const number = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 });
+  const values = Object.entries(measurements).map(([name, value]) => `${name}: ${number.format(value)}`);
+  return values.length === 0 ? summary : `${summary} ${values.join(', ')}`;
 }

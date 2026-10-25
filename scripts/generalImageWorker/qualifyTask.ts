@@ -1,0 +1,195 @@
+/** Full-chain qualification is explicit: dry-run spends nothing; mock uses OCI but no provider; live requires a disclosed allowance. */
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { GeneralImageDockerRunner } from './dockerRunner';
+import { createGeneralImageProviderBackend } from './provider';
+import { createGeneralImageWorkerService } from './service';
+import { GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageQualificationFixture } from './qualification/fixtures';
+import { createQualificationCanvasStub, endlessProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, syntaxFailureProgram } from './qualification/harness';
+import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS, createLiveCallReservation } from './qualification/liveBudget';
+
+type Mode = 'dry-run' | 'mock' | 'live';
+interface Options { readonly mode: Mode; readonly dockerSocket: string; readonly liveAllowed: boolean; readonly maxCostMicros: number; readonly maxCalls: number }
+interface Usage { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly totalTokens: number | null }
+interface TaskReceipt { readonly fixtureId: string; readonly phase: string; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly publication: string; readonly fixtureHashes: unknown; readonly oracle: unknown; readonly roles: readonly string[]; readonly sawDiagnostic: boolean; readonly sawObservation: boolean; readonly sawCrop: boolean }
+
+const ORIGIN = 'http://127.0.0.1:5173';
+const DEFAULT_SOCKET = '/Users/josenunez/.colima/gimpshop-image-agent/docker.sock';
+const exec = promisify(execFile);
+
+function argument(name: string): string | null { const at = process.argv.indexOf(name); return at < 0 ? null : process.argv[at + 1] ?? null; }
+function integer(name: string, fallback: number): number { const value = argument(name); if (value === null) return fallback; const parsed = Number(value); if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`Invalid ${name}.`); return parsed; }
+function options(): Options {
+  const mode = argument('--mode') ?? 'dry-run';
+  if (mode !== 'dry-run' && mode !== 'mock' && mode !== 'live') throw new Error('Use --mode dry-run, mock, or live.');
+  return Object.freeze({ mode, dockerSocket: argument('--docker-socket') ?? DEFAULT_SOCKET, liveAllowed: process.argv.includes('--allow-live'), maxCostMicros: integer('--max-cost-micros', 0), maxCalls: integer('--max-calls', 6) });
+}
+function outputProposal(proposal: GeneralImageProposal): Response { return new Response(JSON.stringify({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ proposal }) }] }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+function requestMetadata(init: RequestInit | undefined): Record<string, unknown> {
+  const body = JSON.parse(String(init?.body ?? '{}')) as { input?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
+  const text = body.input?.[0]?.content?.find(part => part.type === 'input_text')?.text;
+  return text ? JSON.parse(text) as Record<string, unknown> : {};
+}
+function hasCropMetadata(init: RequestInit | undefined): boolean {
+  const body = JSON.parse(String(init?.body ?? '{}')) as { input?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
+  return body.input?.[0]?.content?.some(part => {
+    if (part.type !== 'input_text' || typeof part.text !== 'string') return false;
+    try { const value = JSON.parse(part.text) as Record<string, unknown>; return value.crop !== null && typeof value.crop === 'object'; } catch { return false; }
+  }) ?? false;
+}
+function usage(value: unknown): Usage {
+  const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const raw = record.usage !== null && typeof record.usage === 'object' ? record.usage as Record<string, unknown> : {};
+  const number = (name: string) => typeof raw[name] === 'number' && Number.isFinite(raw[name]) ? raw[name] : null;
+  return Object.freeze({ inputTokens: number('input_tokens'), outputTokens: number('output_tokens'), totalTokens: number('total_tokens') });
+}
+function estimateMicros(observed: readonly Usage[]): number {
+  return observed.reduce((total, item) => total + Math.ceil((item.inputTokens ?? LIVE_MAX_INPUT_TOKENS) * 0.25 + (item.outputTokens ?? LIVE_MAX_OUTPUT_TOKENS) * 2), 0);
+}
+function withNodeOrigin<T>(run: () => Promise<T>): Promise<T> {
+  const original = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(init?.headers); headers.set('Origin', ORIGIN);
+    return original(input, { ...init, headers });
+  }) as typeof fetch;
+  return run().finally(() => { globalThis.fetch = original; });
+}
+function pythonCandidate(fixture: GeneralImageQualificationFixture): GeneralImageProposal { return { kind: 'experiment', program: expectedFixtureProgram(fixture), explanation: 'Run the fixed fixture method through the isolated worker.' }; }
+async function docker(socket: string, args: readonly string[]): Promise<string> { return (await exec('docker', ['--host', `unix://${socket}`, ...args], { timeout: 10_000, maxBuffer: 1024 * 1024, env: { PATH: process.env.PATH, DOCKER_CONFIG: '/dev/null' } })).stdout.trim(); }
+async function workerContainers(socket: string, all = false): Promise<readonly string[]> { return (await docker(socket, ['ps', ...(all ? ['--all'] : []), '--quiet', '--no-trunc', '--filter', 'label=gimpshop.general-image-worker=1'])).split(/\s+/).filter(Boolean); }
+async function waitForWorkerContainer(socket: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) { if ((await workerContainers(socket)).length > 0) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+  throw new Error('The Stop probe did not reach a labeled OCI container.');
+}
+
+async function waitForWorkerRemoval(socket: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) { if ((await workerContainers(socket, true)).length === 0) return; await new Promise(resolve => setTimeout(resolve, 20)); }
+  throw new Error('Stopped OCI work did not leave an empty worker namespace.');
+}
+
+function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[], observations: { diagnostic: boolean; report: boolean; crop: boolean }): typeof fetch {
+  let planner = 0; let critic = 0;
+  return (async (_input, init) => {
+    const metadata = requestMetadata(init); const role = String(metadata.role); roles.push(role);
+    const reported = Array.isArray(metadata.observations) ? metadata.observations : [];
+    observations.diagnostic ||= reported.some(item => item !== null && typeof item === 'object' && 'diagnostic' in item);
+    observations.report ||= reported.some(item => item !== null && typeof item === 'object' && 'report' in item);
+    observations.crop ||= hasCropMetadata(init);
+    if (role === 'critic') {
+      assert.deepEqual(metadata.observations, [], 'The critic must not receive planner reports or diagnostics.');
+      assert.deepEqual(metadata.journal, [], 'The critic must not receive the author journal.');
+      if (critic++ === 0) return new Response(JSON.stringify({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (critic === 2) return outputProposal({ kind: 'critique', verdict: 'revise', summary: 'Request one deterministic revision.', issues: ['Use the frozen target bytes.'] });
+      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The candidate is mechanically admitted.', issues: [] });
+    }
+    const stage = planner++;
+    if (stage === 0) return outputProposal({ kind: 'experiment', program: syntaxFailureProgram(), explanation: 'Deliberately exercise normalized compile diagnostics.' });
+    if (stage === 1) { assert.equal(observations.diagnostic, true, 'The repair planner must receive the normalized diagnostic.'); return outputProposal({ kind: 'experiment', program: observationProgram(), explanation: 'Return an observation without candidate pixels.' }); }
+    if (stage === 2) { assert.equal(observations.report, true, 'The repair planner must receive the observation report.'); return outputProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: Math.min(4, fixture.source.width), height: Math.min(4, fixture.source.height) } }] }); }
+    if (stage === 3) { assert.equal(observations.crop, true, 'The inspected crop must be attached to the next planner request.'); return outputProposal(pythonCandidate(fixture)); }
+    return outputProposal(pythonCandidate(fixture));
+  }) as typeof fetch;
+}
+
+async function runFixture(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, backendFetcher: typeof fetch): Promise<TaskReceipt> {
+  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: backendFetcher, workerId: 'qualification-worker' });
+  const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'a'.repeat(64), workerId: 'qualification-worker' });
+  await service.listen();
+  let controller: ReturnType<typeof createGeneralImageTaskController> | null = null;
+  try {
+    const canvas = createQualificationCanvasStub(); const activeController = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => `qualification-${fixture.id}` }); controller = activeController;
+    await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0 }));
+    const view = activeController.getSnapshot(); assert.equal(view.phase, 'ready');
+    const publication = await activeController.keep(); assert.equal(publication.status, 'published');
+    const pixels = canvas.publications[0]?.pixels; assert.ok(pixels); const bytes = decodeGeneralImagePixels(pixels); assert.ok(bytes);
+    const receipt = fixtureReceipt(fixture, { width: pixels.width, height: pixels.height, rgba: bytes }); assert.equal(receipt.oracle.passed, true);
+    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, publication: publication.status, fixtureHashes: { source: receipt.sourceDigest, reference: receipt.referenceDigest, mask: receipt.maskDigest, candidate: receipt.oracle.candidateDigest }, oracle: receipt.oracle, roles: [], sawDiagnostic: false, sawObservation: false, sawCrop: false });
+  } finally { controller?.dispose(); await service.close(); }
+}
+
+async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, socket: string): Promise<Readonly<{ explicitKeep: string; stop: string }>> {
+  const humanBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: (async () => outputProposal(pythonCandidate(fixture))) as typeof fetch, workerId: 'qualification-human' });
+  const humanService = createGeneralImageWorkerService({ backend: humanBackend, runner, origin: ORIGIN, token: 'c'.repeat(64), workerId: 'qualification-human' });
+  await humanService.listen();
+  let explicitKeep = 'not-run';
+  try {
+    const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(humanService.pairUri), canvas.port, { createTaskId: () => 'qualification-explicit-keep' });
+    await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0 }));
+    assert.equal(controller.getSnapshot().phase, 'ready'); assert.equal((await controller.keep()).status, 'invalid');
+    explicitKeep = (await controller.keep('human')).status; assert.equal(explicitKeep, 'published'); controller.dispose();
+  } finally { await humanService.close(); }
+  const stopBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: (async () => outputProposal({ kind: 'experiment', program: endlessProgram(), explanation: 'Exercise Stop against an active OCI program.' })) as typeof fetch, workerId: 'qualification-stop' });
+  const stopService = createGeneralImageWorkerService({ backend: stopBackend, runner, origin: ORIGIN, token: 'd'.repeat(64), workerId: 'qualification-stop' });
+  await stopService.listen();
+  try {
+    const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(stopService.pairUri), createQualificationCanvasStub().port, { createTaskId: () => 'qualification-stop' });
+    const start = withNodeOrigin(async () => controller.start({ goal: 'Stop must revoke an active program.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0 }));
+    await waitForWorkerContainer(socket); controller.stop(); await start;
+    assert.equal(controller.getSnapshot().phase, 'stopped'); await waitForWorkerRemoval(socket); assert.deepEqual(await workerContainers(socket, true), []); controller.dispose(); return Object.freeze({ explicitKeep, stop: 'stopped' });
+  } finally { await stopService.close(); assert.deepEqual(await workerContainers(socket, true), []); }
+}
+
+async function runMock(input: Options): Promise<void> {
+  const runner = new GeneralImageDockerRunner({ dockerSocket: input.dockerSocket });
+  if (!await runner.available()) throw new Error('Mock qualification requires the configured Linux Docker socket and the fixed OCI image.');
+  const imageDigest = await docker(input.dockerSocket, ['image', 'inspect', '--format', '{{.Id}}', 'gimpshop/general-image-worker:1']);
+  const started = Date.now(); const receipts: TaskReceipt[] = [];
+  try {
+    for (const fixture of GENERAL_IMAGE_QUALIFICATION_FIXTURES) {
+      const roles: string[] = []; const observations = { diagnostic: false, report: false, crop: false };
+      const receipt = await runFixture(fixture, runner, mockFetcher(fixture, roles, observations));
+      assert.equal(observations.diagnostic, true); assert.equal(observations.report, true); assert.equal(observations.crop, true);
+      receipts.push({ ...receipt, roles, sawDiagnostic: observations.diagnostic, sawObservation: observations.report, sawCrop: observations.crop });
+      await runner.drain();
+      assert.deepEqual(await workerContainers(input.dockerSocket, true), []);
+    }
+    const explicit = await explicitKeepAndStop(GENERAL_IMAGE_QUALIFICATION_FIXTURES[0], runner, input.dockerSocket);
+    receipts.push({ fixtureId: 'mechanical-control-actions', phase: explicit.stop, modelCalls: 0, experiments: 0, inspections: 0, publication: explicit.explicitKeep, fixtureHashes: null, oracle: null, roles: [], sawDiagnostic: false, sawObservation: false, sawCrop: false });
+  } finally { await runner.drain(); }
+  process.stdout.write(JSON.stringify({ mode: 'mock', fixtureManifest: generalImageQualificationFixtureDigest(), imageDigest, elapsedMs: Date.now() - started, receipts, cleanup: 'runner-drained-and-empty-namespace', nativePublication: 'Canvas stub proves controller publication admission only; browser/GPU/history proof is separate.' }) + '\n');
+}
+
+async function runLive(input: Options): Promise<void> {
+  if (!input.liveAllowed) throw new Error('Live qualification requires --allow-live; dry-run and mock never spend provider allowance.');
+  if (!process.env.OPENAI_API_KEY) throw new Error('Live qualification requires OPENAI_API_KEY; no key value is read or logged.');
+  if (input.maxCalls < 1 || input.maxCostMicros < LIVE_CALL_RESERVE_MICROS) throw new Error(`Live qualification requires --max-calls >= 1 and --max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS} for one conservative full-context reserve.`);
+  const observed: Usage[] = []; const reservation = createLiveCallReservation(input.maxCostMicros, input.maxCalls);
+  const fetcher: typeof fetch = async (url, init) => {
+    if (!reservation.reserve()) throw new Error('The explicit live allowance or call cap cannot reserve another provider dispatch.');
+    const response = await fetch(url, init); const clone = response.clone();
+    try { observed.push(usage(await clone.json())); } catch { observed.push({ inputTokens: null, outputTokens: null, totalTokens: null }); }
+    return response;
+  };
+  // The live arm intentionally does not synthesize candidate quality: it reports any oracle failure as a failed criterion.
+  const fixture = GENERAL_IMAGE_QUALIFICATION_FIXTURES.find(item => item.id === 'exact-placement-development')!;
+  const first = fixture.artifactPixels[0]!; const last = fixture.artifactPixels.at(-1)!;
+  const placementGoal = `Place the supplied artwork in the marked ${first % fixture.source.width},${Math.floor(first / fixture.source.width)} to ${last % fixture.source.width},${Math.floor(last / fixture.source.width)} target area and preserve every other pixel.`;
+  const runner = new GeneralImageDockerRunner({ dockerSocket: input.dockerSocket });
+  if (!await runner.available()) throw new Error('Live qualification requires the configured Linux Docker socket and fixed OCI image.');
+  try {
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: process.env.OPENAI_API_KEY }, fetcher, workerId: 'qualification-live' });
+    const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'b'.repeat(64), workerId: 'qualification-live' }); await service.listen();
+    try {
+        const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => 'qualification-live-development' });
+      await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0 }));
+      const view = controller.getSnapshot(); const candidate = view.candidates.at(-1); const bytes = candidate === undefined ? null : decodeGeneralImagePixels(candidate.pixels);
+      const oracle = bytes === null ? null : fixtureReceipt(fixture, { width: candidate!.pixels.width, height: candidate!.pixels.height, rgba: bytes }).oracle;
+      process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');
+      controller.dispose();
+    } finally { await service.close(); }
+  } finally { await runner.drain(); }
+}
+
+const selected = options();
+if (selected.mode === 'dry-run') {
+  process.stdout.write(JSON.stringify({ mode: 'dry-run', fixtureManifest: generalImageQualificationFixtureDigest(), fixtureIds: GENERAL_IMAGE_QUALIFICATION_FIXTURES.map(fixture => fixture.id), dockerSocket: selected.dockerSocket, provider: { calls: 0, imageEdits: 'disabled' }, live: { requires: ['--mode live', '--allow-live', '--max-calls', `--max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS}`, 'OPENAI_API_KEY'], conservativePerCallReserveMicros: LIVE_CALL_RESERVE_MICROS, maximumInputTokens: LIVE_MAX_INPUT_TOKENS, maximumOutputTokens: LIVE_MAX_OUTPUT_TOKENS }, nativePublication: 'Browser/GPU/history publication is a separate qualification.' }) + '\n');
+} else if (selected.mode === 'mock') await runMock(selected);
+else await runLive(selected);

@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { isRecord } from '@/lib/guards';
-import { parseGeneralImageExperimentRequest, parseGeneralImageExperimentResult } from '@/lib/automation/generalImage/protocol';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentRequest, type GeneralImageExperimentResult } from '@/lib/automation/generalImage/types';
+import { parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_DOCKER_IMAGE = 'gimpshop/general-image-worker:1' as const;
 export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
@@ -62,7 +62,7 @@ export class GeneralImageDockerRunner {
     }
     this.resolvedImage = image;
   }
-  async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult> {
+  async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
     const request = parseGeneralImageExperimentRequest(value);
     if (!request || this.jobs.size > 0) throw new GeneralImageRuntimeUnavailableError();
     let settle!: () => void;
@@ -73,30 +73,44 @@ export class GeneralImageDockerRunner {
       if (job.containerId) void this.cleanup(job).catch(() => undefined);
     };
     signal.addEventListener('abort', revoke, { once: true });
-    const deadline = setTimeout(revoke, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
+    let timedOut = false;
+    const deadline = setTimeout(() => { timedOut = true; revoke(); }, GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
+    const active = (): GeneralImageExperimentOutcome | null => {
+      if (!job.cancelled) return null;
+      if (timedOut) return { kind: 'refused', diagnostic: { stage: 'execute', code: 'deadline', exceptionClass: null, programLine: null } };
+      throw new GeneralImageExperimentCancelledError();
+    };
     try {
-      if (!(await this.available())) throw new GeneralImageRuntimeUnavailableError();
-      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
+      if (!(await this.available())) return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null } };
+      const unavailable = active(); if (unavailable) return unavailable;
       const image = this.resolvedImage!;
       job.created = true;
       let created: CommandResult;
       try { created = await this.command(this.createArguments(job.name, image)); }
-      catch (error) { this.quarantined = true; throw error; }
+      catch { this.quarantined = true; return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: 'other', programLine: null } }; }
       job.containerId = created.stdout.trim();
       if (!/^[a-f0-9]{64}$/.test(job.containerId)) { this.quarantined = true; throw new Error('Docker did not return a valid container identity.'); }
-      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
+      const createdCancelled = active(); if (createdCancelled) return createdCancelled;
       await this.verifyContainer(job.containerId, image);
-      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
-      const result = await this.command(['start', '--attach', '--interactive', job.containerId], {
-        input: JSON.stringify({ program: request.program, assets: request.assets }),
-        timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
-        maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
-        onLimit: revoke,
-      });
-      if (job.cancelled) throw new GeneralImageExperimentCancelledError();
-      const parsed = parseGeneralImageExperimentResult(JSON.parse(result.stdout) as unknown);
-      if (!parsed) throw new Error('The isolated worker returned invalid pixels.');
-      return parsed;
+      const verifiedCancelled = active(); if (verifiedCancelled) return verifiedCancelled;
+      let result: CommandResult;
+      try {
+        result = await this.command(['start', '--attach', '--interactive', job.containerId], {
+          input: JSON.stringify({ program: request.program, assets: request.assets }),
+          timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
+          maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
+          allowFailure: true,
+          onLimit: revoke,
+        });
+      } catch {
+        return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: null, programLine: null } };
+      }
+      const finishedCancelled = active(); if (finishedCancelled) return finishedCancelled;
+      let parsed: GeneralImageExperimentOutcome | null = null;
+      try { parsed = parseGeneralImageExperimentOutcome(JSON.parse(result.stdout) as unknown); } catch { /* A nonzero worker can still emit a valid closed refusal. */ }
+      if (parsed?.kind === 'refused') return parsed;
+      if (result.code !== 0) return { kind: 'refused', diagnostic: { stage: 'runtime', code: result.code === 137 ? 'resource-limit' : 'runtime-unavailable', exceptionClass: null, programLine: null } };
+      return parsed ?? { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null } };
     } finally {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);
       try { await this.cleanup(job); }

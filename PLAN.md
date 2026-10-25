@@ -89,7 +89,10 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   record the authority boundary and remaining program. The first slice passed the full Node 24
   gate, built-agentic native browser proofs and actual local OCI qualification at `aacd7302f`;
   see the [qualification ledger](.codex/north-star-general-image-agent.md#local-qualification).
-  Cross-platform worker isolation, live provider quality/cost evidence, and GIA4
+  The [feedback follow-up](.codex/gia-feedback-investigation.md) adds safe diagnostic repair,
+  gated findings and close-ups, independent critic evidence, explicit human review, and frozen
+  full-chain qualification fixtures; its combined qualification is in progress.
+  Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.
 

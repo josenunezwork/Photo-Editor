@@ -20,6 +20,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   and let a planner test custom image-processing programs, review candidates, and revise them.
 - Add reference images and a protection mask, review optional model-preview and image-service
   sharing and allowances, stop work, and keep a selected candidate with native Undo and Redo.
+- Inspect exact close-ups, retain local program findings, and repair bounded malformed model turns.
+- Distinguish model-reviewed candidates from unreviewed results, with explicit human Keep when
+  browser checks pass and the visual critic is unavailable or disagrees.
 - Reopen tooltips reliably when keyboard configuration changes are followed immediately by hover.
 
 UX255–UX269 are qualified together in the [final closeout receipt](.codex/ux269-closeout.md).

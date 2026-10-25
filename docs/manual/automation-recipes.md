@@ -102,18 +102,21 @@ other operating systems and runtime configurations need their own qualification.
    make one explicit snapshot of the current composite. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **What will be shared**. Image previews go to the displayed model provider only when you
-   select **Share image previews with the model provider**. Those previews are PNGs downsampled to
-   a maximum 512-pixel edge; they are not the pixels used for publication. Optional image-service
-   sharing is a separate switch and sends only the approved source, mask, and edit prompt to the
-   displayed service when the planner selects that method.
-5. Choose **Start Task**. The planner can request a focused clarification, propose a bounded local
-   Python experiment, or use the separately enabled image service. The browser measures each
-   candidate itself, and a separate critic accepts, requests revision, or rejects it. **Stop Task**
+4. Read **What will be shared**. Select **Share visual evidence with the model provider** to
+   share source/reference/result previews, requested close-ups and local program findings with
+   the displayed provider. Whole previews have a maximum 512-pixel edge; each requested close-up
+   preserves the original pixels in an admitted rectangle up to 512 × 512 px. Optional image-service
+   sharing is a separate switch and sends the approved source, mask and edit prompt to that service.
+5. Choose **Start Task**. The planner can ask for clarification, inspect admitted image regions,
+   run a bounded Python experiment that produces findings or a candidate, or use an enabled image
+   service. Safe program diagnostics can guide repair. The browser measures candidates independently;
+   when visual evidence is shared, a separate critic can inspect and review them. **Stop Task**
    revokes the task and asks the worker to cancel its active container.
-6. Compare the source and a selected candidate, read the local change and mask-preservation
-   measurement, and use a correction in ordinary language if needed. Only a critic-accepted,
-   locally checked candidate enables **Keep Selected Candidate**.
+6. Compare the source and selected candidate, read **Local Findings**, browser checks and review
+   basis, and send a correction in ordinary language if needed. A critic-accepted candidate enables
+   **Keep Selected Candidate**. Without visual evidence, the candidate is explicitly unreviewed.
+   **Keep After My Review** lets you choose a candidate when the critic is unavailable or disagrees,
+   provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
 7. **Keep** installs one new raster candidate layer. The full original composite is preserved by
    hiding the original root layers in the same Undoable transaction, so transparent and removed
    pixels remain exact. Ordinary Undo removes the candidate and restores those layer visibilities;
@@ -127,9 +130,26 @@ input assets. One source-sized intermediate is reserved within the eight-asset, 
 execution limit. Later local methods can use that previous candidate at full resolution, including
 an image-service result, while preservation checks still compare against the original source.
 A task has at most eight experiments, 24 text-model calls,
-six retained candidates, a 30-second experiment deadline, and a 10-minute overall deadline.
+six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 10-minute overall deadline.
 The local generated program is limited to 32,768 characters and receives only the approved image
-bytes through the worker protocol.
+bytes through the worker protocol. One malformed or incomplete model response may be repaired per
+logical turn within the same call and time limits. Transport uncertainty and image-service failures
+are never automatically retried. Browser and worker must both use `general-image-v2`; a V1 worker
+requires an update and rebuild before pairing.
+
+To inspect the frozen qualification plan without starting a container or contacting a provider:
+
+```sh
+npm run automation:image-worker:qualify-task -- --mode dry-run
+```
+
+The `--mode mock --docker-socket /path/to/docker.sock` arm exercises the real controller, HTTP
+service, provider adapter and isolated Python worker with deterministic model responses. It checks
+six frozen fixtures spanning supplied-art placement, background repair and selective color/alpha.
+Live mode additionally requires `--allow-live`, an environment key, `--max-calls` and
+`--max-cost-micros`. It reserves a conservative model-call allowance before every dispatch; uncertain
+calls retain their reservation. The receipt distinguishes measured token-cost estimates from an invoice.
+Image-service calls are disabled in this first live qualification arm.
 
 This slice establishes one-image investigation, candidate repair, review, and reversible native
 publication. It does not yet provide collection/batch execution, cross-image reuse, a reusable

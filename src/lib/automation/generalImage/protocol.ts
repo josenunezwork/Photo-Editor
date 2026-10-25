@@ -1,15 +1,15 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { decodeGeneralImagePixels, generalImageByteLength } from './pixels';
-import { GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from './types';
+import { GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 const text = (v: unknown, max = 4000, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(v);
 const count = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
-const strings = (v: unknown, max = 12): readonly string[] | null => {
+const strings = (v: unknown, max = 12, maxCharacters = 2000): readonly string[] | null => {
   const values = readDenseDataArray(v, max);
-  return values && values.every((item): item is string => text(item, 2000)) ? values : null;
+  return values && values.every((item): item is string => text(item, maxCharacters)) ? values : null;
 };
 
 export function parseGeneralImagePixels(value: unknown): GeneralImagePixels | null {
@@ -56,6 +56,22 @@ export function parseGeneralImageProposal(value: unknown): GeneralImageProposal 
       const options = v ? strings(v.options, 4) : null;
       return v && text(v.question) && options ? { kind: 'question', question: v.question, options } : null;
     }
+    case 'inspect': {
+      const v = readExactDataRecord(value, { required: ['kind', 'views'] });
+      const views = v ? readDenseDataArray(v.views, LIMIT.maxInspectionViews) : null;
+      if (!v || !views || views.length === 0) return null;
+      const parsed = views.map((view) => {
+        const entry = readExactDataRecord(view, { required: ['assetId', 'rect'] });
+        const rect = entry ? readExactDataRecord(entry.rect, { required: ['x', 'y', 'width', 'height'] }) : null;
+        const x = rect?.x; const y = rect?.y; const width = rect?.width; const height = rect?.height;
+        return entry && rect && id(entry.assetId) && typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number'
+          && Number.isSafeInteger(x) && Number.isSafeInteger(y) && Number.isSafeInteger(width) && Number.isSafeInteger(height) && x >= 0 && y >= 0
+          && width > 0 && height > 0 && width <= 512 && height <= 512
+          ? { assetId: entry.assetId, rect: { x, y, width, height } }
+          : null;
+      });
+      return parsed.some((view) => !view) ? null : { kind: 'inspect', views: parsed as NonNullable<typeof parsed[number]>[] };
+    }
     case 'finish': {
       const v = readExactDataRecord(value, { required: ['kind', 'outcome', 'summary', 'unmet'] });
       const unmet = v ? strings(v.unmet) : null;
@@ -82,18 +98,28 @@ function journal(value: unknown): GeneralImageJournalEntry | null {
   return { sequence: v.sequence, stage: v.stage as GeneralImageJournalEntry['stage'], summary: v.summary, ...(v.candidateId === undefined ? {} : { candidateId: v.candidateId as string }), ...(measured ? { measurement: measured } : {}) };
 }
 function preview(value: unknown): GeneralImagePreview | null {
-  const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'] });
+  const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'], optional: ['crop'] });
   if (!v || !id(v.assetId) || !['source', 'reference', 'candidate'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)) return null;
-  return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height };
+  let crop: GeneralImagePreviewCrop | undefined;
+  if (v.crop !== undefined) {
+    const rawCrop = readExactDataRecord(v.crop, { required: ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'] });
+    const x = rawCrop?.x; const y = rawCrop?.y; const width = rawCrop?.width; const height = rawCrop?.height; const sourceWidth = rawCrop?.sourceWidth; const sourceHeight = rawCrop?.sourceHeight;
+    if (!rawCrop || typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' || typeof sourceWidth !== 'number' || typeof sourceHeight !== 'number' || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight) || x < 0 || y < 0 || width < 1 || height < 1 || width > 512 || height > 512 || sourceWidth < 1 || sourceHeight < 1 || x + width > sourceWidth || y + height > sourceHeight || width !== v.width || height !== v.height) return null;
+    crop = { x, y, width, height, sourceWidth, sourceHeight };
+  }
+  return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height, ...(crop ? { crop } : {}) };
 }
 export function parseGeneralImageModelRequest(value: unknown): GeneralImageModelRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'remainingExperiments', 'imageServicesAllowed', 'maxImageCostMicros'] });
-  if (!v || v.version !== VERSION || !id(v.taskId) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !count(v.remainingExperiments, LIMIT.maxExperiments) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
-  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1);
-  if (!rawAssets || !rawJournal || !rawPreviews) return null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros'] });
+  if (!v || v.version !== VERSION || !id(v.taskId) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
+  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64);
+  if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !userDirections) return null;
   const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(preview);
-  if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p)) return null;
-  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, remainingExperiments: v.remainingExperiments, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros };
+  const observations = rawObservations.map(observation);
+  if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item)) return null;
+  if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
+  if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
+  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros };
 }
 export function parseGeneralImageExperimentRequest(value: unknown): GeneralImageExperimentRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'program', 'assets'] });
@@ -106,11 +132,46 @@ function numericMeasurements(value: unknown): Readonly<Record<string, number>> |
   if (entries.length > 32 || entries.some(([key, val]) => !/^[a-zA-Z0-9 _-]{1,80}$/.test(key) || typeof val !== 'number' || !Number.isFinite(val) || Math.abs(val) > 1e12)) return null;
   return Object.fromEntries(entries) as Record<string, number>;
 }
+export function parseGeneralImageProgramReport(value: unknown): GeneralImageProgramReport | null {
+  const v = readExactDataRecord(value, { required: ['summary', 'measurements'] });
+  const measurements = v ? numericMeasurements(v.measurements) : null;
+  return v && text(v.summary) && measurements ? { summary: v.summary, measurements } : null;
+}
+export function parseGeneralImageExperimentDiagnostic(value: unknown): GeneralImageExperimentDiagnostic | null {
+  const v = readExactDataRecord(value, { required: ['stage', 'code', 'exceptionClass', 'programLine'] });
+  const programLine = v?.programLine;
+  if (!v || !['compile', 'execute', 'result', 'runtime'].includes(String(v.stage)) || !['syntax-error', 'import-unavailable', 'program-error', 'invalid-result', 'deadline', 'resource-limit', 'runtime-unavailable'].includes(String(v.code)) || !['SyntaxError', 'ImportError', 'ModuleNotFoundError', 'NameError', 'TypeError', 'ValueError', 'IndexError', 'KeyError', 'MemoryError', 'OverflowError', 'other', null].includes(v.exceptionClass as null) || !(programLine === null || (typeof programLine === 'number' && Number.isSafeInteger(programLine) && programLine > 0 && programLine <= LIMIT.maxProgramCharacters))) return null;
+  return { stage: v.stage as GeneralImageExperimentDiagnostic['stage'], code: v.code as GeneralImageExperimentDiagnostic['code'], exceptionClass: v.exceptionClass as GeneralImageExperimentDiagnostic['exceptionClass'], programLine };
+}
+function observation(value: unknown): GeneralImageObservation | null {
+  const v = readExactDataRecord(value, { required: ['sequence'], optional: ['report', 'diagnostic'] });
+  if (!v || !count(v.sequence, LIMIT.maxHistory) || (v.report === undefined) === (v.diagnostic === undefined)) return null;
+  const report = v.report === undefined ? null : parseGeneralImageProgramReport(v.report);
+  const diagnostic = v.diagnostic === undefined ? null : parseGeneralImageExperimentDiagnostic(v.diagnostic);
+  return report ? { sequence: v.sequence, report } : diagnostic ? { sequence: v.sequence, diagnostic } : null;
+}
+export function parseGeneralImageExperimentOutcome(value: unknown): GeneralImageExperimentOutcome | null {
+  if (!isExactDataRecord(value)) return null;
+  if (value.kind === 'candidate') {
+    const v = readExactDataRecord(value, { required: ['kind', 'pixels', 'report'] });
+    const pixels = v ? parseGeneralImagePixels(v.pixels) : null; const report = v ? parseGeneralImageProgramReport(v.report) : null;
+    return pixels && report ? { kind: 'candidate', pixels, report } : null;
+  }
+  if (value.kind === 'observation') {
+    const v = readExactDataRecord(value, { required: ['kind', 'report'] }); const report = v ? parseGeneralImageProgramReport(v.report) : null;
+    return report ? { kind: 'observation', report } : null;
+  }
+  if (value.kind === 'refused') {
+    const v = readExactDataRecord(value, { required: ['kind', 'diagnostic'] }); const diagnostic = v ? parseGeneralImageExperimentDiagnostic(v.diagnostic) : null;
+    return diagnostic ? { kind: 'refused', diagnostic } : null;
+  }
+  return null;
+}
 export function parseGeneralImageExperimentResult(value: unknown): GeneralImageExperimentResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements'] });
-  if (!v || !text(v.summary)) return null;
-  const pixels = parseGeneralImagePixels(v.pixels); const measurements = numericMeasurements(v.measurements);
-  return pixels && measurements ? { pixels, summary: v.summary, measurements } : null;
+  const report = v ? parseGeneralImageProgramReport({ summary: v.summary, measurements: v.measurements }) : null;
+  const pixels = v ? parseGeneralImagePixels(v.pixels) : null;
+  return pixels && report ? { pixels, ...report } : null;
 }
 export function parseGeneralImageServiceRequest(value: unknown): GeneralImageServiceRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'prompt', 'source', 'mask', 'maxCostMicros'] });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
+import { GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -25,5 +26,10 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"kind":"shell","command":"bad"}')));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toThrow('invalid response');
+  });
+  it('refuses V1 pairing responses with an explicit update requirement', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'general-image-v1', workerId: 'worker' }))));
+    await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);
   });
 });

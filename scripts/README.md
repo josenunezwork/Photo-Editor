@@ -154,4 +154,8 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
-| `generalImageWorker/qualifyDocker.ts` | `automation:image-worker:qualify` | Runs actual container denial and execution probes against the installed runtime. |
+| `generalImageWorker/qualifyDocker.ts` | `automation:image-worker:qualify` | Runs actual container confinement, diagnostics, observation and execution probes against the installed runtime. |
+| `generalImageWorker/qualifyTask.ts` | `automation:image-worker:qualify-task` | Runs frozen task fixtures through the real HTTP/OCI chain with mock or explicitly budgeted live model transport; dry-run spends nothing. |
+| `generalImageWorker/qualification/fixtures.ts`, `generalImageWorker/qualification/oracles.ts` | *(qualification modules)* | Freeze six task assets and independently measure exact target and protected pixels. |
+| `generalImageWorker/qualification/harness.ts`, `generalImageWorker/qualification/liveBudget.ts` | *(qualification modules)* | Provide publication witnesses, fixture programs and per-dispatch live cost reservations. |
+| `generalImageWorker/qualification/fixtures.test.ts`, `generalImageWorker/qualification/harness.test.ts`, `generalImageWorker/qualification/liveBudget.test.ts` | *(qualification tests)* | Check fixture identity, independent oracles and live allowance refusal before dispatch. |

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
@@ -34,14 +35,14 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust the tone.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The warmer candidate meets the request.', issues: [] });
-    vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([30, 40, 50, 255]), summary: 'Adjusted warmth.', measurements: {} });
-    const task = input(source);
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Adjusted warmth.', measurements: {} } });
+    const task = { ...input(source), sharePreviews: true };
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: task.binding });
 
     await controller.start(task);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
-    expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [] });
-    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: [], imageServicesAllowed: false });
+    expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [expect.objectContaining({ assetId: 'source' })] });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: expect.arrayContaining([expect.objectContaining({ assetId: 'source' }), expect.objectContaining({ assetId: 'candidate-1' })]), imageServicesAllowed: false, journal: [], observations: [] });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).not.toContain('Adjusted warmth.');
 
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
@@ -58,8 +59,8 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'experiment', program: 'second', explanation: 'Repair the color balance.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The correction is balanced.', issues: [] });
     vi.mocked(worker.experiment)
-      .mockResolvedValueOnce({ pixels: pixels([10, 20, 240, 255]), summary: 'Blue candidate.', measurements: {} })
-      .mockResolvedValueOnce({ pixels: pixels([40, 30, 20, 255]), summary: 'Balanced candidate.', measurements: {} });
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([10, 20, 240, 255]), report: { summary: 'Blue candidate.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Balanced candidate.', measurements: {} } });
 
     await controller.start({ ...input(source), sharePreviews: true });
     const state = controller.getSnapshot();
@@ -71,7 +72,7 @@ describe('general image task controller', () => {
       role: 'planner',
       previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
     });
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('Previous bounded method:\nfirst');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].observations).toEqual(expect.arrayContaining([expect.objectContaining({ report: expect.objectContaining({ summary: 'Blue candidate.' }) })]));
   });
 
   it('pauses for clarification without resetting the task budget', async () => {
@@ -85,6 +86,7 @@ describe('general image task controller', () => {
     await controller.answer('Yes, preserve the background.');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 2, experiments: 0 });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).toContain('Yes, preserve the background.');
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).toContain('Previous clarification request: Should the background remain unchanged?');
   });
 
   it('rejects a result that changes protected mask pixels before the critic sees it', async () => {
@@ -93,12 +95,46 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'bad-mask', explanation: 'Try the edit.' })
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No mask-safe result was found.', unmet: ['Mask-safe candidate'] });
-    vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([80, 20, 30, 255]), summary: 'Changed outside mask.', measurements: { changedPixels: 0 } });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([80, 20, 30, 255]), report: { summary: 'Changed outside mask.', measurements: { changedPixels: 0 } } });
 
     await controller.start(input(source, [mask]));
     expect(controller.getSnapshot().candidates[0]).toMatchObject({ review: 'rejected', measurement: { maxOutsideMaskDelta: 70 } });
     expect(worker.propose).toHaveBeenCalledTimes(2);
     expect(worker.propose).not.toHaveBeenCalledWith(expect.objectContaining({ role: 'critic' }), expect.anything());
+    controller.selectCandidate('candidate-1');
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+  });
+
+  it('skips the critic and selects a hard-valid candidate for explicit human Keep when evidence is not shared', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValue({ kind: 'experiment', program: 'candidate', explanation: 'Return a candidate.' });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: input(source).binding });
+
+    await controller.start(input(source));
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1', candidates: [expect.objectContaining({ review: 'unreviewed', hardChecks: 'passed' })] });
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  });
+
+  it('admits one bounded inspection and charges its continuation to the model-call budget', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No candidate.', unmet: ['Candidate'] });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', inspections: 1, modelCalls: 2 });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'source', crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } })]));
+  });
+
+  it('repairs one typed malformed planner turn and stops after a second malformed turn', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockRejectedValue(new GeneralImageModelTurnError('invalid-proposal'));
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', modelCalls: 2 });
+    expect(worker.propose).toHaveBeenCalledTimes(2);
   });
 
   it('Stop aborts a pending planner call and ignores its late candidate', async () => {
@@ -135,13 +171,29 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'experiment', program: 'paste reference', explanation: 'Refine the service result locally.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 50, 60, 255]), summary: 'Service result.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
-    vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([70, 80, 90, 255]), summary: 'Local repair.', measurements: {} });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Local repair.', measurements: {} } });
 
     await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 });
     const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
     expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
     expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('“previous-candidate”');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].assets).toEqual([{ id: 'source', name: 'source.png', role: 'source', width: 1, height: 1 }]);
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'previous-candidate' })]));
+  });
+
+  it('returns a fixed diagnostic and the prior bounded method only to the sharing-enabled planner', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'inspect pixels', explanation: 'Inspect the supplied pixels.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No candidate was produced.', unmet: ['Candidate'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    const repair = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(repair.feedback).toContain('The local program was refused during execute: program-error.');
+    expect(repair.previousProgram).toBe('inspect pixels');
+    expect(repair.observations).toEqual([expect.objectContaining({ diagnostic: expect.objectContaining({ code: 'program-error' }) })]);
   });
 
   it('keeps one deadline across a pending worker check and cancels the exact task when it expires', async () => {
@@ -152,7 +204,7 @@ describe('general image task controller', () => {
     const pending = controller.start(input(source));
     await Promise.resolve();
     await vi.advanceTimersByTimeAsync(600_000);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: 'The task time limit was reached.' });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'expired', summary: 'The task time limit was reached.' });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
     await pending;
@@ -171,7 +223,7 @@ describe('general image task controller', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(worker.propose).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(600_000);
-    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
     await pending;
@@ -190,7 +242,7 @@ describe('general image task controller', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(worker.propose).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(600_000);
-    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
     await pending;
@@ -204,7 +256,7 @@ describe('general image task controller', () => {
     await controller.start(input(source));
     vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
     await controller.answer('Yes.');
-    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.status).toHaveBeenCalledTimes(1);
     expect(worker.propose).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
@@ -217,7 +269,7 @@ describe('general image task controller', () => {
     await controller.start(input(source));
     vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
     await controller.correct('Make the highlights softer.');
-    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.status).toHaveBeenCalledTimes(1);
     expect(worker.propose).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
@@ -228,10 +280,10 @@ describe('general image task controller', () => {
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'candidate', explanation: 'Make a correction.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
-    vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([30, 40, 50, 255]), summary: 'Candidate.', measurements: {} });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } });
     let release: (result: Awaited<ReturnType<GeneralImageCanvasPort['publish']>>) => void = () => { throw new Error('Publication promise was not created.'); };
     vi.mocked(canvas.publish).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
-    await controller.start(input(source));
+    await controller.start({ ...input(source), sharePreviews: true });
     const first = controller.keep();
     await expect(controller.keep()).resolves.toEqual({ status: 'invalid' });
     release({ status: 'published', historyEntryId: 'history-1', binding: input(source).binding });

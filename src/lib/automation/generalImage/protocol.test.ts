@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentRequest, parseGeneralImageProposal, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
 
@@ -23,5 +23,29 @@ describe('general image protocol', () => {
     expect(parseGeneralImageServiceResult({ pixels: source, summary: 'done', measurements: {}, chargedMicros: 3, costStatus: 'reported' })).toBeNull();
     const { width, height, rgbaBase64 } = source;
     expect(parseGeneralImageServiceResult({ pixels: { width, height, rgbaBase64 }, summary: 'done', measurements: {}, chargedMicros: Infinity, costStatus: 'reported' })).toBeNull();
+  });
+  it('admits only bounded closed reports, observations, and diagnostics', () => {
+    const report = { summary: 'Measured the marked region.', measurements: { 'mean delta': 1.25 } };
+    expect(parseGeneralImageExperimentOutcome({ kind: 'observation', report })).toEqual({ kind: 'observation', report });
+    expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'compile', code: 'syntax-error', exceptionClass: 'SyntaxError', programLine: 2 } })).toMatchObject({ kind: 'refused' });
+    expect(parseGeneralImageExperimentOutcome({ kind: 'candidate', pixels: source, report: { ...report, measurements: { x: Infinity } } })).toBeNull();
+    expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: 0, detail: 'leak' } })).toBeNull();
+  });
+  it('rejects evidence reports without sharing and critic journals with any author history', () => {
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [{ sequence: 1, report: { summary: 'Local detail.', measurements: {} } }], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0 };
+    expect(parseGeneralImageModelRequest(request)).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, shareEvidence: true, role: 'critic', journal: [{ sequence: 1, stage: 'experiment', summary: 'author text' }], observations: [] })).toBeNull();
+  });
+  it('retains a full prior program only for the planner projection', () => {
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: 'x'.repeat(32768), shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0 };
+    expect(parseGeneralImageModelRequest(request)?.previousProgram).toHaveLength(32768);
+    expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8064)] })?.userDirections[0]).toHaveLength(8064);
+    expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8065)] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, role: 'critic', previousProgram: 'x' })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, previousProgram: 'x'.repeat(32769) })).toBeNull();
+  });
+  it('requires no more than two valid inspection rectangles', () => {
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 512, height: 1 } }, { assetId: 'candidate-1', rect: { x: 1.5, y: 0, width: 1, height: 1 } }] })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }, { assetId: 'reference', rect: { x: 2, y: 3, width: 4, height: 5 } }] })).toMatchObject({ kind: 'inspect' });
   });
 });

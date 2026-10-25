@@ -1,8 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentRequest, parseGeneralImageExperimentResult, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { isExactDataRecord } from '@/lib/automation/guards';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 
 export interface GeneralImageWorkerBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -11,7 +13,7 @@ export interface GeneralImageWorkerBackend {
 }
 export interface GeneralImageComputeRunner {
   available(): Promise<boolean>;
-  experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentResult>;
+  experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
@@ -117,6 +119,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (controller.signal.aborted) throw new Error('cancelled');
+      if (isExactDataRecord(value) && value.version === 'general-image-v1') { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -134,15 +137,20 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!grant || liveGrant(parsed.taskId) !== grant || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         grant.calls += 1; operation!.taskId = parsed.taskId;
         armTaskDeadline(grant);
-        const result = parseGeneralImageProposal(await options.backend.propose(parsed, controller.signal));
-        if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
+        try {
+          const result = parseGeneralImageProposal(await options.backend.propose(parsed, controller.signal));
+          if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
+        } catch (error) {
+          if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError) send(response, 422, { code: 'model-turn-refused', reason: error.reason }, origin);
+          else if (!controller.signal.aborted) send(response, 502, { code: 'worker-failed' }, origin);
+        }
         return;
       }
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-        const result = parseGeneralImageExperimentResult(await options.runner.experiment(parsed, controller.signal));
+        const result = parseGeneralImageExperimentOutcome(await options.runner.experiment(parsed, controller.signal));
         if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-worker-result' }, origin);
         return;
       }

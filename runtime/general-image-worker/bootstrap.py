@@ -5,6 +5,8 @@ import base64
 import contextlib
 import io
 import json
+import math
+import re
 import sys
 from typing import Any
 
@@ -12,9 +14,43 @@ import numpy as np
 
 MAX_PROGRAM_CHARS = 32_768
 MAX_PIXELS = 4_194_304
+KEY = re.compile(r"^[a-zA-Z0-9 _-]{1,80}$")
+EXCEPTION_CLASSES = {"SyntaxError", "ImportError", "ModuleNotFoundError", "NameError", "TypeError", "ValueError", "IndexError", "KeyError", "MemoryError", "OverflowError"}
+
 
 def refuse(message: str) -> None:
     raise ValueError(message)
+
+
+def exception_class(error: Exception) -> str:
+    name = type(error).__name__
+    return name if name in EXCEPTION_CLASSES else "other"
+
+
+def program_line(error: Exception, program: str) -> int | None:
+    maximum = program.count("\n") + 1
+    if isinstance(error, SyntaxError) and isinstance(error.lineno, int) and 0 < error.lineno <= maximum:
+        return error.lineno
+    cursor = error.__traceback__
+    while cursor is not None:
+        if cursor.tb_frame.f_code.co_filename == "<general-image-program>" and 0 < cursor.tb_lineno <= maximum:
+            return cursor.tb_lineno
+        cursor = cursor.tb_next
+    return None
+
+
+def diagnostic(error: Exception, stage: str, program: str) -> dict[str, Any]:
+    code = "program-error"
+    if stage == "compile" and isinstance(error, SyntaxError):
+        code = "syntax-error"
+    elif isinstance(error, (ImportError, ModuleNotFoundError)):
+        code = "import-unavailable"
+    elif isinstance(error, MemoryError):
+        code = "resource-limit"
+    elif stage == "result":
+        code = "invalid-result"
+    return {"kind": "refused", "diagnostic": {"stage": stage, "code": code, "exceptionClass": exception_class(error), "programLine": program_line(error, program)}}
+
 
 def decode_pixels(value: Any) -> np.ndarray:
     if not isinstance(value, dict): refuse("asset must be an object")
@@ -29,21 +65,41 @@ def decode_pixels(value: Any) -> np.ndarray:
     pixels.setflags(write=False)
     return pixels
 
-def encode_result(value: Any, source: np.ndarray) -> dict[str, Any]:
+
+def report(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict): refuse("edit must return an object")
-    pixels, summary, measurements = value.get("pixels"), value.get("summary"), value.get("measurements")
-    if not isinstance(pixels, np.ndarray) or pixels.dtype != np.uint8 or pixels.ndim != 3: refuse("edit pixels must be a uint8 image")
-    if pixels.shape != source.shape: refuse("edit pixels must match source dimensions")
-    if not isinstance(summary, str) or len(summary) > 4_000: refuse("edit summary is invalid")
+    summary, measurements = value.get("summary"), value.get("measurements")
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 4_000: refuse("edit summary is invalid")
     if not isinstance(measurements, dict) or len(measurements) > 32: refuse("edit measurements are invalid")
     checked: dict[str, float] = {}
     for key, number in measurements.items():
-        if not isinstance(key, str) or len(key) > 96: refuse("edit measurement key is invalid")
-        if not isinstance(number, (int, float)) or isinstance(number, bool) or not np.isfinite(number): refuse("edit measurement value is invalid")
+        if not isinstance(key, str) or not KEY.fullmatch(key): refuse("edit measurement key is invalid")
+        if not isinstance(number, (int, float)) or isinstance(number, bool) or not math.isfinite(number) or abs(number) > 1e12: refuse("edit measurement value is invalid")
         checked[key] = float(number)
-    return {"pixels": {"width": int(pixels.shape[1]), "height": int(pixels.shape[0]), "rgbaBase64": base64.b64encode(np.ascontiguousarray(pixels).tobytes()).decode("ascii")}, "summary": summary, "measurements": checked}
+    return {"summary": summary, "measurements": checked}
 
-def main() -> None:
+
+def outcome(value: Any, source: np.ndarray) -> dict[str, Any]:
+    if not isinstance(value, dict): refuse("edit must return an object")
+    kind = value.get("kind")
+    if kind == "observation":
+        if set(value) != {"kind", "summary", "measurements"}: refuse("observation result is invalid")
+        return {"kind": "observation", "report": report(value)}
+    if kind is None:
+        if set(value) != {"pixels", "summary", "measurements"}: refuse("candidate result is invalid")
+    elif kind == "candidate":
+        if set(value) != {"kind", "pixels", "summary", "measurements"}: refuse("candidate result is invalid")
+    else:
+        refuse("result kind is invalid")
+    checked_report = report(value)
+    pixels = value.get("pixels")
+    if not isinstance(pixels, np.ndarray) or pixels.dtype != np.uint8 or pixels.ndim != 3: refuse("edit pixels must be a uint8 image")
+    if pixels.shape != source.shape: refuse("edit pixels must match source dimensions")
+    encoded = {"width": int(pixels.shape[1]), "height": int(pixels.shape[0]), "rgbaBase64": base64.b64encode(np.ascontiguousarray(pixels).tobytes()).decode("ascii")}
+    return {"kind": "candidate", "pixels": encoded, "report": checked_report}
+
+
+def main() -> dict[str, Any]:
     request = json.load(sys.stdin)
     if not isinstance(request, dict): refuse("request must be an object")
     program, assets = request.get("program"), request.get("assets")
@@ -58,15 +114,27 @@ def main() -> None:
     source = images.get("source")
     if source is None: refuse("source asset is required")
     namespace: dict[str, Any] = {"__builtins__": __builtins__, "np": np}
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        exec(compile(program, "<general-image-program>", "exec"), namespace, namespace)
-        edit = namespace.get("edit")
-        if not callable(edit): refuse("program must define edit(images, context)")
-        result = edit(images, {"sourceAssetId": "source"})
-    json.dump(encode_result(result, source), sys.stdout, separators=(",", ":"))
+    try:
+        compiled = compile(program, "<general-image-program>", "exec")
+    except Exception as error:
+        return diagnostic(error, "compile", program)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            exec(compiled, namespace, namespace)
+            edit = namespace.get("edit")
+            if not callable(edit): refuse("program must define edit(images, context)")
+            result = edit(images, {"sourceAssetId": "source"})
+    except Exception as error:
+        return diagnostic(error, "execute", program)
+    try:
+        return outcome(result, source)
+    except Exception as error:
+        return diagnostic(error, "result", program)
+
 
 if __name__ == "__main__":
-    try: main()
+    try:
+        json.dump(main(), sys.stdout, separators=(",", ":"))
     except Exception as error:
-        json.dump({"error": "experiment-refused", "detail": str(error)[:512]}, sys.stdout, separators=(",", ":"))
+        json.dump(diagnostic(error, "runtime", ""), sys.stdout, separators=(",", ":"))
         sys.exit(1)

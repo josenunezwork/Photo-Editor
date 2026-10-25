@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -25,5 +25,12 @@ describe('general image pixels', () => {
     expect(preview.height).toBe(1);
     expect(preview.dataUrl.startsWith('data:image/png;base64,iVBOR')).toBe(true);
     expect(source.width).toBe(1024);
+  });
+  it('creates an exact straight-alpha inspection crop with coordinate metadata', async () => {
+    const source = encodeGeneralImagePixels(3, 2, Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]))!;
+    const preview = await createGeneralImagePreviewCrop(source, 'source', 'source', { x: 1, y: 0, width: 2, height: 2 });
+    expect(preview.crop).toEqual({ x: 1, y: 0, width: 2, height: 2, sourceWidth: 3, sourceHeight: 2 });
+    expect(preview.width).toBe(2);
+    await expect(createGeneralImagePreviewCrop(source, 'source', 'source', { x: 2, y: 0, width: 2, height: 1 })).rejects.toThrow('Invalid inspection crop');
   });
 });

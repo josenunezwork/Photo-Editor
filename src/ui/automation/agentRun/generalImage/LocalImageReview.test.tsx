@@ -1,0 +1,26 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { LocalImageReview } from './LocalImageReview';
+import { LOCAL_IMAGE_REVIEW_COPY as COPY } from './localImageReviewCopy';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
+
+const pixels = { width: 1, height: 1, rgbaBase64: 'AQIDBA==' };
+
+describe('LocalImageReview', () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('creates local PNG URLs only when opened and revokes them when closed', () => {
+    const createObjectURL = vi.fn(() => 'blob:local-review'); const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    render(<TooltipProvider><LocalImageReview source={pixels} candidate={pixels} /></TooltipProvider>);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.open }));
+    expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('img', { name: COPY.source }).className).toContain('max-w-none');
+    fireEvent.click(screen.getByRole('button', { name: COPY.close }));
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,5 +1,5 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview } from './types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview } from './types';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -50,6 +50,28 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
   }
   const png = encodeRgba8Png({ width, height, data });
   return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
+}
+
+/** Inspection crops retain source coordinates so a model cannot mistake a close-up for a new asset. */
+export async function createGeneralImagePreviewCrop(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], rect: GeneralImageInspectionRect): Promise<GeneralImagePreview> {
+  const bytes = decodeGeneralImagePixels(pixels);
+  if (!bytes || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height)
+    || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512
+    || rect.x + rect.width > pixels.width || rect.y + rect.height > pixels.height) throw new Error('Invalid inspection crop.');
+  const data = new Uint8Array(rect.width * rect.height * 4);
+  for (let y = 0; y < rect.height; y += 1) {
+    const start = ((rect.y + y) * pixels.width + rect.x) * 4;
+    data.set(bytes.subarray(start, start + rect.width * 4), y * rect.width * 4);
+  }
+  const png = encodeRgba8Png({ width: rect.width, height: rect.height, data });
+  return {
+    assetId,
+    role,
+    width: rect.width,
+    height: rect.height,
+    dataUrl: `data:image/png;base64,${bytesToBase64(png)}`,
+    crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height },
+  };
 }
 
 /** A mask's transparent pixels are protected; every channel must be byte-identical there. */

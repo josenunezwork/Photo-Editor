@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => true })) }));
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
-const input = { version: 'general-image-v1' as const, taskId: 'task', program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+const input = { version: 'general-image-v2' as const, taskId: 'task', program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
-function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean } = {}) {
+function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number } = {}) {
   const calls: string[][] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
   const finish = (child: ReturnType<GeneralImageSpawn>, output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
   const spawn: GeneralImageSpawn = (_command, args) => {
@@ -21,7 +21,7 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failed
       else if (command.startsWith('start ')) {
         started = child;
         if (options.flood) child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
-        else if (!options.holdStart) finish(child, JSON.stringify({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'ok', measurements: {} }));
+        else if (!options.holdStart) finish(child, options.startOutput ?? JSON.stringify({ kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'ok', measurements: {} } }), options.startCode ?? 0);
       } else if (command.startsWith('rm ')) { finish(child, '', options.failedRemoval ? 1 : 0); if (started) finish(started, '', 137); }
       else if (command.startsWith('ps ')) finish(child, options.failedRemoval && !command.includes('label=') ? container : '');
       else finish(child, '', 1);
@@ -33,7 +33,7 @@ afterEach(() => vi.useRealTimers());
 describe('isolated Docker lifecycle', () => {
   it('pins the image, verifies effective controls and proves removal for every result', async () => {
     const fake = fakeDocker(); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
-    await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ summary: 'ok' });
+    await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'candidate', report: { summary: 'ok' } });
     expect(fake.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL', '--user', '65534:65534', image]));
     expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
     await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
@@ -55,8 +55,21 @@ describe('isolated Docker lifecycle', () => {
   });
   it('bounds stderr and removes its container without an unhandled rejection', async () => {
     const fake = fakeDocker({ flood: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
-    await expect(runner.experiment(input, new AbortController().signal)).rejects.toThrow();
+    await expect(runner.experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', diagnostic: { code: 'resource-limit' } });
     expect(fake.calls.filter(call => call.includes('rm'))).toHaveLength(1);
+  });
+  it('accepts a structured refusal from an expected nonzero worker exit', async () => {
+    const refusal = { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 2 } };
+    const fake = fakeDocker({ startOutput: JSON.stringify(refusal), startCode: 1 }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    await expect(runner.experiment(input, new AbortController().signal)).resolves.toEqual(refusal);
+  });
+  it('refuses candidate and observation payloads from nonzero worker exits', async () => {
+    const candidate = { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'candidate', measurements: {} } };
+    const candidateFake = fakeDocker({ startOutput: JSON.stringify(candidate), startCode: 137 });
+    await expect(new GeneralImageDockerRunner({ spawn: candidateFake.spawn }).experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit' } });
+    const observation = { kind: 'observation', report: { summary: 'observation', measurements: {} } };
+    const observationFake = fakeDocker({ startOutput: JSON.stringify(observation), startCode: 1 });
+    await expect(new GeneralImageDockerRunner({ spawn: observationFake.spawn }).experiment(input, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', diagnostic: { stage: 'runtime', code: 'runtime-unavailable' } });
   });
   it('quarantines uncertain cleanup and reports cancellation failure', async () => {
     const fake = fakeDocker({ failedRemoval: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
@@ -68,7 +81,7 @@ describe('isolated Docker lifecycle', () => {
     vi.useFakeTimers(); const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     const result = runner.experiment(input, new AbortController().signal).catch(error => error as Error);
     await vi.advanceTimersByTimeAsync(10_001);
-    expect(await result).toMatchObject({ message: expect.stringContaining('deadline') });
+    expect(await result).toMatchObject({ kind: 'refused', diagnostic: { code: 'runtime-unavailable' } });
     await expect(runner.available()).resolves.toBe(false);
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
   });

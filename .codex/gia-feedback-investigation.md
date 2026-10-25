@@ -46,7 +46,13 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    userDirections:readonly string[]. Observations<=maxHistory, exactly one report or
    diagnostic. Reports require shareEvidence. Critic observations/journal always empty;
    feedback contains independent browser checks and userDirections holds only direct
-   user input. Planner journal must never leak local reports with sharing disabled.
+   user input, with the associated clarification question when needed. Each bound
+   direction permits two4000-character fields plus64 characters of formatting. A required previousProgram:string|null carries the last provider-generated
+   program (up to32768 characters) back to that planner only with evidence sharing; it
+   is null for critics and parser-enforced. Same-provider code resend while sharing is
+   disabled remains pending the explicit owner choice after automatic approval review
+   rejected that edit. The implementation uses the stricter sharing-gated alternative. This prevents the6000-character feedback
+   cap from truncating repair context. Planner-only question context binds short answers. Planner journal must never leak local reports with sharing disabled.
 6. Keep budgets unchanged, adding maxInspections4/maxInspectionViews2/
    maxModelRepairsPerTurn1. All inspection/repaired continuations reserve an existing
    model call and retain the overall deadline. Typed GeneralImageModelTurnError reason:
@@ -57,7 +63,9 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    skip critic and show unreviewed. keep(review?:'human') allows an explicit human
    review action for unreviewed/negative candidates only if hard checks pass; default
    keep requires model acceptance. Hard mask/currentness/resource/Stop/deadline and
-   uncertainty gates remain. One explicit publication transaction only.
+   uncertainty gates remain. Deadline revocation uses the explicit expired phase so
+   review/correction controls cannot offer an action after authority ends. One explicit
+   publication transaction only.
 8. UI discloses previews, requested close-ups and program findings together. Show local
    diagnostics/findings and review basis. Human action is explicitly labeled Keep After
    My Review. Never represent human selection as model verification.

@@ -67,6 +67,7 @@
     "automation:ai-companion:win": "set GIMPSHOP_LOCAL_AI=1&& vite --host 127.0.0.1",
     "automation:image-worker": "vite-node scripts/general-image-worker.ts",
     "automation:image-worker:qualify": "vite-node scripts/generalImageWorker/qualifyDocker.ts",
+    "automation:image-worker:qualify-task": "VITE_AGENTIC_BUILD=true vite-node scripts/generalImageWorker/qualifyTask.ts",
     "automation:agent-companion": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_AGENT_RUNS=1 vite --host 127.0.0.1",
     "automation:agent-companion:win": "set GIMPSHOP_LOCAL_AI=1&& set GIMPSHOP_AGENT_RUNS=1&& vite --host 127.0.0.1",
     "automation:mcp-companion": "GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1 vite --host 127.0.0.1",

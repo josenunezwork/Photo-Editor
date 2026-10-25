@@ -21,3 +21,8 @@ The surface is loaded on demand from the existing Ask workspace. Opening it neit
 The owner authorized the review-follow-up implementation. V2 adds read-only inspect for planner or critic: at most two native-resolution crops per request,512 pixels per edge, wholly inside admitted source/reference/current-candidate buffers, four requests/task. Original visual-sharing opt-in is mandatory; no selection/mutation authority is granted. Planner receives permitted untrusted program reports and fixed diagnostics; critic receives direct user requirements and independent browser/image evidence. No images means skip critic and retain unreviewed for explicit human review. One corrective turn may repair incomplete/malformed proposals, spending the same call budget/deadline. Transport uncertainty, Stop/expiry and image-service calls never enter that retry path.
 
 Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+
+The V2 planner receives its previous generated program in a separate bounded field,
+only when evidence sharing is enabled; the critic must receive null. This preserves
+repair context without weakening report-sharing controls. Expired tasks retain viewable
+evidence but offer no correction or Keep action.

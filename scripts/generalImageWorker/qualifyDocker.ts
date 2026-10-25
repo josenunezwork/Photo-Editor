@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { GeneralImageDockerRunner, GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
-import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
 
 const socket = process.argv[2] ?? '/var/run/docker.sock';
 const exec = promisify(execFile);
@@ -19,9 +19,13 @@ const bytes = Buffer.alloc(4 * 4 * 4);
 for (let i = 0; i < bytes.length; i += 4) bytes.set([100, 60, 30, 255], i);
 const source: GeneralImageAsset = { id: 'source', name: 'Fixture', role: 'source', width: 4, height: 4, rgbaBase64: bytes.toString('base64') };
 const reference: GeneralImageAsset = { ...source, id: 'reference', role: 'reference', rgbaBase64: Buffer.alloc(bytes.length, 128).toString('base64') };
-const program = (body: string) => `def edit(images, context):\n${body.split('\n').map(line => `    ${line}`).join('\n')}\n    return {"pixels": out, "summary": "qualified fixture", "measurements": {}}`;
+const candidateProgram = (body: string) => `def edit(images, context):\n${body.split('\n').map(line => `    ${line}`).join('\n')}\n    return {"pixels": out, "summary": "qualified fixture", "measurements": {}}`;
+async function outcome(name: string, program: string, assets: GeneralImageAsset[] = [source]): Promise<GeneralImageExperimentOutcome> {
+  return runner.experiment({ version: 'general-image-v2', taskId: name, assets, program }, new AbortController().signal);
+}
 async function experiment(name: string, body: string, assets: GeneralImageAsset[] = [source]) {
-  const result = await runner.experiment({ version: 'general-image-v1', taskId: name, assets, program: program(body) }, new AbortController().signal);
+  const result = await outcome(name, candidateProgram(body), assets);
+  assert.equal(result.kind, 'candidate');
   return Buffer.from(result.pixels.rgbaBase64, 'base64');
 }
 const positive = `gimpshop-readonly-control-${randomBytes(8).toString('hex')}`;
@@ -56,8 +60,22 @@ out = images["source"].copy()`);
   const expectedPaste = Buffer.from(bytes);
   for (let y = 1; y < 3; y += 1) expectedPaste.fill(128, y * 16 + 4, y * 16 + 12);
   assert.deepEqual(pasted, expectedPaste);
+  const observation = await outcome('observation', 'def edit(images, context):\n    return {"kind": "observation", "summary": "localized area only", "measurements": {"area pixels": 16}}');
+  assert.deepEqual(observation, { kind: 'observation', report: { summary: 'localized area only', measurements: { 'area pixels': 16 } } });
+  const secret = 'never-return-this-secret';
+  const compileRefusal = await outcome('compile-refusal', 'def edit(images, context)');
+  assert.deepEqual(compileRefusal, { kind: 'refused', diagnostic: { stage: 'compile', code: 'syntax-error', exceptionClass: 'SyntaxError', programLine: 1 } });
+  const executeRefusal = await outcome('execute-refusal', `def edit(images, context):\n    raise RuntimeError("${secret}")`);
+  assert.deepEqual(executeRefusal, { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: 2 } });
+  const resultRefusal = await outcome('result-refusal', 'def edit(images, context):\n    return {"pixels": "not-an-image", "summary": "invalid", "measurements": {}}');
+  assert.deepEqual(resultRefusal, { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: 'ValueError', programLine: null } });
+  const omittedPixels = await outcome('omitted-pixels', 'def edit(images, context):\n    return {"summary": "missing pixels", "measurements": {}}');
+  assert.deepEqual(omittedPixels, { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: 'ValueError', programLine: null } });
+  const nullCandidatePixels = await outcome('null-candidate-pixels', 'def edit(images, context):\n    return {"kind": "candidate", "pixels": None, "summary": "missing pixels", "measurements": {}}');
+  assert.deepEqual(nullCandidatePixels, { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: 'ValueError', programLine: null } });
+  assert.equal(JSON.stringify([compileRefusal, executeRefusal, resultRefusal, omittedPixels, nullCandidatePixels]).includes(secret), false);
   const abort = new AbortController();
-  const pending = runner.experiment({ version: 'general-image-v1', taskId: 'stop-proof', assets: [source], program: 'def edit(images, context):\n    while True: pass' }, abort.signal).then(() => false, () => true);
+  const pending = runner.experiment({ version: 'general-image-v2', taskId: 'stop-proof', assets: [source], program: 'def edit(images, context):\n    while True: pass' }, abort.signal).then(() => false, () => true);
   const deadline = Date.now() + 10_000;
   let running = '';
   while (!running && Date.now() < deadline) running = await docker(['ps', '--quiet', '--filter', 'label=gimpshop.general-image-worker=1']);
@@ -67,7 +85,7 @@ out = images["source"].copy()`);
   assert.equal(await pending, true);
   assert.equal(await docker(['ps', '--all', '--quiet', '--filter', 'label=gimpshop.general-image-worker=1']), '');
   assert.deepEqual(await experiment('after-stop', 'out = images["source"].copy()'), bytes);
-  process.stdout.write('GENERAL_IMAGE_OCI_QUALIFICATION=PASS\nThree pixel methods, inspected confinement, EROFS positive control, Stop/removal, and next-job recovery passed.\nNetwork evidence is effective no-network configuration plus interface/route inspection; no external connectivity claim is made.\n');
+  process.stdout.write('GENERAL_IMAGE_OCI_QUALIFICATION=PASS\nThree pixel methods, observation-only output, closed compile/execute/result diagnostics, inspected confinement, EROFS positive control, Stop/removal, and next-job recovery passed.\nNetwork evidence is effective no-network configuration plus interface/route inspection; no external connectivity claim is made.\n');
 } finally {
   try {
     await runner.drain();

@@ -1,4 +1,6 @@
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentResult, parseGeneralImageProposal, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
+import { isExactDataRecord } from '@/lib/automation/guards';
+import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageProposal, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
 import type { GeneralImageWorkerPort } from './types';
 
 export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
@@ -24,7 +26,6 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
     });
-    if (!response.ok) throw new Error(`The local image worker refused the request (${response.status}).`);
     const length = response.headers.get('Content-Length');
     if (length !== null && (!/^\d+$/.test(length) || Number(length) > GENERAL_IMAGE_MAX_WIRE_BYTES)) throw new Error('The image worker response exceeds the limit.');
     const reader = response.body?.getReader();
@@ -40,7 +41,13 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
         content += decoder.decode(part.value, { stream: true });
       }
       content += decoder.decode();
-      return JSON.parse(content) as unknown;
+      const value = JSON.parse(content) as unknown;
+      if (!response.ok) {
+        if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason);
+        if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
+        throw new Error('The local image worker refused the request.');
+      }
+      return value;
     } finally { await reader.cancel().catch(() => undefined); }
   }
   function admitted<T>(value: T | null): T {
@@ -48,9 +55,13 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     return value;
   }
   return {
-    async status(signal) { return admitted(parseGeneralImageWorkerStatus(await request('status', null, signal))); },
+    async status(signal) {
+      const value = await request('status', null, signal);
+      if (isExactDataRecord(value) && value.version === 'general-image-v1') throw new GeneralImageWorkerUpdateRequiredError();
+      return admitted(parseGeneralImageWorkerStatus(value));
+    },
     async propose(input, signal) { return admitted(parseGeneralImageProposal(await request('turn', input, signal))); },
-    async experiment(input, signal) { return admitted(parseGeneralImageExperimentResult(await request('experiment', input, signal))); },
+    async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };
