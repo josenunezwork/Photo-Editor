@@ -1,0 +1,17 @@
+# 0093 — General Image Investigation and Repair Loop
+
+## Status
+
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-D is assigned 0093 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+
+## Decision and invariants
+
+The general-task coordinator accepts an outcome, source and reference assets, optional mask, sharing choices and fixed limits. A planner proposes experiments or an explicit clarification; an independent critic evaluates candidates against the outcome and measured preservation checks. The planner receives failed checks and can revise its method. This mechanism supports diverse tasks without a logo-specific command grammar.
+
+The closed proposal grammar is experiment (bounded Python program), image-edit (bounded prompt and admitted asset IDs), question (one question and bounded options), finish (complete/partial/unsupported plus unmet criteria), and critique (accept/revise/reject plus issues). Planner and critic roles have disjoint admissible responses. No action publishes, opens files, downloads packages, installs tools or grants authority.
+
+A memory-only controller owns all counters, cancellation, source binding, selected candidate and the journal. Counters are reserved before asynchronous work; limits and an overall deadline survive clarification and correction. Stop revokes the run, aborts transports, requests worker cancellation and rejects every late continuation. Concurrent starts, answers, corrections and Keep calls cannot duplicate execution. An accepted critic result is advisory: measured mask containment and native currentness still gate Keep. A finish claim cannot turn an unreviewed candidate into a verified result.
+
+Follow-up corrections retain explicitly submitted assets and task context within the original budget. New assets or sharing scope require a new Start. Journals and candidates are bounded. A candidate may be displayed with failed checks but cannot masquerade as successful. Exhaustion yields partial/unsupported/failed with factual unmet criteria. Publication uncertainty prohibits retry; a fresh source capture is required.
+
+The surface is loaded on demand from the existing Ask workspace. Opening it neither captures pixels nor connects to a worker. Setup, task activity, candidate comparison, correction, Stop and Keep are available without navigating to another application. Tests cover successful experiments, failed-critic repair, questions, Stop at each await, counter exhaustion, malformed outputs, preservation failures and double publication.

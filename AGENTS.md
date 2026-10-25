@@ -35,6 +35,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
   no per-pixel allocs).
 - Package manager: **npm**. Requires Node 20+ (see `engines`); CI uses Node 24.x.
+- **Optional image-compute worker (ADRs 0090–0093):** an explicitly paired, agentic-only local service runs generated Python in an isolated Linux container and brokers disclosed model/image-service requests. It receives only task-selected assets; native publication remains browser-owned. No host-code fallback is permitted.
 - **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
   Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
   opt-in; local/default builds retain the offline PWA.
@@ -179,6 +180,7 @@ src/
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals, brief bindings, and execution
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
+      generalImage/   # explicit task assets, sandbox protocol, and candidate admission
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
@@ -615,7 +617,7 @@ When a round teaches a new durable rule, amend the playbook — that is the upgr
 future agent at once.
 
 ## Guardrails (do NOT)
-- Do NOT introduce a general application backend, Electron, or native deps. The
+- Do NOT introduce a general application backend, Electron, or native deps. The optional, separately installed image-compute worker in ADR 0090 is the scoped exception for owner-authorized image computation; it is not part of the browser build or hosted control plane. The
   narrowly scoped Supabase control plane is allowed only for identity,
   admission leases, billing, audit, runtime configuration, and opt-in project backup.
 - Uploads are default-off and opt-in only, in two parts:
@@ -639,7 +641,7 @@ future agent at once.
     uploaded. Cloud deletion is real deletion (row + objects) and account deletion cascades.
     Full design: `docs/adr/0002-hosted-project-backup.md`.
 - Library projects, history, File System Access handles, and local recovery
-  remain IndexedDB-only. The sole upload exception is the already-authorized,
+  remain IndexedDB-only. Outside the explicitly opted-in agentic task broker (ADRs 0090–0093), the sole upload exception is the already-authorized,
   explicit per-project Cloud backup for a signed-in hosted user: its scoped
   metadata and snapshot-source archives described above. Standalone builds have
   no upload path, and the hosted control plane otherwise remains limited to

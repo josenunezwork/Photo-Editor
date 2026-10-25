@@ -95,3 +95,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0086 | [Namespaced Process Coordination](0086-namespaced-process-coordination.md) |
 | 0087 | [Autopilot Task Grants and Editable-Copy Output](0087-agent-autopilot-task.md) |
 | 0088 | [One Agent Surface: Consent Rungs Inside a Single Run](0088-one-agent-surface.md) |
+
+| 0090 | [Optional Sandboxed Image Compute](0090-general-image-compute-worker.md) |
+| 0091 | [General Image Assets and Native Candidates](0091-general-image-native-candidates.md) |
+| 0092 | [General Image Model and Image Services](0092-general-image-services.md) |
+| 0093 | [General Image Investigation and Repair Loop](0093-general-image-task-loop.md) |

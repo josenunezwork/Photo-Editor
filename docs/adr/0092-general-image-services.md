@@ -1,0 +1,15 @@
+# 0092 — General Image Model and Image Services
+
+## Status
+
+Accepted for implementation under the owner’s 2026-10-25 instruction. GIA-C is assigned 0092 by the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md). Implementation and qualification status are recorded in PLAN.md; this record does not certify runtime availability.
+
+## Decision and invariants
+
+The owner selected optional external image services with sharing and cost shown. The worker brokers network requests outside the no-network compute container. Credentials remain worker environment configuration; no credential enters a program, input directory, browser asset, receipt or project. Recipient/model configuration is fixed for the worker instance and returned during pairing.
+
+Start identifies the planner recipient/model, prompt and metadata being shared, the explicit preview-sharing choice, selected image assets, and the fixed request ceiling. Preview opt-in is scoped to that submitted task; omitted previews remain omitted on every turn and critic call. Image services are off by default and separately disclose recipient, source/mask payload and a maximum monetary allowance. The per-call maximum is configured by the operator; unknown pricing disables image-service execution. Configuration is an allowance, not a promise of exact provider billing.
+
+The browser reserves the disclosed upper bound before each service call, never refunds uncertain failures and never retries a billed call automatically. The worker enforces the same ceiling. Responses report an upper bound or known actual charge honestly; estimates are not labeled invoices. Generated code cannot reach the service broker. Model proposals are closed inert actions; provider text is never editor authority.
+
+Network adapters must use current primary provider documentation, timeouts, abort and bounded response parsing. Sharing tests inspect the actual outbound request, not copy alone. Live paid/provider evidence remains separate from deterministic fixtures. No Cloud backup or general hosted pixel processing is introduced.
