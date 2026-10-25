@@ -14,6 +14,14 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### General image tasks (2026-10-25)
+
+- Describe a broader image-editing goal in the agentic build, pair an optional local worker,
+  and let a planner test custom image-processing programs, review candidates, and revise them.
+- Add reference images and a protection mask, review optional model-preview and image-service
+  sharing and allowances, stop work, and keep a selected candidate with native Undo and Redo.
+- Reopen tooltips reliably when keyboard configuration changes are followed immediately by hover.
+
 UX255–UX269 are qualified together in the [final closeout receipt](.codex/ux269-closeout.md).
 The improvement loop has ended. The receipt records the complete gate, production/offline
 checks, approved size budgets and manual verification limits.

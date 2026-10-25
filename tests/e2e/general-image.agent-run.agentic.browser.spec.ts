@@ -108,6 +108,7 @@ test('Stop rejects a late computation without changing native history', async ({
   let finish!: () => void;
   let computing = false;
   let cancelled = false;
+  let lateResponseSettled = false;
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
@@ -117,10 +118,12 @@ test('Stop rejects a late computation without changing native history', async ({
       computing = true;
       await new Promise<void>(resolve => { finish = resolve; });
       const input = route.request().postDataJSON() as GeneralImageExperimentRequest;
-      response = { pixels: input.assets[0], summary: 'Late result.', measurements: {} };
+      const { width, height, rgbaBase64 } = input.assets[0]!;
+      response = { pixels: { width, height, rgbaBase64 }, summary: 'Late result.', measurements: {} };
     }
     if (path.endsWith('/cancel')) cancelled = true;
     await route.fulfill({ json: response }).catch(() => undefined);
+    if (path.endsWith('/experiment')) lateResponseSettled = true;
   });
   await prepare(page);
   const panel = await start(page);
@@ -128,6 +131,8 @@ test('Stop rejects a late computation without changing native history', async ({
   await panel.getByRole('button', { name: COPY.stop, exact: true }).click();
   await expect.poll(() => cancelled).toBe(true);
   finish();
+  await expect.poll(() => lateResponseSettled).toBe(true);
+  await expect(panel.getByText(`${COPY.phase}: stopped`, { exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);

@@ -16,7 +16,7 @@ export function Tooltip({ children, content, side = 'right' }: TooltipProps) {
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
-          className="z-50 origin-[var(--radix-tooltip-content-transform-origin)] rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-50 origin-[var(--radix-tooltip-content-transform-origin)] rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in"
           side={side}
           sideOffset={8}
         >
