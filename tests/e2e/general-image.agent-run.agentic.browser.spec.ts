@@ -72,8 +72,18 @@ test('general task repairs a candidate and publishes exact transparent output wi
     await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await prepare(page);
+  const initialPanel = page.locator('[data-general-image-task="true"]');
+  await initialPanel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).focus();
+  await page.keyboard.press('Tab');
+  const referenceInput = initialPanel.getByLabel(COPY.addReference, { exact: true });
+  await expect(referenceInput).toBeFocused();
+  expect(await referenceInput.evaluate(element => getComputedStyle(element.parentElement!).boxShadow)).not.toBe('none');
+  await page.keyboard.press('Tab');
+  await expect(initialPanel.getByLabel(COPY.addMask, { exact: true })).toBeFocused();
   const panel = await start(page, true);
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(panel.getByRole('button', { pressed: true })).toHaveCount(1);
+  await expect(panel.getByRole('status').filter({ hasText: `${COPY.phase}: ready` })).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
   expect(turns.every(turn => turn.previews.length > 0)).toBe(true);
   expect(turns[2]?.feedback).toContain('Previous bounded method:');

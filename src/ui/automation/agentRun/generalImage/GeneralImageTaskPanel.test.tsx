@@ -77,6 +77,10 @@ describe('GeneralImageTaskPanel', () => {
     task.setView({ ...task.controller.getSnapshot(), taskId: 'task-1', phase });
     await waitFor(() => expect((screen.getByLabelText(COPY.pairing) as HTMLInputElement).disabled).toBe(true));
     expect((screen.getByRole('button', { name: COPY.useCurrentPhoto }) as HTMLButtonElement).disabled).toBe(true);
+    const taskStatus = screen.getAllByRole('status').find(element => element.textContent?.startsWith(COPY.phase));
+    expect(taskStatus?.getAttribute('aria-live')).toBe('polite');
+    expect(taskStatus?.textContent).toContain(phase);
+    if (phase === 'needs-input') expect(taskStatus?.textContent).toContain('Which mark?');
   });
 
   it('keeps a worker failure visible before any candidate exists', async () => {
