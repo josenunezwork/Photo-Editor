@@ -1,0 +1,75 @@
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview } from './types';
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+export function generalImageByteLength(width: number, height: number): number | null {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > GENERAL_IMAGE_LIMITS.maxPixels) return null;
+  return width * height * 4;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
+  }
+  return btoa(parts.join(''));
+}
+
+export function decodeGeneralImagePixels(pixels: GeneralImagePixels): Uint8Array | null {
+  const length = generalImageByteLength(pixels.width, pixels.height);
+  if (length === null || typeof pixels.rgbaBase64 !== 'string' || pixels.rgbaBase64.length !== Math.ceil(length / 3) * 4 || !BASE64.test(pixels.rgbaBase64)) return null;
+  try {
+    const binary = atob(pixels.rgbaBase64);
+    if (binary.length !== length) return null;
+    // Canonical padding prevents distinct wire representations of the same candidate.
+    if (btoa(binary) !== pixels.rgbaBase64) return null;
+    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } catch { return null; }
+}
+
+export function encodeGeneralImagePixels(width: number, height: number, rgba: Uint8Array): GeneralImagePixels | null {
+  if (generalImageByteLength(width, height) !== rgba.length) return null;
+  return { width, height, rgbaBase64: bytesToBase64(rgba) };
+}
+
+/** Preview downsampling has no publication authority; native candidates retain their original bytes. */
+export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']): Promise<GeneralImagePreview> {
+  const bytes = decodeGeneralImagePixels(pixels);
+  if (!bytes) throw new Error('Invalid image pixels.');
+  const scale = Math.min(1, 512 / Math.max(pixels.width, pixels.height));
+  const width = Math.max(1, Math.round(pixels.width * scale));
+  const height = Math.max(1, Math.round(pixels.height * scale));
+  let data = bytes;
+  if (width !== pixels.width || height !== pixels.height) {
+    data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const source = (Math.min(pixels.height - 1, Math.floor(y / scale)) * pixels.width + Math.min(pixels.width - 1, Math.floor(x / scale))) * 4;
+      data.set(bytes.subarray(source, source + 4), (y * width + x) * 4);
+    }
+  }
+  const png = encodeRgba8Png({ width, height, data });
+  return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
+}
+
+/** A mask's transparent pixels are protected; every channel must be byte-identical there. */
+export function measureGeneralImageCandidate(source: GeneralImagePixels, candidate: GeneralImagePixels, mask: GeneralImagePixels | null): GeneralImageMeasurement | null {
+  if (source.width !== candidate.width || source.height !== candidate.height || (mask && (mask.width !== source.width || mask.height !== source.height))) return null;
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  const support = mask ? decodeGeneralImagePixels(mask) : null;
+  if (!before || !after || (mask && !support)) return null;
+  let changedPixels = 0; let delta = 0; let outside = 0; let opaquePixels = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    let changed = false;
+    for (let c = 0; c < 4; c += 1) {
+      const difference = Math.abs(before[i + c]! - after[i + c]!);
+      delta += difference;
+      if (difference > 0) changed = true;
+      if (support && support[i + 3] === 0) outside = Math.max(outside, difference);
+    }
+    if (changed) changedPixels += 1;
+    if (after[i + 3] === 255) opaquePixels += 1;
+  }
+  return { changedPixels, totalPixels: source.width * source.height, meanAbsoluteDelta: delta / before.length, maxOutsideMaskDelta: mask ? outside : null, opaquePixels };
+}
