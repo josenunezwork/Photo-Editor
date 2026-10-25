@@ -18,6 +18,7 @@ describe('LocalImageReview', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: COPY.open }));
     expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
+    expect(screen.getByRole('region', { name: COPY.title }).tabIndex).toBe(0);
     expect(createObjectURL).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('img', { name: COPY.source }).className).toContain('max-w-none');
     fireEvent.click(screen.getByRole('button', { name: COPY.close }));
