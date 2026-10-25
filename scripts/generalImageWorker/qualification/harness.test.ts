@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { GENERAL_IMAGE_QUALIFICATION_FIXTURES } from './fixtures';
-import { createQualificationCanvasStub, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets } from './harness';
+import { createQualificationCanvasStub, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets, qualificationProviderResponse } from './harness';
 
 describe('general image qualification harness helpers', () => {
   it('turns each frozen fixture into bounded admitted assets and an independent receipt', () => {
@@ -10,6 +10,12 @@ describe('general image qualification harness helpers', () => {
       expect(expectedFixtureProgram(fixture)).toContain('def edit(images, context):');
       expect(fixtureReceipt(fixture, fixture.expected).oracle.passed).toBe(true);
     }
+  });
+
+  it('records bounded HTTP diagnostics without raw provider fields', () => {
+    expect(qualificationProviderResponse(401, { error: { code: 'invalid_api_key', message: 'secret input', param: 'secret key' } })).toEqual({ status: 401, errorCode: 'invalid_api_key' });
+    expect(qualificationProviderResponse(400, { error: { code: 'private-code-sentinel', message: 'private-message-sentinel' } })).toEqual({ status: 400, errorCode: 'other' });
+    expect(qualificationProviderResponse(200, { output: 'private-output-sentinel' })).toEqual({ status: 200, errorCode: null });
   });
 
   it('records only one explicit publication under the fixed native-binding witness', async () => {

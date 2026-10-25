@@ -69,6 +69,14 @@ describe('paired worker HTTP boundary', () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } });
  });
+ it('admits code-only repair under the original paired task without visual sharing', async () => {
+  const {call,backend} = await fixture();
+  const initial = { ...payload, shareEvidence: false };
+  expect((await call('turn', initial)).status).toBe(200);
+  const repair = { ...initial, previousProgram: 'def edit(images, context): return {}' };
+  expect((await call('turn', repair)).status).toBe(200);
+  expect(vi.mocked(backend.propose).mock.calls[1]![0]).toEqual(repair);
+ });
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
   expect((await call('turn', payload)).status).toBe(200);

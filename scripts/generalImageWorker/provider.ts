@@ -272,7 +272,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         content.push({ type: 'input_image', image_url: imageUrl, detail: 'high' });
       }
       const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
-        method: 'POST', signal,
+        method: 'POST', signal, redirect: 'error',
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: responseSchema(request.role) } }, max_output_tokens: 8192, store: false }),
       });

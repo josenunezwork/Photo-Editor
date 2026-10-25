@@ -48,10 +48,10 @@ qualify the real HTTP/OCI chain. Mock programs never establish model intelligenc
    feedback contains independent browser checks and userDirections holds only direct
    user input, with the associated clarification question when needed. Each bound
    direction permits two 4000-character fields plus 64 characters of formatting. A required previousProgram:string|null carries the last provider-generated
-   program (up to 32768 characters) back to that planner only with evidence sharing; it
-   is null for critics and parser-enforced. Same-provider code resend while sharing is
-   disabled remains pending the explicit owner choice after automatic approval review
-   rejected that edit. The implementation uses the stricter sharing-gated alternative. This prevents the 6000-character feedback
+   program (up to 32768 characters) back to the same paired planner provider with or
+   without visual evidence sharing, as explicitly authorized by the owner on 2026-10-25.
+   It is null for critics and parser-enforced. Task restart clears the program; model
+   requests reject redirects. Images and local findings retain their sharing gate. This prevents the 6000-character feedback
    cap from truncating repair context. Planner-only question context binds short answers. Planner journal must never leak local reports with sharing disabled.
 6. Keep budgets unchanged, adding maxInspections 4/maxInspectionViews 2/
    maxModelRepairsPerTurn 1. All inspection/repaired continuations reserve an existing
@@ -193,3 +193,30 @@ Keep checks the live task, while committed Undo/Redo owns independent retained b
 resolves the current renderer bridge after task disposal or renderer recovery. Amend
 ADRs 0091/0093 before implementing that new proposal grammar; ADR 0094 remains reserved
 for collections after varied single-image live quality is established.
+
+
+## Authorized code resend and live canary — 2026-10-25
+
+The owner explicitly selected “Allow same-provider code resend” and authorized the
+prepared synthetic gpt-5-mini canary through the existing local key setup, at most
+six requests and USD 0.70 total allowance, image services disabled. These choices
+supersede the pending-approval statements in the dated receipt above.
+
+The implementation removes only the visual-sharing condition from the planner's
+previousProgram field. The prior method still comes only from an admitted planner
+experiment, remains bounded, resets on Start and cannot reach the critic. Both
+loopback and provider requests reject redirects. Copy discloses this code-only resend.
+Regression coverage checks withheld image/report sentinels, full code retention,
+new-task reset, stopped late proposals, critic exclusion and the real HTTP boundary.
+
+The first live attempt at qualified source b26213bbf made one model dispatch, reserved
+116384 USD micro and returned no usage or candidate. A separate non-generating model
+availability request returned HTTP 401 / invalid_api_key from the same key setup.
+The owner then explicitly selected “Defer the live canary.” No further provider
+requests are authorized by this continuation. The task container is absent and the
+dedicated Colima profile is stopped. Future live receipts record HTTP status and
+allowlisted error identifiers without provider messages, bodies, keys or input echoes.
+The initial unknown-usage reserve remains consumed, not an observed bill. Two external
+requests count against the original six-request limit: one generation attempt and one
+non-generating credential check. Any separately authorized continuation must retain
+that accounting and the remaining USD 0.583616 reserve; the allowance is not reset.

@@ -11,7 +11,7 @@ import { GeneralImageDockerRunner } from './dockerRunner';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeneralImageWorkerService } from './service';
 import { GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageQualificationFixture } from './qualification/fixtures';
-import { createQualificationCanvasStub, endlessProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, syntaxFailureProgram } from './qualification/harness';
+import { createQualificationCanvasStub, endlessProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
 import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS, createLiveCallReservation } from './qualification/liveBudget';
 
 type Mode = 'dry-run' | 'mock' | 'live';
@@ -161,11 +161,11 @@ async function runLive(input: Options): Promise<void> {
   if (!input.liveAllowed) throw new Error('Live qualification requires --allow-live; dry-run and mock never spend provider allowance.');
   if (!process.env.OPENAI_API_KEY) throw new Error('Live qualification requires OPENAI_API_KEY; no key value is read or logged.');
   if (input.maxCalls < 1 || input.maxCostMicros < LIVE_CALL_RESERVE_MICROS) throw new Error(`Live qualification requires --max-calls >= 1 and --max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS} for one conservative full-context reserve.`);
-  const observed: Usage[] = []; const reservation = createLiveCallReservation(input.maxCostMicros, input.maxCalls);
+  const observed: Usage[] = []; const responses: Array<ReturnType<typeof qualificationProviderResponse>> = []; const reservation = createLiveCallReservation(input.maxCostMicros, input.maxCalls);
   const fetcher: typeof fetch = async (url, init) => {
     if (!reservation.reserve()) throw new Error('The explicit live allowance or call cap cannot reserve another provider dispatch.');
     const response = await fetch(url, init); const clone = response.clone();
-    try { observed.push(usage(await clone.json())); } catch { observed.push({ inputTokens: null, outputTokens: null, totalTokens: null }); }
+    try { const payload: unknown = await clone.json(); responses.push(qualificationProviderResponse(response.status, payload)); observed.push(usage(payload)); } catch { responses.push(qualificationProviderResponse(response.status, null)); observed.push({ inputTokens: null, outputTokens: null, totalTokens: null }); }
     return response;
   };
   // The live arm intentionally does not synthesize candidate quality: it reports any oracle failure as a failed criterion.
@@ -182,7 +182,7 @@ async function runLive(input: Options): Promise<void> {
       await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0 }));
       const view = controller.getSnapshot(); const candidate = view.candidates.at(-1); const bytes = candidate === undefined ? null : decodeGeneralImagePixels(candidate.pixels);
       const oracle = bytes === null ? null : fixtureReceipt(fixture, { width: candidate!.pixels.width, height: candidate!.pixels.height, rgba: bytes }).oracle;
-      process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');
+      process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, responses, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');
       controller.dispose();
     } finally { await service.close(); }
   } finally { await runner.drain(); }

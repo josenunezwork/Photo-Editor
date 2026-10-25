@@ -23,6 +23,9 @@ The owner authorized the review-follow-up implementation. V2 adds read-only insp
 Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
 
 The V2 planner receives its previous generated program in a separate bounded field,
-only when evidence sharing is enabled; the critic must receive null. This preserves
-repair context without weakening report-sharing controls. Expired tasks retain viewable
+to the same paired model provider whether or not visual evidence sharing is enabled;
+the critic must receive null. The owner explicitly authorized this code-only resend on
+2026-10-25. Only the admitted planner program is retained; a new task clears it.
+Model transport rejects redirects, and re-pairing creates a fresh controller. Images,
+crops and local program findings retain their separate evidence-sharing requirement. Expired tasks retain viewable
 evidence but offer no correction or Keep action.

@@ -239,7 +239,7 @@ export function createGeneralImageTaskController(
     if (shared === null || !live(run)) return null;
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
-      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${feedback.slice(0, 6000)}`.trim(), previousProgram: input.sharePreviews && lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${feedback.slice(0, 6000)}`.trim(), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null && input.maxImageCostMicros > view.imageCostMicros,
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,

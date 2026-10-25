@@ -42,7 +42,7 @@ describe('general image task controller', () => {
     await controller.start(task);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
     expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [expect.objectContaining({ assetId: 'source' })] });
-    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: expect.arrayContaining([expect.objectContaining({ assetId: 'source' }), expect.objectContaining({ assetId: 'candidate-1' })]), imageServicesAllowed: false, journal: [], observations: [] });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: expect.arrayContaining([expect.objectContaining({ assetId: 'source' }), expect.objectContaining({ assetId: 'candidate-1' })]), imageServicesAllowed: false, journal: [], observations: [], previousProgram: null });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).not.toContain('Adjusted warmth.');
 
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
@@ -144,10 +144,19 @@ describe('general image task controller', () => {
     const pending = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop();
-    release({ kind: 'experiment', program: 'late', explanation: 'Late result.' });
-    await pending;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'current-code', explanation: 'New task method.' })
+      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Continue later.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'observation', report: { summary: 'Local finding.', measurements: {} } });
+    await controller.start({ ...input(source), goal: 'Start a fresh task.' });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].previousProgram).toBeNull();
+    release({ kind: 'experiment', program: 'late', explanation: 'Late result.' });
+    await pending;
+    await controller.correct('Continue the current method.');
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].previousProgram).toBe('current-code');
+    controller.dispose();
   });
 
   it('does not dispatch an image-service call when the remaining allowance is below its disclosed ceiling', async () => {
@@ -182,18 +191,38 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.propose).mock.calls[2]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'previous-candidate' })]));
   });
 
-  it('returns a fixed diagnostic and the prior bounded method only to the sharing-enabled planner', async () => {
+  it.each([true, false])('returns a fixed diagnostic and prior method to the same planner with visual sharing %s', async (sharePreviews) => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'inspect pixels', explanation: 'Inspect the supplied pixels.' })
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No candidate was produced.', unmet: ['Candidate'] });
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
 
-    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.start({ ...input(source), sharePreviews });
     const repair = vi.mocked(worker.propose).mock.calls[1]![0];
     expect(repair.feedback).toContain('The local program was refused during execute: program-error.');
     expect(repair.previousProgram).toBe('inspect pixels');
     expect(repair.observations).toEqual([expect.objectContaining({ diagnostic: expect.objectContaining({ code: 'program-error' }) })]);
+  });
+
+  it('resends the full prior code without local findings or pixels and clears it on a new task', async () => {
+    const { controller, worker, source } = fixture();
+    const program = 'x'.repeat(32768);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program, explanation: 'Inspect the input.' })
+      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Need another direction.', unmet: [] });
+    const report = { summary: 'withheld-report-sentinel', measurements: { privateMetric: 12345 } };
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'observation', report });
+    await controller.start(input(source));
+    const repair = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(repair).toMatchObject({ role: 'planner', previousProgram: program, shareEvidence: false, previews: [], observations: [], journal: [] });
+    expect(JSON.stringify(repair)).not.toContain(report.summary);
+    expect(JSON.stringify(repair)).not.toContain('privateMetric');
+    expect(JSON.stringify(repair)).not.toContain(source.rgbaBase64);
+    expect(controller.getSnapshot().observations).toEqual([expect.objectContaining({ report })]);
+    await controller.start({ ...input(source), goal: 'A different task.' });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].previousProgram).toBeNull();
+    controller.dispose();
   });
 
   it('keeps one deadline across a pending worker check and cancels the exact task when it expires', async () => {

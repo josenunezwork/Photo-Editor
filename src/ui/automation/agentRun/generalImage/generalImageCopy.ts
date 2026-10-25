@@ -8,7 +8,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newTask: 'New Task',
   pairingBusy: 'Checking…',
   maskMeaning: 'Mask transparency protects pixels; nontransparent pixels may change. Use a mask with both transparent and nontransparent areas.',
-  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply, with at most 24 requests. Full image pixels go to the local worker for computation.',
+  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply, with at most 24 requests. Generated code may return to that same provider for debugging even when visual evidence sharing is off. Full image pixels go to the local worker for computation.',
   title: 'General Image Task',
   intro: 'Describe the result you want. The task can test bounded local methods, then keep one checked editable candidate.',
   prompt: 'Describe the result you want',

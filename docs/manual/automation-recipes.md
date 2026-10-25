@@ -102,7 +102,9 @@ other operating systems and runtime configurations need their own qualification.
    make one explicit snapshot of the current composite. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **What will be shared**. Select **Share visual evidence with the model provider** to
+4. Read **What will be shared**. Previously generated code may return to the same model
+   provider for debugging even when visual evidence sharing is off; local findings and images
+   remain withheld in that mode. Select **Share visual evidence with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
    the displayed provider. Whole previews have a maximum 512-pixel edge; each requested close-up
    preserves the original pixels in an admitted rectangle up to 512 × 512 px. Optional image-service

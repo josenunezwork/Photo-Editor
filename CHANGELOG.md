@@ -21,6 +21,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Add reference images and a protection mask, review optional model-preview and image-service
   sharing and allowances, stop work, and keep a selected candidate with native Undo and Redo.
 - Inspect exact close-ups, retain local program findings, and repair bounded malformed model turns.
+- Return prior generated code to the same model provider for debugging even with visual sharing off,
+  while continuing to withhold images and local findings and rejecting provider redirects.
 - Distinguish model-reviewed candidates from unreviewed results, with explicit human Keep when
   browser checks pass and the visual critic is unavailable or disagrees.
 - Reopen tooltips reliably when keyboard configuration changes are followed immediately by hover.

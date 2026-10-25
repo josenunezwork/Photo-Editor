@@ -52,19 +52,23 @@ describe('general image provider backend', () => {
   it('does not send previews or program reports when visual evidence sharing is disabled, but retains normalized diagnostics', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
     const preview = 'data:image/png;base64,' + Buffer.from('private-preview').toString('base64');
-    await provider(fetcher).propose({ ...request, previews: [{ assetId: source.id, role: 'source', dataUrl: preview, width: 1, height: 1 }], observations: [{ sequence: 1, report: { summary: 'private report', measurements: { changed: 1 } } }, { sequence: 2, diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 4 } }] }, signal);
+    await provider(fetcher).propose({ ...request, previousProgram: 'prior-code-only', previews: [{ assetId: source.id, role: 'source', dataUrl: preview, width: 1, height: 1 }], observations: [{ sequence: 1, report: { summary: 'private report', measurements: { changed: 1 } } }, { sequence: 2, diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 4 } }] }, signal);
     const body = outbound(fetcher);
     expect(JSON.stringify(body)).not.toContain(preview);
     expect(JSON.stringify(body)).not.toContain('private report');
     expect(JSON.stringify(body)).toContain('program-error');
+    expect(JSON.stringify(body)).toContain('prior-code-only');
+    expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/responses');
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
   });
 
   it('defensively removes planner evidence from a critic request', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
     const body = JSON.stringify(outbound(fetcher));
     expect(body).not.toContain('author program secret');
     expect(body).not.toContain('author report secret');
+    expect(body).not.toContain('critic-withheld-code');
   });
 
   it('retains the complete planner program independently of evidence sharing', async () => {

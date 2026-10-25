@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { createHash } from 'node:crypto';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -67,4 +68,12 @@ export function createQualificationCanvasStub(): QualificationPublicationStub {
       },
     },
   });
+}
+
+/** Only allowlisted API identifiers enter receipts; provider messages can echo credentials or task input. */
+export function qualificationProviderResponse(status: number, payload: unknown): Readonly<{ status: number; errorCode: string | null }> {
+  const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+  const allowed = ['invalid_api_key', 'insufficient_quota', 'rate_limit_exceeded', 'model_not_found', 'invalid_json_schema', 'unsupported_parameter', 'invalid_request_error'];
+  const code = error?.code;
+  return Object.freeze({ status, errorCode: error === null ? null : typeof code === 'string' && allowed.includes(code) ? code : 'other' });
 }
