@@ -30,7 +30,9 @@ async function prepare(page: Page) {
 
 async function start(page: Page, previews = false) {
   const panel = page.locator('[data-general-image-task="true"]');
-  await panel.getByLabel(COPY.prompt, { exact: true }).fill('Remove the left background and tint the remaining object green. Preserve partial transparency.');
+  const prompt = panel.getByRole('textbox', { name: COPY.prompt, exact: true });
+  await expect(prompt).toBeEditable();
+  await prompt.fill('Remove the left background and tint the remaining object green. Preserve partial transparency.');
   await panel.getByLabel(COPY.pairing, { exact: true }).fill(pairing);
   await panel.getByRole('button', { name: COPY.pair, exact: true }).click();
   await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
