@@ -154,7 +154,7 @@ The qualified OCI image is
 Task containers were absent after the run; the dedicated Colima profile was stopped
 and Docker context remained `default`. Raw logs, machine-readable receipts and local
 review screenshots are retained in the primary checkout under
-`.artifacts/general-image-feedback-20261025/`.
+`.artifacts/test-results/general-image-feedback-20261025/`.
 
 Independent security, behavior and UX reviews found no remaining material blocker for
 this milestone. Mutation controls removed diagnostic retention, critic independence,
