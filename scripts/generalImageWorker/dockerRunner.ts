@@ -67,8 +67,9 @@ export class GeneralImageDockerRunner {
   }
   private async collect(job: RunningJob, request: GeneralImageExperimentRequest): Promise<GeneralImageExperimentResult> {
     const stdout: Buffer[] = [], stderr: Buffer[] = []; let outputBytes = 0;
-    job.process.stdout.on('data', (chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) void this.cancel(request.taskId); else stdout.push(chunk); });
-    job.process.stderr.on('data', (chunk: Buffer) => { stderr.push(chunk); });
+    const retain = (target: Buffer[], chunk: Buffer) => { outputBytes += chunk.length; if (outputBytes > GENERAL_IMAGE_DOCKER_LIMITS.outputBytes) void this.cancel(request.taskId); else target.push(chunk); };
+    job.process.stdout.on('data', (chunk: Buffer) => { retain(stdout, chunk); });
+    job.process.stderr.on('data', (chunk: Buffer) => { retain(stderr, chunk); });
     const outcome = new Promise<number | null>((resolve, reject) => { job.process.once('error', reject); job.process.once('close', resolve); });
     job.process.stdin.end(JSON.stringify({ program: request.program, assets: request.assets }));
     const code = await outcome;

@@ -13,6 +13,7 @@ function stringArgument(name: string): string | null {
   const value = process.argv[index + 1]; if (!value || value.startsWith('-')) throw new Error('Invalid ' + name + ' value.'); return value;
 }
 const port = numberArgument('--port', 48732);
+if (port !== 48732) throw new Error('The General Image worker uses fixed port 48732.');
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
 const maxCost = stringArgument('--image-cost-micros');
 const imageCost = maxCost === null ? null : Number(maxCost);
