@@ -15,6 +15,7 @@ export type PixelOutputPurpose =
   | 'editor-composite-readback'
   | 'export'
   | 'flatten'
+  | 'general-image-capture'
   | 'history-thumbnail'
   | 'inter-document-composite-copy'
   | 'library-flattened-snapshot';

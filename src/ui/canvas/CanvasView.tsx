@@ -323,6 +323,7 @@ import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/execution/agentExactResourceCommand';
+import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 // `./agent/agentImageInspectionSample` is deliberately NOT statically imported: its
 // bounded-readback and selection-masking loops are agent-run traffic only, so
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
@@ -5503,6 +5504,17 @@ export function CanvasView() {
     }).catch(() => Object.freeze({ status: 'unavailable' as const }));
   }, [documentTabsRef]);
 
+  const generalImage = useMemo(() => Object.freeze({
+    capture: async (signal: AbortSignal) => {
+      const { createGeneralImageCanvasPort } = await import('./agent/generalImage/generalImageCanvasHost');
+      return createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }).capture(signal);
+    },
+    publish: async (input: Parameters<GeneralImageCanvasPort['publish']>[0]) => {
+      const { createGeneralImageCanvasPort } = await import('./agent/generalImage/generalImageCanvasHost');
+      return createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }).publish(input);
+    },
+  }), []);
+
   const snapshotComposite = useCallback(
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
@@ -8980,6 +8992,7 @@ export function CanvasView() {
       downloadPreparedExport,
       discardPreparedExport,
       placeDocumentCompositeCopy,
+      generalImage,
       snapshotComposite,
       captureHistoryThumbnail,
       previewHistorySnapshot,

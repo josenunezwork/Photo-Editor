@@ -27,6 +27,7 @@ import type { AgentDocumentGeometryExecutionResult } from './execution/agentExac
 import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelection';
 import type { Selection } from '@/model/Selection';
 import type { AutomationPhotoActionMethod } from '@/lib/automation/recipe/recipeTypes';
+import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 
 export type ExportScope = 'active-layer' | 'document' | 'selection';
 
@@ -242,6 +243,8 @@ type AutomationPhotoActionPort = {
 
 /** Only the Canvas-owned capabilities automation is permitted to request. */
 export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPort> {
+  /** Explicit capture and Keep boundary for detached general-image candidates. */
+  generalImage?: GeneralImageCanvasPort;
   exportComposite: (request: ExportRequest) => Promise<void>;
   prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
   downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
