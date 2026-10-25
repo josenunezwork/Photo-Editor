@@ -60,4 +60,26 @@ describe('general image canvas host', () => {
     if (!pixels) throw new Error('Expected candidate pixels.');
     expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', signal: controller.signal })).toEqual({ status: 'stale' });
   });
+
+  it('disposes a provisional resource when checked installation reports failure', async () => {
+    const source = createDocument({
+      id: 'general-image-install-failure', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => false), disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const port = createGeneralImageCanvasPort({
+      compositor: () => ({ readCompositePixelsSrgb: () => ({ width: 1, height: 1, data: new Uint8Array(4) }) }) as never,
+      generation: () => 1,
+    });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array(4));
+    if (!pixels) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', signal: controller.signal })).toEqual({ status: 'failed' });
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
 });
