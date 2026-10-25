@@ -37,6 +37,7 @@ import { useAgentWorkspacePeek } from '@/ui/automation/agentRun/workspace/AgentW
 import { TasteDecisionCard } from '@/ui/automation/agentRun/creative/partner/taste/TasteDecisionCard';
 import { TasteComparisonLauncher, tasteComparisonBindingMatchesView } from '@/ui/automation/agentRun/creative/partner/taste/TasteComparisonLauncher';
 import { ReviewedAreasLauncher } from '@/ui/automation/agentRun/creative/partner/regions/ReviewedAreasLauncher';
+import { GeneralImageTaskEntry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { useAskInitialRequest } from './useAskInitialRequest';
@@ -46,6 +47,7 @@ import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
 
 /** Bounded metadata sweep. Reading saved records never decodes a photo or resumes work. */
 const SAVED_SERIES_PROJECT_LIMIT = 24;
+const generalImageTasksAvailable = typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__;
 
 type CancelledWrittenIntentionNotice = Readonly<{
   kind: 'cancelled-written-intention';
@@ -662,7 +664,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} actions={actions} /> : null}<section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}
@@ -670,7 +672,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
             aria-describedby={view.publication === 'committing' || view.publication === 'uncertain' ? `${askIds}-legacy-reason` : undefined}
             onClick={endAndOpenLegacy}>{COPY.legacy}</button>
-        </section>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+        </section></>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);
