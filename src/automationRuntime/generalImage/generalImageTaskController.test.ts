@@ -35,9 +35,10 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust the tone.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The warmer candidate meets the request.', issues: [] });
     vi.mocked(worker.experiment).mockResolvedValue({ pixels: pixels([30, 40, 50, 255]), summary: 'Adjusted warmth.', measurements: {} });
-    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: input(source).binding });
+    const task = input(source);
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: task.binding });
 
-    await controller.start(input(source));
+    await controller.start(task);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
     expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [] });
     expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: [], imageServicesAllowed: false });
@@ -45,6 +46,7 @@ describe('general image task controller', () => {
 
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publish).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].binding).toBe(task.binding);
     expect(controller.getSnapshot().phase).toBe('published');
   });
 
@@ -59,12 +61,17 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ pixels: pixels([10, 20, 240, 255]), summary: 'Blue candidate.', measurements: {} })
       .mockResolvedValueOnce({ pixels: pixels([40, 30, 20, 255]), summary: 'Balanced candidate.', measurements: {} });
 
-    await controller.start(input(source));
+    await controller.start({ ...input(source), sharePreviews: true });
     const state = controller.getSnapshot();
     expect(state.phase).toBe('ready');
     expect(state.candidates.map((candidate) => candidate.review)).toEqual(['revise', 'accepted']);
     expect(state.experiments).toBe(2);
     expect(state.modelCalls).toBe(4);
+    expect(vi.mocked(worker.propose).mock.calls[2]![0]).toMatchObject({
+      role: 'planner',
+      previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
+    });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('Previous bounded method:\nfirst');
   });
 
   it('pauses for clarification without resetting the task budget', async () => {

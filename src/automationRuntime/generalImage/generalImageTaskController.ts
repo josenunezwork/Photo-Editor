@@ -130,6 +130,8 @@ export function createGeneralImageTaskController(
   let deadline = 0;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   let candidateSequence = 0;
+  let lastProgram = '';
+  let lastCandidate: GeneralImageCandidate | null = null;
   let running = false;
   let keeping = false;
   let disposed = false;
@@ -145,6 +147,12 @@ export function createGeneralImageTaskController(
   };
 
   const endDeadline = () => { if (deadlineTimer !== null) { clearTimeout(deadlineTimer); deadlineTimer = null; } };
+
+  const armDeadline = (task: string) => {
+    endDeadline();
+    const remaining = deadline - now();
+    if (remaining > 0) deadlineTimer = setTimeout(() => stopForDeadline(task), remaining);
+  };
 
   const abortWorker = () => {
     const id = activeTaskId();
@@ -182,12 +190,12 @@ export function createGeneralImageTaskController(
 
   const plannerRequest = async (run: number, feedback: string): Promise<GeneralImageModelRequest | null> => {
     if (input === null) return null;
-    const shared = await previews(run, null);
+    const shared = await previews(run, lastCandidate?.pixels ?? null);
     if (shared === null || !live(run)) return null;
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: view.journal,
-      previews: shared, feedback, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      previews: shared, feedback: `${feedback}\nPrevious bounded method:\n${lastProgram.slice(0, 16_000)}`.trim(), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null && input.maxImageCostMicros > view.imageCostMicros,
     };
   };
@@ -263,9 +271,10 @@ export function createGeneralImageTaskController(
       let result: GeneralImageExperimentResult;
       if (proposal.kind === 'experiment') {
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
+        lastProgram = proposal.program.slice(0, 16_000);
         set({ phase: 'experimenting', experiments: view.experiments + 1 }); journal('plan', proposal.explanation);
         try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: input!.assets }, abort!.signal); }
-        catch (error) { if (live(runEpoch)) { journal('failure', 'The experiment failed.'); feedback = `The experiment failed: ${error instanceof Error ? error.message : 'unknown error'}. Propose a different bounded method.`; continue; } return; }
+        catch { if (live(runEpoch)) { journal('failure', 'The experiment failed.'); feedback = 'The prior experiment did not return an admissible candidate. Propose a different bounded method.'; continue; } return; }
       } else if (proposal.kind === 'image-edit') {
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
         const remaining = input!.maxImageCostMicros - view.imageCostMicros;
@@ -280,11 +289,12 @@ export function createGeneralImageTaskController(
           if (service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           if (service.costStatus === 'reported') set({ imageCostMicros: view.imageCostMicros - reserved + service.chargedMicros });
           result = service;
-        } catch (error) { if (live(runEpoch)) { journal('failure', 'The image-service call failed; its reservation remains spent.'); feedback = `The image-service call failed. Its disclosed allowance remains reserved. ${error instanceof Error ? error.message : ''}`; continue; } return; }
+        } catch { if (live(runEpoch)) { journal('failure', 'The image-service call failed; its reservation remains spent.'); feedback = 'The image-service call failed. Its disclosed allowance remains reserved.'; continue; } return; }
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
       const candidate = addCandidate(result, source, mask);
       if (candidate === null) { journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'The candidate was rejected because its dimensions or bytes were invalid.'; continue; }
+      lastCandidate = candidate;
       if (candidate.review === 'rejected') { feedback = candidate.reviewSummary; continue; }
       const critique = await criticCandidate(runEpoch, candidate);
       if (critique === null || !live(runEpoch)) return;
@@ -302,6 +312,7 @@ export function createGeneralImageTaskController(
     if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
     const runEpoch = ++epoch;
     abort = new AbortController(); running = true;
+    armDeadline(view.taskId!);
     set({ phase: 'planning', question: null });
     try {
       status = await worker.status(abort.signal);
@@ -319,28 +330,29 @@ export function createGeneralImageTaskController(
       const source = sourceAsset(nextInput.assets); const mask = maskAsset(nextInput.assets);
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
-      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets || totalPixels > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || nextInput.maxImageCostMicros < 0) {
+      const ids = new Set(nextInput.assets.map((asset) => asset.id));
+      if (nextInput.goal.trim().length === 0 || nextInput.goal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || source === null || maskCount > 1 || ids.size !== nextInput.assets.length || nextInput.assets.length > GENERAL_IMAGE_LIMITS.maxAssets || totalPixels > GENERAL_IMAGE_LIMITS.maxTotalPixels || nextInput.assets.some((asset) => !isValidAsset(asset)) || (mask !== null && (mask.width !== source.width || mask.height !== source.height)) || nextInput.binding === null || !Number.isSafeInteger(nextInput.maxImageCostMicros) || nextInput.maxImageCostMicros < 0 || nextInput.maxImageCostMicros > 100_000_000) {
         set({ phase: 'failed', error: 'The submitted task has invalid assets, source binding, or limits.' }); return;
       }
       input = Object.freeze({
         ...nextInput,
         goal: nextInput.goal.trim(),
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
-        binding: Object.freeze({ ...nextInput.binding }),
+        binding: nextInput.binding,
       });
-      candidateSequence = 0; status = null; view = { ...createInitialView(), taskId: makeTaskId(), goal: input.goal }; emit();
+      candidateSequence = 0; lastProgram = ''; lastCandidate = null; status = null; view = { ...createInitialView(), taskId: makeTaskId(), goal: input.goal }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       const scheduledTaskId = view.taskId!;
-      endDeadline(); deadlineTimer = setTimeout(() => stopForDeadline(scheduledTaskId), GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      armDeadline(scheduledTaskId);
       await begin('Start from the submitted goal.');
     },
     async answer(answer) {
-      if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0) return;
+      if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       journal('plan', `Clarification received: ${answer.trim()}`); await begin(`Clarification: ${answer.trim()}`);
     },
     async correct(correction) {
-      if (disposed || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0) return;
+      if (disposed || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
