@@ -8,7 +8,7 @@ import { Buffer } from 'node:buffer';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -27,6 +27,8 @@ const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
 const MAX_PREVIEW_DATA_URL_CHARACTERS = 8 * 1024 * 1024;
 const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const OPENAI_IMAGE_MAX_WIDTH = 3840;
+const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 
 export interface GeneralImageProviderBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -151,13 +153,56 @@ function providerPngBytes(value: string, expectedWidth: number, expectedHeight: 
   return view.getUint32(16, false) === expectedWidth && view.getUint32(20, false) === expectedHeight ? bytes : null;
 }
 
-function pngBlob(width: number, height: number, rgbaBase64: string): Blob {
-  const rgba = decodeGeneralImagePixels({ width, height, rgbaBase64 });
-  if (rgba === null) throw new Error('Image pixels did not match their declared dimensions.');
+function pngBlob(width: number, height: number, rgba: Uint8Array): Blob {
+  if (generalImageByteLength(width, height) !== rgba.byteLength) throw new Error('Image pixels did not match their declared dimensions.');
   const png = encodeRgba8Png({ width, height, data: rgba });
   const bytes = new ArrayBuffer(png.byteLength);
   new Uint8Array(bytes).set(png);
   return new Blob([bytes], { type: 'image/png' });
+}
+
+interface ImageEditGeometry { readonly height: number; readonly width: number }
+
+/** GPT Image accepts arbitrary sizes on a 16px grid within a 1:3 to 3:1 ratio. */
+function imageEditGeometry(width: number, height: number): ImageEditGeometry | null {
+  let paddedWidth = Math.ceil(width / 16) * 16;
+  let paddedHeight = Math.ceil(height / 16) * 16;
+  if (paddedWidth / paddedHeight < 1 / 3) paddedWidth = Math.ceil(paddedHeight / 3 / 16) * 16;
+  if (paddedWidth / paddedHeight > 3) paddedHeight = Math.ceil(paddedWidth / 3 / 16) * 16;
+  if (paddedWidth > OPENAI_IMAGE_MAX_WIDTH || paddedHeight > OPENAI_IMAGE_MAX_HEIGHT || generalImageByteLength(paddedWidth, paddedHeight) === null) return null;
+  return { width: paddedWidth, height: paddedHeight };
+}
+
+function paddedPixels(pixels: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+  const padded = new Uint8Array(geometry.width * geometry.height * 4);
+  for (let row = 0; row < sourceHeight; row += 1) {
+    padded.set(pixels.subarray(row * sourceWidth * 4, (row + 1) * sourceWidth * 4), row * geometry.width * 4);
+  }
+  return padded;
+}
+
+/** Local masks use nonzero alpha as editable support; GPT Image uses alpha zero as editable support. */
+function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+  const external = new Uint8Array(geometry.width * geometry.height * 4);
+  external.fill(255);
+  for (let row = 0; row < sourceHeight; row += 1) for (let column = 0; column < sourceWidth; column += 1) {
+    const offset = (row * sourceWidth + column) * 4;
+    external[(row * geometry.width + column) * 4 + 3] = localMask[offset + 3] === 0 ? 255 : 0;
+  }
+  return external;
+}
+
+function cropAndRestore(candidate: Uint8Array, source: Uint8Array, localMask: Uint8Array | null, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
+  const result = new Uint8Array(source.byteLength);
+  for (let row = 0; row < sourceHeight; row += 1) {
+    for (let column = 0; column < sourceWidth; column += 1) {
+      const sourceOffset = (row * sourceWidth + column) * 4;
+      const candidateOffset = (row * geometry.width + column) * 4;
+      const editable = localMask === null || localMask[sourceOffset + 3] !== 0;
+      result.set(editable ? candidate.subarray(candidateOffset, candidateOffset + 4) : source.subarray(sourceOffset, sourceOffset + 4), sourceOffset);
+    }
+  }
+  return result;
 }
 
 function serviceConfiguration(value: GeneralImageImageServiceConfiguration | null | undefined): GeneralImageImageServiceConfiguration | null {
@@ -214,23 +259,29 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       if (!key || imageService === null) throw new Error('The optional image service is unavailable.');
       const configuredCap = imageService.maxCostMicrosPerCall;
       if (!finiteInteger(request.maxCostMicros, configuredCap, Number.MAX_SAFE_INTEGER)) throw new Error('The image service request cannot reserve its disclosed cost ceiling.');
+      const geometry = imageEditGeometry(request.source.width, request.source.height);
+      const sourcePixels = decodeGeneralImagePixels(request.source);
+      const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
+      if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new Error('The image service cannot admit these source dimensions.');
+      const paddedSource = paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
       const form = new FormData();
       form.set('model', imageService.model?.trim() || DEFAULT_IMAGE_MODEL);
       form.set('prompt', request.prompt);
       form.set('n', '1');
       form.set('output_format', 'png');
-      form.append('image[]', pngBlob(request.source.width, request.source.height, request.source.rgbaBase64), 'source.png');
-      if (request.mask !== null) form.set('mask', pngBlob(request.mask.width, request.mask.height, request.mask.rgbaBase64), 'mask.png');
+      form.set('size', geometry.width + 'x' + geometry.height);
+      form.append('image[]', pngBlob(geometry.width, geometry.height, paddedSource), 'source.png');
+      if (localMask !== null) form.set('mask', pngBlob(geometry.width, geometry.height, externalMask(localMask, request.source.width, request.source.height, geometry)), 'mask.png');
       const response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key }, body: form });
       if (!response.ok) throw new Error('The image service request did not complete.');
       const payload = await boundedJson(response, MAX_IMAGE_PROVIDER_RESPONSE_BYTES);
       const data = isRecord(payload) && Array.isArray(payload.data) ? payload.data[0] : null;
       const imageBytes = isRecord(data) && validString(data.b64_json, MAX_IMAGE_PROVIDER_RESPONSE_BYTES, 1)
-        ? providerPngBytes(data.b64_json, request.source.width, request.source.height)
+        ? providerPngBytes(data.b64_json, geometry.width, geometry.height)
         : null;
       if (imageBytes === null) throw new Error('The image service did not return a same-dimension PNG result.');
       const decoded = await decodePngPixels(imageBytes);
-      const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
+      const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry));
       if (pixels === null) throw new Error('The image service returned invalid pixel data.');
       return {
         pixels,
