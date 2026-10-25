@@ -79,6 +79,14 @@ This list separates active work from historical proposals and unqualified checks
 A completed round may retain explicitly deferred work; its completion marker applies
 only to its accepted scope. Recheck a dated candidate before scheduling it.
 
+- ⬜ **General image agent (2026-10-24)** — the owner requests broad visual problem
+  solving, using the catalogue playbook as one example, and selected native tools plus
+  optional image services and a sandboxed local programmable worker. The
+  [program design](.codex/north-star-general-image-agent.md) records current gaps,
+  proposed runtime boundaries, reserved ADRs and a varied task-quality gate.
+  Architecture is recorded; implementation, sandbox qualification and live quality
+  evidence are open. Existing runtime authority is unchanged.
+
 - ✅ **Node 24 bundle qualification** — resolved on 2026-09-12 by AUTOPILOT1's
   production minification and dependency-routing work. The final standalone
   artifact at `99a2d3a0` measures 346.03/351.00 kB for non-Agent on demand, with
