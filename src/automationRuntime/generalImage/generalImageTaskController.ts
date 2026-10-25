@@ -299,6 +299,7 @@ export function createGeneralImageTaskController(
   };
 
   const begin = async (feedback: string) => {
+    if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
     const runEpoch = ++epoch;
     abort = new AbortController(); running = true;
     set({ phase: 'planning', question: null });
@@ -335,10 +336,12 @@ export function createGeneralImageTaskController(
     },
     async answer(answer) {
       if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0) return;
+      if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       journal('plan', `Clarification received: ${answer.trim()}`); await begin(`Clarification: ${answer.trim()}`);
     },
     async correct(correction) {
       if (disposed || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0) return;
+      if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
     selectCandidate(id) { if (view.phase === 'ready' && view.candidates.some((candidate) => candidate.id === id && candidate.review === 'accepted')) set({ selectedCandidateId: id }); },

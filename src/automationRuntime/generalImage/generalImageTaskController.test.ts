@@ -172,6 +172,32 @@ describe('general image task controller', () => {
     vi.useRealTimers();
   });
 
+  it('settles an expired clarification without starting another worker turn', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T00:00:00.000Z'));
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'question', question: 'Preserve the background?', options: ['Yes', 'No'] });
+    await controller.start(input(source));
+    vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
+    await controller.answer('Yes.');
+    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('settles an expired correction without starting another worker turn', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T00:00:00.000Z'));
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] });
+    await controller.start(input(source));
+    vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
+    await controller.correct('Make the highlights softer.');
+    expect(controller.getSnapshot().phase).toBe('partial');
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it('allows only the first Keep while publication is pending', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
