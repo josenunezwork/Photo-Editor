@@ -18,6 +18,7 @@ export interface GeneralImageCanvasEnvironment {
 
 /** A lazy canvas host that retains native resource and history authority. */
 export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvironment): GeneralImageCanvasPort {
+  const capturedDocuments = new WeakMap<object, object>();
   return Object.freeze({
     capture: async (signal: AbortSignal) => {
       if (!generalImageSignalIsLive(signal)) return null;
@@ -37,6 +38,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       const pixels = encodeGeneralImagePixels(raw.width, raw.height, raw.data);
       if (!pixels || !generalImageSignalIsLive(signal)
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
+      capturedDocuments.set(binding, source);
       return Object.freeze({
         binding,
         asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
@@ -51,7 +53,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const target = initial.document;
         const initialBridge = initial.resourceBridge;
         const historyBefore = initial.history;
-        if (!target || !initialBridge || !generalImageBindingMatches(binding, target, environment.generation())) return Object.freeze({ status: 'stale' as const });
+        if (!target || !initialBridge || capturedDocuments.get(binding) !== target
+          || !generalImageBindingMatches(binding, target, environment.generation())) return Object.freeze({ status: 'stale' as const });
         if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
         const decoded = decodeGeneralImagePixels(pixels);
         if (!decoded) return Object.freeze({ status: 'invalid' as const });
@@ -59,29 +62,42 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return Object.freeze({ status: 'stale' as const });
         const layer = createRasterLayer({ name: sanitizeFileName(name.trim() || 'General image candidate'), width: pixels.width, height: pixels.height });
-        const draft = addLayer({ ...target, revision: target.revision }, layer);
+        const draft = { ...addLayer(target, layer), revision: target.revision };
         const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };
         const dispose = () => {
           try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* A refused provisional resource must not publish. */ }
         };
-        const install = () => {
+        const installInitial = () => {
           const live = useEditorStore.getState();
           const bridge = live.resourceBridge;
           const installPixels = bridge?.installLayerPixelsChecked;
           if (!generalImageSignalIsLive(signal) || bridge !== initialBridge || !installPixels
+            || capturedDocuments.get(binding) !== target
             || !generalImageBindingMatches(binding, live.document, environment.generation())
             || installPixels.call(bridge, layer, pixels.width, pixels.height, candidate) !== true) {
             throw new Error('General image candidate lost its checked publication boundary.');
           }
-          installedBridgeRef.current = live.resourceBridge;
+          installedBridgeRef.current = bridge;
         };
-        try { install(); } catch { return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const }); }
+        const redo = () => {
+          const bridge = useEditorStore.getState().resourceBridge;
+          const installPixels = bridge?.installLayerPixelsChecked;
+          if (!installPixels || installPixels.call(bridge, layer, pixels.width, pixels.height, candidate) !== true) {
+            throw new Error('General image candidate could not restore its checked resource.');
+          }
+          installedBridgeRef.current = bridge;
+        };
+        installedBridgeRef.current = initialBridge;
+        try { installInitial(); } catch {
+          dispose();
+          return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
+        }
         if (!generalImageSignalIsLive(signal)) { dispose(); return Object.freeze({ status: 'cancelled' as const }); }
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = 'Keep general image candidate';
         try {
           const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
-            label, target, draft, install, () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id), undefined, candidate.byteLength,
+            label, target, draft, redo, () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id), undefined, candidate.byteLength,
           );
           const published = useEditorStore.getState();
           const command = published.history.undoStack[published.history.undoStack.length - 1];

@@ -5504,16 +5504,22 @@ export function CanvasView() {
     }).catch(() => Object.freeze({ status: 'unavailable' as const }));
   }, [documentTabsRef]);
 
-  const generalImage = useMemo(() => Object.freeze({
+  const generalImage = useMemo(() => {
+    let port: Promise<GeneralImageCanvasPort> | null = null;
+    const resolvePort = () => {
+      port ??= import('./agent/generalImage/generalImageCanvasHost')
+        .then(({ createGeneralImageCanvasPort }) => createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }));
+      return port;
+    };
+    return Object.freeze({
     capture: async (signal: AbortSignal) => {
-      const { createGeneralImageCanvasPort } = await import('./agent/generalImage/generalImageCanvasHost');
-      return createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }).capture(signal);
+      return (await resolvePort()).capture(signal);
     },
     publish: async (input: Parameters<GeneralImageCanvasPort['publish']>[0]) => {
-      const { createGeneralImageCanvasPort } = await import('./agent/generalImage/generalImageCanvasHost');
-      return createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }).publish(input);
+      return (await resolvePort()).publish(input);
     },
-  }), []);
+    });
+  }, []);
 
   const snapshotComposite = useCallback(
     async (

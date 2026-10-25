@@ -1,0 +1,63 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+
+import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
+
+beforeEach(() => {
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({ resourceBridge: null });
+});
+
+describe('general image canvas host', () => {
+  it('keeps one checked raster candidate through native Undo and Redo after the task signal is gone', async () => {
+    const source = createDocument({
+      id: 'general-image-source', name: 'Source', width: 2, height: 2,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 2 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(255) }) };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 9 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    expect(capture).not.toBeNull();
+    if (!capture) throw new Error('Expected source capture.');
+    const candidate = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(128));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', signal: controller.signal })).toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    controller.abort();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an ABA document replacement even when its visible binding fields match', async () => {
+    const source = createDocument({
+      id: 'general-image-aba', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const port = createGeneralImageCanvasPort({
+      compositor: () => ({ readCompositePixelsSrgb: () => ({ width: 1, height: 1, data: new Uint8Array(4) }) }) as never,
+      generation: () => 3,
+    });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    useEditorStore.setState({ document: { ...source } });
+    const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array(4));
+    if (!pixels) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', signal: controller.signal })).toEqual({ status: 'stale' });
+  });
+});
