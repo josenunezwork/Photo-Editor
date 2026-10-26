@@ -130,3 +130,9 @@ Pending. A submitted plan is not implementation or qualification evidence.
 > clear it. Syntax refusals and failed measurement do not replace the visual objective.
 > Async writes bind their originating revision and request composition checks freshness
 > after preview/crop preparation. A differing program has no claimed chronology.
+
+> **DEVIATION (implementation, 2026-10-26):** The first complete agentic artifact
+> exceeded the unchanged fence by about110 bytes. Root removes two independently
+> verified unread ASK_COPY properties (user,copyOnly), reuses currentIncumbent for
+> reference classification and removes an unreachable null-revision alternative from
+> the private preview helper. No routing or feature changes are used for byte savings.

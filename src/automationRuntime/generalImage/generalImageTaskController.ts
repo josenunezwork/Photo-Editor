@@ -480,14 +480,14 @@ export function createGeneralImageTaskController(
     return null;
   };
 
-  const previews = async (run: number, revision: number | null, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate'): Promise<readonly GeneralImagePreview[] | null> => {
+  const previews = async (run: number, revision: number, candidate: GeneralImagePixels | null, candidateAssetId = 'candidate'): Promise<readonly GeneralImagePreview[] | null> => {
     if (input === null || !input.sharePreviews) return [];
     const selected = input.assets.filter((asset) => asset.role === 'source' || asset.role === 'reference');
     const result = await Promise.all([
       ...selected.map((asset) => makePreview(asset, asset.id, asset.role === 'source' ? 'source' : 'reference')),
       ...(candidate === null ? [] : [makePreview(candidate, candidateAssetId, 'candidate')]),
     ]);
-    return live(run) && (revision === null || revision === view.intentRevision) ? result : null;
+    return live(run) && revision === view.intentRevision ? result : null;
   };
 
   const experimentAssets = (): readonly GeneralImageAsset[] => {
@@ -502,7 +502,7 @@ export function createGeneralImageTaskController(
     const shared = await previews(run, revision, reference?.pixels ?? null, PREVIOUS_CANDIDATE_ID);
     if (shared === null || !live(run) || revision !== view.intentRevision) return null;
     const referenceText = !input.sharePreviews || reference === null ? '' : (() => {
-      const current = reference.id === view.incumbentCandidateId && reference.review === 'accepted' && reference.reviewRevision === view.intentRevision && pendingDirection === null;
+      const current = reference === currentIncumbent();
       const status = current ? `“previous-candidate” is the accepted working result (${reference.id}).` : `“previous-candidate” is noncurrent (${reference.id}; ${reference.review}).`;
       const program = candidatePrograms.get(reference.id);
       return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
