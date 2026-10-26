@@ -141,12 +141,13 @@ async function expectCaptionOrder(panel: Locator, reviewDetails: Locator, candid
 async function expectReachableCostControl(page: Page, panel: Locator, cost: Locator, description: RegExp) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
-    await cost.scrollIntoViewIfNeeded();
-    await expect(cost).toBeVisible();
-    await expect(cost).toHaveAccessibleDescription(description);
     const descriptionId = await cost.getAttribute('aria-describedby');
     expect(descriptionId, 'cost field needs a stable description target').toBeTruthy();
-    const explanation = panel.locator(`#${descriptionId ?? ''}`);
+    const explanation = panel.locator(`[id="${descriptionId ?? ''}"]`);
+    await cost.locator('xpath=..').scrollIntoViewIfNeeded();
+    await explanation.scrollIntoViewIfNeeded();
+    await expect(cost).toBeVisible();
+    await expect(cost).toHaveAccessibleDescription(description);
     await expect(explanation).toBeVisible();
     const [bodyBox, costBox, explanationBox] = await Promise.all([
       panel.locator('[data-general-image-body="true"]').boundingBox(), cost.boundingBox(), explanation.boundingBox(),
