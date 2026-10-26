@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
@@ -81,9 +81,9 @@ describe('general image repair continuity boundaries', () => {
     const issue = 'ISSUE_SENTINEL: preserve the fine grain exactly';
     vi.mocked(worker.propose)
       .mockResolvedValueOnce(experiment('candidate-method'))
-      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
-      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
       .mockResolvedValueOnce(critique('revise', 'The candidate needs repair.', [issue]))
+      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
+      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'previous-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
       .mockResolvedValueOnce(experiment('observation-method'))
       .mockResolvedValueOnce(experiment('refused-method'))
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No more bounded work.', unmet: ['repair'] });
@@ -121,6 +121,22 @@ describe('general image repair continuity boundaries', () => {
     const latest = planners.at(-1)!;
     expect(latest.feedback).toContain('NEW_ISSUE_SENTINEL');
     expect(latest.feedback).not.toContain('OLD_ISSUE_SENTINEL');
+  });
+
+  it('marks a revised last candidate noncurrent when no incumbent was accepted', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('revised-only'))
+      .mockResolvedValueOnce(critique('revise', 'The only candidate needs another pass.', ['NONCURRENT_REFERENCE_SENTINEL']))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Keep the revised candidate for review.', unmet: ['repair'] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+
+    await controller.start(input(source));
+    const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(planner.role).toBe('planner');
+    expect(planner.feedback).toContain('NONCURRENT_REFERENCE_SENTINEL');
+    expect(planner.feedback).toContain('noncurrent (candidate-1; pending)');
+    expect(planner.feedback).not.toContain('accepted working result (candidate-1)');
   });
 
   it('keeps accepted A bytes as the working reference after revised B while identifying B code separately', async () => {
@@ -275,6 +291,8 @@ describe('general image repair continuity boundaries', () => {
     expect(planners.every(request => !JSON.stringify(request).includes('97531'))).toBe(true);
     expect(planners[1]?.previousProgram).toBe('outside-mask-code');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', experiments: 2, activeRequirementIds: [] });
+    expect(controller.getSnapshot().candidates[0]).toMatchObject({ hardChecks: 'failed', review: 'rejected' });
+    expect(controller.getSnapshot().attempts[0]?.verdict).toBe('rejected');
   });
 
   it('does not retain a stale observation when its result arrives after a new direction', async () => {
@@ -299,32 +317,40 @@ describe('general image repair continuity boundaries', () => {
 
   it('retains the actual 4K critic issue in the next planner brief', async () => {
     const { controller, worker, source } = fixture();
-    const issue = `CRITIC_RESULT_4K_SENTINEL ${'x'.repeat(3980)} CRITIC_RESULT_4K_END_SENTINEL`;
+    const summary = `CRITIC_RESULT_4K_SUMMARY_SENTINEL ${'s'.repeat(1_850)}`;
+    const issueA = `CRITIC_RESULT_4K_ISSUE_A ${'a'.repeat(1_850)}`;
+    const issueB = `${'b'.repeat(1_850)} CRITIC_RESULT_4K_END_SENTINEL`;
+    const criticResult = critique('revise', summary, [issueA, issueB]);
+    expect(parseGeneralImageProposalForRole(criticResult, 'critic')).not.toBeNull();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce(experiment('long-repair-method'))
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The critic found a long repair condition.', issues: [issue] })
+      .mockResolvedValueOnce(criticResult)
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The bounded repair is recorded.', unmet: ['repair'] });
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
 
     await controller.start(input(source));
 
     const nextPlanner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
-    expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_SENTINEL');
+    expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_SUMMARY_SENTINEL');
+    expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_ISSUE_A');
     expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_END_SENTINEL');
     expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
   });
 
   it('keeps the critic tail parseable after long clarification, direction, and attempt context', async () => {
     const { controller, worker, source } = fixture();
-    const question = `QUESTION_CONTEXT_SENTINEL ${'q'.repeat(3_860)}`;
+    const question = `QUESTION_CONTEXT_SENTINEL ${'q'.repeat(3_960)}`;
     const answer = `ANSWER_CONTEXT_SENTINEL ${'a'.repeat(3_860)}`;
-    const direction = `DIRECTION_CONTEXT_SENTINEL ${'d'.repeat(3_860)}`;
-    const summary = `CRITIC_LONG_SUMMARY_SENTINEL ${'s'.repeat(2_760)}`;
-    const issue = `${'i'.repeat(2_960)} CRITIC_LONG_TAIL_SENTINEL`;
+    const direction = `DIRECTION_CONTEXT_SENTINEL ${'d'.repeat(3_960)}`;
+    const summary = `CRITIC_LONG_SUMMARY_SENTINEL ${'s'.repeat(1_820)}`;
+    const issueA = `CRITIC_LONG_ISSUE_A ${'a'.repeat(1_820)}`;
+    const issueB = `${'i'.repeat(1_820)} CRITIC_LONG_TAIL_SENTINEL`;
+    const criticResult = critique('revise', summary, [issueA, issueB]);
+    expect(parseGeneralImageProposalForRole(criticResult, 'critic')).not.toBeNull();
     const proposals: GeneralImageProposal[] = [
       { kind: 'question', question, options: ['Keep the texture.', 'Prioritize the subject.'] },
       ...Array.from({ length: 8 }, (_, index) => experiment(`bounded-method-${index + 1}`)),
-      critique('revise', summary, [issue]),
+      criticResult,
       { kind: 'finish', outcome: 'partial', summary: 'The bounded repair is recorded.', unmet: ['repair'] },
     ];
     vi.mocked(worker.propose).mockImplementation(async () => proposals.shift()!);
@@ -350,6 +376,12 @@ describe('general image repair continuity boundaries', () => {
     expect(planner.feedback.match(/experiment observation/g)?.length).toBe(7);
     expect(planner.feedback).toContain('QUESTION_CONTEXT_SENTINEL');
     expect(planner.feedback).toContain('CRITIC_LONG_TAIL_SENTINEL');
+    const referenceIndex = planner.feedback.indexOf('“previous-candidate”');
+    const briefIndex = planner.feedback.indexOf('CRITIC_LONG_SUMMARY_SENTINEL');
+    const questionIndex = planner.feedback.indexOf('Previous clarification request:');
+    expect(referenceIndex).toBeGreaterThanOrEqual(0);
+    expect(briefIndex).toBeGreaterThan(referenceIndex);
+    expect(questionIndex).toBeGreaterThan(briefIndex);
     expect(planner.feedback.length).toBeLessThanOrEqual(16_000);
     expect(parseGeneralImageModelRequest(planner)).not.toBeNull();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', experiments: 8, modelCalls: 11, inspections: 0, activeRequirementIds: [] });
@@ -385,6 +417,72 @@ describe('general image repair continuity boundaries', () => {
       expect(freshPlanner).toMatchObject({ role: 'planner', userDirections: ['FRESH_DIRECTION_AFTER_CROP'] });
       expect(freshPlanner.previews.some(preview => preview.crop !== undefined)).toBe(false);
       expect(controller.getSnapshot().activeRequirementIds).toEqual([]);
+    } finally {
+      cropGate.next = null;
+    }
+  });
+
+  it('replans after a withdrawn direction invalidates deferred critic preview preparation', async () => {
+    const candidatePreview = deferred<{ assetId: string; role: 'candidate'; width: number; height: number; dataUrl: string }>();
+    let candidatePreviewCalls = 0;
+    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => {
+      if (role === 'candidate' && candidatePreviewCalls++ === 0) return candidatePreview.promise;
+      return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' };
+    });
+    const { controller, worker, source } = fixture({ createPreview });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('preview-method'))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The withdrawn direction is recorded.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+
+    controller.setPace('each-candidate');
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+    await controller.resume();
+    await vi.waitFor(() => expect(candidatePreviewCalls).toBe(1));
+    expect(controller.steer('WITHDRAWN_DIRECTION_SENTINEL')).toBe('queued');
+    controller.withdrawDirection();
+    candidatePreview.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' });
+    await started;
+
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    const freshPlanner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(freshPlanner).toMatchObject({ role: 'planner', userDirections: [] });
+    expect(JSON.stringify(freshPlanner)).not.toContain('WITHDRAWN_DIRECTION_SENTINEL');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', activeRequirementIds: [] });
+  });
+
+  it('replans after a withdrawn direction invalidates deferred critic crop preparation', async () => {
+    const pendingCrop = deferred<unknown>();
+    const cropStarted = deferred<void>();
+    cropGate.next = () => {
+      cropStarted.resolve();
+      return pendingCrop.promise;
+    };
+    try {
+      const { controller, worker, source } = fixture();
+      vi.mocked(worker.propose)
+        .mockResolvedValueOnce(experiment('crop-withdraw-method'))
+        .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'candidate-1', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
+        .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The withdrawn crop direction is recorded.', unmet: [] });
+      vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+
+      controller.setPace('each-candidate');
+      const started = controller.start(input(source));
+      await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+      await controller.resume();
+      await cropStarted.promise;
+      expect(controller.steer('WITHDRAWN_CROP_DIRECTION_SENTINEL')).toBe('queued');
+      controller.withdrawDirection();
+      pendingCrop.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==', crop: { x: 0, y: 0, width: 1, height: 1, sourceWidth: 1, sourceHeight: 1 } });
+      await started;
+
+      expect(worker.propose).toHaveBeenCalledTimes(3);
+      const freshPlanner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+      expect(freshPlanner).toMatchObject({ role: 'planner', userDirections: [] });
+      expect(freshPlanner.previews.some(preview => preview.crop !== undefined)).toBe(false);
+      expect(JSON.stringify(freshPlanner)).not.toContain('WITHDRAWN_CROP_DIRECTION_SENTINEL');
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', activeRequirementIds: [] });
     } finally {
       cropGate.next = null;
     }
