@@ -842,15 +842,8 @@ export function createGeneralImageTaskController(
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
       const critiqueResult = await criticCandidate(runEpoch, candidate);
-      if (critiqueResult === 'stale') {
-        if (live(runEpoch)) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
-        return;
-      }
-      if (critiqueResult === null) {
-        return;
-      }
-      if (!live(runEpoch)) return;
-      if (critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
+      if (!live(runEpoch) || critiqueResult === null) return;
+      if (critiqueResult === 'stale' || critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
       const critique = critiqueResult.proposal;
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, critiqueInvalid); return; }
