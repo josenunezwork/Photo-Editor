@@ -82,7 +82,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn', initial)).status).toBe(200);
   const repair = { ...initial, previousProgram: 'def edit(images, context): return {}' };
   expect((await call('turn', repair)).status).toBe(200);
-  expect(vi.mocked(backend.propose).mock.calls[1]![0]).toEqual(repair);
+  expect(vi.mocked(backend.propose).mock.calls[1]![0]).toEqual({ ...repair, browserMeasurement: null });
  });
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
