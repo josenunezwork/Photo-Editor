@@ -101,6 +101,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+async function settleNaturally(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const finite = document.getAnimations().filter(animation => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity);
+    await Promise.all(finite.map(animation => animation.finished.catch(() => undefined)));
+  });
+}
+
 async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
@@ -132,6 +140,10 @@ async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, action
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return top === element || element.contains(top);
   })).toBe(true);
+  if (viewport.width === 390) {
+    const box = await input.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(120);
+  }
   if (viewport.width === 720 && viewport.height === 400) {
     const header = panel.locator(':scope > header');
     const body = panel.locator('[data-general-image-body="true"]');
@@ -485,7 +497,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await testInfo.attach('compound-native-history-proof', { body: JSON.stringify({ taskIds, requirements, forms: ['overlay', 'replacement'], publications: 2, maxPixelError: 1, undoRedo: 2 }), contentType: 'application/json' });
 });
 
-test('all requirements completes one task from an incumbent reference and keeps one explicitly reviewed whole candidate', async ({ page }) => {
+test('all requirements completes one task from an incumbent reference and keeps one explicitly reviewed whole candidate', async ({ page }, testInfo) => {
   const goal = 'Tint the left half green and make the upper-right quarter transparent.';
   const requirements = ['Tint the left half green.', 'Make the upper-right quarter transparent.'];
   const program = 'def edit(images, context):\n    return {"pixels": images["source"].copy()}';
@@ -543,6 +555,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect.poll(() => planners).toBe(3);
   expect(critics).toBe(1);
   expect(experiments).toHaveLength(1);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   expect(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId)).toHaveLength(3);
   expect([...new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))]).toHaveLength(1);
   const originalSource = Buffer.from(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
@@ -557,14 +570,40 @@ test('all requirements completes one task from an incumbent reference and keeps 
     expect(critic.previousProgram).toBeNull();
     expect(JSON.stringify(critic)).not.toContain('attempt');
   }
+  const reviewBasis = panel.getByText(COPY.reviewBasis, { exact: true });
+  await reviewBasis.click();
+  await reviewBasis.scrollIntoViewIfNeeded();
+  await settleNaturally(page);
+  await panel.screenshot({ path: testInfo.outputPath('all-requirements-active-incumbent-desktop.png') });
   secondPlanner.resolve();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(experiments).toHaveLength(2);
   expect(critics).toBe(2);
   expect(Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64')).toEqual(originalSource);
   expect(Buffer.from(experiments[1]!.assets.find(asset => asset.id === 'previous-candidate')!.rgbaBase64, 'base64')).toEqual(candidateBytes[0]);
+  for (const critic of turns.filter(turn => turn.role === 'critic')) {
+    expect(critic.requirements).toEqual(requirements.map((text, index) => ({ id: `req-${index + 1}`, text })));
+    expect(critic.journal).toEqual([]);
+    expect(critic.observations).toEqual([]);
+    expect(critic.previousProgram).toBeNull();
+    expect(JSON.stringify(critic)).not.toContain('attempt');
+  }
+  await settleNaturally(page);
+  await panel.screenshot({ path: testInfo.outputPath('all-requirements-ready-desktop.png') });
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 1, hidden: 1, undo: 1, redo: 0 });
+  await expect(phaseStatus(panel, 'published')).toBeVisible();
+  await settleNaturally(page);
+  await panel.screenshot({ path: testInfo.outputPath('all-requirements-published-desktop.png') });
+  await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 1, hidden: 1, undo: 1, redo: 0 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settleNaturally(page);
+  await panel.screenshot({ path: testInfo.outputPath('all-requirements-published-phone.png') });
 });
 
 test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
