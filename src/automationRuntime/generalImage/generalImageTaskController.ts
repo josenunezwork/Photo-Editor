@@ -838,9 +838,10 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before ending this task.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
+      const criticRevision = view.intentRevision;
       const critiqueResult = await criticCandidate(runEpoch, candidate);
       if (critiqueResult === null) {
-        if (live(runEpoch) && pendingDirection !== null) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+        if (live(runEpoch) && (criticRevision !== view.intentRevision || pendingDirection !== null)) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;
