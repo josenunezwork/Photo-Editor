@@ -1,0 +1,172 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImagePixels,
+  type GeneralImageProposal,
+  type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
+  return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
+}
+
+function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30, 255]): GeneralImageAsset {
+  return { id, name: `${id}.png`, role, ...pixels(bytes) };
+}
+
+function fixture() {
+  const source = asset('source', 'source');
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+    propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn().mockResolvedValue({ binding: { documentId: 'doc-1', revision: 2, generation: 3 }, asset: source, sourceKey: null }),
+    publish: vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null }),
+  };
+  let sequence = 0;
+  const controller = createGeneralImageTaskController(worker, canvas, {
+    createTaskId: () => `task-${++sequence}`,
+    createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
+  });
+  return { controller, worker, canvas, source };
+}
+
+function input(source: GeneralImageAsset, options: { sharePreviews?: boolean; maxImageCostMicros?: number; extras?: readonly GeneralImageAsset[] } = {}) {
+  return {
+    goal: 'Improve this photo while preserving the requested details.',
+    assets: [source, ...(options.extras ?? [])],
+    binding: { documentId: 'doc-1', revision: 2, generation: 3 },
+    sourceKey: null,
+    sharePreviews: options.sharePreviews ?? true,
+    maxImageCostMicros: options.maxImageCostMicros ?? 0,
+  } as const;
+}
+
+function plan(requirements: readonly string[]): GeneralImageProposal {
+  return { kind: 'plan', requirements, summary: 'The request has bounded requirements.' };
+}
+
+function experiment(program: string, requirementIds: readonly string[]): GeneralImageProposal {
+  return { kind: 'experiment', program, explanation: `Run ${program}.`, requirementIds };
+}
+
+function critique(verdict: 'accept' | 'revise' | 'reject', summary: string, metRequirementIds: readonly string[] = [], unmetRequirementIds: readonly string[] = ['req-1']): GeneralImageProposal {
+  return { kind: 'critique', verdict, summary, issues: verdict === 'accept' ? [] : [`${summary} issue`], metRequirementIds, unmetRequirementIds };
+}
+
+function candidate(bytes: readonly number[], summary = 'Candidate.') {
+  return { kind: 'candidate' as const, pixels: pixels(bytes), report: { summary, measurements: {} } };
+}
+
+describe('general image adaptive feedback boundaries', () => {
+  it('counts distinct hard-valid revise and reject attempts and projects raw verdicts with attempted IDs', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(plan(['Improve color.', 'Preserve texture.']))
+      .mockResolvedValueOnce(experiment('first', ['req-1']))
+      .mockResolvedValueOnce(critique('revise', 'FIRST_REVISE_SENTINEL', [], ['req-1']))
+      .mockResolvedValueOnce(experiment('second', ['req-2']))
+      .mockResolvedValueOnce(critique('reject', 'SECOND_REJECT_SENTINEL', [], ['req-2']))
+      .mockResolvedValueOnce(experiment('third', ['req-1', 'req-2']))
+      .mockResolvedValueOnce(critique('revise', 'THIRD_REVISE_SENTINEL', [], ['req-1', 'req-2']))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The bounded attempts are recorded.', unmet: ['repair'] });
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce(candidate([35, 20, 30, 255], 'First candidate.'))
+      .mockResolvedValueOnce(candidate([40, 25, 30, 255], 'Second candidate.'))
+      .mockResolvedValueOnce(candidate([45, 30, 30, 255], 'Third candidate.'));
+
+    await controller.start(input(source));
+
+    const view = controller.getSnapshot();
+    expect(view).toMatchObject({ phase: 'partial', experiments: 3, noProgressStreak: 3, activeRequirementIds: [] });
+    expect(view.attempts.map(attempt => attempt.verdict)).toEqual(['revise', 'rejected', 'revise']);
+    expect(view.attempts.map(attempt => attempt.requirementIds)).toEqual([['req-1'], ['req-2'], ['req-1', 'req-2']]);
+    const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(planner.role).toBe('planner');
+    expect(planner.feedback).toContain('revise');
+    expect(planner.feedback).toContain('reject');
+    expect(planner.feedback).toContain('req-1');
+    expect(planner.feedback).toContain('req-2');
+  });
+
+  it('resets after acceptance, advances on a later observation, preserves same-task steering, and clears on a new assignment', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(plan(['Improve color.', 'Preserve texture.']))
+      .mockResolvedValueOnce(experiment('first', ['req-1']))
+      .mockResolvedValueOnce(critique('revise', 'Revise the first result.', [], ['req-1']))
+      .mockResolvedValueOnce(experiment('accepted', ['req-1']))
+      .mockResolvedValueOnce(critique('accept', 'ACCEPTED_RESET_SENTINEL', ['req-1'], ['req-2']))
+      .mockResolvedValueOnce(experiment('measure', ['req-2']))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Measurement complete.', unmet: ['req-2'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The same task direction is recorded.', unmet: ['req-2'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The new assignment is recorded.', unmet: [] });
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce(candidate([35, 20, 30, 255], 'First candidate.'))
+      .mockResolvedValueOnce(candidate([45, 30, 30, 255], 'Accepted candidate.'))
+      .mockResolvedValueOnce({ kind: 'observation', report: { summary: 'Post-acceptance measurement.', measurements: { inspected: 1 } } });
+
+    controller.setPace('until-complete');
+    await controller.start(input(source));
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', noProgressStreak: 1, experiments: 3 });
+    expect(controller.getSnapshot().attempts.map(attempt => attempt.verdict)).toEqual(['revise', 'accepted', null]);
+
+    await controller.correct('Keep the accepted color and inspect the texture.');
+    expect(controller.getSnapshot().noProgressStreak).toBe(1);
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].userDirections).toEqual(['Keep the accepted color and inspect the texture.']);
+
+    await controller.start({ ...input(source), goal: 'Start a separate assignment.' });
+    expect(controller.getSnapshot().noProgressStreak).toBe(0);
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].previousProgram).toBeNull();
+  });
+
+  it('keeps verdict and attempted IDs before a bounded note and excludes adaptive history from critic, experiment, and image-edit payloads', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    const longNote = `PROJECTION_NOTE_SENTINEL ${'n'.repeat(500)}`;
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(plan(['Improve color.', 'Repair the subject.']))
+      .mockResolvedValueOnce(experiment('local-method', ['req-1']))
+      .mockResolvedValueOnce(critique('revise', longNote, [], ['req-1']))
+      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Repair the subject.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.', requirementIds: ['req-2'] })
+      .mockResolvedValueOnce(critique('accept', 'Service result accepted.', ['req-1', 'req-2'], []));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255], 'Local candidate.'));
+    vi.mocked(worker.imageEdit).mockResolvedValueOnce({ pixels: pixels([45, 30, 30, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
+
+    await controller.start(input(source, { maxImageCostMicros: 10 }));
+
+    const calls = vi.mocked(worker.propose).mock.calls;
+    const criticRequest = calls.find(([request]) => request.role === 'critic')![0];
+    const nextPlanner = calls.find(([request]) => request.role === 'planner' && request.feedback.includes('PROJECTION_NOTE_SENTINEL'))![0];
+    expect(nextPlanner.feedback).toContain('revise');
+    expect(nextPlanner.feedback).toContain('req-1');
+    expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
+    expect(JSON.stringify(criticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
+    expect(JSON.stringify(criticRequest)).not.toContain('attempted requirement');
+    expect(JSON.stringify(vi.mocked(worker.experiment).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');
+    expect(JSON.stringify(vi.mocked(worker.imageEdit).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');
+    expect(JSON.stringify(vi.mocked(worker.imageEdit).mock.calls[0]![0])).not.toContain('verdict');
+  });
+
+  it('keeps pending and unreviewed attempts neutral and private when visual sharing is disabled', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('private-unreviewed', ['req-1']))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The private result remains local.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255], 'PRIVATE_UNREVIEWED_RESULT_SENTINEL'));
+
+    await controller.start(input(source, { sharePreviews: false }));
+    const view = controller.getSnapshot();
+    expect(view.attempts[0]).toMatchObject({ outcome: 'candidate', verdict: 'unreviewed' });
+    expect(view.attempts[0]?.note).not.toContain('failed');
+    const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(planner).toMatchObject({ role: 'planner', shareEvidence: false, previews: [] });
+    expect(planner.feedback).not.toContain('PRIVATE_UNREVIEWED_RESULT_SENTINEL');
+    expect(planner.feedback).not.toContain('pending');
+    expect(planner.feedback).not.toContain('unreviewed');
+  });
+});
