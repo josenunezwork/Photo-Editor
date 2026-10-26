@@ -5,7 +5,7 @@ import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageWorkerSta
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Task Setup',
   setupMeaning: 'Set the task boundary before Start. Choices then become read-only.',
-  step: (number: number, title: string) => `Step ${String(number)}: ${title}`,
+  step: (number: number, title: string) => `Step ${number}: ${title}`,
   goal: 'Desired Result',
   pairing: 'Paired Worker',
   pairingAddress: 'Pairing address',
@@ -53,14 +53,14 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',
   paceEachCandidateMeaning: 'Pauses before each candidate review.',
   details: 'Task usage and pace',
-  task: (step: number, maximum: number) => `Task ${String(step)} of ${String(maximum)}`,
+  task: (step: number, maximum: number) => `Task ${step} of ${maximum}`,
   candidate: 'candidate',
   modelCall: 'model call',
   experiment: 'experiment',
   inspection: 'close-up',
-  attempts: (count: number) => `Local attempts (${String(count)})`,
+  attempts: (count: number) => `Local attempts (${count})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or task start.` : ''}`,
-  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${String(sequence)} · ${kind} · ${outcome}`,
+  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${sequence} · ${kind} · ${outcome}`,
   attemptCandidate: (candidateId: string) => `Candidate: ${candidateId}`,
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
   attemptReview: (review: string | null) => `Verdict: ${review ?? 'not reviewed'}`,
@@ -97,7 +97,7 @@ export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number)
 
 export function generalImageUsedCountCopy(value: number, maximum: number, noun: string): string {
   const nounOnly = countNoun(maximum, noun).replace(/^\d+\s/, '');
-  return `${String(Math.max(0, Math.floor(value)))} / ${String(maximum)} ${nounOnly} used`;
+  return `${Math.max(0, Math.floor(value))} / ${maximum} ${nounOnly} used`;
 }
 
 export function generalImageHoldPointCopy(point: 'before-planner' | 'before-critic' | 'before-image-edit' | null, worker: GeneralImageWorkerStatus | null): string | null {
@@ -119,7 +119,7 @@ export function formatSeconds(value: number): string {
   const seconds = Math.max(0, Math.floor(value));
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
-  return minutes > 0 ? `${String(minutes)}m ${String(remainder)}s` : `${String(remainder)}s`;
+  return minutes > 0 ? `${minutes}m ${remainder}s` : `${remainder}s`;
 }
 
 function formatMoney(value: number): string {
