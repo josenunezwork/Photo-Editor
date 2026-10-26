@@ -67,4 +67,19 @@ describe('GeneralImageCompareView', () => {
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledTimes(4);
   });
+
+  it('revokes every created native URL when a required image cannot allocate', () => {
+    const createObjectURL = vi.fn()
+      .mockReturnValueOnce('blob:source')
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce('blob:changes')
+      .mockReturnValueOnce('blob:protected');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} size="native" />);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:source');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:changes');
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:protected');
+    expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+  });
 });

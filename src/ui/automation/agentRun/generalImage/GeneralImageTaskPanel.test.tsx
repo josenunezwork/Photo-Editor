@@ -200,6 +200,23 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('button', { name: 'New logo' })).toBeTruthy();
   });
 
+  it('puts the existing outcome after the stage and review basis before candidate selection', async () => {
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: 'The new mark matches the requested direction.' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
+    await pairTask(task.controller);
+    const stage = document.querySelector('[data-general-image-body] section[data-general-image-stage="candidate"]')!;
+    const outcome = screen.getByRole('region', { name: COPY.outcome });
+    const progress = screen.getByRole('region', { name: 'Task Progress' });
+    const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
+    const candidates = screen.getByRole('region', { name: COPY.candidates });
+    expect(stage.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progress.compareDocumentPosition(basis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(basis.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(candidates.contains(basis)).toBe(false);
+    expect(outcome.querySelector('h4')?.className).toContain('sr-only');
+  });
+
   it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
     await pairTask(task.controller);

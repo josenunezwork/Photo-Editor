@@ -18,16 +18,19 @@ function nativeUrl(pixels: GeneralImagePixels): string | null {
   const data = decodeGeneralImagePixels(pixels);
   return data ? URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png({ data, width: pixels.width, height: pixels.height }))], { type: 'image/png' })) : null;
 }
+function revokeUrls(values: readonly (string | null)[]): void {
+  values.filter((value): value is string => value !== null).forEach(value => URL.revokeObjectURL(value));
+}
 
 function useNativeUrls(source: GeneralImagePixels, candidate: GeneralImagePixels, changes: GeneralImagePixels | null, protectedPixels: GeneralImagePixels | null, native: boolean): ImageUrls | null {
   const [urls, setUrls] = useState<ImageUrls | null>(null);
   useEffect(() => {
     if (!native) return undefined;
     const values = [nativeUrl(source), nativeUrl(candidate), changes ? nativeUrl(changes) : null, protectedPixels ? nativeUrl(protectedPixels) : null];
-    if (values[0] === null || values[1] === null) { values.filter((value): value is string => value !== null).forEach(value => URL.revokeObjectURL(value)); return undefined; }
+    if (values[0] === null || values[1] === null) { revokeUrls(values); return undefined; }
     const next = { source: values[0], candidate: values[1], changes: values[2], protected: values[3] };
     setUrls(next);
-    return () => { Object.values(next).filter((value): value is string => value !== null).forEach(value => URL.revokeObjectURL(value)); setUrls(null); };
+    return () => { revokeUrls(Object.values(next)); setUrls(null); };
   }, [candidate, changes, native, protectedPixels, source]);
   return urls;
 }
@@ -62,7 +65,7 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
   const imageFrame = (image: React.ReactNode) => <CoordinateFrame pixels={source} native={native} fit={fit}>{image}</CoordinateFrame>;
   const imageViewport = (image: React.ReactNode) => <div data-comparison-viewport="true" className="max-w-full overflow-auto">{imageFrame(image)}</div>;
   const overlay = (pixels: GeneralImagePixels | null, url: string | null, label: string, legend: string) => <div className="grid gap-1">{imageViewport(<>{candidateImage}{pixels ? native ? url ? <img className="absolute inset-0 h-full w-full max-w-none rounded-none object-contain" src={url} alt={label} /> : null : <OverlayPreview pixels={pixels} assetId={`${candidateId}-${label}`} alt={label} /> : null}</>)}<p className="text-[11px] text-secondary">{legend}</p></div>;
-  return <section className="grid w-full gap-2 border-y border-border py-2" aria-label={COPY.group}>
+  return <section className="grid w-full gap-2 py-2" aria-label={COPY.group}>
     <div className="flex min-h-11 flex-wrap items-center gap-2">
       <span className="text-[11px] font-medium text-secondary">{COPY.mode}</span>
       <Select className="!h-11 min-h-11 w-[min(100%,13rem)]" label={COPY.mode} value={mode}

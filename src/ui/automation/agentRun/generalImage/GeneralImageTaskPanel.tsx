@@ -353,7 +353,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           ) : null}
           {view?.taskId ? (
             <>
-              <Outcome view={view} selected={selected} />
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
@@ -369,9 +368,12 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
+              <Outcome view={view} selected={selected} />
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
-              <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
+              {selected && view.source ? <ReviewBasis selected={selected} view={view} mask={mask}
+                sharePreviews={sharePreviews} /> : null}
+              <CandidateStrip view={view} selected={selected}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
@@ -387,7 +389,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 </section>
               ) : null}
               <GeneralImageActivityTimeline entries={view.journal} tasks={view.tasks}
-                requirements={view.requirements} now={Date.now} />
+                />
             </>
           ) : null}
         </div>
@@ -419,8 +421,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   );
 }
 
-function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Readonly<{
-  view: GeneralImageTaskView; selected: GeneralImageCandidate | null; mask: GeneralImageAsset | null; sharePreviews: boolean;
+function CandidateStrip({ view, selected, onSelect }: Readonly<{
+  view: GeneralImageTaskView; selected: GeneralImageCandidate | null;
   onSelect: (candidateId: string) => void;
 }>) {
   if (view.candidates.length === 0) return null;
@@ -439,21 +441,24 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
           </button>
         ))}
       </div>
-      {selected && view.source ? (
-        <details className="border-t border-border pt-2">
-          <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
-          <div className="mt-2 grid gap-2">
-          <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view, sharePreviews)}</p>
-          {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view, sharePreviews) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
-          <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
-          <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
-          <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id}
-            mask={mask} />
-          </div>
-        </details>
-      ) : null}
     </section>
   );
+}
+
+function ReviewBasis({ selected, view, mask, sharePreviews }: Readonly<{
+  selected: GeneralImageCandidate; view: GeneralImageTaskView; mask: GeneralImageAsset | null; sharePreviews: boolean;
+}>) {
+  const review = reviewCopy(selected, view, sharePreviews);
+  return <details className="border-t border-border pt-2">
+    <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
+    <div className="mt-2 grid gap-2">
+      <p className="break-words text-[12px] leading-5 text-secondary">{review}</p>
+      {selected.reviewSummary && selected.reviewSummary !== review ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
+      <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
+      <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
+      <LocalImageReview source={view.source!} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
+    </div>
+  </details>;
 }
 
 function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
@@ -474,8 +479,8 @@ function Outcome({ view, selected }: Readonly<{ view: GeneralImageTaskView; sele
   const review = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? selected.reviewSummary : null;
   const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
   if (parts.length === 0) return null;
-  return <section aria-label={COPY.outcome} className="grid gap-1 border-l-2 border-accent pl-2">
-    <h4 className="text-[11px] font-medium uppercase tracking-wide text-secondary">{COPY.outcome}</h4>
+  return <section aria-label={COPY.outcome} className="grid gap-1">
+    <h4 className="sr-only">{COPY.outcome}</h4>
     <p className="break-words text-[12px] leading-5 text-primary">{parts.join(' ')}</p>
   </section>;
 }
