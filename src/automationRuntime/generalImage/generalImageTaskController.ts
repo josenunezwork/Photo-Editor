@@ -605,12 +605,12 @@ export function createGeneralImageTaskController(
       status = await worker.status(abort.signal);
       endRequest(active);
       if (!live(runEpoch)) return;
-      if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready' || !status.providerReady) { fail(runEpoch, 'The paired worker is unavailable.'); return; }
+      if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready' || !status.providerReady) { set({ notice: { kind: 'worker-unavailable', text: 'The paired worker is unavailable.' } }); fail(runEpoch, 'The paired worker is unavailable.'); return; }
       if (pairedStatus === null) pairedStatus = status;
       else if (pairedStatus.workerId !== status.workerId || pairedStatus.provider !== status.provider || pairedStatus.model !== status.model
         || pairedStatus.imageService?.provider !== status.imageService?.provider || pairedStatus.imageService?.model !== status.imageService?.model
         || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService?.maxCostMicrosPerCall) {
-        fail(runEpoch, 'The paired worker changed during this assignment. Start a new task to review the new provider choices.'); return;
+        set({ notice: { kind: 'worker-changed', text: 'The paired worker changed during this assignment.' } }); fail(runEpoch, 'The paired worker changed during this assignment. Start a new task to review the new provider choices.'); return;
       }
       await run(runEpoch, feedback);
     } catch (error) { if (live(runEpoch)) fail(runEpoch, `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`); }
@@ -634,7 +634,7 @@ export function createGeneralImageTaskController(
       try {
         const retired = await retireWorker(view.taskId);
         if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
-        if (!retired) { set({ phase: 'failed', error: 'The previous worker task could not be retired. Pair again before starting a new task.' }); return; }
+        if (!retired) { set({ phase: 'failed', error: 'The previous worker task could not be retired. Pair again before starting a new task.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
       input = Object.freeze({
         ...nextInput,
         goal: nextInput.goal.trim(),
@@ -730,7 +730,7 @@ export function createGeneralImageTaskController(
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
           set({ phase: stoppedAfterCommit ? 'stopped' : 'published', summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', form === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
-        } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.' }); journal('failure', 'Publication is uncertain.'); }
+        } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) set({ phase: 'ready' });
         return result;
@@ -741,12 +741,12 @@ export function createGeneralImageTaskController(
       if (disposed || transition !== null || publicationUncertain || input === null || !['published', 'stopped', 'expired'].includes(view.phase) || assignmentTasks >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || (direction !== null && (direction.trim().length === 0 || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters))) return;
       const oldTask = view.taskId; const continuationEpoch = ++epoch; const captureAbort = new AbortController(); transition = { epoch: continuationEpoch, abort: captureAbort, kind: 'continue' }; set({ transitionPending: true });
       try {
-        if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.' }); return; }
+        if (!(await retireWorker(oldTask))) { if (!disposed && transition?.epoch === continuationEpoch) set({ summary: 'The previous worker task could not be retired. Continue is blocked.', notice: { kind: 'retirement-failed', text: 'The previous worker task could not be retired.' } }); return; }
         if (disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
         const capture = await canvas.capture(captureAbort.signal);
         if (capture === null || disposed || transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
         const protectedMask = maskAsset(input.assets);
-        if (capture.asset.role !== 'source' || !isValidAsset(capture.asset) || capture.asset.width !== view.source?.width || capture.asset.height !== view.source?.height) { set({ summary: 'The captured photo dimensions or pixels changed. Start a new task.' }); return; }
+        if (capture.asset.role !== 'source' || !isValidAsset(capture.asset) || capture.asset.width !== view.source?.width || capture.asset.height !== view.source?.height) { set({ summary: 'The captured photo dimensions or pixels changed. Start a new task.', notice: { kind: 'continuation-refused', text: 'The captured photo dimensions or pixels changed.' } }); return; }
         if (capture.binding.documentId !== input.binding!.documentId || (protectedMask !== null && (capture.sourceKey === null || currentSourceKey === null || capture.sourceKey !== currentSourceKey))) { set({ summary: protectedMask === null ? 'The current photo is from a different document. Start a new task.' : 'The protected mask cannot be carried to this changed photo. Start a new task with a new mask.' }); return; }
         const remainder = assignmentAllowance - assignmentReserved;
         if (remainder < 0) return;
