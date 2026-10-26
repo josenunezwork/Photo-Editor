@@ -304,6 +304,10 @@ test('Stop rejects a late computation without changing native history', async ({
   finish();
   await expect.poll(() => lateResponseSettled).toBe(true);
   await expect(phaseStatus(panel, 'stopped')).toBeVisible();
+  const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
+  await expect(progress.getByText(PROGRESS_COPY.details, { exact: true })).toBeVisible();
+  await expect(progress.getByText(PROGRESS_COPY.now, { exact: true })).toHaveCount(0);
+  await expect(progress.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toHaveCount(0);
@@ -932,6 +936,87 @@ test('a clarification keeps the question current, sends exact option and freefor
     `Regarding “${finishQuestion}”, the user answered “${freeformAnswer}”.`,
   ]);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+});
+
+test('a deferred planner keeps the captured source staged until a real selected candidate arrives', async ({ page }, testInfo) => {
+  const planner = deferred<void>();
+  const experiments: GeneralImageExperimentRequest[] = [];
+  let plannerEntered = false;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      if (request.role === 'planner') {
+        plannerEntered = true;
+        await planner.promise;
+        response = { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one changed candidate.', requirementIds: ['req-1'] };
+      } else response = { kind: 'critique', verdict: 'accept', summary: 'The candidate is ready for explicit review.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'A deliberately changed candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+
+  await prepare(page, 64);
+  const panel = await start(page, true, 'Refine the captured checker-grid photo without changing its geometry.');
+  const sourcePreview = panel.locator('[data-general-image-stage="source"]').getByRole('img', { name: COMPARE_COPY.source, exact: true });
+  const actionBar = panel.locator('[data-general-image-action-bar]');
+  const direction = actionBar.getByRole('textbox', { name: ACTION_COPY.direction, exact: true });
+  await expect.poll(() => plannerEntered).toBe(true);
+  await expect(phaseStatus(panel, 'planning')).toBeVisible();
+  await expect(panel).toHaveAttribute('data-general-image-stage', 'source');
+  await expect(sourcePreview).toBeVisible();
+  await expect(panel.getByRole('region', { name: COMPARE_COPY.group, exact: true })).toHaveCount(0);
+  await direction.fill('Keep the checker-grid rhythm.');
+  await direction.evaluate(element => {
+    const input = element as HTMLTextAreaElement;
+    input.focus(); input.setSelectionRange(0, 0);
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'K' }));
+  });
+  await expect(direction).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phaseStatus(panel, 'planning')).toBeVisible();
+  const header = panel.locator(':scope > header');
+  await expect(header).toBeVisible();
+  expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 720, height: 400 });
+  await expect(panel).toHaveAttribute('data-general-image-stage', 'source');
+  const sourceBox = await sourcePreview.boundingBox();
+  expect(sourceBox?.height).toBeGreaterThanOrEqual(96);
+  expect(sourceBox?.height).toBeLessThanOrEqual(136);
+  expect(sourceBox).not.toBeNull();
+  if (sourceBox) expect(sourceBox.width / sourceBox.height).toBeCloseTo(64 / 24, 2);
+  await settleNaturally(page);
+  await panel.screenshot({ path: testInfo.outputPath('fluid-source-stage-720x400.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  planner.resolve();
+  await expect(panel).toHaveAttribute('data-general-image-stage', 'candidate');
+  const comparison = panel.getByRole('region', { name: COMPARE_COPY.group, exact: true });
+  await expect(comparison).toBeVisible();
+  const [sourceUrl, candidateUrl] = await Promise.all([
+    comparison.getByRole('img', { name: COMPARE_COPY.source, exact: true }).getAttribute('src'),
+    comparison.getByRole('img', { name: COMPARE_COPY.candidate, exact: true }).getAttribute('src'),
+  ]);
+  expect(sourceUrl).not.toBe(candidateUrl);
+  expect(experiments).toHaveLength(1);
+  expect(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64).not.toBe(changedFixturePixels(experiments[0]!.assets.find(asset => asset.role === 'source')!).rgbaBase64);
+  await expect(direction).toHaveValue('Keep the checker-grid rhythm.');
+  await expect(direction).toBeFocused();
+  expect(await direction.evaluate(element => { const input = element as HTMLTextAreaElement; return { start: input.selectionStart, end: input.selectionEnd }; })).toEqual({ start: 0, end: 0 });
+  await expect(actionBar.getByRole('button', { name: COPY.stop, exact: true })).toBeVisible();
+  const selectedIdentity = panel.locator('[id$="-selected-candidate"]');
+  await expect(selectedIdentity).toBeVisible();
+  expect(await selectedIdentity.evaluate((identity, compare) => Boolean(compare && identity.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING), await comparison.elementHandle())).toBe(true);
+  const keep = actionBar.getByRole('button', { name: COPY.keep, exact: true });
+  await expect(keep).toBeEnabled();
+  const identityId = await selectedIdentity.getAttribute('id');
+  expect(identityId).toBeTruthy();
+  expect((await keep.getAttribute('aria-describedby') ?? '').split(/\s+/)).toContain(identityId);
 });
 
 test('a stopped continuation retains its kept step and rejects a late planner before a fresh third task', async ({ page }) => {
