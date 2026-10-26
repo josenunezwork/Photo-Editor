@@ -289,6 +289,7 @@ describe('general image repair continuity boundaries', () => {
     expect(planners.every(request => !JSON.stringify(request).includes('86420'))).toBe(true);
     expect(planners.every(request => !JSON.stringify(request).includes('PRIVATE_OBSERVATION_SENTINEL'))).toBe(true);
     expect(planners.every(request => !JSON.stringify(request).includes('97531'))).toBe(true);
+    expect(planners.every(request => !request.feedback.includes('The result changed protected pixels outside the submitted mask.'))).toBe(true);
     expect(planners[1]?.previousProgram).toBe('outside-mask-code');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', experiments: 2, activeRequirementIds: [] });
     expect(controller.getSnapshot().candidates[0]).toMatchObject({ hardChecks: 'failed', review: 'rejected' });
