@@ -56,7 +56,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
       <button type="button" className={`${ASK_PRIMARY_CLASS} w-full`} disabled={fenced || props.startDisabledReason !== null} onClick={props.onStart}>{COPY.start}</button>
     </div> : null}
 
-    {inputVisible && !publishing && !recovery ? <form className="flex flex-wrap gap-1" onSubmit={event => {
+    {inputVisible ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         if (answering) { event.preventDefault(); if (canSendDirection) props.onAnswer(direction); return; }
         if (phase === 'held') { event.preventDefault(); if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuation) { event.preventDefault(); if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
@@ -64,13 +64,13 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation ? COPY.continuationDirection : ACTION_COPY.direction}</label>
         <input id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
-          placeholder={answering ? undefined : continuation ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
+          placeholder={answering ? COPY.answer : continuation ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
           onChange={event => props.onDirectionChange(event.target.value)} />
         {phase === 'held'
           ? <button type="button" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={`${answering || continuation ? ASK_PRIMARY_CLASS : directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
-        {(answering || showStop) ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
+          : <button type="submit" className={`${directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
+        {showStop ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
         {newTaskAvailable ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       </form> : null}
 

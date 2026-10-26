@@ -6,24 +6,24 @@ export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveReque
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'General Image Task',
-  launchMeaning: 'Use a paired local worker to explore a broader image-editing request.',
+  launchMeaning: 'Explore image-editing requests with a paired local worker.',
   close: 'Close Task and Return to Ask',
   backToAsk: 'Back to Ask',
   reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
-  preparingTask: 'Preparing the selected task assets.',
+  preparingTask: 'Preparing selected assets.',
   goalRequired: 'Describe the result you want before starting.',
-  directionRefused: 'That direction could not be queued at this task boundary.',
-  directionQueuedNotice: 'Your direction is queued for the next safe task boundary.',
-  directionReplacedNotice: 'Your newer direction replaces the pending direction for the next safe task boundary.',
-  held: 'The task is held at a safe boundary. The time limit continues.',
-  checkHistory: 'Use View Photo to check the kept layers and Undo history before starting another task.',
-  reviewOutdated: 'This review belongs to an earlier direction. Review this candidate yourself or resume the task.',
+  directionRefused: 'Direction cannot be queued at this boundary.',
+  directionQueuedNotice: 'Direction queued for the next safe boundary.',
+  directionReplacedNotice: 'New direction replaces the queued one at the next safe boundary.',
+  held: 'Held at a safe boundary. The time limit continues.',
+  checkHistory: 'Use View Photo to review kept layers and Undo history before another task.',
+  reviewOutdated: 'Review is for an earlier direction. Review this candidate yourself or resume.',
   finalMinuteWarning: 'Less than one minute remains for this task.',
-  notYetModelReviewed: 'This candidate has not yet been reviewed by the model.',
+  notYetModelReviewed: 'Model review is pending.',
   newAssignmentTitle: 'Start a New Assignment',
   newAssignmentConfirm: 'Start New Assignment',
-  newAssignmentMeaning: 'This clears the in-memory assignment context. Kept layers and Undo remain available in the document.',
+  newAssignmentMeaning: 'Clears this session’s assignment context. Kept layers and Undo stay in the document.',
   newTask: 'New Task',
   title: 'General Image Task',
   start: 'Start Task',
@@ -34,7 +34,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   continueAssignment: 'Continue Assignment',
   continueRemaining: 'Continue With Remaining Requirements',
   continuationDirection: 'Direction for the next task',
-  question: 'The worker needs clarification.',
+  question: 'Your Input',
   answer: 'Answer',
   activity: 'Activity',
   candidates: 'Candidates',
@@ -45,35 +45,39 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   openRequirements: (count: number) => `${countNoun(count, 'requirement')} still open.`,
   localFindings: 'Local Findings',
   reviewBasis: 'Review basis',
-  modelAccepted: 'Model accepted this candidate after reviewing the shared evidence.',
-  modelReviewInProgress: 'The model is reviewing the shared evidence.',
-  modelRequestedChanges: 'The model did not accept this candidate. You may keep it only after your review.',
-  notReviewed: 'No visual evidence was shared with the model, so this candidate is unreviewed.',
-  criticUnavailable: 'The critic was unavailable, so this candidate is unreviewed.',
+  modelAccepted: 'Model accepted this candidate from shared evidence.',
+  modelReviewInProgress: 'Model reviewing shared evidence.',
+  modelRequestedChanges: 'Model did not accept this candidate. Review it yourself before keeping.',
+  notReviewed: 'Unreviewed: no visual evidence was shared with the model.',
+  criticUnavailable: 'Unreviewed: critic unavailable.',
   hardChecksPassed: 'Browser checks passed.',
-  hardChecksFailed: 'Browser checks failed. This candidate cannot be kept.',
-  unavailable: 'The paired worker is unavailable. Check the pairing address and try again.',
-  workerUpdateRequired: 'Update the paired worker before starting this task.',
+  hardChecksFailed: 'Browser checks failed; this candidate cannot be kept.',
+  unavailable: 'Worker unavailable. Check the pairing address and retry.',
+  workerUpdateRequired: 'Update the paired worker before starting.',
   noSource: 'Add a source image or capture the current photo before starting.',
   noPairing: 'Enter a pairing address before starting.',
-  maskDimensions: 'A mask must have the same dimensions as the source image.',
-  maskCoverage: 'A mask needs both transparent protected pixels and nontransparent editable pixels.',
+  maskDimensions: 'Mask dimensions must match the source.',
+  maskCoverage: 'A mask needs transparent protected and nontransparent editable pixels.',
   decodeFailed: 'This image could not be decoded.',
-  uncertain: 'The publication result is uncertain. Check the document before trying again.',
+  uncertain: 'Publication uncertain. Check the document before retrying.',
 });
 
 export function generalImageMoney(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
 }
 
+function serviceReservation(service: GeneralImageWorkerStatus['imageService']): string {
+  return service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : '';
+}
+
 export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
-  return `${generalImageMoney(micros)} total image-service allowance.${service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+  return `${generalImageMoney(micros)} total image-service allowance.${serviceReservation(service)}`;
 }
 
 export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
   const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the shared assignment allowance; ${generalImageMoney(remaining)} remains.`;
-  return `${reservation}${service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+  return `${reservation}${serviceReservation(service)}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;
