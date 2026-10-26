@@ -644,3 +644,12 @@ bytes are 784,970 under the unchanged 785,000 cap; native Keep/Stop/history and 
 sharing limits remain intact. First test failures and their corrections are retained. Local
 landing is recorded separately in the retained receipt; no live canary or remote publication.
 The loop remains active, with repeated review-summary prose as one optional next refinement.
+
+
+### Direction clarity (2026-10-26)
+
+🔵 [Contract](.codex/gia-direction-clarity.md): truthful started/queued direction feedback,
+contextual replacement controls and one current outcome summary. Fable supplied design-only
+planning after source sharing was blocked; local specialists ground it in code. Existing
+authority, Keep/Stop, focus/IME, source/mask, sharing/cost and785000-byte Agentic cap remain.
+Qualification and local landing pending.

@@ -1,0 +1,82 @@
+# General Image — Direction Clarity
+
+Read AGENTS.md, PLAN.md, docs/agents/spec-authoring.md, bundle-audit.md and e2e-discipline.md first.
+
+## Baseline and evidence
+
+Owner requests the continuing Fable-plan/Codex-implementation loop for broad autonomy and a
+fluid, tasteful image-first workspace. Baseline local main `3d373400b` is tracked clean;
+primary untracked `.artifacts` stays. Root owns integration in the existing general-image-agent
+worktree on `codex/image-direction-clarity`. Fresh Node24.19.0/zlib1.3.2.1-motley-3246f1b build:
+Agentic784932/785000, identical to prior landing. Local review found steer returns started for
+immediate correction while Panel announces queued. Review basis repeats the current accepted
+summary already in Outcome. Pending absence and direction-delivered never prove changed pixels.
+
+## Planning and deviations
+
+Automatic approval review blocked external repository source/screenshot transfer to Fable;
+that attempt did not run. Safer Fable5.1 design-only consultation used zero tools, safe mode,
+isolated temporary cwd, no repository/screenshots, $3/ten-minute ceiling. Actual$1.275216,
+311754ms. Raw output has a textual Write-shaped plan, not a tool execution. Retain raw/extracted
+plan and receipt in primary `.artifacts/retained/general-image-direction-20261026/`.
+Local Codex review grounds the design.
+
+> DEVIATION: Fable assumes unconditional textarea, empty-submit refusal, disabled terminal
+> controls, new stage order and no question focus handoff. Preserve the actual stable input,
+> empty Resume/Continue, terminal continuation and guarded question handoff. No new sticky
+> layout, phase order, motion, helper state, callback, timer or comparison key. Accepted scope
+> is contextual direction feedback and one current outcome explanation with evidence reachable.
+
+## Implementation
+
+A: Distinguish started/queued/replaced/refused steer results. Started copy describes work
+starting, never applied pixels. Preserve refused drafts and current clearing/admission behavior.
+Review basis retains model verdict, browser checks, measurements and single unkeyed
+LocalImageReview. Show summary once if Outcome already shows it. Preserve every stale accepted,
+revised, rejected, pending and unreviewed summary. Keep exact differing Outcome predicates:
+current requirement count checks pendingDirection; current accepted summary does not. Preserve
+open disclosure/native identity. Do not merge acceptance predicates.
+
+B: Existing active/result submission reads Replace Queued Direction when pending. Answer,
+held Resume and terminal Continue keep verbs/eligibility. Quiet queued row with spacing and
+left state border, full scrollable text, Withdraw and44px controls. Stable input/form, draft,
+caret/focus/IME, exact Keep/Stop/callbacks stay. Consolidate repeated submit preventDefault at
+form entry and remove submitDirection helper. Keep separate phase guards including empty
+Resume/Continue and separate Enter/composition prevention.
+
+No controller/provider/worker/protocol/authority/source/mask/native history/publication,
+sharing/cost/budget/deadline/dependency/chunk routing/cap changes. No new command. Live canary
+and credential repair deferred. No push/deploy.
+
+## Ownership
+
+A sole writer: image-assignments-ui checkout, codex/image-direction-panel. Owns GeneralImage
+UI GeneralImageTaskPanel.tsx/.test.tsx and generalImageCopy.ts.
+B sole writer: image-steering-actions checkout, codex/image-direction-actions. Owns
+GeneralImageActionBar.tsx/.test.tsx and generalImageActionCopy.ts only.
+C sole writer: image-assignments-proof checkout, codex/image-direction-proof. Owns only
+`tests/e2e/general-image.agent-run.agentic.browser.spec.ts`.
+Root owns spec/index/PLAN/manual/changelog, integration, evidence, qualification and landing.
+Start from contract commit. No children or shared symlinked node_modules. Preserve others.
+Root serializes all test/build/browser jobs. Integrate A/B/C. Reviewers read only.
+
+## Acceptance
+
+- Panel: four steer outcomes, refused draft retention, current summary once, stale/other
+  summaries preserved, pending predicate distinction, selected/native identity.
+- Actions: replacement label/callback; ordinary/answer/held/continuation verbs and guards;
+  empty Resume/Continue; IME refusal and node/caret/focus continuity.
+- Extend existing route-controlled browser proof with real keyboard direction replacement,
+  correct boundary payload, once-only current summary with review open. Preserve existing
+  candidate/history/native/hard-check tests. Natural captures1280x800,390x844,720x400;
+ 44px Keep/Stop/Withdraw center hits, short body, no overflow/focus/IME regressions.
+  No mobile virtual-keyboard claim from desktop emulation.
+- Mutants: started misannounced queued; duplicate summary; stale summary wrongly omitted;
+  replacement label bypass; empty Resume narrowed. Exact restoration, receipts/logs only.
+- Each commit verify:quick. Combined focused checks, official Agentic budget, dedicated browser,
+  independent source/UX review, mutations. Freeze, npm install, npm run gate with no edits/jobs;
+  both privacy inspections and real dev boot. No OCI rerun for unchanged runtime. Final docs
+  identity gets fresh Agentic build/budget before local fast-forward (Git hashes affect gzip).
+- Measure bytes, no guard/evidence/feature removal. Optional cuts: queue styling, replacement
+  verb. Started truth and evidence correctness first. If cap fails preserve branch and report;
+  no cap increase is authorized.
