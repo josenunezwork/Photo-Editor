@@ -199,14 +199,14 @@ async function expectReachableCostControl(page: Page, panel: Locator, cost: Loca
   }
 }
 
-async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
+async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator, resumeLabel: string = COPY.resumeWithDirection) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
   const essentials = [
     actionBar,
     actionBar.getByRole('textbox'),
-    actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }),
+    actionBar.getByRole('button', { name: resumeLabel, exact: true }),
     actionBar.getByRole('button', { name: COPY.withdraw, exact: true }),
     actionBar.getByRole('button', { name: COPY.stop, exact: true }),
   ];
@@ -1267,19 +1267,30 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await direction.fill('Keep the color subtle.');
   await actionBar.getByRole('button', { name: COPY.sendDirection, exact: true }).click();
   await expect(panel).toHaveAttribute('data-general-image-direction', 'queued');
+  await expect(actionBar.getByRole('button', { name: ACTION_COPY.replaceQueuedDirection, exact: true })).toBeVisible();
   await direction.fill('Make the color warmer, not stronger.');
+  await direction.press('Enter');
+  await expect(panel).toHaveAttribute('data-general-image-direction', 'queued');
+  await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'held-direction-queued');
   experiment.resolve();
   await expect(panel).toHaveAttribute('data-general-image-phase', 'held');
   await expect(panel).toHaveAttribute('data-general-image-hold', 'held');
+  await expect(direction).toHaveValue('');
+  await expect(actionBar.getByRole('button', { name: COPY.resume, exact: true })).toBeVisible();
   expect(criticCalls).toBe(0);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
-    await expectHeldActionBarFullyUsable(page, panel, actionBar);
+    await expectHeldActionBarFullyUsable(page, panel, actionBar, COPY.resume);
     await page.screenshot({ path: testInfo.outputPath(`held-action-bar-${String(viewport.width)}x${String(viewport.height)}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
-  await actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }).click();
+  await actionBar.getByRole('button', { name: COPY.resume, exact: true }).click();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
+  const reviewBasis = panel.getByRole('button', { name: COPY.reviewBasis, exact: true });
+  await reviewBasis.click();
+  await expect(panel.getByText('The revised direction is reviewed.', { exact: true })).toHaveCount(1);
+  await expect(panel.getByText(COPY.hardChecksPassed, { exact: true })).toBeVisible();
+  await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'held-direction-ready');
   expect(criticCalls).toBe(1);
   const critic = turns.find(turn => turn.role === 'critic')!;
   expect(critic.userDirections).toEqual(['Make the color warmer, not stronger.']);
