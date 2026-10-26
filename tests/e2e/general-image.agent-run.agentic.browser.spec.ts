@@ -51,6 +51,7 @@ async function start(page: Page, previews = false, goal = 'Remove the left backg
 
 async function selectTaskPace(panel: Locator, pace: 'until-accepted' | 'until-complete' | 'each-candidate') {
   const selector = panel.getByRole('combobox', { name: PROGRESS_COPY.pace, exact: true });
+  if (!await selector.isVisible()) await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
   await expect(selector).toBeVisible();
   await selector.selectOption(pace);
 }
@@ -108,6 +109,15 @@ async function settleNaturally(page: Page) {
     const finite = document.getAnimations().filter(animation => animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity);
     await Promise.all(finite.map(animation => animation.finished.catch(() => undefined)));
   });
+}
+
+async function captureSettledTaskViews(page: Page, panel: Locator, outputPath: (name: string) => string, state: string) {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    await settleNaturally(page);
+    await panel.screenshot({ path: outputPath(`${state}-${String(viewport.width)}x${String(viewport.height)}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
@@ -324,6 +334,89 @@ test('investigation shares admitted findings and exact close-ups while keeping t
   expect(turns[5]!.previews).toEqual(turns[4]!.previews);
   await expect(panel.getByText(COPY.localFindings, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
+});
+
+test('repair feedback stays bounded through inspection and measurement while an accepted working frame remains exact', async ({ page }) => {
+  const goal = 'Repair the marked color without changing protected pixels.';
+  const issue = 'repair-issue-sentinel';
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  const candidateBytes: Buffer[] = [];
+  let planners = 0;
+  let critics = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'planner') {
+        const step = planners++;
+        response = step === 2 || step === 3
+          ? { kind: 'inspect', views: [{ assetId: 'source', rect: { x: step, y: 1, width: 3, height: 3 } }] }
+          : { kind: 'experiment', program: `def edit(images, context):\n    return {"pixels": images["source"].copy()}\n# browser-proof-${String(step)}`, explanation: step === 4 ? 'Measure the uncertain color before a new candidate.' : 'Return a bounded candidate.', requirementIds: ['req-1'] };
+      } else {
+        const step = critics++;
+        response = step === 0
+          ? { kind: 'critique', verdict: 'accept', summary: 'The first frame is an accepted working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+          : step === 1
+            ? { kind: 'critique', verdict: 'revise', summary: 'Revise only the boundary.', issues: [issue], metRequirementIds: [], unmetRequirementIds: ['req-1'] }
+            : { kind: 'critique', verdict: 'accept', summary: 'The measured replacement is accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      }
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const bytes = Buffer.from(source.rgbaBase64, 'base64');
+      if (experiments.length === 1) bytes.set([40, 180, 80, 255], 0);
+      else if (experiments.length === 2) bytes.set([80, 100, 200, 255], 4);
+      else if (experiments.length === 4) bytes.set([120, 160, 60, 255], 8);
+      if (experiments.length === 3) response = { kind: 'observation', report: { summary: 'Measured the boundary locally.', measurements: { boundary: 3 } } };
+      else {
+        candidateBytes.push(Buffer.from(bytes));
+        response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Route-controlled candidate.', measurements: { changed: 1 } } };
+      }
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = await start(page, true, goal);
+  await expect(panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true }).click();
+  await expect(phaseStatus(panel, 'ready')).toBeVisible();
+  expect(planners).toBe(6);
+  expect(critics).toBe(3);
+  expect(experiments).toHaveLength(4);
+  const plannerTurns = turns.filter(turn => turn.role === 'planner');
+  expect(new Set(plannerTurns.map(turn => turn.taskId)).size).toBe(1);
+  const repairTurns = plannerTurns.slice(2);
+  expect(repairTurns).toHaveLength(4);
+  for (const request of repairTurns) {
+    expect(request.feedback).toContain('Revise only the boundary.');
+    expect(request.feedback).toContain(issue);
+    expect(request.feedback).toContain(`req-1: ${goal}`);
+    expect(request.feedback.match(new RegExp(issue, 'g'))).toHaveLength(1);
+    expect(request.feedback).toContain('“previous-candidate” is the accepted working result (candidate-1).');
+    expect(request.feedback).toContain('Its recorded method differs from previousProgram.');
+  }
+  expect(repairTurns.slice(0, 3).map(turn => turn.remainingExperiments)).toEqual([6, 6, 6]);
+  expect(repairTurns[3]!.remainingExperiments).toBe(5);
+  expect(repairTurns[1]!.previews.some(preview => preview.crop !== undefined)).toBe(true);
+  expect(repairTurns[2]!.previews.some(preview => preview.crop !== undefined)).toBe(true);
+  const working = candidateBytes[0]!;
+  for (const request of experiments.slice(1)) {
+    const reference = request.assets.find(asset => asset.id === 'previous-candidate')!;
+    expect(Buffer.from(reference.rgbaBase64, 'base64')).toEqual(working);
+  }
+  for (const critic of turns.filter(turn => turn.role === 'critic')) {
+    expect(critic.journal).toEqual([]);
+    expect(critic.observations).toEqual([]);
+    expect(JSON.stringify(critic)).not.toContain(issue);
+  }
+  expect(JSON.stringify(experiments)).not.toContain(issue);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
 });
 
 test('withheld visual evidence requires explicit human review before native publication', async ({ page }, testInfo) => {
@@ -575,8 +668,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   const reviewBasis = panel.getByText(COPY.reviewBasis, { exact: true });
   await reviewBasis.click();
   await reviewBasis.scrollIntoViewIfNeeded();
-  await settleNaturally(page);
-  await panel.screenshot({ path: testInfo.outputPath('all-requirements-active-incumbent-desktop.png') });
+  await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-active-incumbent');
   secondPlanner.resolve();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
@@ -591,21 +683,30 @@ test('all requirements completes one task from an incumbent reference and keeps 
     expect(critic.previousProgram).toBeNull();
     expect(JSON.stringify(critic)).not.toContain('attempt');
   }
-  await settleNaturally(page);
-  await panel.screenshot({ path: testInfo.outputPath('all-requirements-ready-desktop.png') });
+  const candidates = panel.getByRole('region', { name: COPY.candidates, exact: true });
+  const firstCandidate = candidates.locator('[data-general-image-candidate="candidate-1"]');
+  const secondCandidate = candidates.locator('[data-general-image-candidate="candidate-2"]');
+  await expect(firstCandidate).toContainText(`${COPY.candidate} 1`);
+  await expect(secondCandidate).toContainText(`${COPY.candidate} 2`);
+  await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
+  await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-ready');
+  await firstCandidate.click();
+  await expect(firstCandidate).toHaveAttribute('aria-pressed', 'true');
+  await expect(secondCandidate).toHaveAttribute('aria-pressed', 'false');
+  await expect(firstCandidate).toContainText(LEDGER_COPY.selectedAlternate);
+  await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
+  await expect(panel).toHaveAttribute('data-general-image-incumbent', 'candidate-2');
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
-  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 1, hidden: 1, undo: 1, redo: 0 });
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
   await expect(phaseStatus(panel, 'published')).toBeVisible();
-  await settleNaturally(page);
-  await panel.screenshot({ path: testInfo.outputPath('all-requirements-published-desktop.png') });
+  expect(await captureNativePixels(page, candidateBytes[0]!)).toEqual(candidateBytes[0]);
+  await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
   await page.keyboard.press('ControlOrMeta+Shift+z');
-  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 1, hidden: 1, undo: 1, redo: 0 });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await settleNaturally(page);
-  await panel.screenshot({ path: testInfo.outputPath('all-requirements-published-phone.png') });
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
 });
 
 test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
