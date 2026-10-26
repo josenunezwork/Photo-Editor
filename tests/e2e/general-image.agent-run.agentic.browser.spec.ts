@@ -913,6 +913,15 @@ test('a clarification keeps the question current, sends exact option and freefor
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
     await expectQuestionActionBarFullyUsable(page, panel, actionBar);
+    const frame = await panel.locator('[data-comparison-frame]').boundingBox();
+    const slider = await panel.getByRole('slider', { name: COMPARE_COPY.swipe }).boundingBox();
+    expect(frame).not.toBeNull();
+    expect(slider).not.toBeNull();
+    if (frame && slider) {
+      expect(Math.abs(frame.width - slider.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(frame.x - slider.x)).toBeLessThanOrEqual(1);
+      expect(frame.width / frame.height).toBeCloseTo(32 / 24, 2);
+    }
     await settleNaturally(page);
     await panel.screenshot({ path: testInfo.outputPath(`clarification-${String(viewport.width)}x${String(viewport.height)}.png`) });
   }
