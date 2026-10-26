@@ -67,20 +67,17 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
           placeholder={answering ? undefined : continuation ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
           onChange={event => props.onDirectionChange(event.target.value)} />
-        {answering ? <button type="submit" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={!canSendDirection}>{COPY.answer}</button>
-          : phase === 'held'
+        {phase === 'held'
           ? <button type="button" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={`${continuation ? ASK_PRIMARY_CLASS : directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
+          : <button type="submit" className={`${answering || continuation ? ASK_PRIMARY_CLASS : directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
         {(answering || showStop) ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
         {newTaskAvailable ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       </form> : null}
 
     {active || publishing || recovery || phase === 'held' || continuation || result ? <>
       <div className="flex flex-wrap gap-2">
-        {active && !view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onHold}>{COPY.holdAtNextStep}</button> : null}
-        {active && view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onCancelHold}>{COPY.cancelHold}</button> : null}
-        {phase === 'held' && canKeep ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
-        {result && canKeep ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
+        {active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={view?.holdRequested ? props.onCancelHold : props.onHold}>{view?.holdRequested ? COPY.cancelHold : COPY.holdAtNextStep}</button> : null}
+        {(phase === 'held' || result) && canKeep ? <button type="button" className={result ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
         {result && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
         {continuation && view?.canContinue ? <>
           {view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
