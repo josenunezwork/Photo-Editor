@@ -16,6 +16,16 @@ export function generalImageDimensionsAreAdmissible(width: number, height: numbe
     && width > 0 && height > 0 && width * height <= GENERAL_IMAGE_LIMITS.maxPixels;
 }
 
+/** Overlay transport may contain opaque paint or exact transparent zeroes only. */
+export function generalImageOverlayPixelsAreSparse(rgba: Uint8Array): boolean {
+  for (let offset = 0; offset < rgba.length; offset += 4) {
+    const alpha = rgba[offset + 3];
+    if (alpha !== 0 && alpha !== 255) return false;
+    if (alpha === 0 && (rgba[offset] !== 0 || rgba[offset + 1] !== 0 || rgba[offset + 2] !== 0)) return false;
+  }
+  return true;
+}
+
 /** Identity, revision, and renderer generation form the non-reusable source binding. */
 export function generalImageBindingMatches(
   binding: GeneralImageSourceBinding,

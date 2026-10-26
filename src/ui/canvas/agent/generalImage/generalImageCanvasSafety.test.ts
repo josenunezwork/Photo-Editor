@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
+import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparse, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
 
 describe('general image canvas safety', () => {
   it('rejects malformed and over-limit candidate pixels before a resource can be allocated', () => {
@@ -24,5 +24,11 @@ describe('general image canvas safety', () => {
     expect(generalImageSignalIsLive(controller.signal)).toBe(true);
     controller.abort();
     expect(generalImageSignalIsLive(controller.signal)).toBe(false);
+  });
+
+  it('admits only opaque paint and exact transparent zeroes for overlays', () => {
+    expect(generalImageOverlayPixelsAreSparse(new Uint8Array([0, 0, 0, 0, 1, 2, 3, 255]))).toBe(true);
+    expect(generalImageOverlayPixelsAreSparse(new Uint8Array([1, 0, 0, 0]))).toBe(false);
+    expect(generalImageOverlayPixelsAreSparse(new Uint8Array([1, 2, 3, 128]))).toBe(false);
   });
 });
