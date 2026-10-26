@@ -363,9 +363,8 @@ export function createGeneralImageTaskController(
   const requirementShape = () => JSON.stringify(view.requirements.map(requirement => [requirement.id, requirement.text, requirement.status]));
   const samePixels = (left: GeneralImagePixels, right: GeneralImagePixels) => left.width === right.width
     && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;
-  const setAttempts = (attempts: GeneralImageTaskView['attempts'][number][]) => {
-    const trailingNoProgress = attempts.slice().reverse().findIndex(entry => entry.outcome === 'candidate' && entry.changedPixels !== null && entry.changedPixels > 0 && (entry.outsideMaskDelta === null || entry.outsideMaskDelta === 0));
-    set({ attempts: Object.freeze(attempts), noProgressStreak: trailingNoProgress < 0 ? attempts.length : trailingNoProgress });
+  const setAttempts = (attempts: GeneralImageTaskView['attempts'][number][], accepted = false, added = false) => {
+    set({ attempts: Object.freeze(attempts), noProgressStreak: accepted ? 0 : view.noProgressStreak + Number(added) });
   };
   const recordAttempt = (
     kind: 'experiment' | 'image-edit', outcome: GeneralImageTaskView['attempts'][number]['outcome'],
@@ -382,19 +381,19 @@ export function createGeneralImageTaskController(
       verdict: candidate?.review ?? null, note: boundedNote,
     });
     const attempts = [...view.attempts, attempt].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
-    setAttempts(attempts);
+    setAttempts(attempts, false, true);
   };
   const updateAttempt = (candidate: GeneralImageCandidate, outcome: GeneralImageTaskView['attempts'][number]['outcome'] = 'candidate', repeatOf: string | null = null) => {
     const index = view.attempts.map(attempt => attempt.candidateId).lastIndexOf(candidate.id);
     if (index < 0) return;
     const attempts = [...view.attempts];
     attempts[index] = Object.freeze({ ...attempts[index]!, outcome, repeatOf, verdict: candidate.review, note: candidate.reviewSummary.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters) });
-    setAttempts(attempts);
+    setAttempts(attempts, candidate.review === 'accepted');
   };
   const plannerAttemptFeedback = () => {
     if (!input?.sharePreviews) return '';
     const lines = view.attempts.slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackLines).map(attempt =>
-      `${attempt.kind} ${attempt.outcome}${attempt.changedPixels === null ? '' : ` (${attempt.changedPixels} changed pixels)`}: ${attempt.note}`.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters));
+      `${attempt.kind}/${attempt.outcome}/${attempt.verdict ?? 'none'} ${attempt.requirementIds.join(',')}: ${attempt.note}`.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters));
     return lines.join('\n').slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackCharacters);
   };
 

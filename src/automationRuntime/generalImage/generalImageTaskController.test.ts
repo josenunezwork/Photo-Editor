@@ -57,7 +57,7 @@ describe('general image task controller', () => {
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'first', explanation: 'First attempt.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'first', explanation: 'First attempt.', requirementIds: ['req-1'] })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The first result is too blue.', issues: ['Reduce blue.'] })
       .mockResolvedValueOnce({ kind: 'experiment', program: 'second', explanation: 'Repair the color balance.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The correction is balanced.', issues: [] });
@@ -71,11 +71,29 @@ describe('general image task controller', () => {
     expect(state.candidates.map((candidate) => candidate.review)).toEqual(['revise', 'accepted']);
     expect(state.experiments).toBe(2);
     expect(state.modelCalls).toBe(4);
+    expect(state.noProgressStreak).toBe(0);
     expect(vi.mocked(worker.propose).mock.calls[2]![0]).toMatchObject({
       role: 'planner',
       previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
     });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('experiment/candidate/revise req-1:');
     expect(vi.mocked(worker.propose).mock.calls[2]![0].observations).toEqual(expect.arrayContaining([expect.objectContaining({ report: expect.objectContaining({ summary: 'Blue candidate.' }) })]));
+  });
+
+  it('counts rejected model attempts until an accepted verdict resets the history', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'one', explanation: 'One.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'Revise one.', issues: [] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'two', explanation: 'Two.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'reject', summary: 'Reject two.', issues: [] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stop.', unmet: [] });
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([11, 20, 30, 255]), report: { summary: 'One.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([12, 20, 30, 255]), report: { summary: 'Two.', measurements: {} } });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(controller.getSnapshot()).toMatchObject({ noProgressStreak: 2, attempts: [expect.objectContaining({ verdict: 'revise', requirementIds: ['req-1'] }), expect.objectContaining({ verdict: 'rejected', requirementIds: ['req-1'] })] });
   });
 
   it('pauses for clarification without resetting the task budget', async () => {
