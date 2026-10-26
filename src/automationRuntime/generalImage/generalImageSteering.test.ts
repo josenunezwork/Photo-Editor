@@ -136,6 +136,29 @@ describe('general image steering runtime', () => {
     expect(controller.getSnapshot().imageCostMicros).toBe(10);
   });
 
+  it('delivers a critic-seen direction once in the next planner feedback', async () => {
+    const { controller, worker, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise)
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction addressed.', unmet: [] });
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    controller.setPace('each-candidate');
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot().holdPoint).toBe('before-critic'));
+    expect(controller.steer('Keep the original texture.')).toBe('queued');
+    await controller.resume();
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    critic.resolve({ kind: 'critique', verdict: 'revise', summary: 'Adjust the result.', issues: ['Preserve texture.'] });
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('User direction for this planner turn: Keep the original texture.');
+    await started;
+  });
+
   it('reopens a model-accepted candidate when ready is corrected, so the old acceptance cannot be kept', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
@@ -336,6 +359,54 @@ describe('general image steering runtime', () => {
     await started;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', pendingDirection: { text: 'Preserve the original background.' } });
     expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('binds a direction received during candidate preview preparation to the dispatched critic revision', async () => {
+    const candidatePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>();
+    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => {
+      if (role === 'candidate') return candidatePreview.promise;
+      return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' };
+    });
+    const { controller, worker, source } = fixture({ createPreview });
+    const critic = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise);
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(createPreview).toHaveBeenCalledWith(expect.anything(), 'candidate-1', 'candidate'));
+    expect(controller.steer('Preserve the background.')).toBe('queued');
+    candidatePreview.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' });
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', userDirections: ['Preserve the background.'] });
+    critic.resolve({ kind: 'critique', verdict: 'accept', summary: 'Accepted with the new direction.', issues: [] });
+    await started;
+
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', pendingDirection: null, activeRequest: null });
+  });
+
+  it('keeps the loop steerable while a queued direction replans after critic failure', async () => {
+    const { controller, worker, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    const replanner = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise)
+      .mockImplementationOnce(() => replanner.promise);
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.steer('Preserve the fine detail.')).toBe('queued');
+    critic.reject(new Error('critic unavailable'));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(3));
+    expect(controller.hold()).toBe(true);
+    expect(controller.steer('Keep the texture too.')).toBe('queued');
+    controller.stop();
+    replanner.resolve({ kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] });
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', activeRequest: null });
   });
 
   it('clears activeRequest when worker status rejects', async () => {
