@@ -43,7 +43,6 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Task Progress',
-  now: 'Now',
   timeLeft: 'Time left',
   taskTimeContinues: 'The task time limit continues while held.',
   pace: 'Task Pace',
