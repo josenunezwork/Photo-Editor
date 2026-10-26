@@ -4,6 +4,7 @@ import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, G
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -44,6 +45,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const mounted = useRef(true);
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  const focus = useFocusHandoffs<'question'>();
   const [pairing, setPairing] = useState(false);
   const [goal, setGoal] = useState(initialGoal);
   const [pairingAddress, setPairingAddress] = useState('');
@@ -65,6 +67,10 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
+  const question = state.view?.question ?? null;
+  const focusIntentRevision = state.view?.intentRevision ?? -1;
+  const focusQuestionText = question?.text ?? null;
+  const questionId = `${id}-question`;
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
   const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : null, [goal, loadingAsset, pairing, source, sourceCapture, state.worker]);
 
@@ -94,6 +100,20 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     }, Math.max(0, liveDeadlineAt - Date.now() - 60_000));
     return () => window.clearTimeout(timer);
   }, [liveDeadlineAt, livePhase, liveTaskId]);
+  useEffect(() => {
+    const controller = state.controller;
+    if (!controller || liveTaskId === null || livePhase !== 'needs-input' || focusQuestionText === null) return;
+    const taskId = liveTaskId;
+    const revision = focusIntentRevision;
+    const text = focusQuestionText;
+    focus.afterFrame(() => {
+      const current = currentController.current;
+      const next = current?.getSnapshot();
+      return current === controller && next?.taskId === taskId && next.intentRevision === revision
+        && next.phase === 'needs-input' && next.question?.text === text
+        ? { target: 'question', preventScroll: true, scrollWithin: '[data-general-image-body="true"]', scrollIntoView: { block: 'start' } } : null;
+    });
+  }, [focus, focusIntentRevision, focusQuestionText, livePhase, liveTaskId, state.controller]);
   useEffect(() => {
     if (focusNewGoal.current && !confirmNew && !locked) {
       focusNewGoal.current = false;
@@ -329,6 +349,17 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           {view?.taskId ? (
             <>
               <Outcome view={view} selected={selected} />
+              {view.phase === 'needs-input' && question ? (
+                <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
+                  <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
+                  <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {question.options.map(option => <button key={option} type="button"
+                      className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                      onClick={() => void answer(option)}>{option}</button>)}
+                  </div>
+                </section>
+              ) : null}
               {view.source && selected ? <GeneralImageCompareView source={view.source} candidate={selected.pixels}
                 candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
               <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
@@ -348,17 +379,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
                 pendingDirection={view.pendingDirection} /> : null}
-              {view.phase === 'needs-input' && view.question ? (
-                <section aria-label={COPY.question} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
-                  <h4 className="text-[12px] font-medium text-primary">{COPY.question}</h4>
-                  <p className="break-words text-[12px] text-primary">{view.question.text}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {view.question.options.map(option => <button key={option} type="button"
-                      className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
-                      onClick={() => void answer(option)}>{option}</button>)}
-                  </div>
-                </section>
-              ) : null}
               {view.observations.length ? (
                 <section aria-label={COPY.localFindings} className="grid gap-2 rounded border border-border p-3">
                   <h4 className="text-[12px] font-medium text-primary">{COPY.localFindings}</h4>
@@ -382,7 +402,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         onKeep={review => void state.controller?.keep(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
-        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} busy={loadingAsset || pairing} />
+        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">

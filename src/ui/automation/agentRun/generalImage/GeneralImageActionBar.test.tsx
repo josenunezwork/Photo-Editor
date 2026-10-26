@@ -13,10 +13,14 @@ const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: { width: 1
 const view = (phase: GeneralImageTaskView['phase'], overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: true, canProceed: false, transitionPending: false, phase, pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: 1, deadlineAt: 2, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'repair', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, error: null, ...overrides });
 
 function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImageActionBarProps {
-  return { view: view('planning'), selected: null, direction: '', onDirectionChange: vi.fn(), startDisabledReason: null, onStart: vi.fn(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn(), onResume: vi.fn(), onSendDirection: vi.fn(), onWithdrawDirection: vi.fn(), onKeep: vi.fn(), onProceed: vi.fn(), onContinue: vi.fn(), onNewTask: vi.fn(), onAnswer: vi.fn(), busy: false, ...overrides };
+  return { view: view('planning'), selected: null, direction: '', onDirectionChange: vi.fn(), answerDescriptionId: null, startDisabledReason: null, onStart: vi.fn(), onStop: vi.fn(), onHold: vi.fn(), onCancelHold: vi.fn(), onResume: vi.fn(), onSendDirection: vi.fn(), onWithdrawDirection: vi.fn(), onKeep: vi.fn(), onProceed: vi.fn(), onContinue: vi.fn(), onNewTask: vi.fn(), onAnswer: vi.fn(), busy: false, ...overrides };
 }
 
 describe('GeneralImageActionBar', () => {
+  it('describes a freeform answer with the question text', () => {
+    render(<GeneralImageActionBar {...props({ answerDescriptionId: 'question-text', view: view('needs-input') })} />);
+    expect(screen.getByLabelText(COPY.answer).getAttribute('aria-describedby')).toBe('question-text');
+  });
   it('shows a queued direction that can be withdrawn without clearing the draft', () => {
     const onWithdrawDirection = vi.fn();
     const onDirectionChange = vi.fn();

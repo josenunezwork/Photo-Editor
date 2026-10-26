@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './general
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
 const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null };
@@ -158,6 +158,38 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getAllByText(COPY.notYetModelReviewed).length).toBeGreaterThan(0);
     expect(liveStatus().textContent).toContain(COPY.held);
     expect(liveStatus().textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.reviewing);
+  });
+
+  it('places a question before image review and describes the Answer field with it', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'needs-input', source, question: { text: 'Which logo should be retained?', options: ['New logo', 'Original logo'] }, candidates: [candidate], selectedCandidateId: candidate.id });
+    await pairTask(task.controller);
+    const question = screen.getByText('Which logo should be retained?');
+    const comparison = screen.getByLabelText('Compare images');
+    expect(question.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const answer = screen.getByLabelText(COPY.answer);
+    expect(answer.getAttribute('aria-describedby')).toBe(question.id);
+    expect(screen.getByRole('button', { name: 'New logo' })).toBeTruthy();
+  });
+
+  it('does not steal focus for stale, timed, typed, or nested-layer question arrivals', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
+    await pairTask(task.controller);
+    const typing = document.createElement('input'); document.body.append(typing); typing.focus();
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0));
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Use which logo?', options: [] } }); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement).toBe(typing);
+    const layer = document.createElement('div');
+    layer.dataset.gimpshopFocusLayer = 'true'; layer.dataset.state = 'open';
+    const nested = document.createElement('button'); layer.append(nested); document.body.append(layer); nested.focus();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), intentRevision: 1, question: { text: 'Use the old logo?', options: [] } }); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement).toBe(nested);
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'planning', question: null }); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement).toBe(nested);
+    layer.remove(); typing.remove();
   });
 
   it('keeps stable candidate identities and selection separate from the working result', async () => {

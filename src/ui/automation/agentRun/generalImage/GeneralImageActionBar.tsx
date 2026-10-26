@@ -56,7 +56,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
 
     {phase === 'needs-input' ? <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); if (canSendDirection) props.onAnswer(direction); }}>
       <label className="sr-only" htmlFor="general-image-answer">{COPY.answer}</label>
-      <input id="general-image-answer" className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
+      <input id="general-image-answer" aria-describedby={props.answerDescriptionId ?? undefined} className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
         onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
         onChange={event => props.onDirectionChange(event.target.value)} />
       <button type="submit" className={ASK_PRIMARY_CLASS} disabled={!canSendDirection}>{COPY.answer}</button>
