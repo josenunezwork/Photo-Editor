@@ -306,7 +306,7 @@ test('Stop rejects a late computation without changing native history', async ({
   await expect(phaseStatus(panel, 'stopped')).toBeVisible();
   const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
   await expect(progress.getByText(PROGRESS_COPY.details, { exact: true })).toBeVisible();
-  await expect(progress.getByText(PROGRESS_COPY.now, { exact: true })).toHaveCount(0);
+  await expect(progress.locator('[data-general-image-now]')).toHaveCount(0);
   await expect(progress.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: COPY.newTask, exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
@@ -964,7 +964,7 @@ test('a deferred planner keeps the captured source staged until a real selected 
 
   await prepare(page, 64);
   const panel = await start(page, true, 'Refine the captured checker-grid photo without changing its geometry.');
-  const sourcePreview = panel.locator('[data-general-image-stage="source"]').getByRole('img', { name: COMPARE_COPY.source, exact: true });
+  const sourcePreview = panel.locator('section[data-general-image-stage="source"] img');
   const actionBar = panel.locator('[data-general-image-action-bar]');
   const direction = actionBar.getByRole('textbox', { name: ACTION_COPY.direction, exact: true });
   await expect.poll(() => plannerEntered).toBe(true);
