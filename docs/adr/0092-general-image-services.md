@@ -32,3 +32,12 @@ assignment; continuation has its own explicit submit gesture. Image allowance re
 fixed assignment total. Reservations occur before dispatch, survive unknown/aborted outcomes
 and cannot be refunded by stale results. A new task receives only the remaining allowance.
 The earlier live canary remains deferred. See the [assignment contract](../../.codex/gia-multitask-assignments.md).
+
+
+## Mid-task steering amendment — 2026-10-25
+
+The owner-authorized [steerable assignment](../../.codex/gia-steerable-assignment.md) sends
+mid-task directions to the same paired provider under the task's fixed sharing choices,
+exactly as corrections do. No recipient, payload class, budget or allowance is added.
+Local activity timestamps, intent revisions, hold state and kept-step previews never leave
+the device. Holding does not notify the worker or change grant expiry.

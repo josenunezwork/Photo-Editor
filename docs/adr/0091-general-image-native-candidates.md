@@ -39,3 +39,11 @@ that evidence changes; historical kept-step receipts remain factual. A retained 
 changed/unverifiable source continuity requires a fresh task. Proven commits remain recorded
 even if cancellation follows; uncertain publication prevents any continuation/retry.
 See the [assignment contract](../../.codex/gia-multitask-assignments.md) for acceptance.
+
+
+## Held candidate review amendment — 2026-10-25
+
+A candidate held before model review is presented as not yet model-reviewed and is keepable
+only through explicit human review; queued directions must first be resolved, and every
+existing native publication guard remains authoritative. See the
+[steerable assignment contract](../../.codex/gia-steerable-assignment.md).

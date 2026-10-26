@@ -53,3 +53,21 @@ A new assignment clears context and code. Explicit continuation preserves the pr
 for the same paired provider, fixed sharing choices and admitted references. Original scope,
 mask checks, Stop/epoch revocation, publication uncertainty and assignment-wide image spend
 remain authoritative. Collections and ADR 0094 remain outside this milestone.
+
+
+## Steering and hold amendment — 2026-10-25
+
+The owner authorized the Fable-planned [steerable assignment](../../.codex/gia-steerable-assignment.md).
+The browser may hold between operations before a planner request, before candidate model
+review, or before image-service reservation. Hold never revokes or extends the worker grant,
+deadline, counters or allowance. Pause at Each Candidate holds before model review. Resume
+continues the same task; Stop, expiry, disposal, new Start and proven Keep release every hold.
+Explicit human Keep remains subject to every native, mask, deadline and uncertainty gate.
+
+One queued direction can be replaced or withdrawn. It reaches the next model request under
+the same sharing choices; directions unseen by the planner also reach its next feedback once.
+Browser-only intent revisions prevent an older verdict or selected candidate from claiming
+current acceptance. Changed intent reopens current satisfaction but preserves historical
+receipts. A pending direction blocks Keep, and an obsolete unexecuted proposal cannot dispatch
+an experiment or reserve image-service spend. Hold, resume, direction delivery and refusals
+produce bounded local timestamped receipts; late responses update only their own task summary.

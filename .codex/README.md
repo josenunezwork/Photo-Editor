@@ -54,6 +54,7 @@ organize related records and do not determine implementation status.
 | [`north-star-general-image-agent.md`](north-star-general-image-agent.md) | General image agent — owner-selected hybrid runtime, method invention, experiments, evidence and proposed implementation program |
 | [`gia-feedback-investigation.md`](gia-feedback-investigation.md) | General image feedback, detailed inspection, honest review and full-chain qualification |
 | [`gia-multitask-assignments.md`](gia-multitask-assignments.md) | Fable-planned compound assignments, continued tasks, requirement evidence and reversible step layers |
+| [`gia-steerable-assignment.md`](gia-steerable-assignment.md) | Fable-planned safe holds, queued directions, visible progress and preview-first task workspace |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
