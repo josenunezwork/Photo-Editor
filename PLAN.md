@@ -105,6 +105,8 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   It passed a fresh 17m38s full gate at `04a94d5ca`: 20,695 unit tests, 500 browser cases across
   the separate suites, five census contexts, both artifact privacy checks and actual OCI
   compound-task qualification. The live canary remains deferred; assignments are memory-only.
+  The [steerable assignment round](.codex/gia-steerable-assignment.md) is in progress: Fable separated
+  concerns and planned safe holds, queued directions, truthful progress and a preview-first workspace.
   Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.
@@ -547,3 +549,13 @@ The closed UX43–UX254 chronology remains in
 [archive 23](docs/plan/23-agent-engine-ux-september-30-october-03.md), with its original
 evidence and limits. Unscheduled proposals and selective Library-version deletion
 remain outside this accepted closeout.
+
+
+## Steerable image assignments (2026-10-25)
+
+🔵 The owner requested clearer autonomy, steering and visibility with polished UI/UX.
+Fable 5.1 planned the [milestone](.codex/gia-steerable-assignment.md); source and UX review
+added intent-bound reviews, terminal-safe hold settlement and a complete Ask takeover.
+Implementation uses one contract lane followed by nine isolated runtime, UI, host and proof
+lanes. The original task deadline, worker grant, sharing and spend remain fixed. Qualification
+is pending; the earlier live canary remains deferred. No remote publication is included.

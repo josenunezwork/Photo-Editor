@@ -67,6 +67,8 @@ in the Fable plan. They preserve its selected scope.
 10. Component contracts live in a new browser-only generalImageWorkspaceTypes.ts file so
     isolated UI lanes share exact props without editing each other's files. Lane 0 seeds
     copy and compatibility fixtures only; subsequent behavior belongs to named owners.
+    D2 additionally owns generalImageActionCopy.ts for action-only strings, avoiding
+    concurrent edits to D3-owned shared copy. Root updates its chunk inventory row.
 
 ## Ownership and verification
 

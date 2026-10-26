@@ -135,8 +135,39 @@ other operating systems and runtime configurations need their own qualification.
    Each kept step has its own Undo/Redo command. The sharing choices and total image-service
    allowance stay fixed. An external edit reopens current completion claims; with a retained mask,
    changed or unverified continuity requires a new task and a freshly reviewed mask.
-10. **New Task** clears the assignment and checks the retained pairing address again. An assignment
-    exists only in the open session; it is not saved across a reload.
+10. **Start New Assignment** clears the in-memory assignment and checks the retained pairing address
+    again. When candidates or kept steps exist, confirm that reset. Kept layers and Undo history
+    remain in the document. An assignment exists only in the open session; it is not saved across a reload.
+
+### Steer and inspect ongoing work
+
+The task owns the Ask workspace while open, with one direction field and persistent controls.
+Setup collapses after Start; **Show Setup** reveals the fixed assets, provider and sharing choices.
+The progress card shows the request actually in flight, elapsed time, the remaining task time,
+and used request/experiment/inspection/candidate counts. Image-service figures show reserved
+allowance, not an invoice or text-model cost.
+
+- **Hold at Next Step** lets the current operation settle, then holds before the next planner
+  request, candidate model review, or image-service reservation. **Cancel Hold** withdraws a
+  pending hold. **Resume** continues the same task. The ten-minute task limit keeps running
+  while held; holding never renews time, requests or spending.
+- **Pause at Each Candidate** holds before model review so you can inspect the candidate first.
+  It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
+  may publish a candidate that passes the browser's checks under your explicit review.
+- **Send Direction** queues ordinary-language steering while work runs. A later direction
+  replaces the one still queued, and **Withdraw** removes an undelivered direction. A queued
+  direction must be resolved before Keep. New intent invalidates older model acceptance;
+  the activity distinguishes queued directions from directions actually sent to the provider.
+- **Side by Side**, **Swipe**, **Toggle** and **Changes** compare the source with the selected
+  candidate. **Protected Area** shows the admitted mask's protected pixels. These overlays
+  show locations, not a judgment of image quality. **Inspect Full Resolution** supports Fit
+  and 1:1 review of exact local pixels.
+- Requirement states describe current evidence. Kept-step previews and the timestamped activity
+  retain historical outcomes. A refused continuation or unavailable worker displays its cause
+  and the next available action. **Stop Task** revokes the task; it is different from Hold.
+
+Mid-task directions use the same paired model provider and existing sharing choices. Local
+comparison images, step previews, hold state and activity timestamps are not additional uploads.
 
 ### Limits and current boundary
 

@@ -1930,3 +1930,16 @@ or a full replacement when changed transparency requires it. Both forms admit du
 recheck the exact predecessor after resource installation, and prove one native command. Candidate
 digests precede publication; uncertain publication blocks continuation. No-op candidates create no
 history. The assignment surface and its ledger remain on demand in the agentic artifact.
+
+
+The image task workspace takes over the Ask conversation and composer while preserving the
+mounted Ask session and manual-panel exits. Its header and actions frame an independently
+scrolling preview, requirement and activity body. Setup, comparison, progress, actions and
+receipts have separate components under the same on-demand image-task boundary.
+
+The controller can hold only between operations before planning, candidate review or image-service
+reservation. Its deferred continuation belongs to one epoch; revocation releases it. Browser-only
+intent revisions bind critic verdicts and current requirement claims to admitted directions, while
+a delivery watermark preserves direct directions across critic and planner turns. Request telemetry
+is owned by the exact task and operation, so an old completion cannot clear newer activity.
+A bounded local journal and task summaries expose observed work without adding worker payload fields.

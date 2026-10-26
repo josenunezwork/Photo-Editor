@@ -16,6 +16,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### General image tasks (2026-10-25)
 
+- Hold at a safe step, resume the same task, or pause before each candidate's model review.
+- Send or replace a direction while work runs, with queued/delivered status and current-intent review.
+- Follow real request timing, remaining task time and usage in a dedicated task workspace with
+  persistent controls, collapsible setup, candidate comparisons and a timestamped activity history.
+- Compare source and candidate side by side, with a swipe, a toggle, or exact change/protection overlays.
+
 - Carry a compound request through a visible requirement ledger and up to eight explicit tasks in
   one assignment, retaining references, directions and the admitted method between tasks.
 - Keep each reviewed result as a separate Undo/Redo step, preserving existing layer visibility

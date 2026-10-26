@@ -1,4 +1,4 @@
-import type { ChangeEvent, ReactNode, RefObject } from 'react';
+import type { ChangeEvent, RefObject } from 'react';
 import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageMeasurement, GeneralImagePace, GeneralImagePixels, GeneralImageRequirement, GeneralImageTaskJournalEntry, GeneralImageTaskSummary, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export interface SetupProps {
@@ -13,7 +13,6 @@ export interface ActionBarProps { readonly view: GeneralImageTaskView | null; re
 export interface CompareProps { readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly candidateId: string; readonly mask: GeneralImagePixels | null; readonly measurement: GeneralImageMeasurement; readonly size: 'preview' | 'native'; readonly fit?: boolean; }
 export interface ActivityTimelineProps { readonly entries: readonly GeneralImageTaskJournalEntry[]; readonly tasks: readonly GeneralImageTaskSummary[]; readonly requirements: readonly GeneralImageRequirement[]; readonly now: () => number; }
 export interface LedgerProps { readonly requirements: readonly GeneralImageRequirement[]; readonly activeRequirementIds: readonly string[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidate: GeneralImageCandidate | null; readonly steps: GeneralImageTaskView['steps']; readonly intentRevision: number; readonly pendingDirection: GeneralImageTaskView['pendingDirection']; }
-export interface GeneralImageWorkspaceSlots { readonly actionBar?: ReactNode; }
 
 export type GeneralImageSetupProps = SetupProps;
 export type GeneralImageProgressProps = ProgressProps;
