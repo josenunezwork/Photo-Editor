@@ -42,7 +42,7 @@ JavaScript gzip limits are:
 | Artifact | Agent family | Non-Agent aggregate |
 |---|---:|---:|
 | `standalone` / `hosted` | **735 kB** | **510 kB** |
-| `agentic` | **770 kB** | **511 kB** |
+| `agentic` | **785 kB** | **511 kB** |
 
 `optionalAggregateBudgetForMode` in `scripts/check-bundle-budget.ts` selects these limits from
 the built artifact's classified mode, not ambient build variables. The executable constants
@@ -198,7 +198,7 @@ quotes to know how to measure its own cost and which root its bytes belong in.
      intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
      `agent-project-lazy/`, learning `agent-learn-lazy/`, Canvas Reply's Look `agent-look-lazy/`.
      All six roots are ONE family summed against the ONE Agent fence for the artifact's mode
-     (**735 kB** in standalone/hosted; **770 kB** in agentic)
+     (**735 kB** in standalone/hosted; **785 kB** in agentic)
      (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can red-gate a lane that only touched
      `agent-lazy`, which is contention by design. The earlier 355 → 430 kB decision on
      2026-09-03 and subsequent reprices are recorded on the executable constants in

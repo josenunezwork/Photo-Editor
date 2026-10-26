@@ -794,3 +794,29 @@ growth over the preceding round. Both fresh artifacts pass the unchanged source-
 precache, privacy and WASM checks. See the [shared receipt](../../.codex/ux269-closeout.md)
 for exact commands, browser/offline evidence and limits. No additional budget increase
 was needed after the diagnostic decision.
+
+
+## 7. Steerable image assignments
+
+The owner explicitly approved raising the agentic Agent-family limit from **770 to 785 kB**
+and landing the verified round. This changes only `AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES`.
+The standalone/hosted Agent limit remains **735 kB**; every entry, boot, install, non-Agent,
+source-shape, privacy, precache and WASM rule remains in force. Artifact classification still
+comes from the emitted CSP markers, and a one-byte-over test retains the fail-closed boundary.
+
+Fresh builds use Node **24.19.0** and zlib **1.3.2.1-motley-3246f1b**. The official checker
+measures baseline `40d6fdc76` at **771.20 kB**, already 1.20 kB above the former cap, and
+implementation `de1498e5e` at **782.32 kB**. This round adds **11.12 kB**: safe holds and
+queued directions, request ownership and telemetry, native comparison modes, persistent task
+controls, and the Ask workspace integration. The image-task chunk grows from **19,406** to
+**29,455** gzip bytes, the main Agent Run chunk from **676,334** to **677,380**, and remaining
+chunks vary slightly with content hashes. The new cap leaves **2.68 kB** of headroom.
+
+The task remains behind the existing explicit first-use gesture. Independent source/map
+inspection found no duplicate source module across the Agent-family maps and no supported
+bounded removal sufficient to recover the overage. Diagnostic string interning increased gzip
+size. Moving roots would relocate cost; broader optimization needs its own measured work.
+The approved allowance pays for the retained feature set and is not a performance improvement.
+
+The [steering qualification record](../../.codex/gia-steerable-assignment.md#implementation-and-qualification-checkpoint--2026-10-25)
+retains the original red measurements, functional evidence and final acceptance checks.

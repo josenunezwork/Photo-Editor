@@ -69,6 +69,10 @@ in the Fable plan. They preserve its selected scope.
     copy and compatibility fixtures only; subsequent behavior belongs to named owners.
     D2 additionally owns generalImageActionCopy.ts for action-only strings, avoiding
     concurrent edits to D3-owned shared copy. Root updates its chunk inventory row.
+11. The owner explicitly approved the measured agentic-only bundle limit of **785 kB**
+    and local landing after the completed implementation measured 782.32 kB. This supersedes
+    the verbatim plan's original 770 kB assumption. The 735 kB standalone/hosted limit and
+    all other budgets and structural guards remain fixed; the fence history records the cost.
 
 ## Ownership and verification
 
@@ -86,7 +90,8 @@ built-agentic real native publication scenarios, narrow/zoom screenshots, both p
 inspections and the OCI mock arm. Then one frozen npm install and npm run gate on Node 24,
 plus dev boot. Browser runs are serialized; full suites run only at the frozen landing.
 Archive screenshots outside the gate's cleaned test-results directory before qualification.
-Do not loosen byte fences, privacy checks or capability guards to obtain a pass. Evidence
+Only the owner-approved agentic allowance in clarification 11 changes a byte fence; privacy
+checks, capability guards and every other limit remain fixed. Evidence
 from mocked providers proves mechanics, not live model edit quality.
 
 ## Fable 5.1 plan (verbatim)
@@ -274,11 +279,12 @@ followed by independent lifecycle/privacy, UX and mutation review, delivered the
 clarifications. The final native comparison uses an outline so its frame preserves exact
 1:1 dimensions; timeline prose uses the admitted contrast tokens.
 
-**Landing is pending an owner decision on the agentic bundle limit.** The complete standard
-gate is green, but the separately built agentic artifact exceeds its existing limit. No
-constant, routing category, assertion, privacy fence or execution guard has been relaxed.
-The proposed agentic-only limit is 785 kB; it has not been approved or applied. The primary
-checkout remains at the prior baseline, and no push or deployment has occurred.
+**The owner approved the 785 kB agentic-only limit and local landing.** The implementation
+and functional checks below are complete. The policy constant and its exact-threshold and
+one-byte-over tests now use that approved limit; final acceptance checks are recorded below.
+No application source changes accompany this policy update. All other limits, routing
+categories, privacy boundaries and execution guards remain fixed. No push or deployment is
+included.
 
 ### Recorded checks
 
@@ -312,12 +318,13 @@ the primary checkout under `.artifacts/retained/general-image-steering-20261025/
   scope; the screenshot-only UX review found no blocking defect in the five supplied frames.
   Neither review substitutes for OS assistive-technology or physical-device testing.
 
-### Bundle finding and proposed decision
+### Bundle finding and approved decision
 
 The official checker reports standalone Agent-family code at **718.41 / 735.00 kB**,
 entry **270.69 / 340.00 kB**, boot **632.27 / 700.00 kB**, install precache
 **1436.18 / 1460.00 kB**, and non-Agent on-demand **487.19 / 510.00 kB**.
-Its final agentic result is **782.32 / 770.00 kB**, **12.32 kB over**. This result remains red.
+The original agentic result was **782.32 / 770.00 kB**, **12.32 kB over**. That red receipt
+is retained; the approved limit is now **785 kB**.
 
 A fresh same-runtime agentic rebuild of baseline `40d6fdc76` measures **771.20 kB** under
 the same official checker. This round adds **11.12 kB**: the image-task chunk grows from
@@ -330,9 +337,10 @@ maps and no supported bounded removal large enough to close the gap. Diagnostic 
 of repeated strings increased gzip size; the discovered unused exports are negligible.
 A broader optimization is possible work, not a demonstrated saving. Moving these bytes to
 another budget would only relocate cost. Under `docs/agents/bundle-audit.md` §5, growing
-the total is an owner-level decision. A **785 kB** agentic cap would leave **2.68 kB** of
-headroom and retain the complete implemented scope. The existing 735 kB standalone cap
-and every other limit would remain in force. This proposal awaits the owner's response.
+the total is an owner-level decision. The owner approved a **785 kB** agentic cap, leaving
+**2.68 kB** of headroom and retaining the complete implemented scope. The existing 735 kB
+standalone cap and every other limit remain in force. The measured rationale is recorded in
+`docs/plan/18-bundle-fence-history.md` section 7 and beside the executable constant.
 
 The first standard gate attempt stopped after 37s on three real UI-token violations before
 unit/browser suites. Correcting `text-muted` on raised cards to `text-secondary` and the

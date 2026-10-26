@@ -122,9 +122,10 @@ export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1460 * KB;
 // Per-lane escalation still applies independently of available headroom; see
 // docs/agents/bundle-audit.md § 5.2 and the attribution in the fence history.
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
-// Agentic browser-responder code pays its measured mode premium. Selection uses
-// the built artifact's exact CSP markers, never ambient build-time variables.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 770 * KB;
+// Agentic browser-responder and image-task controls pay their measured first-use cost.
+// The owner-approved steering allowance is recorded in the fence history, section 7;
+// selection uses the built artifact's exact CSP markers, never ambient build variables.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 785 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
