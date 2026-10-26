@@ -11,6 +11,7 @@ export interface GeneralImageAssignmentLedgerProps {
 function requirementStatus(requirement: GeneralImageRequirement, selectedCandidate: GeneralImageCandidate | null): string {
   if (requirement.status === 'met' && selectedCandidate?.metRequirementIds.includes(requirement.id)) return COPY.requirementMet;
   if (requirement.status === 'kept' && requirement.step !== null) return COPY.requirementKept(requirement.step);
+  if (requirement.status === 'kept') return COPY.requirementUnattributed;
   if (requirement.status === 'declined') return COPY.requirementDeclined;
   return COPY.requirementOpen;
 }

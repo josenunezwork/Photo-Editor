@@ -47,6 +47,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   requirementOpen: 'Open',
   requirementMet: 'Met in selected candidate',
   requirementKept: (step: number) => `Kept in step ${String(step)}`,
+  requirementUnattributed: 'No kept step is attributed to this requirement',
   requirementDeclined: 'Declined',
   noRequirements: 'Requirements will appear when the task plan is ready.',
   noKeptSteps: 'No candidate has been kept in this assignment.',
