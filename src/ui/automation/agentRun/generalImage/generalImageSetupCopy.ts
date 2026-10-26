@@ -62,6 +62,11 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   held: 'Held at a safe boundary',
   attempts: (count: number) => `Local attempts (${String(count)})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'recent attempt')} made no progress.` : ''}`,
+  attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${String(sequence)} · ${kind} · ${outcome}`,
+  attemptCandidate: (candidateId: string) => `Candidate: ${candidateId}`,
+  attemptRequirements: (requirementIds: readonly string[]) => `Requirements: ${requirementIds.join(', ') || 'none'}`,
+  attemptReview: (review: string | null) => `Review: ${review ?? 'not reviewed'}`,
+  attemptNote: (note: string) => `Local note: ${note}`,
 });
 
 export function generalImagePaceMeaning(pace: GeneralImagePace): string {
