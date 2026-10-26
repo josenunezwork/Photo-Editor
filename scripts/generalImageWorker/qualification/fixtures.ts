@@ -16,6 +16,15 @@ export interface GeneralImageQualificationFixture {
   readonly artifactPixels: readonly number[];
   readonly expectedDigest: string;
 }
+export interface GeneralImageCompoundQualificationFixture {
+  readonly id: 'compound-placement-recolour';
+  readonly source: QualificationRgba;
+  readonly reference: QualificationRgba;
+  readonly mask: QualificationRgba;
+  readonly stepOne: GeneralImageQualificationFixture;
+  readonly stepTwo: GeneralImageQualificationFixture;
+  readonly digest: string;
+}
 
 function digest(image: QualificationRgba): string {
   return createHash('sha256').update(`${image.width}x${image.height}\0`).update(image.rgba).digest('hex');
@@ -74,6 +83,41 @@ export const GENERAL_IMAGE_QUALIFICATION_FIXTURES = Object.freeze([
   maskedBackgroundRepair('development'), maskedBackgroundRepair('held-out'),
   selectiveColourAlpha('development'), selectiveColourAlpha('held-out'),
 ] as const);
+
+/** The compound proof uses the placement source but separates an opaque overlay from an alpha-changing replacement. */
+function compoundPlacementRecolour(): GeneralImageCompoundQualificationFixture {
+  const source = image(16, 12, (x, y) => [(x * 19 + y * 7) % 256, (x * 11 + y * 23) % 256, (x * 5 + y * 29) % 256, 255]);
+  const reference = image(4, 3, (x, y) => [198 - x * 19, 44 + y * 43, 70 + (x + y) * 17, 255]);
+  const changed = rectangle(source.width, source.height, 6, 4, 10, 7);
+  const mask = image(source.width, source.height, (x, y) => changed.includes(index(source, x, y)) ? [0, 0, 0, 255] : [0, 0, 0, 0]);
+  const stepOneExpected = copy(source);
+  for (let y = 0; y < reference.height; y += 1) for (let x = 0; x < reference.width; x += 1) {
+    set(stepOneExpected, 6 + x, 4 + y, Array.from(reference.rgba.slice((y * reference.width + x) * 4, (y * reference.width + x + 1) * 4)));
+  }
+  const stepTwoExpected = copy(stepOneExpected);
+  const recoloured = changed.filter(pixel => Math.floor(pixel / source.width) < 6);
+  for (const pixel of recoloured) {
+    const x = pixel % source.width;
+    const y = Math.floor(pixel / source.width);
+    set(stepTwoExpected, x, y, [38 + x * 7, 190 - y * 11, 62 + x * 9, 180]);
+  }
+  const protectedPixels = complement(source.width, source.height, changed);
+  const stepOne: GeneralImageQualificationFixture = Object.freeze({
+    id: 'compound-placement-recolour-step-one', family: 'exact-placement', variant: 'development', source, reference, mask,
+    expected: stepOneExpected, protectedPixels, artifactPixels: changed, expectedDigest: digest(stepOneExpected),
+  });
+  const stepTwo: GeneralImageQualificationFixture = Object.freeze({
+    id: 'compound-placement-recolour-step-two', family: 'selective-colour-alpha', variant: 'development', source: stepOneExpected, reference: null, mask,
+    expected: stepTwoExpected, protectedPixels, artifactPixels: recoloured, expectedDigest: digest(stepTwoExpected),
+  });
+  const digestValue = createHash('sha256').update(JSON.stringify({
+    id: 'compound-placement-recolour', source: digest(source), reference: digest(reference), mask: digest(mask),
+    stepOne: stepOne.expectedDigest, stepTwo: stepTwo.expectedDigest, changed, recoloured,
+  })).digest('hex');
+  return Object.freeze({ id: 'compound-placement-recolour', source, reference, mask, stepOne, stepTwo, digest: digestValue });
+}
+
+export const GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE = compoundPlacementRecolour();
 
 export function generalImageQualificationFixtureDigest(): string {
   return createHash('sha256').update(JSON.stringify(GENERAL_IMAGE_QUALIFICATION_FIXTURES.map(fixture => ({ id: fixture.id, expectedDigest: fixture.expectedDigest, source: digest(fixture.source), reference: fixture.reference === null ? null : digest(fixture.reference), mask: fixture.mask === null ? null : digest(fixture.mask), protectedPixels: fixture.protectedPixels, artifactPixels: fixture.artifactPixels })))).digest('hex');

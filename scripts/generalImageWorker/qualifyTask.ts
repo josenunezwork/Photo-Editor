@@ -10,8 +10,8 @@ import type { GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { GeneralImageDockerRunner } from './dockerRunner';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeneralImageWorkerService } from './service';
-import { GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageQualificationFixture } from './qualification/fixtures';
-import { createQualificationCanvasStub, endlessProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
+import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageCompoundQualificationFixture, type GeneralImageQualificationFixture } from './qualification/fixtures';
+import { createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
 import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS, createLiveCallReservation } from './qualification/liveBudget';
 
 type Mode = 'dry-run' | 'mock' | 'live';
@@ -99,6 +99,54 @@ function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[],
   }) as typeof fetch;
 }
 
+function requirementEntries(metadata: Record<string, unknown>): readonly Record<string, unknown>[] {
+  const requirements = metadata.requirements;
+  assert.ok(Array.isArray(requirements), 'The assignment ledger must be sent with every model turn.');
+  assert.ok(requirements.every(entry => entry !== null && typeof entry === 'object'), 'The assignment ledger entries must be typed records.');
+  return requirements as readonly Record<string, unknown>[];
+}
+
+function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, roles: string[]): typeof fetch {
+  let planner = 0;
+  let critic = 0;
+  const firstProgram = expectedCompoundFixtureProgram(fixture, 1);
+  const secondProgram = expectedCompoundFixtureProgram(fixture, 2);
+  return (async (_input, init) => {
+    const metadata = requestMetadata(init);
+    const role = String(metadata.role);
+    roles.push(role);
+    const requirements = requirementEntries(metadata);
+    if (role === 'critic') {
+      assert.equal(metadata.previousProgram, null, 'The critic must not receive the planner program.');
+      assert.deepEqual(metadata.observations, [], 'The critic must not receive planner reports or diagnostics.');
+      assert.ok(requirements.every(entry => !Object.hasOwn(entry, 'status')), 'The critic ledger must withhold requirement statuses.');
+      const step = Number(metadata.step);
+      if (critic++ === 0) {
+        assert.equal(step, 1);
+        return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The opaque artwork satisfies the placement requirement.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
+      }
+      assert.equal(step, 2);
+      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The masked recolour satisfies the remaining requirement.', issues: [], metRequirementIds: ['req-2'], unmetRequirementIds: [] });
+    }
+    const stage = planner++;
+    if (stage === 0) {
+      assert.equal(metadata.step, 1);
+      assert.equal(requirements.length, 1, 'The first plan receives only the bounded default requirement.');
+      return outputProposal({ kind: 'plan', requirements: ['Place the supplied artwork exactly in the marked area.', 'Recolour the marked artwork band while preserving its mask.'], summary: 'Split the two visual requirements into two reviewable edits.' });
+    }
+    if (stage === 1) {
+      assert.equal(metadata.step, 1);
+      assert.deepEqual(requirements.map(entry => entry.status), ['open', 'open']);
+      return outputProposal({ kind: 'experiment', program: firstProgram, explanation: 'Place the opaque frozen artwork.', requirementIds: ['req-1'] });
+    }
+    assert.equal(metadata.step, 2);
+    assert.equal(metadata.previousProgram, firstProgram, 'The continuation planner must retain the admitted prior program.');
+    assert.ok(Array.isArray(metadata.userDirections) && metadata.userDirections.includes('Continue with the masked recolour.'), 'The continuation planner must retain the user direction.');
+    assert.equal(requirements.find(entry => entry.id === 'req-1')?.status, 'kept', 'The kept first requirement must remain visible to the continuation planner.');
+    return outputProposal({ kind: 'experiment', program: secondProgram, explanation: 'Apply the alpha-changing masked recolour.', requirementIds: ['req-2'] });
+  }) as typeof fetch;
+}
+
 async function runFixture(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, backendFetcher: typeof fetch): Promise<TaskReceipt> {
   const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: backendFetcher, workerId: 'qualification-worker' });
   const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'a'.repeat(64), workerId: 'qualification-worker' });
@@ -113,6 +161,43 @@ async function runFixture(fixture: GeneralImageQualificationFixture, runner: Gen
     const receipt = fixtureReceipt(fixture, { width: pixels.width, height: pixels.height, rgba: bytes }); assert.equal(receipt.oracle.passed, true);
     return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, publication: publication.status, fixtureHashes: { source: receipt.sourceDigest, reference: receipt.referenceDigest, mask: receipt.maskDigest, candidate: receipt.oracle.candidateDigest }, oracle: receipt.oracle, roles: [], sawDiagnostic: false, sawObservation: false, sawCrop: false });
   } finally { controller?.dispose(); await service.close(); }
+}
+
+async function runCompound(fixture: GeneralImageCompoundQualificationFixture, runner: GeneralImageDockerRunner): Promise<TaskReceipt> {
+  const roles: string[] = [];
+  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: compoundMockFetcher(fixture, roles), workerId: 'qualification-compound' });
+  const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'e'.repeat(64), workerId: 'qualification-compound' });
+  await service.listen();
+  const source = qualificationFixtureAssets(fixture.stepOne).find(asset => asset.role === 'source')!;
+  const canvas = createQualificationCanvasStub(source);
+  const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: (() => { let number = 0; return () => `qualification-compound-${++number}`; })() });
+  try {
+    await withNodeOrigin(async () => controller.start({
+      goal: 'Place the supplied artwork exactly, then recolour its marked band.', assets: qualificationFixtureAssets(fixture.stepOne),
+      binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: 'qualification-source-1', sharePreviews: true, maxImageCostMicros: 0,
+    }));
+    assert.equal(controller.getSnapshot().phase, 'ready');
+    const firstPublication = await controller.keep();
+    assert.equal(firstPublication.status, 'published');
+    assert.equal(firstPublication.form, 'overlay');
+    await withNodeOrigin(() => controller.continueAssignment('Continue with the masked recolour.'));
+    assert.equal(controller.getSnapshot().phase, 'ready');
+    const secondPublication = await controller.keep();
+    assert.equal(secondPublication.status, 'published');
+    assert.equal(secondPublication.form, 'replacement');
+    assert.equal(canvas.publications.length, 2);
+    const first = canvas.publications[0]!;
+    const second = canvas.publications[1]!;
+    const firstBytes = decodeGeneralImagePixels(first.pixels); const secondBytes = decodeGeneralImagePixels(second.pixels);
+    assert.ok(firstBytes); assert.ok(secondBytes);
+    const firstReceipt = fixtureReceipt(fixture.stepOne, { width: first.pixels.width, height: first.pixels.height, rgba: firstBytes });
+    const secondReceipt = fixtureReceipt(fixture.stepTwo, { width: second.pixels.width, height: second.pixels.height, rgba: secondBytes });
+    assert.equal(firstReceipt.oracle.passed, true, 'The first compound step must exactly match its opaque-overlay oracle.');
+    assert.equal(secondReceipt.oracle.passed, true, 'The second compound step must exactly match its masked replacement oracle.');
+    const view = controller.getSnapshot();
+    assert.equal(view.steps.length, 2);
+    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false });
+  } finally { controller.dispose(); await service.close(); }
 }
 
 async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, socket: string): Promise<Readonly<{ explicitKeep: string; stop: string }>> {
@@ -151,6 +236,9 @@ async function runMock(input: Options): Promise<void> {
       await runner.drain();
       assert.deepEqual(await workerContainers(input.dockerSocket, true), []);
     }
+    receipts.push(await runCompound(GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, runner));
+    await runner.drain();
+    assert.deepEqual(await workerContainers(input.dockerSocket, true), []);
     const explicit = await explicitKeepAndStop(GENERAL_IMAGE_QUALIFICATION_FIXTURES[0], runner, input.dockerSocket);
     receipts.push({ fixtureId: 'mechanical-control-actions', phase: explicit.stop, modelCalls: 0, experiments: 0, inspections: 0, publication: explicit.explicitKeep, fixtureHashes: null, oracle: null, roles: [], sawDiagnostic: false, sawObservation: false, sawCrop: false });
   } finally { await runner.drain(); }
@@ -190,6 +278,6 @@ async function runLive(input: Options): Promise<void> {
 
 const selected = options();
 if (selected.mode === 'dry-run') {
-  process.stdout.write(JSON.stringify({ mode: 'dry-run', fixtureManifest: generalImageQualificationFixtureDigest(), fixtureIds: GENERAL_IMAGE_QUALIFICATION_FIXTURES.map(fixture => fixture.id), dockerSocket: selected.dockerSocket, provider: { calls: 0, imageEdits: 'disabled' }, live: { requires: ['--mode live', '--allow-live', '--max-calls', `--max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS}`, 'OPENAI_API_KEY'], conservativePerCallReserveMicros: LIVE_CALL_RESERVE_MICROS, maximumInputTokens: LIVE_MAX_INPUT_TOKENS, maximumOutputTokens: LIVE_MAX_OUTPUT_TOKENS }, nativePublication: 'Browser/GPU/history publication is a separate qualification.' }) + '\n');
+  process.stdout.write(JSON.stringify({ mode: 'dry-run', fixtureManifest: generalImageQualificationFixtureDigest(), fixtureIds: GENERAL_IMAGE_QUALIFICATION_FIXTURES.map(fixture => fixture.id), compoundFixture: { id: GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE.id, digest: GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE.digest }, dockerSocket: selected.dockerSocket, provider: { calls: 0, imageEdits: 'disabled' }, live: { requires: ['--mode live', '--allow-live', '--max-calls', `--max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS}`, 'OPENAI_API_KEY'], conservativePerCallReserveMicros: LIVE_CALL_RESERVE_MICROS, maximumInputTokens: LIVE_MAX_INPUT_TOKENS, maximumOutputTokens: LIVE_MAX_OUTPUT_TOKENS }, nativePublication: 'Browser/GPU/history publication is a separate qualification.' }) + '\n');
 } else if (selected.mode === 'mock') await runMock(selected);
 else await runLive(selected);

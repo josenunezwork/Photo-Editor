@@ -1,15 +1,15 @@
 import { isRecord } from '@/lib/guards';
 import { createHash } from 'node:crypto';
 
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication } from '@/lib/automation/generalImage/types';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
 
-import type { GeneralImageQualificationFixture, QualificationRgba } from './fixtures';
+import type { GeneralImageCompoundQualificationFixture, GeneralImageQualificationFixture, QualificationRgba } from './fixtures';
 import { evaluateGeneralImageQualificationFixture, type GeneralImageQualificationOracle } from './oracles';
 
 export interface QualificationPublicationStub {
   readonly port: GeneralImageCanvasPort;
-  readonly publications: readonly Readonly<{ pixels: GeneralImagePixels; historyEntryId: string }> [];
+  readonly publications: readonly Readonly<{ pixels: GeneralImagePixels; historyEntryId: string; form: 'overlay' | 'replacement' }> [];
 }
 export interface QualificationFixtureReceipt {
   readonly fixtureId: string;
@@ -44,6 +44,10 @@ export function expectedFixtureProgram(fixture: GeneralImageQualificationFixture
   ].join('\n');
 }
 
+export function expectedCompoundFixtureProgram(fixture: GeneralImageCompoundQualificationFixture, step: 1 | 2): string {
+  return expectedFixtureProgram(step === 1 ? fixture.stepOne : fixture.stepTwo);
+}
+
 export function observationProgram(): string {
   return 'def edit(images, context):\n    return {"kind": "observation", "summary": "Located the bounded repair area.", "measurements": {"target x": 3, "target y": 2}}';
 }
@@ -54,17 +58,54 @@ export function fixtureReceipt(fixture: GeneralImageQualificationFixture, candid
   return Object.freeze({ fixtureId: fixture.id, sourceDigest: digest(fixture.source), referenceDigest: fixture.reference === null ? null : digest(fixture.reference), maskDigest: fixture.mask === null ? null : digest(fixture.mask), oracle: evaluateGeneralImageQualificationFixture(fixture, candidate) });
 }
 
-/** The stub proves controller admission and one explicit publication only; browser/GPU rendering remains a separate proof. */
-export function createQualificationCanvasStub(): QualificationPublicationStub {
-  const published: Array<Readonly<{ pixels: GeneralImagePixels; historyEntryId: string }>> = [];
+function sameBinding(left: GeneralImageSourceBinding, right: GeneralImageSourceBinding): boolean {
+  return left.documentId === right.documentId && left.revision === right.revision && left.generation === right.generation;
+}
+
+function overlay(source: GeneralImagePixels, candidate: GeneralImagePixels): GeneralImagePixels | null {
+  if (source.width !== candidate.width || source.height !== candidate.height) return null;
+  const before = decodeGeneralImagePixels(source);
+  const top = decodeGeneralImagePixels(candidate);
+  if (before === null || top === null) return null;
+  const result = new Uint8Array(before);
+  for (let offset = 0; offset < result.length; offset += 4) {
+    if (top[offset + 3] === 0) continue;
+    if (top[offset + 3] !== 255) return null;
+    result.set(top.subarray(offset, offset + 4), offset);
+  }
+  return encodeGeneralImagePixels(source.width, source.height, result);
+}
+
+/** This native-proof stub captures each committed composite and admits one publication per source revision. */
+export function createQualificationCanvasStub(initial: GeneralImageAsset | null = null): QualificationPublicationStub {
+  const published: Array<Readonly<{ pixels: GeneralImagePixels; historyEntryId: string; form: 'overlay' | 'replacement' }>> = [];
+  let source: GeneralImagePixels | null = initial;
+  let binding: GeneralImageSourceBinding = { documentId: 'qualification-document', revision: 1, generation: 1 };
+  let sourceKey = 'qualification-source-1';
+  const usedRevisions = new Set<string>();
   return Object.freeze({
     get publications() { return Object.freeze([...published]); },
     port: {
-      async capture() { return null; },
+      async capture(signal: AbortSignal) {
+        if (signal.aborted || source === null) return null;
+        return { binding, asset: Object.freeze({ id: 'source', name: 'Captured qualification composite', role: 'source', ...source }), sourceKey };
+      },
       async publish(input: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> {
-        if (published.length !== 0 || input.binding.documentId !== 'qualification-document' || input.binding.revision !== 1 || input.binding.generation !== 1) return { status: 'invalid' };
-        published.push(Object.freeze({ pixels: input.pixels, historyEntryId: 'qualification-history-1' }));
-        return { status: 'published', historyEntryId: 'qualification-history-1', layerId: 'qualification-layer-1', form: input.form, binding: input.binding, sourceKey: null };
+        const revisionKey = `${input.binding.documentId}:${input.binding.revision}:${input.binding.generation}`;
+        if (input.signal.aborted || !sameBinding(input.binding, binding) || usedRevisions.has(revisionKey)) return { status: 'invalid' };
+        const next = input.form === 'overlay'
+          ? source === null ? null : overlay(source, input.pixels)
+          : decodeGeneralImagePixels(input.pixels) === null ? null : input.pixels;
+        if (next === null) return { status: 'invalid' };
+        const count = published.length + 1;
+        const historyEntryId = `qualification-history-${count}`;
+        published.push(Object.freeze({ pixels: next, historyEntryId, form: input.form }));
+        usedRevisions.add(revisionKey);
+        source = next;
+        const publishedSourceKey = sourceKey;
+        binding = { ...binding, revision: binding.revision + 1 };
+        sourceKey = `qualification-source-${binding.revision}`;
+        return { status: 'published', historyEntryId, layerId: `qualification-layer-${count}`, form: input.form, binding: input.binding, sourceKey: publishedSourceKey };
       },
     },
   });
