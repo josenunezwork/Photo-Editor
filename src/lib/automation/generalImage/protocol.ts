@@ -110,7 +110,7 @@ export function parseGeneralImageProposal(value: unknown): GeneralImageProposal 
 }
 export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role']): GeneralImageProposal | null {
   const proposal = parseGeneralImageProposal(value);
-  if (!proposal || (role === 'planner' && proposal.kind === 'critique') || (role === 'critic' && proposal.kind !== 'critique')) return null;
+  if (!proposal || (role === 'planner' && proposal.kind === 'critique') || (role === 'critic' && proposal.kind !== 'critique' && proposal.kind !== 'inspect')) return null;
   return proposal;
 }
 function measurement(value: unknown): GeneralImageMeasurement | null {

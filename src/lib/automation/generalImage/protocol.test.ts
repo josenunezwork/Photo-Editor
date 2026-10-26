@@ -53,6 +53,7 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposal({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] })).toMatchObject({ metRequirementIds: [], unmetRequirementIds: [] });
     expect(parseGeneralImageProposalForRole({ kind: 'plan', requirements: ['Repair the badge.'], summary: 'Split the request.' }, 'critic')).toBeNull();
     expect(parseGeneralImageProposalForRole({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] }, 'planner')).toBeNull();
+    expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }, 'critic')).toMatchObject({ kind: 'inspect' });
     const planner = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1 };
     expect(parseGeneralImageModelRequest(planner)).toBeNull();
     expect(parseGeneralImageModelRequest({ ...planner, role: 'critic', requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], previousProgram: null })).toBeNull();
