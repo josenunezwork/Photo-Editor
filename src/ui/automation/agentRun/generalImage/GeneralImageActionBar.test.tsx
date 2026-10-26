@@ -35,7 +35,7 @@ describe('GeneralImageActionBar', () => {
     expect(onResume).toHaveBeenCalledWith('Make it warmer');
     fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
     expect(onKeep).toHaveBeenCalledWith('human');
-    expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.stop }).closest('form')).toBeTruthy();
   });
 
   it('keeps a held current model acceptance on its model basis', () => {
@@ -95,6 +95,15 @@ describe('GeneralImageActionBar', () => {
     expect(onNewTask).toHaveBeenCalledOnce();
   });
 
+  it('keeps a ready task’s direct controls in the compact direction row', () => {
+    render(<GeneralImageActionBar {...props({ selected: candidate, view: view('ready', {
+      candidates: [candidate], selectedCandidateId: candidate.id,
+    }) })} />);
+    const directionForm = screen.getByLabelText(ACTION_COPY.direction).closest('form');
+    expect(screen.getByRole('button', { name: COPY.stop }).closest('form')).toBe(directionForm);
+    expect(screen.getByRole('button', { name: COPY.newTask }).closest('form')).toBe(directionForm);
+  });
+
   it('recovers a pre-admission failure without a task identifier', () => {
     render(<GeneralImageActionBar {...props({ view: view('failed', { taskId: null, assignmentId: null }) })} />);
     expect((screen.getByRole('button', { name: COPY.newTask }) as HTMLButtonElement).disabled).toBe(false);
@@ -143,7 +152,7 @@ describe('GeneralImageActionBar', () => {
   it('bounds the queued-direction strip while preserving the full direction in its scrollable text', () => {
     const longDirection = 'refine '.repeat(600);
     const { container } = render(<GeneralImageActionBar {...props({ view: view('planning', { pendingDirection: { text: longDirection, queuedAt: 1 } }) })} />);
-    const stripText = container.querySelector('span.max-h-12');
+    const stripText = container.querySelector('span.max-h-11');
     expect(stripText?.textContent).toContain(longDirection);
     expect(stripText?.className).toContain('overflow-auto');
     expect(container.querySelector('[data-general-image-action-bar="true"]')).toBeTruthy();
