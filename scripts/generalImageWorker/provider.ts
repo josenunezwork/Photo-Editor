@@ -113,7 +113,7 @@ function requestMetadata(request: GeneralImageModelRequest): string {
     previewSharing: request.shareEvidence && request.previews.length > 0, shareEvidence: request.shareEvidence,
     remainingInspections: request.remainingInspections, userDirections: request.userDirections,
   };
-  return JSON.stringify(critic ? { ...common, browserMeasurement: request.browserMeasurement ?? null } : {
+  return JSON.stringify(critic ? { ...common, browserMeasurement: request.browserMeasurement ?? null, journal: [], observations: [], previousProgram: null } : {
     ...common, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     imageServicesAllowed: request.imageServicesAllowed, observations, previousProgram: request.previousProgram,
   });

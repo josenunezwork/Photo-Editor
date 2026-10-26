@@ -78,6 +78,7 @@ describe('general image provider backend', () => {
     expect(body).not.toContain('author feedback secret');
     expect(metadata(fetcher).requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
     expect(metadata(fetcher).browserMeasurement).toEqual({ changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 });
+    expect(metadata(fetcher)).toMatchObject({ journal: [], observations: [], previousProgram: null });
     expect(body).not.toContain('"status"');
   });
 
