@@ -456,7 +456,7 @@ describe('general image steering runtime', () => {
       if (call === 5) return Promise.reject(new GeneralImageModelTurnError('invalid-proposal'));
       return planner.promise;
     });
-    const directions = Array.from({ length: 4 }, (_, index) => `${index}:${'d'.repeat(3998)}`);
+    const directions = Array.from({ length: 4 }, (_, index) => `${index}:${index === 3 ? 'issue-sentinel-' : ''}${'d'.repeat(index === 3 ? 3983 : 3998)}`);
     const started = controller.start(input(source));
 
     for (const [index, direction] of directions.entries()) {
@@ -468,6 +468,7 @@ describe('general image steering runtime', () => {
     const request = vi.mocked(worker.propose).mock.calls[5]![0];
     expect(request.userDirections).toEqual(directions);
     expect(request.feedback.length).toBeLessThanOrEqual(16_000);
+    expect(request.feedback).toContain('issue-sentinel-');
     expect(parseGeneralImageModelRequest(request)).not.toBeNull();
     planner.resolve({ kind: 'finish', outcome: 'partial', summary: 'Directions retained.', unmet: [] });
     await started;

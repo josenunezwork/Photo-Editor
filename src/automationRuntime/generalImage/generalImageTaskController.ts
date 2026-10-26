@@ -335,7 +335,8 @@ export function createGeneralImageTaskController(
     set({ journal: Object.freeze([...view.journal, entry].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxActivityEntries)) });
   };
 
-  const retainObservation = (observation: Readonly<{ report: GeneralImageProgramReport }> | Readonly<{ diagnostic: GeneralImageExperimentDiagnostic }>) => {
+  const retainObservation = (observation: Readonly<{ report: GeneralImageProgramReport }> | Readonly<{ diagnostic: GeneralImageExperimentDiagnostic }>, revision = view.intentRevision) => {
+    if (revision !== view.intentRevision) return null;
     const entry: GeneralImageObservation = Object.freeze({ sequence: view.observations.length === 0 ? 1 : view.observations[view.observations.length - 1]!.sequence + 1, ...observation });
     set({ observations: Object.freeze([...view.observations, entry].slice(-GENERAL_IMAGE_LIMITS.maxHistory)) });
     return entry;
@@ -502,11 +503,11 @@ export function createGeneralImageTaskController(
     if (shared === null || !live(run) || revision !== view.intentRevision) return null;
     const referenceText = !input.sharePreviews || reference === null ? '' : (() => {
       const current = reference.id === view.incumbentCandidateId && reference.review === 'accepted' && reference.reviewRevision === view.intentRevision && pendingDirection === null;
-      const status = current ? `“previous-candidate” is the accepted working result (${reference.id}). Keep requirements marked met and change only what remains.` : `“previous-candidate” is a noncurrent candidate (${reference.id}, review ${reference.review}). Repair it or start again from the original source.`;
+      const status = current ? `“previous-candidate” is the accepted working result (${reference.id}).` : `“previous-candidate” is noncurrent (${reference.id}; ${reference.review}).`;
       const program = candidatePrograms.get(reference.id);
-      return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Its recorded method matches previousProgram.' : ' Its recorded method differs from previousProgram.' : ''}`;
+      return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
     })();
-    const parts = [referenceText, lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, plannerDirectionFeedback(), plannerAttemptFeedback(), plannerBrief(), plannerNote(), feedback.slice(0, 6000)].filter(Boolean);
+    const parts = [referenceText, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
@@ -782,21 +783,21 @@ export function createGeneralImageTaskController(
       if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
       set({ activeRequirementIds: [] });
       if (result.kind === 'observation') {
-        retainObservation({ report: result.report });
+        retainObservation({ report: result.report }, requestRevision);
         recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
         journal('experiment', 'The local program returned findings without a candidate.');
         setNote('Local program findings are available for the next method.', 'result', requestRevision); feedback = '';
         continue;
       }
       if (result.kind === 'refused') {
-        retainObservation({ diagnostic: result.diagnostic });
+        retainObservation({ diagnostic: result.diagnostic }, requestRevision);
         const summary = diagnosticText(result.diagnostic);
         recordAttempt(attemptKind, 'refused', claimed, null, summary);
         journal('failure', summary);
         feedback = summary;
         continue;
       }
-      retainObservation({ report: result.report });
+      retainObservation({ report: result.report }, requestRevision);
       const candidateShape = requirementShape();
       const candidate = addCandidate(result, source, mask, claimed);
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'The candidate was rejected because its dimensions or bytes were invalid.'; continue; }
