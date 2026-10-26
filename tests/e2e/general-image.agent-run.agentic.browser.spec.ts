@@ -119,9 +119,42 @@ async function captureSettledTaskViews(page: Page, panel: Locator, outputPath: (
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
     await settleNaturally(page);
+    if (state === 'all-requirements-ready') await expectReadyActionBarFullyUsable(page, panel);
     await panel.screenshot({ path: outputPath(`${state}-${String(viewport.width)}x${String(viewport.height)}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function expectReadyActionBarFullyUsable(page: Page, panel: Locator) {
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  if (!viewport) return;
+  const actionBar = panel.locator('[data-general-image-action-bar]');
+  for (const control of [
+    actionBar.getByRole('button', { name: COPY.keep, exact: true }),
+    actionBar.getByRole('button', { name: COPY.stop, exact: true }),
+  ]) {
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box, 'ready action control needs a measurable box').not.toBeNull();
+    if (box) {
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      expect(await control.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+        return hit === element || element.contains(hit);
+      })).toBe(true);
+    }
+  }
+  if (viewport.width === 720 && viewport.height === 400) {
+    const body = panel.locator('[data-general-image-body="true"]');
+    const bodyBox = await body.boundingBox();
+    expect(bodyBox?.height).toBeGreaterThanOrEqual(160);
+  }
 }
 
 async function expectCaptionOrder(panel: Locator, reviewDetails: Locator, candidates: Locator) {
@@ -769,7 +802,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(firstCandidate).toContainText(`${COPY.candidate} 1`);
   await expect(secondCandidate).toContainText(`${COPY.candidate} 2`);
   await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
-  const reviewDetails = panel.locator('details').filter({ has: panel.getByText(COPY.reviewBasis, { exact: true }) });
+  const reviewDetails = reviewBasis.locator('..');
   const reviewSummary = reviewDetails.getByRole('button', { name: COPY.reviewBasis, exact: true });
   const taskUsageSummary = panel.getByRole('button', { name: PROGRESS_COPY.details, exact: true });
   await expectCaptionOrder(panel, reviewDetails, candidates);
@@ -1014,8 +1047,8 @@ test('a clarification keeps the question current, sends exact option and freefor
   expect(questionBox).not.toBeNull();
   expect(comparisonBox).not.toBeNull();
   if (outcomeBox && questionBox && comparisonBox) {
-    expect(outcomeBox.y + outcomeBox.height).toBeLessThanOrEqual(questionBox.y + 1);
     expect(questionBox.y + questionBox.height).toBeLessThanOrEqual(comparisonBox.y + 1);
+    expect(comparisonBox.y + comparisonBox.height).toBeLessThanOrEqual(outcomeBox.y + 1);
   }
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
