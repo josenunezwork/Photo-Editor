@@ -374,7 +374,7 @@ describe('general image repair continuity boundaries', () => {
 
     const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
     expect(planner.role).toBe('planner');
-    expect(planner.feedback.match(/experiment observation/g)?.length).toBe(7);
+    expect(planner.feedback.match(/experiment\/observation\/none /g)?.length).toBe(7);
     expect(planner.feedback).toContain('QUESTION_CONTEXT_SENTINEL');
     expect(planner.feedback).toContain('CRITIC_LONG_TAIL_SENTINEL');
     const referenceIndex = planner.feedback.indexOf('“previous-candidate”');
