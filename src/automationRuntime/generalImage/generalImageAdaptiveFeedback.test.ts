@@ -140,13 +140,18 @@ describe('general image adaptive feedback boundaries', () => {
     await controller.start(input(source, { maxImageCostMicros: 10 }));
 
     const calls = vi.mocked(worker.propose).mock.calls;
-    const criticRequest = calls.find(([request]) => request.role === 'critic')![0];
+    const criticRequests = calls.filter(([request]) => request.role === 'critic').map(([request]) => request);
+    const criticRequest = criticRequests[0]!;
+    const laterCriticRequest = criticRequests[1]!;
     const nextPlanner = calls.find(([request]) => request.role === 'planner' && request.feedback.includes('PROJECTION_NOTE_SENTINEL'))![0];
-    expect(nextPlanner.feedback).toContain('revise');
-    expect(nextPlanner.feedback).toContain('req-1');
+    const boundedAttemptLine = nextPlanner.feedback.split('\n').find(line => line.includes('PROJECTION_NOTE_SENTINEL'));
+    expect(boundedAttemptLine).toContain('experiment/candidate/revise attempted req-1');
+    expect(boundedAttemptLine!.length).toBeLessThanOrEqual(240);
     expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
     expect(JSON.stringify(criticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(criticRequest)).not.toContain('attempted requirement');
+    expect(JSON.stringify(laterCriticRequest)).not.toContain('experiment/candidate/revise attempted req-1');
+    expect(JSON.stringify(laterCriticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(vi.mocked(worker.experiment).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(vi.mocked(worker.imageEdit).mock.calls[0]![0])).not.toContain('PROJECTION_NOTE_SENTINEL');
     expect(JSON.stringify(vi.mocked(worker.imageEdit).mock.calls[0]![0])).not.toContain('verdict');
@@ -163,9 +168,12 @@ describe('general image adaptive feedback boundaries', () => {
     const view = controller.getSnapshot();
     expect(view.attempts[0]).toMatchObject({ outcome: 'candidate', verdict: 'unreviewed' });
     expect(view.attempts[0]?.note).not.toContain('failed');
+    await controller.correct('Keep the local result private while checking the next step.');
     const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
     expect(planner).toMatchObject({ role: 'planner', shareEvidence: false, previews: [] });
+    expect(planner.previousProgram).toBe('private-unreviewed');
     expect(planner.feedback).not.toContain('PRIVATE_UNREVIEWED_RESULT_SENTINEL');
+    expect(planner.feedback).not.toContain('experiment/candidate/unreviewed attempted req-1');
     expect(planner.feedback).not.toContain('pending');
     expect(planner.feedback).not.toContain('unreviewed');
   });
