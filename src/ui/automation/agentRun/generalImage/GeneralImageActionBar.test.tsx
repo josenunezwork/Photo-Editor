@@ -38,6 +38,16 @@ describe('GeneralImageActionBar', () => {
     expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
   });
 
+  it('does not resume from a held task while IME composition is active', () => {
+    const onResume = vi.fn();
+    render(<GeneralImageActionBar {...props({ direction: 'Warm it', onResume, view: view('held', { holdPoint: 'before-planner' }) })} />);
+    const input = screen.getByLabelText(ACTION_COPY.direction);
+    fireEvent.compositionStart(input);
+    expect((screen.getByRole('button', { name: COPY.resumeWithDirection }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.resumeWithDirection }));
+    expect(onResume).not.toHaveBeenCalled();
+  });
+
   it('keeps model acceptance current to the intent revision and fences actions during settlement', () => {
     const onKeep = vi.fn();
     render(<GeneralImageActionBar {...props({ onKeep, selected: { ...candidate, review: 'accepted', reviewRevision: 1 }, view: view('ready', { intentRevision: 2, candidates: [candidate], selectedCandidateId: candidate.id, transitionPending: true }) })} />);
@@ -54,6 +64,30 @@ describe('GeneralImageActionBar', () => {
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
     expect(screen.queryByLabelText(ACTION_COPY.direction)).toBeNull();
+  });
+
+  it('offers New Task from a failed task recovery state', () => {
+    const onNewTask = vi.fn();
+    render(<GeneralImageActionBar {...props({ onNewTask, view: view('failed') })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.newTask }));
+    expect(onNewTask).toHaveBeenCalledOnce();
+  });
+
+  it('uses one continuation action for a typed direction', () => {
+    const onContinue = vi.fn();
+    render(<GeneralImageActionBar {...props({ direction: 'Continue with the lighter sign', onContinue, view: view('stopped') })} />);
+    expect(screen.getAllByRole('button', { name: COPY.continueAssignment })).toHaveLength(1);
+    fireEvent.submit(screen.getByLabelText(COPY.continuationDirection).closest('form')!);
+    expect(onContinue).toHaveBeenCalledWith(false);
+  });
+
+  it('bounds the queued-direction strip while preserving the full direction in its scrollable text', () => {
+    const longDirection = 'refine '.repeat(600);
+    const { container } = render(<GeneralImageActionBar {...props({ view: view('planning', { pendingDirection: { text: longDirection, queuedAt: 1 } }) })} />);
+    const stripText = container.querySelector('span.max-h-12');
+    expect(stripText?.textContent).toContain(longDirection);
+    expect(stripText?.className).toContain('overflow-auto');
+    expect(container.querySelector('[data-general-image-action-bar="true"]')).toBeTruthy();
   });
 
   it('does not submit a direction while IME composition is active', () => {
