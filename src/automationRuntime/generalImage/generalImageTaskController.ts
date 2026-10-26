@@ -180,6 +180,7 @@ export function createGeneralImageTaskController(
   let assignmentAllowance = 0;
   let assignmentReserved = 0;
   let taskImageCeilings = 0;
+  let taskImageCalls = 0;
   let assignmentTasks = 0;
   let publicationUncertain = false;
   let currentSourceKey: string | null = null;
@@ -200,6 +201,7 @@ export function createGeneralImageTaskController(
   const imageServiceCapacity = () => {
     const ceiling = status?.runtime === 'ready' ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
     return Number.isSafeInteger(ceiling) && ceiling > 0 && input !== null
+      && taskImageCalls < GENERAL_IMAGE_LIMITS.maxExperiments
       && assignmentAllowance - assignmentReserved >= ceiling
       && input.maxImageCostMicros - taskImageCeilings >= ceiling;
   };
@@ -211,12 +213,15 @@ export function createGeneralImageTaskController(
       ? candidate
       : null;
   };
-  const canProceed = () => !disposed && !running && !keeping && transition === null && held === null
+  const canProceed = () => {
+    const incumbent = currentIncumbent();
+    return !disposed && !running && !keeping && transition === null && held === null
     && input !== null && abort !== null && !abort.signal.aborted && now() < deadline
-    && ['ready', 'partial'].includes(view.phase) && currentIncumbent() !== null
-    && view.requirements.some(requirement => requirement.status === 'open')
+    && ['ready', 'partial'].includes(view.phase) && incumbent !== null
+    && view.requirements.some(requirement => !incumbent.metRequirementIds.includes(requirement.id))
     && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls && hasWorkCapacity()
     && !view.holdRequested && view.pendingDirection === null && !publicationUncertain;
+  };
   const set = (next: Partial<GeneralImageTaskView>) => {
     const terminal = next.phase !== undefined && ['ready', 'partial', 'unsupported', 'failed', 'published', 'stopped', 'expired'].includes(next.phase);
     view = { ...view, ...next, ...(terminal ? { holdRequested: false } : {}) };
@@ -707,7 +712,7 @@ export function createGeneralImageTaskController(
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
         if (!imageServiceCapacity()) { feedback = 'The image-service allowance cannot cover another disclosed call. Use a local experiment or finish.'; continue; }
         const reserved = serviceCeiling;
-        assignmentReserved += reserved; taskImageCeilings += reserved;
+        assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
         set({ phase: 'experimenting', imageCostMicros: assignmentReserved, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const serviceSource = input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;
@@ -872,7 +877,7 @@ export function createGeneralImageTaskController(
         binding: nextInput.binding,
       });
       candidateSequence = 0; lastCandidate = null; lastProgram = ''; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
-      assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       set({ startedAt: now(), deadlineAt: deadline, notice: null });
@@ -931,6 +936,7 @@ export function createGeneralImageTaskController(
       running = true;
       const incumbent = currentIncumbent();
       if (incumbent === null) { running = false; return; }
+      set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds) });
       journal('plan', 'The retained result will be used for the next bounded task action.', incumbent.id, incumbent.measurement, 'proceed');
       await begin('Continue from the retained accepted result and address only the remaining open requirements.');
     },
@@ -1014,7 +1020,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        candidateSequence = 0; lastCandidate = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        candidateSequence = 0; lastCandidate = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
         view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();

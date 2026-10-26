@@ -816,6 +816,8 @@ describe('general image task controller', () => {
     expect(view.candidates[0]?.metRequirementIds).toEqual(['req-1']);
     expect(view.candidates[1]?.metRequirementIds).toEqual(['req-1', 'req-2']);
     expect(vi.mocked(worker.experiment).mock.calls[1]![0].assets).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'previous-candidate' })]));
+    controller.selectCandidate('candidate-1');
+    expect(controller.getSnapshot().canProceed).toBe(false);
   });
 
   it('rejects a zero-change candidate locally without sending private evidence to a critic or planner', async () => {
@@ -849,6 +851,39 @@ describe('general image task controller', () => {
     expect(worker.propose).toHaveBeenCalledTimes(4);
     expect(after).toMatchObject({ phase: 'partial', experiments: before.experiments, modelCalls: before.modelCalls + 1, taskId: before.taskId, deadlineAt: before.deadlineAt });
     expect(after.journal.filter(entry => entry.event === 'proceed')).toHaveLength(1);
+  });
+
+  it('uses the retained candidate rather than a selected alternate to decide and prepare Proceed', async () => {
+    const { controller, worker, source } = fixture();
+    let resolveSecondCritic!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSecondCritic = resolve; }))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Another pass is available.', unmet: ['req-2'] });
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warm.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Background.', measurements: {} } });
+
+    controller.setPace('until-complete');
+    const started = controller.start({ ...input(source), sharePreviews: true });
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(5));
+    controller.setPace('until-accepted');
+    resolveSecondCritic({ kind: 'critique', verdict: 'accept', summary: 'Background is correct.', issues: [], metRequirementIds: ['req-2'] });
+    await started;
+
+    expect(controller.getSnapshot()).toMatchObject({ incumbentCandidateId: 'candidate-1', selectedCandidateId: 'candidate-1' });
+    controller.selectCandidate('candidate-2');
+    expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['open', 'met']);
+    expect(controller.getSnapshot().canProceed).toBe(true);
+    await controller.proceed();
+
+    const proceedRequest = vi.mocked(worker.propose).mock.calls[5]![0];
+    expect(proceedRequest).toMatchObject({ role: 'planner', requirements: [expect.objectContaining({ id: 'req-1', status: 'met' }), expect.objectContaining({ id: 'req-2', status: 'open' })] });
+    expect(proceedRequest.previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'previous-candidate' })]));
+    expect(controller.getSnapshot().selectedCandidateId).toBe('candidate-1');
   });
 
 });
