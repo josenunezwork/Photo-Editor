@@ -305,7 +305,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          {!view?.taskId ? <p className="text-[12px] leading-4 text-secondary">{COPY.intro}</p> : null}
           {!view?.taskId ? <GeneralImageSetup mode="edit" goal={goal} onGoalChange={setGoal}
             pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
             onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
