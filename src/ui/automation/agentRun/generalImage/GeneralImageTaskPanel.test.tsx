@@ -222,6 +222,21 @@ describe('GeneralImageTaskPanel', () => {
     expect(document.activeElement).toBe(close);
   });
 
+  it('drops an older question frame while the newer question target remains mounted', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
+    await pairTask(task.controller);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+    const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Question A?', options: [] } }); });
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), question: { text: 'Question B?', options: [] } }); });
+    expect(frames).toHaveLength(2);
+    await act(async () => { frames.shift()?.(Date.now()); });
+    expect(document.activeElement).toBe(close);
+    await act(async () => { frames.shift()?.(Date.now()); });
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+  });
+
   it('keeps stable candidate identities and selection separate from the working result', async () => {
     const working = { ...candidate, id: 'candidate-7', review: 'accepted' as const, reviewRevision: 0, summary: 'Clean sign' };
     const alternate = { ...candidate, id: 'candidate-8', review: 'accepted' as const, reviewRevision: 0, summary: 'Warmer sign' };
