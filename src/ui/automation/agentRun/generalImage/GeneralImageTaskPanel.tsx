@@ -38,6 +38,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const pairingRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
+  const announcedMinuteTask = useRef<string | null>(null);
   const focusNewGoal = useRef(false);
   const mounted = useRef(true);
   const goalInput = useRef<HTMLTextAreaElement>(null);
@@ -60,6 +61,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const selected = selectedCandidate(state.view);
   const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
+  const liveTaskId = state.view?.taskId ?? null;
+  const liveDeadlineAt = state.view?.deadlineAt ?? null;
+  const livePhase = state.view?.phase ?? 'idle';
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
   const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : null, [goal, loadingAsset, pairing, source, sourceCapture, state.worker]);
 
@@ -79,6 +83,16 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   useEffect(() => {
     setLiveAnnouncement(semanticUpdate(state.view, state.error));
   }, [state.error, state.view]);
+  useEffect(() => {
+    if (liveTaskId === null || liveDeadlineAt === null
+      || ['published', 'stopped', 'expired', 'failed'].includes(livePhase) || announcedMinuteTask.current === liveTaskId) return;
+    const timer = window.setTimeout(() => {
+      if (!mounted.current) return;
+      announcedMinuteTask.current = liveTaskId;
+      setLiveAnnouncement(COPY.finalMinuteWarning);
+    }, Math.max(0, liveDeadlineAt - Date.now() - 60_000));
+    return () => window.clearTimeout(timer);
+  }, [liveDeadlineAt, livePhase, liveTaskId]);
   useEffect(() => {
     if (focusNewGoal.current && !confirmNew && !locked) {
       focusNewGoal.current = false;
@@ -281,16 +295,17 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}
       data-general-image-incumbent={view?.incumbentCandidateId ?? 'none'}
       data-general-image-attempts={String(view?.attempts.length ?? 0)}>
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
-        <div className="min-w-0">
-          <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
-          {!locked ? <p className="mt-1 text-[12px] leading-4 text-secondary">{COPY.intro}</p> : null}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 id={`${id}-title`} className="truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
+          <span className="shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
           aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
+          {!view?.taskId ? <p className="text-[12px] leading-4 text-secondary">{COPY.intro}</p> : null}
           {!view?.taskId ? <GeneralImageSetup mode="edit" goal={goal} onGoalChange={setGoal}
             pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
             onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
@@ -404,15 +419,17 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
         ))}
       </div>
       {selected && view.source ? (
-        <section className="grid gap-2 border-t border-border pt-2">
-          <h5 className="text-[12px] font-medium text-primary">{COPY.reviewBasis}</h5>
+        <details className="border-t border-border pt-2">
+          <summary className="cursor-pointer text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
+          <div className="mt-2 grid gap-2">
           <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view, sharePreviews)}</p>
           {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view, sharePreviews) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
           <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
           <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
           <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id}
             mask={mask} measurement={selected.measurement} />
-        </section>
+          </div>
+        </details>
       ) : null}
     </section>
   );
@@ -421,9 +438,10 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
 function Outcome({ view, selected }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null }>) {
   const current = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
     ? selected.metRequirementIds.length : 0;
-  const kept = view.requirements.filter(requirement => requirement.status === 'kept').length;
+  const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const parts = [view.summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
+  const review = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? selected.reviewSummary : null;
+  const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
   if (parts.length === 0) return null;
   return <section aria-label={COPY.outcome} className="grid gap-1 border-l-2 border-accent pl-2">
     <h4 className="text-[11px] font-medium uppercase tracking-wide text-secondary">{COPY.outcome}</h4>
@@ -444,6 +462,9 @@ function semanticUpdate(view: GeneralImageTaskView | null, error: string | null)
   if (error) return error;
   if (!view) return '';
   const status = view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[view.phase];
-  const details = [view.notice?.text, view.error, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, view.summary];
+  const selected = selectedCandidate(view);
+  const selectedOutcome = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
+    ? COPY.currentRequirements(selected.metRequirementIds.length) : null;
+  const details = [view.notice?.text, view.error, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, selectedOutcome];
   return [status, ...details].filter(Boolean).join(' ');
 }

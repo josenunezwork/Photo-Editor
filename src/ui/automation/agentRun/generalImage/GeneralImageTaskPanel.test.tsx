@@ -160,7 +160,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.reviewing);
   });
 
-  it('keeps timer ticks out of the semantic live region', async () => {
+  it('announces the final-minute warning once and does not append it to later status changes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-25T12:00:00.000Z'));
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', deadlineAt: Date.now() + 61_000 });
@@ -171,7 +171,7 @@ describe('GeneralImageTaskPanel', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal));
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
+    expect(liveStatus().textContent).toContain(COPY.finalMinuteWarning);
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'experimenting' }); });
     expect(liveStatus().textContent).toContain(GENERAL_IMAGE_STATUS_COPY.experimenting);
     expect(liveStatus().textContent).not.toContain(COPY.finalMinuteWarning);
