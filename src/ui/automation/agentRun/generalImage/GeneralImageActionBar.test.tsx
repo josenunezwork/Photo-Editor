@@ -39,7 +39,7 @@ describe('GeneralImageActionBar', () => {
     expect(onResume).toHaveBeenCalledWith('Make it warmer');
     fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
     expect(onKeep).toHaveBeenCalledWith('human');
-    expect(screen.getByRole('button', { name: COPY.stop }).closest('form')).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.stop }).compareDocumentPosition(screen.getByLabelText(ACTION_COPY.direction)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps a held current model acceptance on its model basis', () => {
@@ -99,16 +99,32 @@ describe('GeneralImageActionBar', () => {
     expect(onNewTask).toHaveBeenCalledOnce();
   });
 
-  it('keeps a ready task’s direct controls in the compact direction row', () => {
-    render(<GeneralImageActionBar {...props({ selected: candidate, view: view('ready', {
+  it('puts ready decisions before the stable direction form and describes Keep', () => {
+    render(<GeneralImageActionBar {...props({ keepDescriptionId: 'candidate-label', selected: candidate, view: view('ready', {
       candidates: [candidate], selectedCandidateId: candidate.id,
     }) })} />);
-    const directionForm = screen.getByLabelText(ACTION_COPY.direction).closest('form');
-    expect(directionForm?.className).toContain('flex-wrap');
-    expect(screen.getByLabelText(ACTION_COPY.direction).className).toContain('min-w-36');
-    expect(screen.getByLabelText(ACTION_COPY.direction).className).toContain('basis-36');
-    expect(screen.getByRole('button', { name: COPY.stop }).closest('form')).toBe(directionForm);
-    expect(screen.getByRole('button', { name: COPY.newTask }).closest('form')).toBe(directionForm);
+    const direction = screen.getByLabelText(ACTION_COPY.direction);
+    const keep = screen.getByRole('button', { name: COPY.keepAfterReview });
+    expect(direction.closest('form')?.className).toContain('flex-wrap');
+    expect(direction.className).toContain('min-w-36');
+    expect(direction.className).toContain('basis-36');
+    expect(keep.getAttribute('aria-describedby')).toBe('candidate-label');
+    for (const control of [keep, screen.getByRole('button', { name: COPY.stop }), screen.getByRole('button', { name: COPY.newTask })]) {
+      expect(control.compareDocumentPosition(direction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('preserves the direction input and its selection while task decisions change', () => {
+    const rendered = render(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('planning') })} />);
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    direction.focus();
+    direction.setSelectionRange(0, direction.value.length);
+    rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('needs-input') })} />);
+    const answer = screen.getByLabelText(COPY.answer) as HTMLInputElement;
+    expect(answer).toBe(direction);
+    expect(document.activeElement).toBe(direction);
+    expect(answer.selectionStart).toBe(0);
+    expect(answer.selectionEnd).toBe('Correct the edge'.length);
   });
 
   it('recovers a pre-admission failure without a task identifier', () => {
