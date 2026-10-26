@@ -114,17 +114,30 @@ describe('GeneralImageActionBar', () => {
     }
   });
 
-  it('preserves the direction input and its selection while task decisions change', () => {
+  it('preserves the direction input, selection, focus and IME across task decisions', () => {
     const rendered = render(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('planning') })} />);
     const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
     direction.focus();
-    direction.setSelectionRange(0, direction.value.length);
+    direction.setSelectionRange(1, direction.value.length);
+    fireEvent.compositionStart(direction);
+    rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('planning', { pendingDirection: { text: 'Correct the edge', queuedAt: 1 } }) })} />);
+    expect(screen.getByLabelText(ACTION_COPY.direction)).toBe(direction);
     rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('needs-input') })} />);
     const answer = screen.getByLabelText(COPY.answer) as HTMLInputElement;
     expect(answer).toBe(direction);
     expect(document.activeElement).toBe(direction);
-    expect(answer.selectionStart).toBe(0);
+    expect(answer.selectionStart).toBe(1);
     expect(answer.selectionEnd).toBe('Correct the edge'.length);
+    expect((screen.getByRole('button', { name: COPY.answer }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.compositionEnd(answer);
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0 };
+    rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the edge', selected: accepted, view: view('ready', { candidates: [accepted], selectedCandidateId: accepted.id }) })} />);
+    expect(screen.getByLabelText(ACTION_COPY.direction)).toBe(direction);
+    rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the edge', selected: accepted, view: view('held', { candidates: [accepted], selectedCandidateId: accepted.id }) })} />);
+    expect(screen.getByLabelText(ACTION_COPY.direction)).toBe(direction);
+    expect(document.activeElement).toBe(direction);
+    expect(direction.selectionStart).toBe(1);
+    expect(direction.selectionEnd).toBe('Correct the edge'.length);
   });
 
   it('recovers a pre-admission failure without a task identifier', () => {
