@@ -87,6 +87,38 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+async function expectHeldActionBarFullyUsable(page: Page, actionBar: Locator) {
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  if (!viewport) return;
+  const essentials = [
+    actionBar,
+    actionBar.getByRole('textbox'),
+    actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }),
+    actionBar.getByRole('button', { name: COPY.withdraw, exact: true }),
+    actionBar.getByRole('button', { name: COPY.stop, exact: true }),
+  ];
+  for (const control of essentials) {
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box, 'held action controls need a measurable box').not.toBeNull();
+    if (box) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    }
+  }
+  const input = actionBar.getByRole('textbox');
+  await input.focus();
+  await expect(input).toBeFocused();
+  expect(await input.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return top === element || element.contains(top);
+  })).toBe(true);
+}
+
 test('general task repairs a candidate and publishes exact transparent output with native Undo and Redo', async ({ page }, testInfo) => {
   const turns: GeneralImageModelRequest[] = [];
   const captures: GeneralImagePixels[] = [];
@@ -139,6 +171,8 @@ test('general task repairs a candidate and publishes exact transparent output wi
   checking = true;
   async function capture(expected: Buffer, tolerance = 0) {
     await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+    await expect(panel.getByRole('region', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
     return captureNativePixels(page, expected, tolerance);
   }
   const expected = Buffer.from(candidate!.rgbaBase64, 'base64');
@@ -277,14 +311,28 @@ test('withheld visual evidence requires explicit human review before native publ
   await expect(comparison.getByRole('button', { name: COPY.compareSideBySide, exact: true })).toHaveAttribute('aria-pressed', 'true');
   await comparison.getByRole('button', { name: COPY.compareSwipe, exact: true }).click();
   const swipe = inspection.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true });
+  const swipeFrame = inspection.getByTestId('comparison-frame');
+  const sourceImage = swipeFrame.getByRole('img', { name: COMPARE_COPY.source, exact: true });
+  const candidateImage = swipeFrame.locator('[data-comparison-clip="candidate"]').getByRole('img', { name: COMPARE_COPY.candidate, exact: true });
+  const frameBox = await swipeFrame.boundingBox();
+  expect(frameBox).not.toBeNull();
+  expect(await sourceImage.boundingBox()).toEqual(frameBox);
+  expect(await candidateImage.boundingBox()).toEqual(frameBox);
+  const clip = swipeFrame.locator('[data-comparison-clip="candidate"]');
+  const beforeClip = await clip.evaluate(element => getComputedStyle(element).clipPath);
   await swipe.focus();
   await page.keyboard.press('ArrowRight');
   await expect(swipe).toHaveAttribute('aria-valuetext', /Candidate/);
+  await expect.poll(() => clip.evaluate(element => getComputedStyle(element).clipPath)).not.toBe(beforeClip);
   await comparison.getByRole('button', { name: COPY.compareToggle, exact: true }).click();
   await inspection.getByRole('button', { name: COMPARE_COPY.showingCandidate, exact: true }).click();
   await expect(inspection.getByRole('button', { name: COMPARE_COPY.showingSource, exact: true })).toBeVisible();
   await comparison.getByRole('button', { name: COPY.compareChanges, exact: true }).click();
-  await expect(inspection.getByRole('img', { name: COMPARE_COPY.changes, exact: true })).toBeVisible();
+  const changeFrame = inspection.getByTestId('comparison-frame');
+  const changes = changeFrame.getByRole('img', { name: COMPARE_COPY.changes, exact: true });
+  const changeCandidate = changeFrame.getByRole('img', { name: COMPARE_COPY.candidate, exact: true });
+  await expect(changes).toBeVisible();
+  expect(await changes.boundingBox()).toEqual(await changeCandidate.boundingBox());
   const nativeImage = inspection.getByRole('img', { name: COMPARE_COPY.candidate, exact: true });
   await expect.poll(() => nativeImage.evaluate(image => ({ width: (image as HTMLImageElement).naturalWidth, shown: image.getBoundingClientRect().width }))).toEqual({ width: 1024, shown: 1024 });
   await inspection.screenshot({ path: testInfo.outputPath('native-review-desktop.png') });
@@ -388,6 +436,8 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await page.screenshot({ path: testInfo.outputPath('compound-assignment-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  await expect(panel.getByRole('region', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
   const nativeB = await captureNativePixels(page, Buffer.from(candidates[1]!.rgbaBase64, 'base64'), 1);
   const nativeS = Buffer.from(sources[0]!.rgbaBase64, 'base64');
   for (const [key, expectedStatus, pixels] of [
@@ -470,6 +520,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
   const turns: GeneralImageModelRequest[] = [];
   const experiments: GeneralImageExperimentRequest[] = [];
   const experiment = deferred<void>();
+  let experimentEntered = false;
   let criticCalls = 0;
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
@@ -484,6 +535,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
       if (request.role === 'critic') criticCalls += 1;
     }
     if (path.endsWith('/experiment')) {
+      experimentEntered = true;
       await experiment.promise;
       const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
       experiments.push(request);
@@ -495,6 +547,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await prepare(page);
   const panel = await start(page, true);
   const actionBar = panel.locator('[data-general-image-action-bar]');
+  await expect.poll(() => experimentEntered).toBe(true);
   await actionBar.getByRole('button', { name: COPY.holdAtNextStep, exact: true }).click();
   const direction = actionBar.getByRole('textbox');
   await direction.fill('Keep the color subtle.');
@@ -507,10 +560,8 @@ test('a held candidate queues only the latest direction and delivers it when rev
   expect(criticCalls).toBe(0);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
-    await expect(actionBar).toBeInViewport();
-    await actionBar.getByRole('textbox').focus();
-    await expect(actionBar.getByRole('textbox')).toBeFocused();
-    if (viewport.width !== 720) await page.screenshot({ path: testInfo.outputPath(`held-action-bar-${String(viewport.width)}x${String(viewport.height)}.png`) });
+    await expectHeldActionBarFullyUsable(page, actionBar);
+    await page.screenshot({ path: testInfo.outputPath(`held-action-bar-${String(viewport.width)}x${String(viewport.height)}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   await actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }).click();
