@@ -681,7 +681,7 @@ export function createGeneralImageTaskController(
       plannerCrops = [];
       if (request === null) {
         plannerCrops = [];
-        if (live(runEpoch) && requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+        if (live(runEpoch) && requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;
@@ -689,14 +689,14 @@ export function createGeneralImageTaskController(
       try {
         const response = await proposeWithOneRepair(runEpoch, request, direction);
         if (response === null) {
-          if (live(runEpoch) && pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+          if (live(runEpoch) && pendingDirection !== null) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           return;
         }
         proposal = response;
       }
       catch (error) { if (live(runEpoch)) fail(runEpoch, `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`); return; }
       if (!live(runEpoch)) return;
-      if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+      if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
       const invalid = proposalError(proposal, input!.assets, request.imageServicesAllowed);
       if (invalid !== null) {
         if (proposal.kind === 'image-edit') { feedback = `${invalid} Use a local experiment or finish.`; continue; }
@@ -705,7 +705,7 @@ export function createGeneralImageTaskController(
       if (proposal.kind === 'inspect') {
         const crops = await inspectionPreviews(runEpoch, requestRevision, proposal, referenceCandidate(), PREVIOUS_CANDIDATE_ID);
         if (crops === null) {
-          if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+          if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           fail(runEpoch, 'The requested close-up evidence is outside the task limits.', 'partial'); return;
         }
         plannerCrops = crops;
@@ -783,7 +783,7 @@ export function createGeneralImageTaskController(
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
       set({ activeRequirementIds: [] });
-      if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+      if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
       if (result.kind === 'observation') {
         retainObservation({ report: result.report }, requestRevision);
         recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
@@ -843,11 +843,11 @@ export function createGeneralImageTaskController(
       const criticRevision = view.intentRevision;
       const critiqueResult = await criticCandidate(runEpoch, candidate);
       if (critiqueResult === null) {
-        if (live(runEpoch) && (criticRevision !== view.intentRevision || pendingDirection !== null)) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+        if (live(runEpoch) && (criticRevision !== view.intentRevision || pendingDirection !== null)) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;
-      if (critiqueResult.revision !== view.intentRevision) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+      if (critiqueResult.revision !== view.intentRevision) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
       const critique = critiqueResult.proposal;
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, critiqueInvalid); return; }
