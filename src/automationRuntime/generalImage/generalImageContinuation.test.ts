@@ -41,10 +41,10 @@ function fixture(options: { now?: () => number } = {}) {
   return { controller, worker, canvas, source };
 }
 
-function input(source: GeneralImageAsset, options: { sharePreviews?: boolean; maxImageCostMicros?: number } = {}) {
+function input(source: GeneralImageAsset, options: { sharePreviews?: boolean; maxImageCostMicros?: number; extras?: readonly GeneralImageAsset[] } = {}) {
   return {
     goal: 'Improve this photo while preserving the requested details.',
-    assets: [source],
+    assets: [source, ...(options.extras ?? [])],
     binding: { documentId: 'doc-1', revision: 2, generation: 3 },
     sourceKey: null,
     sharePreviews: options.sharePreviews ?? true,
@@ -66,6 +66,12 @@ function critique(metRequirementIds: readonly string[], summary = 'The candidate
 
 function finish(summary = 'No more bounded work is available.'): GeneralImageProposal {
   return { kind: 'finish', outcome: 'partial', summary, unmet: ['Open requirements remain.'] };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(next => { resolve = next; });
+  return { promise, resolve };
 }
 
 describe('general image requirement continuation boundaries', () => {
@@ -120,6 +126,37 @@ describe('general image requirement continuation boundaries', () => {
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.candidates.every(candidate => candidate.requirementIds.includes('req-1'))).toBe(true);
     expect(view.candidates.some(candidate => candidate.id === 'candidate-2')).toBe(false);
+  });
+
+  it('does not leave a selected candidate dangling when a seventh hard-failed candidate is retained', async () => {
+    const { controller, worker, source } = fixture();
+    const proposals: GeneralImageProposal[] = [plan(['Improve the color.'])];
+    for (let index = 1; index <= 6; index += 1) {
+      proposals.push(experiment(`rejected-${index}`, ['req-1']));
+      proposals.push({ kind: 'critique', verdict: 'reject', summary: 'Try a different candidate.', issues: ['The result is not suitable.'], unmetRequirementIds: ['req-1'] });
+    }
+    proposals.push(experiment('outside-mask', ['req-1']), finish());
+    vi.mocked(worker.propose).mockImplementation(async () => proposals.shift()!);
+    const seventh = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.experiment).mockImplementation(async () => {
+      const call = vi.mocked(worker.experiment).mock.calls.length;
+      if (call === 7) return seventh.promise;
+      return { kind: 'candidate', pixels: pixels([30 + call, 20, 30, 255, 10, 20, 30, 255], 2, 1), report: { summary: 'Rejected candidate.', measurements: {} } };
+    });
+    const wideSource = { ...source, ...pixels([10, 20, 30, 255, 10, 20, 30, 255], 2, 1) };
+    const mask = { ...asset('mask', 'mask'), ...pixels([255, 255, 255, 255, 0, 0, 0, 0], 2, 1) };
+    const started = controller.start(input(wideSource, { extras: [mask] }));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(7));
+    controller.selectCandidate('candidate-1');
+    seventh.resolve({ kind: 'candidate', pixels: pixels([40, 20, 30, 255, 250, 250, 250, 255], 2, 1), report: { summary: 'Protected pixels changed.', measurements: {} } });
+    await started;
+
+    const view = controller.getSnapshot();
+    expect(view.candidates).toHaveLength(GENERAL_IMAGE_LIMITS.maxCandidates);
+    expect(view.candidates.some(candidate => candidate.id === 'candidate-1')).toBe(false);
+    expect(view.candidates.find(candidate => candidate.id === view.selectedCandidateId)).toBeDefined();
+    expect(view.selectedCandidateId).toBe('candidate-6');
+    expect(view.candidates.find(candidate => candidate.id === 'candidate-7')).toMatchObject({ hardChecks: 'failed', review: 'rejected' });
   });
 
   it('uses the kept candidate method after a later failed program and clears it for an image-service Keep', async () => {
