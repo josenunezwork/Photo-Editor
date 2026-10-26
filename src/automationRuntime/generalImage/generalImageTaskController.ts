@@ -641,7 +641,7 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; status = null; pairedStatus = null;
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
@@ -686,7 +686,7 @@ export function createGeneralImageTaskController(
       return true;
     },
     async resume() {
-      if (held === null || disposed) return;
+      if (held === null || disposed || keeping || transition !== null) return;
       releaseHeld();
     },
     setPace(pace: GeneralImagePace) {
@@ -713,7 +713,7 @@ export function createGeneralImageTaskController(
       try { digest = await sha256Bytes(decodeGeneralImagePixels(candidate.pixels)!); } catch {
         keeping = false; transition = null;
         if (disposed || keepEpoch !== epoch || signal.aborted) { set({ transitionPending: false }); return { status: 'cancelled' }; }
-        set({ phase: 'failed', error: 'The candidate could not be hashed before publication.', transitionPending: false }); return { status: 'failed' };
+        epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'The candidate could not be hashed before publication.', transitionPending: false }); return { status: 'failed' };
       }
       if (disposed || keepEpoch !== epoch || signal.aborted || now() >= deadline) { keeping = false; transition = null; set({ transitionPending: false }); return { status: 'cancelled' }; }
       const previewDataUrl = await preview;
@@ -730,11 +730,11 @@ export function createGeneralImageTaskController(
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
           set({ phase: stoppedAfterCommit ? 'stopped' : 'published', summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', form === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
-        } else if (result.status === 'uncertain') { publicationUncertain = true; set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.' }); journal('failure', 'Publication is uncertain.'); }
-        else if (result.status === 'stale') set({ phase: 'failed', error: 'The source changed before publication. Capture a new source before retrying.' });
+        } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.' }); journal('failure', 'Publication is uncertain.'); }
+        else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) set({ phase: 'ready' });
         return result;
-      } catch { if (keepEpoch === epoch && !disposed) { set({ phase: 'failed', error: 'Publication failed.' }); journal('failure', 'Publication failed.'); } return { status: 'failed' }; }
+      } catch { if (keepEpoch === epoch && !disposed) { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication failed.' }); journal('failure', 'Publication failed.'); } return { status: 'failed' }; }
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
     },
     async continueAssignment(direction) {
@@ -755,7 +755,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        candidateSequence = 0; lastCandidate = null; lastQuestion = ''; planAdmitted = false; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        candidateSequence = 0; lastCandidate = null; lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
         view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
