@@ -141,6 +141,21 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).toContain(notice);
   });
 
+  it('keeps a truthful immediate snapshot when steering starts work', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning' });
+    vi.mocked(task.controller.steer).mockImplementation(() => {
+      task.setView({ ...task.controller.getSnapshot(), intentRevision: 1 });
+      return 'started';
+    });
+    await pairTask(task.controller);
+    const direction = screen.getByLabelText(ACTION_COPY.direction);
+    fireEvent.change(direction, { target: { value: 'Begin the correction now' } });
+    fireEvent.submit(direction.closest('form')!);
+    await waitFor(() => expect(liveStatus().textContent).toContain(GENERAL_IMAGE_STATUS_COPY.planning));
+    expect(liveStatus().textContent).not.toContain(COPY.directionQueuedNotice);
+    expect((direction as HTMLInputElement).value).toBe('');
+  });
+
   it('forwards a terminal pending direction through Continue Assignment', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'stopped', canContinue: true });
     await pairTask(task.controller);
@@ -221,17 +236,31 @@ describe('GeneralImageTaskPanel', () => {
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
   });
 
-  it('presents a current accepted summary once while keeping a stale summary in Review basis', async () => {
+  it('presents a current accepted summary once while retaining noncurrent summaries in Review basis', async () => {
     const current = 'Current model summary.';
-    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current };
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current, metRequirementIds: ['keep'] };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
     await pairTask(task.controller);
     fireEvent.click(screen.getByText(COPY.reviewBasis));
-    expect(screen.getAllByText(current)).toHaveLength(1);
-    const stale = { ...accepted, reviewRevision: 1, reviewSummary: 'Stale model summary.' };
-    await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [stale], selectedCandidateId: stale.id }); });
-    expect(screen.queryByRole('region', { name: COPY.outcome })).toBeNull();
-    expect(screen.getByText(stale.reviewSummary)).toBeTruthy();
+    const initialOutcome = screen.getByRole('region', { name: COPY.outcome });
+    expect(initialOutcome.textContent).toContain(current);
+    expect(screen.getByText(COPY.reviewBasis).closest('details')?.textContent).not.toContain(current);
+    const queued = { ...accepted, reviewSummary: 'Queued direction summary.' };
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [queued], selectedCandidateId: queued.id, pendingDirection: { text: 'Make it smaller.', queuedAt: 1 } }); });
+    const outcome = screen.getByRole('region', { name: COPY.outcome });
+    expect(screen.getAllByText(queued.reviewSummary)).toHaveLength(1);
+    expect(outcome.textContent).toContain(queued.reviewSummary);
+    expect(outcome.textContent).not.toContain(COPY.currentRequirements(1));
+    for (const next of [
+      { ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' },
+      { ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' },
+      { ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' },
+      { ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' },
+    ]) {
+      await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [next], selectedCandidateId: next.id, pendingDirection: null }); });
+      expect(screen.queryByRole('region', { name: COPY.outcome })).toBeNull();
+      expect(screen.getByText(next.reviewSummary)).toBeTruthy();
+    }
   });
 
   it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {

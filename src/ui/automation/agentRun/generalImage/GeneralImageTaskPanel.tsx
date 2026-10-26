@@ -370,7 +370,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
-              <Outcome view={view} selected={selected} />
+              <Outcome view={view} selected={selected} summary={outcomeSummary} />
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               {selected && view.source ? <details className="border-t border-border pt-2">
@@ -465,13 +465,12 @@ function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTask
   return candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
 }
 
-function Outcome({ view, selected }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null }>) {
+function Outcome({ view, selected, summary }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; summary: string | null }>) {
   const current = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
     ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const review = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision ? selected.reviewSummary : null;
-  const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
+  const parts = [summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
   if (parts.length === 0) return null;
   return <section aria-label={COPY.outcome} className="grid gap-1">
     <h4 className="sr-only">{COPY.outcome}</h4>
