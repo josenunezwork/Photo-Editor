@@ -58,6 +58,17 @@ describe('AskHeader escapes', () => {
   });
 });
 
+describe('AskHeader task workspace', () => {
+  it('keeps manual exits while withholding parent navigation and pacing controls', () => {
+    render(<AskHeader {...props({ taskWorkspaceActive: true, onRequestPeek: vi.fn() })} />);
+
+    expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
+    expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
+    expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels })).toBeTruthy();
+    expect(screen.getByRole('button', { name: ASK_COPY.viewPhoto })).toBeTruthy();
+  });
+});
+
 describe('AskHeader short-viewport compaction', () => {
   it('takes every compaction rule from the shared threshold', () => {
     render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);

@@ -195,6 +195,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     }
   }, [active, draft.text, editDraft, pendingDraft, publishDraft]);
   const [body, setBody] = useState<AskBodyView>('conversation');
+  const [generalImageOpen, setGeneralImageOpen] = useState(false);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
@@ -263,7 +264,11 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
     if (useAskWorkspaceDraftStore.getState().composerOccupied !== occupied) setAskWorkspaceComposerOccupied(occupied);
     draftReplacementPort.current?.observe();
   }, [active, body, checking, composerComposing, draft.text, messages, peekRequested, pendingDraft, presentation]);
-  const navigateBody = (next: AskBodyView) => { if (next !== body) draftReplacement.retireReview(); setBody(next); };
+  const navigateBody = (next: AskBodyView) => {
+    if (generalImageOpen && next !== 'conversation') return;
+    if (next !== body) draftReplacement.retireReview();
+    setBody(next);
+  };
   const changePeek = useCallback((next: boolean) => {
     if (next) draftReplacementPort.current?.retireReview();
     setPeekRequested(next);
@@ -645,7 +650,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           if (!live) return;
           const outcome = await live.keep(review);
           if (outcome.code === 'refused') setFailure(ASK_REFUSAL_COPY[outcome.reason]);
-        }} presentation={presentation} activeBody={body} onBodyChange={navigateBody}
+        }} presentation={presentation} activeBody={generalImageOpen ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen}
         onShowEditorPanels={() => { draftReplacement.retireReview(); showEditorPanels(); }} onRequestReview={requestReview}
         /* R97 — View Photo asks the surface in front of the canvas to step back. The
            shell computes a peek only for its sheet and manual presentations; beside the
@@ -664,7 +669,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
         onCreateDocument={actions?.openNewDocumentSetup ? () => { showEditorPanels(); actionsRef.current?.openNewDocumentSetup?.(); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={view.source ? sourceLabel.current : currentDocumentName ?? undefined}
         messages={messages} composerRef={composerRef} onMarkArea={startRegion}
-        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} actions={actions} /> : null}<section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
+        slots={{ workspaceSwitch: <>{generalImageTasksAvailable ? <GeneralImageTaskEntry initialGoal={draft.text} actions={actions} onOpenChange={open => { setGeneralImageOpen(open); if (open) setBody('conversation'); }} /> : null}{!generalImageOpen ? <section className="mb-3 grid gap-1 border-b border-border pb-3" aria-label={COPY.legacy}>
           <p className="text-[12px] leading-5 text-secondary">{COPY.legacyMeaning}</p>
           {view.publication === 'committing' || view.publication === 'uncertain' ? <p id={`${askIds}-legacy-reason`} className="text-[11px] leading-4 text-secondary">
             {view.publication === 'uncertain' ? COPY.legacyUncertain : COPY.legacyUnavailable}
@@ -672,7 +677,7 @@ export function CreativePartnerWorkspaceHost({ active, presentation, onLegacy }:
           <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.publication === 'committing' || view.publication === 'uncertain'}
             aria-describedby={view.publication === 'committing' || view.publication === 'uncertain' ? `${askIds}-legacy-reason` : undefined}
             onClick={endAndOpenLegacy}>{COPY.legacy}</button>
-        </section></>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
+        </section> : null}</>, context: session ? <>{pendingContext && <section className="space-y-2 rounded border border-border p-3">
           <p className="text-[12px] text-secondary">{assignmentOccupied ? COPY.contextQueued : COPY.contextReady}</p>
           <button type="button" className={ASK_CONTROL_CLASS} disabled={assignmentOccupied} onClick={() => {
             const claimed = claimProjectContextHandoffV1(pendingContext.id); if (claimed) setContextHandoff(claimed);

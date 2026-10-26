@@ -28,7 +28,7 @@ export function AskExperience(props: AskExperienceProps) {
   const { view, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff, draftReplacement } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false } = props;
   const id = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -45,7 +45,8 @@ export function AskExperience(props: AskExperienceProps) {
   const bindComposer = useCallback((node: HTMLTextAreaElement | null) => {
     inputRef.current = node; assignRef(composerRef, node);
   }, [composerRef]);
-  const decisionId = view.decision?.decisionId;
+  const displayBody: AskBodyView = taskWorkspaceActive ? 'conversation' : activeBody;
+  const decisionId = taskWorkspaceActive ? undefined : view.decision?.decisionId;
 
   useLayoutEffect(() => {
     onComposerCompositionChange?.(composingRef.current);
@@ -61,6 +62,10 @@ export function AskExperience(props: AskExperienceProps) {
     const input = inputRef.current;
     const returning = (priorPresentation.current === 'sheet-peek' || priorPresentation.current === 'editor-panels')
       && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
+    if (taskWorkspaceActive) {
+      priorBody.current = displayBody; priorPresentation.current = presentation;
+      return;
+    }
     if (handoff) {
       const document = handoff.owner.ownerDocument;
       const focused = document.activeElement;
@@ -78,8 +83,8 @@ export function AskExperience(props: AskExperienceProps) {
       if (activeBody === 'conversation') conversationButtonRef.current?.focus({ preventScroll: true });
       else bodyHeadingRef.current?.focus({ preventScroll: true });
     }
-    priorBody.current = activeBody; priorPresentation.current = presentation;
-  }, [activeBody, decisionId, draft, draftFocusHandoff, presentation]);
+    priorBody.current = displayBody; priorPresentation.current = presentation;
+  }, [activeBody, decisionId, displayBody, draft, draftFocusHandoff, presentation, taskWorkspaceActive]);
 
   const publishFailure = (message: string) => {
     const eventId = ++failureSequence.current;
@@ -168,7 +173,7 @@ export function AskExperience(props: AskExperienceProps) {
   const latestRequest = () => {
     const container = conversationScrollRef.current;
     const target = latestRequestRef.current;
-    if (activeBody !== 'conversation' || !container?.isConnected || !target?.isConnected || !container.contains(target)) return;
+    if (displayBody !== 'conversation' || !container?.isConnected || !target?.isConnected || !container.contains(target)) return;
     container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
     target.focus({ preventScroll: true });
   };
@@ -209,14 +214,15 @@ export function AskExperience(props: AskExperienceProps) {
   const headingLabels = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity, series: ASK_COPY.series };
   const simplifiedEmpty = view.brief === null && messages.length === 0;
 
-  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`}
-    header={<AskHeader view={view} activeBody={activeBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
+  return <AskWorkspaceFrame presentation={presentation} titleId={`${id}-title`} taskWorkspaceActive={taskWorkspaceActive}
+    header={<AskHeader view={view} activeBody={displayBody} onBodyChange={changeBody} onInput={input => { emit(input); }}
       onShowEditorPanels={onShowEditorPanels} onRequestPeek={onRequestPeek} onClose={onClose} sourceLabel={sourceLabel}
       canAdmitCurrentPhoto={canAdmitCurrentPhoto}
       simplifiedEmpty={simplifiedEmpty}
+      taskWorkspaceActive={taskWorkspaceActive}
       titleId={`${id}-title`} bodyId={`${id}-body`} conversationButtonRef={conversationButtonRef} />}
     body={<>
-      <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
+      {!taskWorkspaceActive ? <div className={`grid shrink-0 gap-2 px-3 pt-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}>
         <p id={stageId} className={simplifiedEmpty ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{stageLine}</p>
         {showProgressive ? <p data-ask-draft-label="true" className="w-fit rounded border border-border px-2 py-1 text-[11px] leading-4 text-secondary">{ASK_COPY.draftPreview}</p> : null}
         {/* The one live status source for this workspace (CP1 §12). Everything else that
@@ -246,46 +252,46 @@ export function AskExperience(props: AskExperienceProps) {
             aria-describedby={!markedEligible ? `${id}-mark-reason` : undefined} onClick={onMarkArea}>{ASK_COPY.markArea}</button> : null}
         </div>
         {showMarkArea && !markedEligible ? <p id={`${id}-mark-reason`} className="text-[11px] leading-4 text-secondary">{ASK_COPY.markUnavailable}</p> : null}
-      </div>
-      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={activeBody !== 'conversation'} className={activeBody === 'conversation' ? 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      </div> : null}
+      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? taskWorkspaceActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-32 flex-1 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         {slots?.workspaceSwitch}
-        <AskConversation view={view} messages={messages} onWithdrawClause={emit}
+        {!taskWorkspaceActive ? <AskConversation view={view} messages={messages} onWithdrawClause={emit}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {
             if (!composingRef.current) draftReplacement.onReviewReplacement(messageId, owner);
           } : undefined}
-          requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} />
-        {simplifiedEmpty || slots?.advanced ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
+          requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`} latestRequestRef={latestRequestRef} /> : null}
+        {!taskWorkspaceActive && (simplifiedEmpty || slots?.advanced) ? <details className="rounded border border-border"><summary className="focus-ring min-h-11 cursor-pointer p-3 text-[12px] text-primary">{ASK_COPY.advanced}</summary>
           <div className="grid gap-3 border-t border-border p-3">
             {simplifiedEmpty ? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.conversationEmptyBody}</p> : null}
             {slots?.advanced}
           </div>
         </details> : null}
       </div>
-      <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      {!taskWorkspaceActive ? <div id={`${id}-body-context`} hidden={activeBody !== 'context'} className={activeBody === 'context' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'context' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.context}</h3>
         {/* A composed Context body owns its own return control; two identical ones are a duplication. */}
         {slots?.context ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
-      </div>
-      <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      </div> : null}
+      {!taskWorkspaceActive ? <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>
         {slots?.activity ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.activityUnavailable}</p>}
         <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>
-      </div>
+      </div> : null}
       {/* Reached only through an explicit Series action; its own content owns the return control. */}
-      <div id={`${id}-body-series`} data-ask-series-body="true" hidden={activeBody !== 'series'} className={activeBody === 'series' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      {!taskWorkspaceActive ? <div id={`${id}-body-series`} data-ask-series-body="true" hidden={activeBody !== 'series'} className={activeBody === 'series' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'series' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.series}</h3>
         {slots?.series ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.seriesUnavailable}</p>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
-      </div>
+      </div> : null}
     </>}
-    decision={<AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
+    decision={taskWorkspaceActive ? null : <AskDecisionSlot view={view} onKeep={onKeep} external={slots?.decision}
       progressive={showProgressive ? progressive : null}
       onChooseDirection={emit}
       headingRef={decisionHeadingRef}
       onUseCurrentPhoto={() => emit({ type: 'dismiss-preview' })} onReply={() => inputRef.current?.focus({ preventScroll: true })} />}
-    composer={<>
+    composer={taskWorkspaceActive ? null : <>
       {draftReplacement && (draftReplacement.hasPrevious || draftReplacement.notice) ? <section
         className="grid gap-2 border-t border-border px-3 py-2 text-[12px] leading-5" aria-label={REPLACEMENT_COPY.previousWords}>
         {draftReplacement.notice ? <p className="text-secondary">{draftReplacement.notice}</p> : null}

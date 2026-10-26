@@ -86,6 +86,16 @@ describe('AskWorkspaceFrame', () => {
       expect((composer as HTMLTextAreaElement).value).toBe('unsent words');
     }
   });
+
+  it('gives an active task the full body height and leaves its actions to the task', () => {
+    render(<AskWorkspaceFrame body={<div>Task</div>} composer={<textarea />} decision={<button type="button">Keep</button>}
+      header={<h2 id="ask-title">Ask</h2>} presentation="column" titleId="ask-title" taskWorkspaceActive />);
+
+    expect(screen.getByText('Task').parentElement?.className).toContain('min-h-0');
+    expect(screen.getByText('Task').parentElement?.className).toContain('overflow-hidden');
+    expect(document.querySelector('[data-ask-decision-band="true"]')).toBeNull();
+    expect(document.querySelector('[data-ask-composer-band="true"]')).toBeNull();
+  });
 });
 
 /**

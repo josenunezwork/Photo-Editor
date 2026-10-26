@@ -95,6 +95,8 @@ export interface AskExperienceProps {
   readonly sourceLabel?: string;
   /** A photo exists but has not been captured. Submit lets the host admit it explicitly. */
   readonly canAdmitCurrentPhoto?: boolean;
+  /** General Image owns the visible conversation body while its lazy task host is open. */
+  readonly taskWorkspaceActive?: boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];

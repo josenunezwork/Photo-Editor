@@ -12,7 +12,7 @@ export interface GeneralImageTaskHostProps {
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
 export function GeneralImageTaskHost({ initialGoal, actions, onClose }: GeneralImageTaskHostProps) {
-  return <GeneralImageTaskPanel initialGoal={initialGoal} onClose={onClose} readAsset={readGeneralImageAsset}
+  return <div className="flex h-full min-h-0 flex-1 flex-col"><GeneralImageTaskPanel initialGoal={initialGoal} onClose={onClose} readAsset={readGeneralImageAsset}
     captureCurrentPhoto={async () => {
       if (!actions?.generalImage) return null;
       return actions.generalImage.capture(new AbortController().signal);
@@ -22,5 +22,5 @@ export function GeneralImageTaskHost({ initialGoal, actions, onClose }: GeneralI
       const worker = createGeneralImageWorkerClient(pairingAddress);
       const status = await worker.status(signal);
       return { controller: createGeneralImageTaskController(worker, actions.generalImage), status };
-    }} />;
+    }} /></div>;
 }

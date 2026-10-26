@@ -29,6 +29,8 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
   readonly conversationButtonRef?: Ref<HTMLButtonElement>;
   /** The first request keeps optional pacing controls behind a deliberate disclosure. */
   readonly simplifiedEmpty?: boolean;
+  /** The task owns Ask's body and composer, so parent navigation cannot conceal it. */
+  readonly taskWorkspaceActive?: boolean;
 }
 
 /**
@@ -62,7 +64,7 @@ export interface AskHeaderProps extends Pick<AskExperienceProps, 'view' | 'activ
  * with them: making 1440 × 700 a modal sheet is a far larger product change than the
  * fit problem asks for.
  */
-export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef, simplifiedEmpty = false }: AskHeaderProps) {
+export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEditorPanels, onRequestPeek, onClose, sourceLabel, canAdmitCurrentPhoto = false, titleId, bodyId, conversationButtonRef, simplifiedEmpty = false, taskWorkspaceActive = false }: AskHeaderProps) {
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
   // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
   const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
@@ -83,24 +85,24 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
     </div>
     <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
       {/* Switcher and manual-panels escape come first: involvement is the secondary one. */}
-      <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
+      {!taskWorkspaceActive ? <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
         {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
           ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
           aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
           onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
-      </nav>
+      </nav> : null}
       <div className={`flex min-w-0 flex-1 basis-full flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
         <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
         {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
       </div>
-      {simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
+      {!taskWorkspaceActive && (simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
         <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.pacingDetails}</summary>
         <div className={`mt-2 ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}><AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} /></div>
       </details> : <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
         <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-      </div>}
+      </div>)}
     </div>
   </header>;
 }

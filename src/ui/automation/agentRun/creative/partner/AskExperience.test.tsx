@@ -36,6 +36,17 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText('Ready for your next direction.').className).toContain('sr-only');
   });
 
+  it('lets an active task own the conversation body without a second composer or Ask routes', () => {
+    render(<AskExperience {...props({ activeBody: 'activity', taskWorkspaceActive: true,
+      slots: { workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section>, advanced: <p>Advanced Ask</p> } })} />);
+
+    expect(screen.getByRole('region', { name: 'General Image workspace' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
+    expect(screen.queryByText('Advanced Ask')).toBeNull();
+    expect(screen.queryByText(ASK_COPY.conversationEmptyTitle)).toBeNull();
+  });
+
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
     const onOpenPhoto = vi.fn();
     const input = props({ view: noSource(), draft: { text: 'less glare', context: null }, onOpenPhoto });
