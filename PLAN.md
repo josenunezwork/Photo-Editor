@@ -604,7 +604,14 @@ qualified local baseline; no remote publication is included.
 
 ### Adaptive feedback and clear decisions (2026-10-26)
 
-🔵 Second of two additional owner-requested rounds. The [implementation contract](.codex/gia-adaptive-guidance.md)
-records historical attempt semantics, bounded verdict/requirement feedback and a focused
-question surface. Fable's plan is retained. Implementation and frozen-tree qualification
-are pending; existing authority and byte limits remain unchanged.
+✅ Second of the two additional rounds is qualified on source `bda0aa456`.
+[Implementation and evidence](.codex/gia-adaptive-guidance.md) records historical attempt
+semantics, bounded verdict/attempted-requirement feedback and a focused question surface.
+A stable direction/Answer form preserves drafts, caret and IME; queued focus checks the
+current task, intent and question. Fable planned; isolated lanes implemented and reviewed.
+Node 24 full gate passed in 17m21s: 1,625 unit files, 20,816 tests, 32 existing skips;
+212 editor and 282 Agent Run browser cases, plus five UI census layouts. Dedicated built
+agentic 14/14, nine killed mutants, both privacy checks, dev boot and real OCI mock passed.
+Agentic Agent bytes 784,987 stay below the unchanged 785,000 cap. Native Keep and the
+existing authority boundaries remain intact. Both requested rounds are ready locally;
+the live canary remains deferred and no remote publication is included.

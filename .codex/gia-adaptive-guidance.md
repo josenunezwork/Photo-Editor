@@ -117,4 +117,87 @@ Outcome, candidate labels, Keep and announcements may have different proof contr
 
 ## Implementation and qualification
 
-Pending. The plan alone is not implementation or qualification evidence.
+Qualified source: `bda0aa45608933c1f0bb6234e373634b89af2797`, Node 24.19.0,
+zlib 1.3.2.1-motley-3246f1b. Fable 5.1 supplied the read-only plan; bounded
+implementation/proof lanes and independent runtime, privacy, mutation and UX review
+produced the integrated result. Root alone integrated and qualified the frozen tree.
+
+The historical count advances on a recorded attempt and resets only when a verdict
+becomes accepted. Same-task steering preserves history without implying acceptance of
+that new direction. Planner feedback includes actual verdicts and explicitly attempted
+requirement IDs within the existing sharing and size limits. Current repair/reference
+briefs keep priority. Node-only guidance treats unreviewed work as unknown and advises
+method changes after revised/rejected results without granting more attempts or authority.
+
+The existing question appears after Outcome and before comparison in a restrained accent
+card. Answer describes that exact question; the footer remains available on phone, short
+and desktop layouts. A stable direction/Answer form preserves draft, caret, focus and IME
+composition when a question arrives. The existing focus handoff protects active typing
+and nested layers, and checks task, intent and question identity again when a queued
+animation frame executes. Timer updates do not repeatedly move focus.
+
+> **DEVIATION (implementation, 2026-10-26):** Browser proof exposed the direction
+> input remounting when a question arrived. Keeping one form/input across both modes
+> makes the typing protection effective. A mounted A-to-B question test also checks
+> queued handoff freshness; merely removing the old target would not prove that fence.
+
+> **DEVIATION (implementation, 2026-10-26):** Admitted critic notes can contain line
+> breaks. Only their compact planner projection normalizes CR, LF and Unicode line
+> separators, preserving the local ledger and repair brief while enforcing eight lines.
+
+> **DEVIATION (implementation, 2026-10-26):** The initial complete artifact exceeded
+> the unchanged byte cap. Equivalent button markup, a shared money formatter, impossible
+> duplicate guards, concise disclosure/guidance and numeric interpolation remove bytes.
+> Acceptance predicates retain their separate contracts. No feature, dependency, routing,
+> authority or byte limit changes are used to fit the build. Disclosure still distinguishes
+> prompt/asset metadata, gated result findings, same-provider code resend, local pixel
+> computation and separately disclosed optional image services.
+
+### Qualification and corrections
+
+- `npm install && npm run gate`: GREEN in 17m21s. All 1,625 unit files passed:
+  20,816 tests passed and 32 existing tests skipped. Editor browser 212/212;
+  Agent Run browser 282/282; UI census passed all five layouts. Type, lint,
+  architecture, documentation, UI, automation, artifact and bundle gates passed.
+- Final built-agentic suite: 14/14 in 48.3s on the qualified source. Option/freeform
+  answers preserve exact directions and native history; responsive geometry, comparison,
+  candidate review and existing task controls pass. The canonical log is
+  `logs/gia-guidance-browser-qualified.log`; the earlier `gia-guidance-browser-final.log` success
+  belongs to source `86047a003` and is not the final-source receipt.
+- Nine logical mutants were killed and all temporary source bytes restored. Runtime
+  baseline 111/111; UI baseline 39/39. Controls cover acceptance reset, verdict/attempted
+  ID projection, sharing, critic isolation, Answer association, positive and fresh focus,
+  stable input identity and multiline normalization. An initial focus mutation survived;
+  positive handoff and mounted A-to-B tests close that proof gap in the final nine.
+- Official agentic budget and privacy inspections passed. Agent aggregate 784,987 bytes
+  against 785,000, two bytes below Round 1 with 13 bytes headroom. Standalone privacy
+  also passed; its gate reports Agent 718.50 kB / 735.00 and non-Agent 487.11 / 510.00.
+  Both artifact limits and chunk routing remain unchanged.
+- Development boot returned HTTP 200, created a 1600 × 1000 document and recorded no
+  console/page errors. Its temporary server was stopped.
+- Real OCI mock passed six image fixtures, a two-step compound task and mechanical
+  controls in about 6,066 ms, with zero exact-oracle errors. No labeled containers remain;
+  the dedicated VM stopped and Docker context stayed `default`. This proves deterministic
+  worker/controller containment; browser/GPU/history evidence comes from the browser suite.
+- Independent source/privacy review and final visual review found no blocking issue.
+  Custom Answer keyboard tab distance remains a nonblocking follow-up. Screen-reader and
+  zoom behavior for this new question surface were not separately qualified; keyboard,
+  draft/caret/IME and focus behavior have direct unit/browser coverage.
+
+Earlier failures are retained, not counted as first-pass successes. The initial browser
+fixture used one accepted requirement with a stopping pace; the final fixture admits two
+requirements and All requirements pace. A projection locator initially matched repair-brief
+text; it now identifies the actual attempt line. Privacy tests now inspect the later planner
+and critic after history exists. Review also corrected stale-review and pending-review copy.
+
+Evidence lives in primary `.artifacts/retained/general-image-guidance-20261026/`: the
+Fable prompt/plan/receipt, exact source hashes, canonical logs, screenshots, initial failures,
+mutation restoration hashes, dev/OCI receipts, bundle measurement and qualification record.
+Browser logs do not themselves print a commit SHA; root's frozen-run record, matching source
+manifest and bundle/dev receipts bind this packet to the qualified source.
+
+No execution operation, protocol field, deadline/counter renewal, automatic Keep, sharing
+escalation or cost authority is added. Original-source/mask checks, Stop/currentness and
+explicit selected Keep remain mandatory. The live canary and credential repair remain
+owner-deferred, so arbitrary-task model quality and paid-provider behavior are unmeasured.
+This completes the second requested round for local landing; no push or deployment is included.
