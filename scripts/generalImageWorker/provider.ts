@@ -10,7 +10,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageProposal } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageProposal, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
@@ -62,10 +62,6 @@ function finiteInteger(value: unknown, minimum: number, maximum: number): value 
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
-function proposalAllowedForRole(proposal: GeneralImageProposal, role: GeneralImageModelRequest['role']): boolean {
-  return role === 'critic' ? proposal.kind === 'critique' || proposal.kind === 'inspect' : proposal.kind !== 'critique';
-}
-
 function dataUrl(value: string): string | null {
   return value.length <= MAX_PREVIEW_DATA_URL_CHARACTERS
     && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
@@ -75,9 +71,9 @@ function dataUrl(value: string): string | null {
 
 function instructions(role: GeneralImageModelRequest['role']): string {
   if (role === 'critic') {
-    return 'You are the independent critic for a bounded image-editing task. Return the required JSON envelope only. Evaluate only the supplied goal, direct user directions, explicitly shared previews, requested inspection crops, and independent browser or image evidence. Do not infer omitted pixels. Do not receive, repeat, or rely on the planner program, planner reports, or a prior critic verdict. Choose accept only when the candidate meets the stated goal and preservation evidence; otherwise choose revise or reject. You may request up to two read-only inspect views only from the admitted asset IDs, wholly in bounds. You cannot publish, invoke tools, browse, change files, or grant authority.';
+    return 'You are the independent critic for a bounded image-editing task. Return the required JSON envelope only. Evaluate every supplied requirement against the complete goal, direct user directions, explicitly shared previews, requested inspection crops, and independent browser or image evidence. Do not infer omitted pixels. Do not receive, repeat, or rely on planner programs, planner reports, task history, requirement statuses, or prior critic verdicts. Report explicitly met and unmet requirement IDs when known; leave either list null when there is no attribution. Choose accept only when the candidate meets the stated goal and preservation evidence; otherwise choose revise or reject. You may request up to two read-only inspect views only from the admitted asset IDs, wholly in bounds. You cannot publish, invoke tools, browse, change files, or grant authority.';
   }
-  return 'You are a planner for a bounded image-editing task. Return the required JSON envelope only. You may propose a deterministic Python experiment, an explicitly allowed image-edit request, up to two read-only inspect views, one focused question, or a factual finish. Prefer deterministic code for exact placement, compositing, masking, geometry, color matching, cleanup, and measurement. The worker provides images as an immutable mapping keyed by admitted asset ID; each value is a uint8 HxWx4 straight-RGBA array. Source alpha is ordinary image transparency. Only mask alpha is nonzero where editing is permitted. Numpy is provided as np; Pillow is installed and available through from PIL import Image. Do not use other packages. A program defines edit(images, context), has no network, files, editor controls, or publication authority. It returns either {pixels: numpy uint8 HxWx4 source-sized array, summary: string, measurements: numeric dict} or {kind: "observation", summary: string, measurements: numeric dict}; all listed keys are required. Use image editing only when enabled and necessary. An inspect request is observation-only and cannot create an asset or mutate anything. A current candidate may appear only in the explicitly supplied previews. The asset ID “previous-candidate”, when listed, is a reference asset for the next experiment only. The optional previousProgram field is the full prior bounded method, not user feedback or visual evidence.';
+  return 'You are a planner for a bounded image-editing task. Return the required JSON envelope only. First decide whether a one-time plan is needed for this task: a plan proposes one to six concise requirement texts and does not mutate pixels. Then propose a deterministic Python experiment, an explicitly allowed image-edit request, up to two read-only inspect views, one focused question, or a factual finish. Attribute an experiment or image edit to known requirement IDs when applicable. Prefer deterministic code for exact placement, compositing, masking, geometry, color matching, cleanup, and measurement. The worker provides images as an immutable mapping keyed by admitted asset ID; each value is a uint8 HxWx4 straight-RGBA array. Source alpha is ordinary image transparency. Only mask alpha is nonzero where editing is permitted. Numpy is provided as np; Pillow is installed and available through from PIL import Image. Do not use other packages. A program defines edit(images, context), has no network, files, editor controls, or publication authority. It returns either {pixels: numpy uint8 HxWx4 source-sized array, summary: string, measurements: numeric dict} or {kind: "observation", summary: string, measurements: numeric dict}; all listed keys are required. Use image editing only when enabled and necessary. An inspect request is observation-only and cannot create an asset or mutate anything. A current candidate may appear only in the explicitly supplied previews. The asset ID “previous-candidate”, when listed, is a reference asset for the next experiment only. The optional previousProgram field is the full prior bounded method, not user feedback or visual evidence.';
 }
 
 function responseSchema(role: GeneralImageModelRequest['role']): Record<string, unknown> {
@@ -86,15 +82,17 @@ function responseSchema(role: GeneralImageModelRequest['role']): Record<string, 
     kind: { type: 'string', enum: ['inspect'] },
     views: { type: 'array', minItems: 1, maxItems: 2, items: closedObject({ assetId: { type: 'string' }, rect: closedObject({ x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' } }, ['x', 'y', 'width', 'height']) }, ['assetId', 'rect']) },
   }, ['kind', 'views']);
-  const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' } }, ['kind', 'program', 'explanation']);
-  const imageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' } }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation']);
+  const nullableRequirementIds = { type: ['array', 'null'], items: { type: 'string' }, maxItems: 6 };
+  const plan = closedObject({ kind: { type: 'string', enum: ['plan'] }, requirements: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } }, summary: { type: 'string' } }, ['kind', 'requirements', 'summary']);
+  const experiment = closedObject({ kind: { type: 'string', enum: ['experiment'] }, program: { type: 'string' }, explanation: { type: 'string' }, requirementIds: nullableRequirementIds }, ['kind', 'program', 'explanation', 'requirementIds']);
+  const imageEdit = closedObject({ kind: { type: 'string', enum: ['image-edit'] }, prompt: { type: 'string' }, sourceAssetId: { type: 'string' }, maskAssetId: { type: ['string', 'null'] }, explanation: { type: 'string' }, requirementIds: nullableRequirementIds }, ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation', 'requirementIds']);
   const question = closedObject({ kind: { type: 'string', enum: ['question'] }, question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, maxItems: 4 } }, ['kind', 'question', 'options']);
   const finish = closedObject({ kind: { type: 'string', enum: ['finish'] }, outcome: { type: 'string', enum: ['complete', 'partial', 'unsupported'] }, summary: { type: 'string' }, unmet: { type: 'array', items: { type: 'string' }, maxItems: 12 } }, ['kind', 'outcome', 'summary', 'unmet']);
-  const critique = closedObject({ kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject'] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 } }, ['kind', 'verdict', 'summary', 'issues']);
+  const critique = closedObject({ kind: { type: 'string', enum: ['critique'] }, verdict: { type: 'string', enum: ['accept', 'revise', 'reject'] }, summary: { type: 'string' }, issues: { type: 'array', items: { type: 'string' }, maxItems: 12 }, metRequirementIds: nullableRequirementIds, unmetRequirementIds: nullableRequirementIds }, ['kind', 'verdict', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
   return {
     type: 'object',
     additionalProperties: false,
-    properties: { proposal: { anyOf: role === 'critic' ? [critique, inspect] : [experiment, imageEdit, inspect, question, finish] } },
+    properties: { proposal: { anyOf: role === 'critic' ? [critique, inspect] : [plan, experiment, imageEdit, inspect, question, finish] } },
     required: ['proposal'],
   };
 }
@@ -106,13 +104,18 @@ function requestMetadata(request: GeneralImageModelRequest): string {
     : request.shareEvidence
       ? request.observations
       : request.observations.filter(observation => 'diagnostic' in observation);
-  return JSON.stringify({
+  const requirements = critic
+    ? request.requirements.map(({ id, text }) => ({ id, text }))
+    : request.requirements;
+  const common = {
     taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
-    journal: critic ? [] : request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
-    imageServicesAllowed: request.imageServicesAllowed,
+    requirements, step: request.step,
     previewSharing: request.shareEvidence && request.previews.length > 0, shareEvidence: request.shareEvidence,
-    remainingInspections: request.remainingInspections,
-    observations, userDirections: request.userDirections, previousProgram: critic ? null : request.previousProgram,
+    remainingInspections: request.remainingInspections, userDirections: request.userDirections,
+  };
+  return JSON.stringify(critic ? common : {
+    ...common, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
+    imageServicesAllowed: request.imageServicesAllowed, observations, previousProgram: request.previousProgram,
   });
 }
 
@@ -134,9 +137,9 @@ function extractOutputText(value: unknown): string | null {
 
 function modelProposal(value: unknown, role: GeneralImageModelRequest['role']): GeneralImageProposal {
   if (!isRecord(value) || !isRecord(value.proposal)) throw new GeneralImageModelTurnError('invalid-json');
-  const proposal = parseGeneralImageProposal(value.proposal);
-  if (proposal === null) throw new GeneralImageModelTurnError('invalid-proposal');
-  if (!proposalAllowedForRole(proposal, role)) throw new GeneralImageModelTurnError('wrong-role');
+  if (parseGeneralImageProposal(value.proposal) === null) throw new GeneralImageModelTurnError('invalid-proposal');
+  const proposal = parseGeneralImageProposalForRole(value.proposal, role);
+  if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;
 }
 

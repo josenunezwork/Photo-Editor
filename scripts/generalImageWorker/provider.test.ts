@@ -32,6 +32,12 @@ function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
   return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: { proposal: { anyOf: Array<{ additionalProperties: boolean; required: string[] }> } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
+function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<string, unknown> {
+  const content = outbound(fetcher).input[0]?.content;
+  const text = content?.find(part => part.type === 'input_text')?.text;
+  return JSON.parse(text ?? '{}') as Record<string, unknown>;
+}
+
 function outputPng(width: number, height: number, firstPixel: readonly number[]): Uint8Array {
   const pixels = new Uint8Array(width * height * 4);
   for (let offset = 0; offset < pixels.length; offset += 4) pixels.set([1, 2, 3, 255], offset);
@@ -64,11 +70,14 @@ describe('general image provider backend', () => {
 
   it('defensively removes planner evidence from a critic request', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
     const body = JSON.stringify(outbound(fetcher));
     expect(body).not.toContain('author program secret');
     expect(body).not.toContain('author report secret');
     expect(body).not.toContain('critic-withheld-code');
+    expect(body).not.toContain('author feedback secret');
+    expect(metadata(fetcher).requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
+    expect(body).not.toContain('"status"');
   });
 
   it('retains the complete planner program independently of evidence sharing', async () => {
@@ -90,18 +99,47 @@ describe('general image provider backend', () => {
     expect(body.max_output_tokens).toBe(8192);
   });
 
-  it('uses a strict root envelope with closed role-specific proposals', async () => {
+  it('uses a strict root envelope with closed planner proposals and nullable attribution arrays', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'question', question: 'Which color?', options: [] }));
     await provider(fetcher).propose(request, signal);
     const schema = outbound(fetcher).text.format.schema;
     expect(outbound(fetcher).text.format.strict).toBe(true);
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toEqual(['proposal']);
-    expect(schema.properties.proposal.anyOf).toHaveLength(5);
+    expect(schema.properties.proposal.anyOf).toHaveLength(6);
     for (const choice of schema.properties.proposal.anyOf) {
       expect(choice.additionalProperties).toBe(false);
       expect(choice.required.length).toBeGreaterThan(0);
     }
+    const plan = schema.properties.proposal.anyOf.find(choice => choice.required.includes('requirements'));
+    const experiment = schema.properties.proposal.anyOf.find(choice => choice.required.includes('program'));
+    expect(plan?.required).toEqual(['kind', 'requirements', 'summary']);
+    expect(experiment?.required).toContain('requirementIds');
+  });
+
+  it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
+    await provider(fetcher).propose({ ...request, role: 'critic' }, signal);
+    const choices = outbound(fetcher).text.format.schema.properties.proposal.anyOf;
+    expect(choices).toHaveLength(2);
+    expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);
+    expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['kind', 'verdict', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+  });
+
+  it('carries the planner ledger status and task step in provider metadata', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'plan', requirements: ['Place the new logo.', 'Repair the corner.'], summary: 'Split the work into two requirements.' }));
+    await provider(fetcher).propose({ ...request, step: 2, requirements: [{ id: 'req-1', text: 'Place the new logo.', status: 'kept' }, { id: 'req-2', text: 'Repair the corner.', status: 'open' }] }, signal);
+    expect(metadata(fetcher)).toMatchObject({
+      step: 2,
+      requirements: [{ id: 'req-1', text: 'Place the new logo.', status: 'kept' }, { id: 'req-2', text: 'Repair the corner.', status: 'open' }],
+    });
+  });
+
+  it('normalizes null attribution arrays without treating them as satisfaction', async () => {
+    const plannerFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the first requirement.', requirementIds: null }));
+    await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'experiment', requirementIds: [] });
+    const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
+    await expect(provider(criticFetcher).propose({ ...request, role: 'critic' }, signal)).resolves.toMatchObject({ kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] });
   });
 
   it('rejects malformed model output before it can become a proposal', async () => {
