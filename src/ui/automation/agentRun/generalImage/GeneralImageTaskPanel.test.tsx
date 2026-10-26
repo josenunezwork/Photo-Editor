@@ -127,6 +127,7 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(screen.getByText(COPY.transitionPending)).toBeTruthy());
     expect((screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: COPY.newTask }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: COPY.close }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('does not offer a remaining-requirements continuation when every requirement is already kept', async () => {
@@ -136,5 +137,23 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.continueAssignment })).toBeTruthy());
     expect(screen.queryByRole('button', { name: COPY.continueRemaining })).toBeNull();
+  });
+
+  it('retires an old paired worker before rechecking and leaves Start disabled when the recheck fails', async () => {
+    const first = controller();
+    const pairWorker = vi.fn()
+      .mockResolvedValueOnce({ controller: first, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'first', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } })
+      .mockResolvedValueOnce(null);
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.remove })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
+    await waitFor(() => expect(screen.getByText(/first/)).toBeTruthy());
+    expect((screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
+    await waitFor(() => expect(screen.getByText(COPY.unavailable)).toBeTruthy());
+    expect(first.dispose).toHaveBeenCalled();
+    expect((screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

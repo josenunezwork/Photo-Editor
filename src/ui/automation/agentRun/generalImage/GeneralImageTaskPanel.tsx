@@ -144,6 +144,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   async function pair() {
     if (!pairingAddress.trim() || active) { if (!pairingAddress.trim()) setState(previous => ({ ...previous, error: COPY.noPairing })); return; }
     pairingRequest.current?.abort();
+    state.controller?.dispose();
+    setState({ controller: null, worker: null, view: null, error: null });
     const request = new AbortController(); pairingRequest.current = request; setPairing(true);
     try {
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
@@ -182,7 +184,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   return <section className="grid gap-3 rounded border border-border bg-panel p-3" aria-labelledby={`${id}-title`} data-general-image-task="true">
     <div className="flex items-start justify-between gap-3"><div><h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
       <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.intro}</p></div>
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{COPY.close}</button></div>
+      <button type="button" className={ASK_CONTROL_CLASS} disabled={!!state.view?.transitionPending} onClick={onClose}>{COPY.close}</button></div>
     <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-goal`}>{COPY.prompt}
       <textarea ref={goalInput} id={`${id}-goal`} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={goal} maxLength={4000} onChange={event => setGoal(event.target.value)} disabled={locked} /></label>
     <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairing}
