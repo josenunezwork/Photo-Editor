@@ -375,11 +375,11 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 onPaceChange={changePace} now={Date.now} />
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
-                <div className="mt-2 grid gap-2">
-                  <p className="break-words text-[12px] leading-5 text-secondary">{review}</p>
-                  {selected.reviewSummary && selected.reviewSummary !== review && selected.reviewSummary !== outcomeSummary ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
-                  <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
-                  <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
+                <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
+                  <p>{review}</p>
+                  {selected.reviewSummary && selected.reviewSummary !== review && selected.reviewSummary !== outcomeSummary ? <p>{selected.reviewSummary}</p> : null}
+                  <p>{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
+                  <p>{generalImageMeasurementCopy(selected.measurement)}</p>
                   <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
                 </div>
               </details> : null}
@@ -470,7 +470,7 @@ function Outcome({ view, selected, summary }: Readonly<{ view: GeneralImageTaskV
     ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const parts = [summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
+  const parts = [summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
   if (parts.length === 0) return null;
   return <section aria-label={COPY.outcome} className="grid gap-1">
     <h4 className="sr-only">{COPY.outcome}</h4>
