@@ -263,3 +263,85 @@ Panel data attributes for browser proof: `data-general-image-phase`, `data-gener
 **Smallest source checks before coding.** Verify `view.journal` is never serialized, since both request builders send `journal: []`. Verify `sticky bottom-0` behaves inside `[data-ask-conversation-scroll]` at 390×844; if not, lane G adds a `slots.taskComposer` rendered in the composer band instead. Confirm `playwright.agentic.config.ts` collects the existing spec file so no new file is needed. Run the chunk inventory test once after the contract lands to learn each new file's chunk pair. Confirm `lucide-react` icons already ship in the agent-run graph so the agent-image-task chunk grows only by the icons used.
 
 **Excluded follow-up scope.** Pausing the task deadline or worker grant during a hold, which needs 0090 and 0093 time amendments and a worker change. A per-call confirmation before image-service spend, which is a consent-model change. More than one pending direction. A separate Ask body tab for the task. Persisting pace or assignments across reload. Typed capture-refusal reasons from the canvas host. Worker-side progress streaming or any protocol field. Text-model cost figures. Library expansion, native layered composition, geometry changes, collections under the reserved 0094, and the owner-deferred live canary.
+
+
+## Implementation and qualification checkpoint — 2026-10-25
+
+The implementation is complete at `de1498e5e86bd51bbc75c6a6d7aaa50629ce78e8`.
+Fable 5.1 (`claude-fable-5-1`, Claude CLI 2.1.258, read-only plan mode) supplied the
+concern-separated plan above. A shared contract and nine isolated implementation lanes,
+followed by independent lifecycle/privacy, UX and mutation review, delivered the accepted
+clarifications. The final native comparison uses an outline so its frame preserves exact
+1:1 dimensions; timeline prose uses the admitted contrast tokens.
+
+**Landing is pending an owner decision on the agentic bundle limit.** The complete standard
+gate is green, but the separately built agentic artifact exceeds its existing limit. No
+constant, routing category, assertion, privacy fence or execution guard has been relaxed.
+The proposed agentic-only limit is 785 kB; it has not been approved or applied. The primary
+checkout remains at the prior baseline, and no push or deployment has occurred.
+
+### Recorded checks
+
+All commands use Node **24.19.0**, zlib **1.3.2.1-motley-3246f1b**. Evidence is retained in
+the primary checkout under `.artifacts/retained/general-image-steering-20261025/`.
+
+- `npm install` succeeded without tracked dependency changes. `npm run gate` is **GREEN**
+  in **17m41s**: static verification/build; **1,622 unit files, 20,760 passed and 32 existing
+  skips**; **212** editor browser cases; **282** Agent Run browser cases; all **five** UI-census
+  contexts; and the standalone bundle, shape, precache and WASM checks.
+- The final built-agentic image-task arm passes **9/9** in **39.4s**. It covers exact native
+  pixels and Undo/Redo, compound Keeps, Stop and late responses, held directions and pacing,
+  Ask takeover/focus, keyboard comparison, and persistent controls at **1280 × 800**,
+  **390 × 844**, and **720 × 400**. Final captures are in `browser-qualified/`.
+- Both standalone and agentic artifact privacy inspections pass. A separate development
+  boot at `127.0.0.1:5317` returns HTTP 200, opens New Document, creates the default
+  1600 × 1000 document, and records **zero console/page errors**; its server is stopped.
+- Actual OCI mock qualification at `751dadf6c` passes the six frozen fixtures, the two-step
+  compound task with a held/resumed direction, and mechanical control probes. Its runtime,
+  worker and harness sources are unchanged in the final implementation. Both compound
+  pixel oracles pass, the held worker namespace is empty, and cleanup leaves no labeled
+  containers, the dedicated Colima profile stopped, and Docker context `default` unchanged.
+  Fixture manifest: `9461464f08efc0bd44c285920d6794b33e27cf8b209f97c1f3a7f82acbc6b332`;
+  compound digest: `5f075d22d2d172a2f83692f9f725430f9dfd0b9b12c5de2e9c249822507be23a`.
+- **Nine temporary mutation controls were killed**, covering hold/pacing, stale image dispatch,
+  queued-direction Keep, publication/Resume, request ownership, late-result isolation, sparse
+  publication and overlay OR downsampling. `mutations/mutation-receipt.json` records the
+  earlier exact source hashes used; these are targeted guard evidence, not a claim that the
+  entire final tree was mutation-tested. The temporary sources were restored.
+- The independent runtime recheck found no remaining actionable finding in its bounded
+  scope; the screenshot-only UX review found no blocking defect in the five supplied frames.
+  Neither review substitutes for OS assistive-technology or physical-device testing.
+
+### Bundle finding and proposed decision
+
+The official checker reports standalone Agent-family code at **718.41 / 735.00 kB**,
+entry **270.69 / 340.00 kB**, boot **632.27 / 700.00 kB**, install precache
+**1436.18 / 1460.00 kB**, and non-Agent on-demand **487.19 / 510.00 kB**.
+Its final agentic result is **782.32 / 770.00 kB**, **12.32 kB over**. This result remains red.
+
+A fresh same-runtime agentic rebuild of baseline `40d6fdc76` measures **771.20 kB** under
+the same official checker. This round adds **11.12 kB**: the image-task chunk grows from
+19,406 to 29,455 gzip bytes, and the main Agent Run chunk from 676,334 to 677,380 bytes,
+with small content-hash variations in the remaining chunks. The baseline itself is already
+1.20 kB over the cap. The feature remains behind its existing explicit first-use gesture.
+
+Independent source/map inspection found no exact source duplicated across the Agent-family
+maps and no supported bounded removal large enough to close the gap. Diagnostic interning
+of repeated strings increased gzip size; the discovered unused exports are negligible.
+A broader optimization is possible work, not a demonstrated saving. Moving these bytes to
+another budget would only relocate cost. Under `docs/agents/bundle-audit.md` §5, growing
+the total is an owner-level decision. A **785 kB** agentic cap would leave **2.68 kB** of
+headroom and retain the complete implemented scope. The existing 735 kB standalone cap
+and every other limit would remain in force. This proposal awaits the owner's response.
+
+The first standard gate attempt stopped after 37s on three real UI-token violations before
+unit/browser suites. Correcting `text-muted` on raised cards to `text-secondary` and the
+invalid swipe `border-text-primary` token to `border-primary` produced the final green gate.
+The earlier native-size browser failure exposed a two-pixel border-box shrink; the frame
+fix preserves the original exact-size assertion. Failure logs remain with the passing evidence.
+
+The live provider canary remains owner-deferred. These checks establish deterministic
+mechanics, native history, local worker confinement and artifact boundaries; they do not
+establish live-model image quality, observed provider cost, or success on arbitrary tasks.
+Cross-platform worker qualification, native layered composition and GIA4 collection/reuse/
+delivery work remain outside this round.

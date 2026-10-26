@@ -105,8 +105,11 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   It passed a fresh 17m38s full gate at `04a94d5ca`: 20,695 unit tests, 500 browser cases across
   the separate suites, five census contexts, both artifact privacy checks and actual OCI
   compound-task qualification. The live canary remains deferred; assignments are memory-only.
-  The [steerable assignment round](.codex/gia-steerable-assignment.md) is in progress: Fable separated
-  concerns and planned safe holds, queued directions, truthful progress and a preview-first workspace.
+  The [steerable assignment round](.codex/gia-steerable-assignment.md#implementation-and-qualification-checkpoint--2026-10-25)
+  is implemented and functionally verified: safe holds, queued directions, truthful progress and
+  a preview-first workspace. The 17m41s standard gate, 503 browser cases across separate suites,
+  both privacy checks, OCI mock and development boot pass. Landing awaits the owner-level
+  decision on the separately measured agentic bundle: 782.32 kB against its 770 kB limit.
   Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.
@@ -557,5 +560,10 @@ remain outside this accepted closeout.
 Fable 5.1 planned the [milestone](.codex/gia-steerable-assignment.md); source and UX review
 added intent-bound reviews, terminal-safe hold settlement and a complete Ask takeover.
 Implementation uses one contract lane followed by nine isolated runtime, UI, host and proof
-lanes. The original task deadline, worker grant, sharing and spend remain fixed. Qualification
-is pending; the earlier live canary remains deferred. No remote publication is included.
+lanes. The original task deadline, worker grant, sharing and spend remain fixed. Implementation
+and functional verification are complete at `de1498e5e`: the full standard gate, 503 browser
+cases across separate suites, both privacy checks, OCI mock and development boot pass. The
+[checkpoint](.codex/gia-steerable-assignment.md#implementation-and-qualification-checkpoint--2026-10-25)
+records the remaining agentic bundle decision: 782.32 kB versus the 770 kB cap; a proposed
+785 kB cap is not yet approved. Main landing is held. The live canary remains deferred, and
+no remote publication is included.
