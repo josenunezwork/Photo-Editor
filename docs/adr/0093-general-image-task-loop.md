@@ -96,3 +96,15 @@ requires the existing visual-evidence opt-in; without it, no-op output ends loca
 sending the finding back to the model. The critic remains independent and sees no ledger,
 prior verdicts, reports or program. All native, cancellation, uncertainty and spend gates
 remain authoritative. No automatic Keep or new task is introduced.
+
+
+## Repair continuity clarification — 2026-10-26
+
+The owner requested two further autonomy and UX rounds. The first follows the
+[repair continuity spec](../../.codex/gia-repair-continuity.md). Bounded current-intent
+repair context survives read-only inspection and measurement, but new intent or a new
+candidate outcome replaces it. Newly retained result-derived context requires visual
+evidence sharing; user instructions and previously admitted code-only resend and fixed
+operational diagnostics keep their existing rules. Working-reference descriptions must
+match the actual current candidate and recorded method. No new wire action, authority,
+publication, deadline, allowance or critic input is introduced.

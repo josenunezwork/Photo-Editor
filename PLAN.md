@@ -587,3 +587,11 @@ real OCI mock fixtures/compound task, targeted mutations, and development boot. 
 agentic bundle is 784,674 bytes under the unchanged 785,000-byte cap. Native Keep remains
 explicit. The round is qualified for local landing; the live canary remains deferred and no
 remote publication is included.
+
+
+### Repair continuity and focused review (2026-10-26)
+
+🔵 First of two additional owner-requested rounds. Fable's plan is retained;
+[implementation contract](.codex/gia-repair-continuity.md) is recorded before code.
+Repair context, truthful working-frame identity, compact progress and candidate labels
+are pending implementation and frozen-tree qualification. Existing785kB cap stays fixed.
