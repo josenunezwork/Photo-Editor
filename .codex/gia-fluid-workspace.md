@@ -125,4 +125,21 @@ One browser/heavy job at a time; no source edits during a frozen gate.
 
 ## Implementation and qualification
 
-Pending. This contract and Fable's plan are not implementation or qualification evidence.
+Implementation is integrated for qualification; main remains at the prior qualified baseline.
+The first built-agentic run at `38652acdd` passed 14/15. Held-with-queued-direction at
+720×400 left a 153px body against the existing 160px floor. Header/footer padding is
+being reduced without changing 44px targets. The first official agentic size check
+reported 785.25kB against 785.00kB; shared pace markup is being deduplicated within
+this UI slice. Neither failure is waived. Raw first browser artifacts are retained
+under `browser-initial/`.
+
+> **DEVIATION (verification, 2026-10-26):** The first baseline status mock used protocol
+> v1 while the source requires v3; its paired captures actually showed an unavailable
+> worker. They are preserved in `baseline-ui/first-protocol-mismatch/`. Corrected v3
+> captures retain the same fixture, source and built index hash and show readiness,
+> one metadata-only status request and no native history changes. An initial Playwright
+> `--list` used the default configuration and found no matching tests. The explicit
+> agentic configuration lists all 15. These tooling errors are retained separately
+> from product failures.
+
+Full qualification remains pending.

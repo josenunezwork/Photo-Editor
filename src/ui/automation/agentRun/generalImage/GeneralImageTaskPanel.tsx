@@ -320,7 +320,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       data-general-image-incumbent={view?.incumbentCandidateId ?? 'none'}
       data-general-image-attempts={String(view?.attempts.length ?? 0)}
       data-general-image-stage={stage}>
-      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-0.5">
+      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <h3 id={`${id}-title`} className="min-w-0 truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
           <span className="shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
