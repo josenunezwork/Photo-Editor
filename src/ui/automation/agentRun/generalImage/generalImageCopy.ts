@@ -51,7 +51,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   imageServicesMeaning: 'When enabled, an image service may receive the approved source, mask, and edit prompt. The displayed per-call allowance is an operator-configured upper estimate, not an invoice.',
   maxCost: 'Maximum image-service cost',
   start: 'Start Task',
-  holdAtNextStep: 'Hold at Next Step', cancelHold: 'Cancel Hold', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send Direction', withdraw: 'Withdraw', showSetup: 'Show Setup', hideSetup: 'Hide Setup', pairAgain: 'Pair Again', startNewAssignment: 'Start New Assignment', paceUntilAccepted: 'Until Accepted', paceEachCandidate: 'Pause at Each Candidate', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
+  holdAtNextStep: 'Hold at Next Step', cancelHold: 'Cancel Hold', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send Direction', withdraw: 'Withdraw', showSetup: 'Show Setup', hideSetup: 'Hide Setup', pairAgain: 'Pair Again', startNewAssignment: 'Start New Assignment', paceUntilAccepted: 'First accepted candidate', paceUntilComplete: 'All requirements', paceEachCandidate: 'Each candidate', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   starting: 'Starting…',
   stop: 'Stop Task',
   keep: 'Keep Selected Candidate',

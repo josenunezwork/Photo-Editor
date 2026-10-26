@@ -303,6 +303,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
             onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
             onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
             onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
+            pace={view?.pace ?? 'until-accepted'} onPaceChange={pace => state.controller?.setPace(pace)}
             locked={locked} goalInputRef={goalInput} />
           {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
@@ -327,7 +328,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
-                selectedCandidate={selected} steps={view.steps} intentRevision={view.intentRevision}
+                selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
                 pendingDirection={view.pendingDirection} /> : null}
               {view.phase === 'needs-input' && view.question ? (
                 <section aria-label={COPY.question} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
@@ -361,6 +362,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         onResume={text => void resume(text)} onSendDirection={sendDirection}
         onWithdrawDirection={() => state.controller?.withdrawDirection()}
         onKeep={review => void state.controller?.keep(review)}
+        onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} busy={loadingAsset || pairing} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}

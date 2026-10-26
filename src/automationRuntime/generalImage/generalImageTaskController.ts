@@ -53,7 +53,7 @@ const MAX_MODEL_FEEDBACK_CHARACTERS = 16_000;
 
 function createInitialView(): GeneralImageTaskView {
   return {
-    taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null,
+    taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0,
     pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
     question: null, summary: '', unmet: [], experiments: 0, modelCalls: 0, imageCostMicros: 0, observations: [], inspections: 0, error: null,
   };
@@ -70,6 +70,7 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
     ...view,
     journal: Object.freeze([...view.journal]),
     candidates: Object.freeze([...view.candidates]),
+    attempts: Object.freeze(view.attempts.map(attempt => Object.freeze({ ...attempt, requirementIds: Object.freeze([...attempt.requirementIds]) }))),
     observations: Object.freeze(view.observations.map(observation => Object.freeze('report' in observation
       ? { sequence: observation.sequence, report: Object.freeze({ summary: observation.report.summary, measurements: Object.freeze({ ...observation.report.measurements }) }) }
       : { sequence: observation.sequence, diagnostic: Object.freeze({ ...observation.diagnostic }) }))),
@@ -780,6 +781,7 @@ export function createGeneralImageTaskController(
       if (disposed) return;
       set({ pace });
     },
+    async proceed() {},
     selectCandidate(id) {
       if (running || keeping) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
