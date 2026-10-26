@@ -1286,7 +1286,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await page.setViewportSize({ width: 1280, height: 800 });
   await actionBar.getByRole('button', { name: COPY.resume, exact: true }).click();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
-  const reviewBasis = panel.getByRole('button', { name: COPY.reviewBasis, exact: true });
+  const reviewBasis = panel.locator('summary').filter({ hasText: COPY.reviewBasis });
   await reviewBasis.click();
   const outcome = panel.getByRole('region', { name: COPY.outcome, exact: true });
   await expect(outcome).toContainText(`${COPY.modelAccepted} The revised direction is reviewed.`);
