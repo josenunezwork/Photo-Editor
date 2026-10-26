@@ -19,3 +19,23 @@ A forged worker result, model finish action or persisted JSON cannot call the ca
 The owner authorized the review-follow-up implementation. Native hard checks and critic opinion are separate. Without shared visual evidence a candidate is unreviewed. An explicit human-review Keep action may select a hard-valid unreviewed or model-disfavored candidate. It never overrides mask, source-currentness, resource, cancellation, deadline or uncertainty checks. The actual review basis remains visible; human selection is not model verification.
 
 Implementation and qualification follow [the feedback milestone](../../.codex/gia-feedback-investigation.md).
+
+
+## Assignment steps amendment — 2026-10-25
+
+The owner authorized successive explicitly kept steps. When every changed pixel is fully
+opaque, the browser derives a sparse overlay: unchanged pixels become transparent zeros,
+and changed pixels retain their exact candidate bytes. It appends a normal, fully opaque,
+unmasked, unclipped, effect-free root layer without changing any existing visibility. A
+candidate with a changed non-opaque pixel retains the replacement path above. Zero-change
+candidates do not publish. Both forms preserve originals and use one exact native history
+transaction, explicit Keep, full-resolution mask checks and current source admission.
+
+The browser computes a candidate digest before publication. A proven publication returns
+its unique layer/history identity, form and a browser-only continuity key. The key binds
+exact document/history identity, replacement lifetime, renderer and resource evidence, not
+revision arithmetic alone. Re-capture invalidates current requirement satisfaction when
+that evidence changes; historical kept-step receipts remain factual. A retained mask on
+changed/unverifiable source continuity requires a fresh task. Proven commits remain recorded
+even if cancellation follows; uncertain publication prevents any continuation/retry.
+See the [assignment contract](../../.codex/gia-multitask-assignments.md) for acceptance.

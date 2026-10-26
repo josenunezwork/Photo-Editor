@@ -29,3 +29,27 @@ the critic must receive null. The owner explicitly authorized this code-only res
 Model transport rejects redirects, and re-pairing creates a fresh controller. Images,
 crops and local program findings retain their separate evidence-sharing requirement. Expired tasks retain viewable
 evidence but offer no correction or Keep action.
+
+
+## Compound assignments amendment — 2026-10-25
+
+The owner authorized the Fable-planned [assignment milestone](../../.codex/gia-multitask-assignments.md).
+A memory-only assignment contains the original goal, at most six bounded requirements,
+user directions, the prior admitted program and historical kept-step receipts. A task is
+one existing bounded execution cycle. Explicit Continue after published, stopped or expired
+starts a new task from a checked current-photo capture, up to eight tasks per assignment.
+Existing per-task counters/deadline stay fixed; answer/correct never resets them. Continue
+reserves its own cancellable capture lifetime before awaiting and cannot overlap publication.
+
+V3 adds one bounded plan proposal per task and optional requirement attribution on candidate
+proposals/verdicts. Controller-assigned ids cannot be added by attribution. Every critic
+receives all requirement texts plus the original goal/direct directions, but no statuses,
+prior verdicts, journal, reports or program. Current satisfaction belongs to the current
+evidence and is invalidated by contradictory review or foreign native changes. Historical
+Keep attribution is never retroactively described as current proof. Without visual sharing,
+only explicit human review can attribute and keep hard-valid output.
+
+A new assignment clears context and code. Explicit continuation preserves the program only
+for the same paired provider, fixed sharing choices and admitted references. Original scope,
+mask checks, Stop/epoch revocation, publication uncertainty and assignment-wide image spend
+remain authoritative. Collections and ADR 0094 remain outside this milestone.
