@@ -218,6 +218,31 @@ describe('general image requirement continuation boundaries', () => {
     expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'repeat')).toBe(false);
   });
 
+  it('forces a fresh critic when the same-intent requirement ledger gains a new entry', async () => {
+    const { controller, worker, source } = fixture();
+    const same = pixels([44, 20, 30, 255]);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('before-plan'))
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'reject', summary: 'The first result needs a clearer requirement.', issues: ['Try again.'], unmetRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce(plan(['Preserve the background.']))
+      .mockResolvedValueOnce(experiment('same-pixels-after-plan', ['req-2']))
+      .mockResolvedValueOnce(critique(['req-2'], 'The appended requirement is now reviewed.'));
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: same, report: { summary: 'First pixels.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: same, report: { summary: 'Same pixels after the ledger append.', measurements: {} } });
+
+    await controller.start(input(source));
+
+    const criticRequests = vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic');
+    expect(criticRequests).toHaveLength(2);
+    expect(controller.getSnapshot().requirements).toEqual([
+      expect.objectContaining({ id: 'req-1', status: 'open' }),
+      expect.objectContaining({ id: 'req-2', status: 'met' }),
+    ]);
+    expect(controller.getSnapshot().candidates.at(-1)).toMatchObject({ review: 'accepted', reviewRevision: 0, metRequirementIds: ['req-2'] });
+    expect(controller.getSnapshot().attempts.some(attempt => attempt.outcome === 'repeat')).toBe(false);
+  });
+
   it('ends a no-op locally with visual sharing off and sends no private ledger or pixel findings', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockResolvedValueOnce(experiment('noop-method', ['req-1']));
@@ -283,5 +308,43 @@ describe('general image requirement continuation boundaries', () => {
     const stopped = controller.getSnapshot();
     await controller.proceed();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCalls: stopped.modelCalls, experiments: stopped.experiments });
+  });
+
+  it('consumes all local and image-service capacity on failures without retries or deadline changes', async () => {
+    const { controller, worker, source } = fixture();
+    const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
+    vi.mocked(worker.status).mockResolvedValue(imageStatus);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(plan(['Warm the color.', 'Repair the logo.']))
+      .mockResolvedValueOnce(experiment('initial-local', ['req-1']))
+      .mockResolvedValueOnce(critique(['req-1']))
+      .mockResolvedValueOnce(finish('Hold the accepted result before the remaining work.'));
+    for (let index = 0; index < 8; index += 1) {
+      vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'image-edit', prompt: `Service attempt ${index + 1}.`, sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the paired image service.', requirementIds: ['req-2'] });
+    }
+    for (let index = 0; index < 7; index += 1) vi.mocked(worker.propose).mockResolvedValueOnce(experiment(`local-observation-${index + 1}`, ['req-2']));
+    vi.mocked(worker.propose).mockResolvedValueOnce(finish('All bounded capacity is exhausted.'));
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([45, 20, 30, 255]), report: { summary: 'Initial incumbent.', measurements: {} } });
+    for (let index = 0; index < 7; index += 1) vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'observation', report: { summary: `Observation ${index + 1}.`, measurements: {} } });
+    vi.mocked(worker.imageEdit).mockRejectedValue(new Error('image service unavailable'));
+
+    controller.setPace('until-complete');
+    await controller.start(input(source, { maxImageCostMicros: 8 }));
+    const before = controller.getSnapshot();
+    expect(before).toMatchObject({ phase: 'partial', incumbentCandidateId: 'candidate-1', experiments: 1 });
+    await controller.proceed();
+
+    const after = controller.getSnapshot();
+    const plannerRequests = vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
+    expect(worker.imageEdit).toHaveBeenCalledTimes(8);
+    expect(worker.experiment).toHaveBeenCalledTimes(8);
+    expect(after).toMatchObject({ phase: 'partial', experiments: GENERAL_IMAGE_LIMITS.maxExperiments, imageCostMicros: 8, canProceed: false, deadlineAt: before.deadlineAt });
+    expect(after.modelCalls).toBeLessThan(GENERAL_IMAGE_LIMITS.maxModelCalls);
+    expect(after.attempts).toHaveLength(GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
+    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 1));
+    expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 0 });
+    expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(8);
+    expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(8);
   });
 });
