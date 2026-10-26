@@ -298,7 +298,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
         <div className="flex min-w-0 items-center gap-2">
           <h3 id={`${id}-title`} className="truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
-          <span className="shrink-0 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
+          <span className="hidden shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary sm:inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
           aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
@@ -419,7 +419,7 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
       </div>
       {selected && view.source ? (
         <details className="border-t border-border pt-2">
-          <summary className="cursor-pointer text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
+          <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
           <div className="mt-2 grid gap-2">
           <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view, sharePreviews)}</p>
           {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view, sharePreviews) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
