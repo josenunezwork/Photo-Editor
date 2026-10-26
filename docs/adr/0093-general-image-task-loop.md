@@ -71,3 +71,28 @@ current acceptance. Changed intent reopens current satisfaction but preserves hi
 receipts. A pending direction blocks Keep, and an obsolete unexecuted proposal cannot dispatch
 an experiment or reserve image-service spend. Hold, resume, direction delivery and refusals
 produce bounded local timestamped receipts; late responses update only their own task summary.
+
+
+## Requirement continuation amendment — 2026-10-25
+
+The owner authorized another autonomy and workspace refinement round, specified in the
+[continuation contract](../../.codex/gia-requirement-continuation.md). An optional All
+requirements pace continues after partial acceptance within the same task, counters,
+deadline and worker grant. Keep Going explicitly requests the same bounded continuation.
+Neither operation captures a new source or publishes. The browser retains an accepted
+current-intent candidate within its existing six-candidate limit and uses it consistently
+as the working reference. Replacement requires strictly broader explicit requirement
+coverage; equal or incomparable claims do not prove improvement. No-op and exact repeats
+of revised/rejected results at the same intent can bypass critic review.
+
+Every displayed candidate carries its own current evidence. Requirements omitted by its
+critic remain open, even if a prior Keep satisfied them. Historical kept-step receipts are
+immutable and separate. New intent clears incumbent authority. Successful Keep binds the
+retained generated method to that candidate; unrelated failed methods are not continuation
+context. Generic failed-task Continue admission is unchanged.
+
+A bounded browser attempt ledger makes local progress inspectable. Its planner projection
+requires the existing visual-evidence opt-in; without it, no-op output ends locally without
+sending the finding back to the model. The critic remains independent and sees no ledger,
+prior verdicts, reports or program. All native, cancellation, uncertainty and spend gates
+remain authoritative. No automatic Keep or new task is introduced.

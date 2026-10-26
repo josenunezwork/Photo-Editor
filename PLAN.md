@@ -569,3 +569,15 @@ Application source is unchanged from `de1498e5e`. The
 records the approved agentic bundle decision and passing artifact check: 782.32 kB under
 the 785 kB cap. The round is qualified for local landing. The live canary remains deferred,
 and no remote publication is included.
+
+
+## Requirement continuation and refined task workspace (2026-10-25)
+
+🔵 The owner requests another autonomy and tasteful modern UI round. Fable 5.1 completed
+read-only planning; independent review corrects historical-versus-current evidence and
+keeps private local findings behind the existing sharing choice. The
+[contract](.codex/gia-requirement-continuation.md) covers opt-in same-task continuation,
+retained accepted candidates, bounded attempt feedback and an image-focused workspace.
+Implementation uses isolated contract/runtime/UI/proof lanes; qualification is pending.
+The 785 kB agentic fence and every other guard stay fixed. No live canary or remote
+publication is included.

@@ -41,3 +41,14 @@ mid-task directions to the same paired provider under the task's fixed sharing c
 exactly as corrections do. No recipient, payload class, budget or allowance is added.
 Local activity timestamps, intent revisions, hold state and kept-step previews never leave
 the device. Holding does not notify the worker or change grant expiry.
+
+
+## Bounded attempt feedback amendment — 2026-10-25
+
+The [continuation refinement](../../.codex/gia-requirement-continuation.md) may send a bounded
+projection of earlier task outcomes to the same paired planner only under visual-evidence
+sharing. This includes pixel-derived counts, equality/no-change findings and resulting
+progress summaries. With sharing off the new projection is absent; existing same-provider
+code resend and admitted fixed diagnostics remain unchanged. Local timestamps, hold state,
+intent revisions, source continuity keys and kept receipts stay on the device. The critic,
+experiment and image-service payloads acquire no attempt-ledger field or authority.

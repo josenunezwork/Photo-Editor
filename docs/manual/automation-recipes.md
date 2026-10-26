@@ -151,7 +151,14 @@ allowance, not an invoice or text-model cost.
   request, candidate model review, or image-service reservation. **Cancel Hold** withdraws a
   pending hold. **Resume** continues the same task. The ten-minute task limit keeps running
   while held; holding never renews time, requests or spending.
-- **Pause at Each Candidate** holds before model review so you can inspect the candidate first.
+- **First accepted candidate** ends the run at the first current model acceptance.
+  **All requirements** keeps working on remaining requirements inside the same task and
+  limits, retaining an accepted candidate as a working reference. **Keep Going** requests
+  that continuation explicitly when work and time remain. Neither choice keeps a layer
+  automatically. Every newer candidate must independently support its own requirement claims.
+- Attempts remain inspectable locally. Their bounded feedback reaches the planner only when
+  visual-evidence sharing is enabled. With sharing off, unchanged output stops locally.
+- **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
   may publish a candidate that passes the browser's checks under your explicit review.
 - **Send Direction** queues ordinary-language steering while work runs. A later direction

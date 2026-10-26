@@ -47,3 +47,11 @@ A candidate held before model review is presented as not yet model-reviewed and 
 only through explicit human review; queued directions must first be resolved, and every
 existing native publication guard remains authoritative. See the
 [steerable assignment contract](../../.codex/gia-steerable-assignment.md).
+
+
+## Retained accepted candidate amendment — 2026-10-25
+
+Keeping a retained accepted candidate uses the existing accepted-at-current-intent rule
+and all native publication gates. The working reference never replaces the original source
+binding or preservation basis. Retention and same-task continuation grant no publication
+authority; see the [continuation contract](../../.codex/gia-requirement-continuation.md).

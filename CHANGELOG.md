@@ -16,6 +16,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### General image tasks (2026-10-25)
 
+- Choose All requirements to continue within the same bounded task, retain an accepted result,
+  and use Keep Going for explicit continuation without renewing time or requests.
+- Avoid repeated review of unchanged or already rejected identical output, with a bounded
+  attempt history and private findings kept behind the existing visual-sharing choice.
+- Review candidates in a calmer image-focused workspace with compact setup, progress,
+  comparison controls and separate current requirements and historical kept steps.
+
 - Hold at a safe step, resume the same task, or pause before each candidate's model review.
 - Send or replace a direction while work runs, with queued/delivered status and current-intent review.
 - Follow real request timing, remaining task time and usage in a dedicated task workspace with
