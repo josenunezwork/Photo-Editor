@@ -236,7 +236,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
   });
 
-  it('presents a current accepted summary once while retaining noncurrent summaries in Review basis', async () => {
+  it('keeps each review verdict and summary in Outcome while Review basis retains local evidence', async () => {
     const current = 'Current model summary.';
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current, metRequirementIds: ['keep'] };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
@@ -244,23 +244,40 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByText(COPY.reviewBasis));
     const initialOutcome = screen.getByRole('region', { name: COPY.outcome });
     expect(initialOutcome.textContent).toContain(current);
-    expect(screen.getByText(COPY.reviewBasis).closest('details')?.textContent).not.toContain(current);
+    expect(initialOutcome.textContent).toContain(COPY.modelAccepted);
+    const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
+    expect(basis.textContent).not.toContain(current);
+    expect(basis.textContent).toContain(COPY.hardChecksPassed);
+    expect(basis.querySelector('button')).toBeTruthy();
     const queued = { ...accepted, reviewSummary: 'Queued direction summary.' };
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [queued], selectedCandidateId: queued.id, pendingDirection: { text: 'Make it smaller.', queuedAt: 1 } }); });
     const outcome = screen.getByRole('region', { name: COPY.outcome });
-    expect(screen.getAllByText(queued.reviewSummary)).toHaveLength(1);
     expect(outcome.textContent).toContain(queued.reviewSummary);
+    expect(outcome.textContent).toContain(COPY.modelAccepted);
     expect(outcome.textContent).not.toContain(COPY.currentRequirements(1));
-    for (const next of [
-      { ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' },
-      { ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' },
-      { ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' },
-      { ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' },
-    ]) {
+    const narratives: readonly (readonly [GeneralImageCandidate, string])[] = [
+      [{ ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' }, COPY.reviewOutdated],
+      [{ ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' }, COPY.modelRequestedChanges],
+      [{ ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' }, COPY.notYetModelReviewed],
+      [{ ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' }, COPY.notReviewed],
+    ];
+    for (const [next, verdict] of narratives) {
       await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [next], selectedCandidateId: next.id, pendingDirection: null }); });
-      expect(screen.queryByRole('region', { name: COPY.outcome })).toBeNull();
-      expect(screen.getByText(next.reviewSummary)).toBeTruthy();
+      const nextOutcome = screen.getByRole('region', { name: COPY.outcome });
+      expect(nextOutcome.textContent).toContain(verdict);
+      expect(nextOutcome.textContent).toContain(next.reviewSummary);
+      expect(nextOutcome.textContent!.indexOf(verdict)).toBeLessThan(nextOutcome.textContent!.indexOf(next.reviewSummary));
+      expect(basis.textContent).not.toContain(next.reviewSummary);
     }
+  });
+
+  it.each(['planning', 'stopped', 'expired'] as const)('uses the phase-neutral pending verdict in %s', async phase => {
+    const pending = { ...candidate, review: 'pending' as const, reviewSummary: 'Pending evidence summary.' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase, source, candidates: [pending], selectedCandidateId: pending.id });
+    await pairTask(task.controller);
+    const outcome = screen.getByRole('region', { name: COPY.outcome });
+    expect(outcome.textContent).toContain(COPY.notYetModelReviewed);
+    expect(outcome.textContent).toContain(pending.reviewSummary);
   });
 
   it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {

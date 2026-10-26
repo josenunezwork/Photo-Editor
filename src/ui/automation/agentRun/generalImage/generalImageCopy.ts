@@ -46,7 +46,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   localFindings: 'Local Findings',
   reviewBasis: 'Review basis',
   modelAccepted: 'Model accepted this candidate from shared evidence.',
-  modelReviewInProgress: 'Model reviewing shared evidence.',
   modelRequestedChanges: 'Model did not accept this candidate. Review it yourself before keeping.',
   notReviewed: 'Unreviewed: no visual evidence was shared with the model.',
   criticUnavailable: 'Unreviewed: critic unavailable.',

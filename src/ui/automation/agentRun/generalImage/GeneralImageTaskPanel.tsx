@@ -66,7 +66,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
-  const outcomeSummary = selected?.review === 'accepted' && selected.reviewRevision === state.view?.intentRevision ? selected.reviewSummary : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
   const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
@@ -370,14 +369,12 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
-              <Outcome view={view} selected={selected} summary={outcomeSummary} />
+              <Outcome view={view} selected={selected} review={review} />
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
-                  <p>{review}</p>
-                  {selected.reviewSummary && selected.reviewSummary !== review && selected.reviewSummary !== outcomeSummary ? <p>{selected.reviewSummary}</p> : null}
                   <p>{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
                   <p>{generalImageMeasurementCopy(selected.measurement)}</p>
                   <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
@@ -465,12 +462,13 @@ function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTask
   return candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
 }
 
-function Outcome({ view, selected, summary }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; summary: string | null }>) {
+function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null }>) {
   const current = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
     ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const parts = [summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
+  const summary = selected?.reviewSummary ?? '';
+  const parts = [review, summary && summary !== review ? summary : null, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
   if (parts.length === 0) return null;
   return <section aria-label={COPY.outcome} className="grid gap-1">
     <h4 className="sr-only">{COPY.outcome}</h4>
@@ -479,8 +477,7 @@ function Outcome({ view, selected, summary }: Readonly<{ view: GeneralImageTaskV
 }
 
 function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
-  if (candidate.review === 'pending' && view.phase === 'held') return COPY.notYetModelReviewed;
-  if (candidate.review === 'pending') return COPY.modelReviewInProgress;
+  if (candidate.review === 'pending') return COPY.notYetModelReviewed;
   if (candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;
   if (candidate.review === 'unreviewed') return sharePreviews ? COPY.criticUnavailable : COPY.notReviewed;
