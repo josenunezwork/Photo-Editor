@@ -345,12 +345,16 @@ export function createGeneralImageTaskController(
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
 
-  const setBrief = (text: string, source: 'intent' | 'result') => {
+  const setBrief = (text: string, source: 'intent' | 'result', revision = view.intentRevision) => {
+    if (revision !== view.intentRevision) return false;
     repairBrief = Object.freeze({ text: text.slice(0, 6000), source, revision: view.intentRevision });
     transientNote = null;
+    return true;
   };
-  const setNote = (text: string, source: 'operational' | 'result' = 'operational') => {
+  const setNote = (text: string, source: 'operational' | 'result' = 'operational', revision = view.intentRevision) => {
+    if (revision !== view.intentRevision) return false;
     transientNote = Object.freeze({ text: text.slice(0, 600), source });
+    return true;
   };
   const plannerBrief = () => repairBrief === null || repairBrief.revision !== view.intentRevision
     || (repairBrief.source === 'result' && !input?.sharePreviews) ? '' : repairBrief.text;
@@ -534,7 +538,7 @@ export function createGeneralImageTaskController(
     };
   };
 
-  const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<GeneralImageProposal | null> => {
+  const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number }> | null> => {
     if (input === null || !input.sharePreviews) return null;
     if (!(await suspendAt(run, 'before-critic', 'reviewing'))) return null;
     if (!reserveModelCall()) { updateCandidate(candidate, 'unreviewed', 'The visual critic could not be reached within task limits.'); fail(run, 'The model-call limit was reached.', 'partial'); return null; }
@@ -551,7 +555,7 @@ export function createGeneralImageTaskController(
         if (proposal === null) return null;
         if (!live(run)) return null;
         if (reviewRevision !== view.intentRevision) return null;
-        if (proposal.kind !== 'inspect') return proposal;
+        if (proposal.kind !== 'inspect') return Object.freeze({ proposal, revision: reviewRevision });
         const nextCrops = await inspectionPreviews(run, reviewRevision, proposal, candidate);
         if (nextCrops === null) {
           if (reviewRevision !== view.intentRevision) return null;
@@ -672,7 +676,12 @@ export function createGeneralImageTaskController(
         return;
       }
       plannerCrops = [];
-      if (request === null || !live(runEpoch)) return;
+      if (request === null) {
+        plannerCrops = [];
+        if (live(runEpoch) && requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
+        return;
+      }
+      if (!live(runEpoch)) return;
       let proposal: GeneralImageProposal;
       try {
         const response = await proposeWithOneRepair(runEpoch, request, direction);
@@ -697,7 +706,7 @@ export function createGeneralImageTaskController(
           fail(runEpoch, 'The requested close-up evidence is outside the task limits.', 'partial'); return;
         }
         plannerCrops = crops;
-        setNote('Requested close-up evidence is attached. Continue with an admitted task action.', 'result');
+        setNote('Requested close-up evidence is attached. Continue with an admitted task action.', 'result', requestRevision);
         feedback = '';
         continue;
       }
@@ -770,12 +779,13 @@ export function createGeneralImageTaskController(
         finally { endRequest(active); }
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
+      if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
       set({ activeRequirementIds: [] });
       if (result.kind === 'observation') {
         retainObservation({ report: result.report });
         recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
         journal('experiment', 'The local program returned findings without a candidate.');
-        setNote('Local program findings are available for the next method.', 'result'); feedback = '';
+        setNote('Local program findings are available for the next method.', 'result', requestRevision); feedback = '';
         continue;
       }
       if (result.kind === 'refused') {
@@ -793,8 +803,8 @@ export function createGeneralImageTaskController(
       candidatePrograms.set(candidate.id, candidateProgram);
       candidateLedgerShapes.set(candidate.id, candidateShape);
       lastCandidate = candidate;
-      setBrief(result.report.summary, 'result');
-      if (candidate.hardChecks === 'failed') { recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result'); feedback = ''; continue; }
+      setBrief(result.report.summary, 'result', requestRevision);
+      if (candidate.hardChecks === 'failed') { recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result', requestRevision); feedback = ''; continue; }
       if (candidate.measurement.changedPixels === 0) {
         const rejected = updateCandidate(candidate, 'rejected', 'The candidate made no pixel changes.', []);
         recordAttempt(attemptKind, 'no-change', claimed, rejected, 'The candidate made no pixel changes.');
@@ -804,7 +814,7 @@ export function createGeneralImageTaskController(
           recordTask('ready'); running = false; return;
         }
         restoreIncumbent();
-        setBrief('The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result');
+        setBrief('The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result', requestRevision);
         feedback = '';
         continue;
       }
@@ -819,7 +829,7 @@ export function createGeneralImageTaskController(
         updateAttempt(rejected, 'repeat', repeated.id);
         journal('review', 'An exact rejected candidate was not sent to the critic again.', candidate.id, candidate.measurement, 'repeat');
         restoreIncumbent();
-        setBrief('The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.', 'result');
+        setBrief('The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.', 'result', requestRevision);
         feedback = '';
         continue;
       }
@@ -827,12 +837,14 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before ending this task.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
-      const critique = await criticCandidate(runEpoch, candidate);
-      if (critique === null) {
+      const critiqueResult = await criticCandidate(runEpoch, candidate);
+      if (critiqueResult === null) {
         if (live(runEpoch) && pendingDirection !== null) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;
+      if (critiqueResult.revision !== view.intentRevision) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+      const critique = critiqueResult.proposal;
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, critiqueInvalid); return; }
       if (critique.kind !== 'critique') { fail(runEpoch, 'The critic returned a planner response.'); return; }
@@ -845,7 +857,7 @@ export function createGeneralImageTaskController(
       if (critique.verdict === 'revise' || critique.verdict === 'reject') modelRejectedCandidates.add(candidate.id);
       set({ requirements: candidateRequirements(met) });
       updateAttempt(revisioned);
-      setBrief(`${critique.summary} ${critique.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result');
+      setBrief(`${critique.summary} ${critique.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result', critiqueResult.revision);
       if (critique.verdict === 'accept') {
         const incumbent = currentIncumbent();
         const improvesIncumbent = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length
@@ -873,9 +885,9 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const begin = async (feedback: string) => {
+  const begin = async (feedback: string, preserveBrief = false) => {
     if (view.taskId !== null && now() >= deadline) { stopForDeadline(view.taskId); return; }
-    setBrief(feedback, 'intent');
+    if (!preserveBrief) setBrief(feedback, 'intent');
     const runEpoch = ++epoch;
     abort = new AbortController(); running = true;
     armDeadline(view.taskId!);
@@ -984,7 +996,7 @@ export function createGeneralImageTaskController(
       if (incumbent === null) { running = false; return; }
       set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds) });
       journal('plan', 'The retained result will be used for the next bounded task action.', incumbent.id, incumbent.measurement, 'proceed');
-      await begin('Continue from the retained accepted result and address only the remaining open requirements.');
+      await begin('Continue from the retained accepted result and address only the remaining open requirements.', true);
     },
     selectCandidate(id) {
       if (running || keeping) return;

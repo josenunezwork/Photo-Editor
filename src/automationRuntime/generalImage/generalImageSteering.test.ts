@@ -10,6 +10,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
   return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
@@ -379,7 +380,7 @@ describe('general image steering runtime', () => {
     expect(controller.getSnapshot().pendingDirection).toBeNull();
   });
 
-  it('retains an undelivered direction when candidate preview preparation fails before critic dispatch', async () => {
+  it('replans an undelivered direction when candidate preview preparation fails before critic dispatch', async () => {
     let rejectCandidatePreview = false;
     const { controller, worker, source } = fixture({
       createPreview: async (image, assetId, role) => {
@@ -396,8 +397,8 @@ describe('general image steering runtime', () => {
     rejectCandidatePreview = true;
     experiment.resolve(candidate());
     await started;
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', pendingDirection: { text: 'Preserve the original background.' } });
-    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', pendingDirection: null });
+    expect(worker.propose).toHaveBeenCalledTimes(2);
   });
 
   it('does not dispatch a stale critic after direction arrives during candidate preview preparation', async () => {
@@ -446,27 +447,29 @@ describe('general image steering runtime', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', activeRequest: null });
   });
 
-  it('keeps a maximum-length direction parseable after stale candidate evidence is discarded', async () => {
-    const preview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>();
-    const { controller, worker, source } = fixture({
-      createPreview: async (image, assetId, role) => role === 'candidate'
-        ? preview.promise
-        : { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' },
+  it('keeps four maximum-length corrections parseable through a malformed planner repair', async () => {
+    const { controller, worker, source } = fixture();
+    const planner = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose).mockImplementation(() => {
+      const call = vi.mocked(worker.propose).mock.calls.length;
+      if (call <= 4) return Promise.resolve({ kind: 'question', question: 'Which adjustment should continue?', options: [] });
+      if (call === 5) return Promise.reject(new GeneralImageModelTurnError('invalid-proposal'));
+      return planner.promise;
     });
-    vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction retained.', unmet: [] });
-    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
-    const direction = `0:${'d'.repeat(3998)}`;
+    const directions = Array.from({ length: 4 }, (_, index) => `${index}:${'d'.repeat(3998)}`);
     const started = controller.start(input(source));
-    await vi.waitFor(() => expect(preview).toBeDefined());
-    expect(controller.steer(direction)).toBe('queued');
-    preview.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' });
-    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
-    const request = vi.mocked(worker.propose).mock.calls[1]![0];
-    expect(request.userDirections).toEqual([direction]);
+
+    for (const [index, direction] of directions.entries()) {
+      await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('needs-input'));
+      if (index === directions.length - 1) void controller.correct(direction);
+      else await controller.correct(direction);
+    }
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(6));
+    const request = vi.mocked(worker.propose).mock.calls[5]![0];
+    expect(request.userDirections).toEqual(directions);
     expect(request.feedback.length).toBeLessThanOrEqual(16_000);
     expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    planner.resolve({ kind: 'finish', outcome: 'partial', summary: 'Directions retained.', unmet: [] });
     await started;
   });
 
