@@ -596,7 +596,16 @@ export function createGeneralImageTaskController(
         modelRejectedCandidates.delete(evicted.id);
       }
     }
-    set({ candidates: Object.freeze(retained), selectedCandidateId: candidate.hardChecks === 'passed' ? candidate.id : view.selectedCandidateId, ...(candidate.hardChecks === 'passed' ? { requirements: candidateRequirements([]) } : {}) });
+    const selected = candidate.hardChecks === 'passed'
+      ? candidate
+      : retained.find(entry => entry.id === view.selectedCandidateId)
+        ?? currentIncumbent()
+        ?? [...retained].reverse().find(entry => entry.hardChecks === 'passed')
+        ?? null;
+    const selectedMet = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision
+      ? selected.metRequirementIds
+      : [];
+    set({ candidates: Object.freeze(retained), selectedCandidateId: selected?.id ?? null, requirements: candidateRequirements(selectedMet) });
     journal('experiment', 'A candidate was returned and measured locally.', candidate.id, measurement);
     return candidate;
   };
