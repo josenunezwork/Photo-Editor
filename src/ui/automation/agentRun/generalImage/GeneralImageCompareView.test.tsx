@@ -53,6 +53,9 @@ describe('GeneralImageCompareView', () => {
     const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" />);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.width === '2px')).toBe(true);
+    const viewport = document.querySelector('[data-comparison-viewport="true"]') as HTMLElement;
+    expect(viewport.contains(screen.getByTestId('comparison-frame'))).toBe(true);
+    expect(viewport.contains(screen.getByRole('combobox', { name: COPY.mode }))).toBe(false);
     view.rerender(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" fit />);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.aspectRatio === '2 / 1')).toBe(true);
