@@ -251,7 +251,7 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const lastProposal = deferred<GeneralImageProposal>();
     const invalidImageEdit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Unavailable service.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Try service.' };
-    vi.mocked(worker.propose).mockImplementation((request) => worker.propose.mock.calls.length >= GENERAL_IMAGE_LIMITS.maxModelCalls
+    vi.mocked(worker.propose).mockImplementation((_request) => vi.mocked(worker.propose).mock.calls.length >= GENERAL_IMAGE_LIMITS.maxModelCalls
       ? lastProposal.promise
       : Promise.resolve(invalidImageEdit));
     const started = controller.start(input(source));

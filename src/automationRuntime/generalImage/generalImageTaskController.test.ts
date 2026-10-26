@@ -557,7 +557,9 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.propose).mock.calls.at(-1)![0]).toMatchObject({ maxImageCostMicros: 40, imageServicesAllowed: false });
     release({ pixels: pixels([60, 20, 30, 255]), summary: 'Late charge.', measurements: {}, chargedMicros: 1, costStatus: 'reported' });
     await pending;
-    expect(controller.getSnapshot()).toEqual(continued);
+    const settled = controller.getSnapshot();
+    expect(settled).toMatchObject({ step: continued.step, imageCostMicros: continued.imageCostMicros, phase: continued.phase });
+    expect(settled.tasks[0]).toMatchObject({ taskId: 'task-1', lateResultsIgnored: continued.tasks[0]!.lateResultsIgnored + 1 });
   });
 
   it.each(['resolve', 'reject'] as const)('cancels Keep during digest preparation before a late %s', async settlement => {
@@ -594,7 +596,7 @@ describe('general image task controller', () => {
   });
 
   it('derives selected-candidate claims without default attribution and revokes rejected regressions', async () => {
-    const { controller, worker, canvas, source } = fixture();
+    const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'plan', requirements: ['Keep A.', 'Improve B.'], summary: 'Two requirements.' })
       .mockResolvedValueOnce({ kind: 'experiment', program: 'a', explanation: 'A.', requirementIds: ['req-1'] })
@@ -663,6 +665,50 @@ describe('general image task controller', () => {
     await started;
     expect(controller.getSnapshot().candidates[0]!.review).toBe('pending');
     expect(vi.mocked(worker.propose).mock.calls[2]![0].userDirections).toEqual(expect.arrayContaining(['Keep the sky unchanged.']));
+  });
+
+  it('retains an undeliverable queued direction when preview preparation fails before dispatch', async () => {
+    const source = asset('source', 'source');
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockImplementation(() => new Promise(resolve => { releaseStatus = resolve; }));
+    const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+      createTaskId: () => 'task-preview',
+      createPreview: async () => { throw new Error('preview unavailable'); },
+    });
+
+    const started = controller.start({ ...input(source), sharePreviews: true });
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    expect(controller.steer('Keep the original sky.')).toBe('queued');
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    await started;
+
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', pendingDirection: { text: 'Keep the original sky.' } });
+    expect(controller.getSnapshot().journal.some(entry => entry.event === 'direction-delivered')).toBe(false);
+  });
+
+  it('records a late planner completion only on its stopped task summary', async () => {
+    const { controller, worker, source } = fixture();
+    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    vi.mocked(worker.propose).mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    controller.stop();
+    await Promise.resolve();
+    const stopped = controller.getSnapshot();
+    const before = stopped.tasks.find(task => task.taskId === 'task-1')!;
+    const journal = stopped.journal;
+    release({ kind: 'experiment', program: 'late', explanation: 'Late planner response.' });
+    await started;
+    const after = controller.getSnapshot();
+    const summary = after.tasks.find(task => task.taskId === 'task-1')!;
+
+    expect(summary.lateResultsIgnored).toBe(before.lateResultsIgnored + 1);
+    expect(after).toMatchObject({ phase: 'stopped', activeRequest: null, candidates: [], modelCalls: stopped.modelCalls, experiments: stopped.experiments });
+    expect(after.journal).toEqual(journal);
   });
 
 });
