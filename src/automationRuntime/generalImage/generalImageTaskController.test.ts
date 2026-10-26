@@ -624,4 +624,37 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].feedback).toContain('req-1: Keep A.');
   });
 
+  it('holds at the critic boundary without cancelling the worker and resumes the same task budget', async () => {
+    const { controller, worker, source } = fixture();
+    let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
+    vi.mocked(worker.status).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    const started = controller.start({ ...input(source), sharePreviews: true });
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    controller.setPace('each-candidate');
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', experiments: 1, modelCalls: 1 }));
+    expect(worker.cancel).not.toHaveBeenCalled();
+    await controller.resume();
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 2, holdPoint: null });
+  });
+
+  it('discards a planner response that predates a queued direction before any experiment dispatch', async () => {
+    const { controller, worker, source } = fixture();
+    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    vi.mocked(worker.propose).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] });
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    expect(controller.steer('Preserve the background.')).toBe('queued');
+    release({ kind: 'experiment', program: 'stale', explanation: 'Old direction.' });
+    await started;
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].userDirections).toContain('Preserve the background.');
+  });
+
 });
