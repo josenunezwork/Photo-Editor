@@ -600,3 +600,11 @@ cases, seven killed mutations, both privacy checks, real OCI mock and developmen
 Agentic Agent bytes 784,989 remain below the unchanged 785,000 cap. Native Keep stays
 explicit; live canary remains deferred. The second requested round starts from this
 qualified local baseline; no remote publication is included.
+
+
+### Adaptive feedback and clear decisions (2026-10-26)
+
+🔵 Second of two additional owner-requested rounds. The [implementation contract](.codex/gia-adaptive-guidance.md)
+records historical attempt semantics, bounded verdict/requirement feedback and a focused
+question surface. Fable's plan is retained. Implementation and frozen-tree qualification
+are pending; existing authority and byte limits remain unchanged.

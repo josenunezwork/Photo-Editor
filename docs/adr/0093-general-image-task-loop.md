@@ -108,3 +108,12 @@ evidence sharing; user instructions and previously admitted code-only resend and
 operational diagnostics keep their existing rules. Working-reference descriptions must
 match the actual current candidate and recorded method. No new wire action, authority,
 publication, deadline, allowance or critic input is introduced.
+
+
+## Adaptive feedback clarification — 2026-10-26
+
+The [second round](../../.codex/gia-adaptive-guidance.md) presents recorded attempts since
+the latest model acceptance as historical context only. Attempted requirement IDs and
+verdicts may appear in the existing bounded, visual-sharing-gated planner feedback; they
+do not establish current requirement satisfaction or change any continuation, publication
+or budget gate. Question focus and description bindings are presentation-only.
