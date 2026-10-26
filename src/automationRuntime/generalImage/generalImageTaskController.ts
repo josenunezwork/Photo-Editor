@@ -572,6 +572,7 @@ export function createGeneralImageTaskController(
           updateAttempt(unavailable);
           if (pendingDirection !== null) {
             set({ phase: 'planning', summary: 'The visual critic was unavailable. Re-planning for the queued direction.', question: null });
+            return 'stale';
           } else {
             running = false;
             set({ phase: 'ready', summary: 'The visual critic was unavailable.', question: null });
@@ -842,7 +843,7 @@ export function createGeneralImageTaskController(
       }
       const critiqueResult = await criticCandidate(runEpoch, candidate);
       if (critiqueResult === 'stale') {
-        if (live(runEpoch)) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+        if (live(runEpoch)) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (critiqueResult === null) {
