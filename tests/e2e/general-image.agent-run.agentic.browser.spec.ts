@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun/generalImage/localImageReviewCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
@@ -17,7 +18,7 @@ async function openTask(page: Page) {
   const launch = host.getByRole('button', { name: COPY.launch, exact: true });
   if (!await launch.isVisible()) await host.getByText(ASK_COPY.advanced, { exact: true }).click();
   await launch.click();
-  await expect(page.getByRole('textbox', { name: COPY.prompt, exact: true })).toBeFocused();
+  await expect(page.getByRole('textbox', { name: SETUP_COPY.goal, exact: true })).toBeFocused();
   return page.locator('[data-general-image-task="true"]');
 }
 
@@ -34,11 +35,11 @@ async function prepare(page: Page, width = 32) {
 
 async function start(page: Page, previews = false, goal = 'Remove the left background and tint the remaining object green. Preserve partial transparency.') {
   const panel = page.locator('[data-general-image-task="true"]');
-  const prompt = panel.getByRole('textbox', { name: COPY.prompt, exact: true });
+  const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
   await expect(prompt).toBeEditable();
   await prompt.fill(goal);
-  await panel.getByLabel(COPY.pairing, { exact: true }).fill(pairing);
-  await panel.getByRole('button', { name: COPY.pair, exact: true }).click();
+  await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
   await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
   if (previews) await panel.getByRole('checkbox', { name: COPY.previews, exact: false }).check();
   await expect(panel.getByRole('button', { name: COPY.start, exact: true })).toBeEnabled();
@@ -61,7 +62,7 @@ async function nativeStatus(page: Page) {
 }
 
 function phaseStatus(panel: Locator, phase: keyof typeof GENERAL_IMAGE_STATUS_COPY) {
-  return panel.locator(`[data-general-image-phase="${phase}"]`).filter({ hasText: GENERAL_IMAGE_STATUS_COPY[phase] });
+  return panel.and(panel.page().locator(`[data-general-image-phase="${phase}"]`)).filter({ hasText: GENERAL_IMAGE_STATUS_COPY[phase] });
 }
 
 async function captureNativePixels(page: Page, expected: Buffer, tolerance = 0): Promise<Buffer> {
@@ -159,7 +160,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await expect(initialPanel.getByLabel(COPY.addMask, { exact: true })).toBeFocused();
   const panel = await start(page, true);
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
-  await expect(panel.getByRole('button', { pressed: true })).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
   expect(turns.every(turn => turn.previews.length > 0)).toBe(true);
@@ -171,8 +172,8 @@ test('general task repairs a candidate and publishes exact transparent output wi
   checking = true;
   async function capture(expected: Buffer, tolerance = 0) {
     await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-    await expect(panel.getByRole('region', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
-    await panel.getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
+    await expect(page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
+    await page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true }).getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
     return captureNativePixels(page, expected, tolerance);
   }
   const expected = Buffer.from(candidate!.rgbaBase64, 'base64');
@@ -436,8 +437,8 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await page.screenshot({ path: testInfo.outputPath('compound-assignment-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-  await expect(panel.getByRole('region', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
-  await panel.getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true }).getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
   const nativeB = await captureNativePixels(page, Buffer.from(candidates[1]!.rgbaBase64, 'base64'), 1);
   const nativeS = Buffer.from(sources[0]!.rgbaBase64, 'base64');
   for (const [key, expectedStatus, pixels] of [
@@ -608,9 +609,8 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
 });
 
 test('the task takes over Ask with one task surface and restores parent navigation and focus when closed', async ({ page }) => {
-  await prepare(page);
+  const panel = await prepare(page);
   const host = page.locator('[data-creative-partner-host="true"]');
-  const panel = await openTask(page);
   await expect(panel).toHaveCount(1);
   await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(0);
   await expect(host.getByRole('navigation', { name: ASK_COPY.bodyNavigation, exact: true })).toHaveCount(0);

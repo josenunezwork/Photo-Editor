@@ -3,10 +3,8 @@ import type { GeneralImageCandidate, GeneralImageRequirement, GeneralImageStep }
 import type { LedgerProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_LEDGER_COPY as COPY, generalImageFormCopy, generalImageRequirementStatusCopy, generalImageReviewGlyphLabel } from './generalImageLedgerCopy';
 
-type LedgerCompatibilityProps = Omit<LedgerProps, 'activeRequirementIds' | 'candidates' | 'intentRevision' | 'pendingDirection'> & Partial<Pick<LedgerProps, 'activeRequirementIds' | 'candidates' | 'intentRevision' | 'pendingDirection'>>;
-
 function currentClaimCandidate(selected: GeneralImageCandidate | null, candidates: readonly GeneralImageCandidate[], intentRevision: number, pendingDirection: LedgerProps['pendingDirection']): GeneralImageCandidate | null {
-  if (selected === null || pendingDirection !== null || selected.reviewRevision !== intentRevision) return null;
+  if (selected === null || selected.review !== 'accepted' || pendingDirection !== null || selected.reviewRevision !== intentRevision) return null;
   return candidates.some(candidate => candidate.id === selected.id) ? selected : null;
 }
 
@@ -27,12 +25,9 @@ function stepRequirementText(step: GeneralImageStep, requirements: readonly Gene
 }
 
 /** Shows present candidate claims separately from immutable native keep receipts. */
-export function GeneralImageAssignmentLedger({ requirements, activeRequirementIds = [], candidates: suppliedCandidates, selectedCandidate, steps, intentRevision: suppliedIntentRevision, pendingDirection = null }: Readonly<LedgerCompatibilityProps>) {
-  const candidates = suppliedCandidates ?? (selectedCandidate === null ? [] : [selectedCandidate]);
-  const legacyCaller = suppliedIntentRevision === undefined;
-  const intentRevision = suppliedIntentRevision ?? 0;
-  const candidate = legacyCaller && pendingDirection === null ? selectedCandidate : currentClaimCandidate(selectedCandidate, candidates, intentRevision, pendingDirection);
-  const staleSelected = selectedCandidate !== null && candidate === null;
+export function GeneralImageAssignmentLedger({ requirements, activeRequirementIds, candidates, selectedCandidate, steps, intentRevision, pendingDirection }: Readonly<LedgerProps>) {
+  const candidate = currentClaimCandidate(selectedCandidate, candidates, intentRevision, pendingDirection);
+  const staleSelected = selectedCandidate?.review === 'accepted' && selectedCandidate.reviewRevision !== null && candidate === null;
   return <div className="grid gap-2">
     <section aria-label={COPY.requirements} className="grid gap-2 rounded border border-border bg-panel p-3">
       <h4 className="text-[12px] font-medium text-primary">{COPY.requirements}</h4>
