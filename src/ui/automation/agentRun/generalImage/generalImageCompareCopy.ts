@@ -1,0 +1,15 @@
+export const GENERAL_IMAGE_COMPARE_COPY = Object.freeze({
+  group: 'Compare images',
+  source: 'Source',
+  candidate: 'Candidate',
+  swipe: 'Swipe position',
+  sourceSide: 'Source side',
+  candidateSide: 'Candidate side',
+  showingSource: 'Showing Source',
+  showingCandidate: 'Showing Candidate',
+  changes: 'Changed pixels',
+  protected: 'Protected area',
+  changesLegend: 'Highlight marks pixels that differ from the source. It does not judge whether the edit is correct.',
+  protectedLegend: 'Highlight marks transparent mask pixels that were protected from editing.',
+  checkerboard: 'Transparency checkerboard',
+});

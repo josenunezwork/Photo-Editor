@@ -52,6 +52,29 @@ export function deriveGeneralImageOverlay(source: GeneralImagePixels, candidate:
   return encodeGeneralImagePixels(source.width, source.height, overlay);
 }
 
+/** Marks every byte-level candidate change without modifying either review image. */
+export function deriveGeneralImageChangeOverlay(source: GeneralImagePixels, candidate: GeneralImagePixels, rgba: readonly [number, number, number, number]): GeneralImagePixels | null {
+  if (source.width !== candidate.width || source.height !== candidate.height || rgba.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255)) return null;
+  const before = decodeGeneralImagePixels(source); const after = decodeGeneralImagePixels(candidate);
+  if (!before || !after) return null;
+  const overlay = new Uint8Array(before.length);
+  for (let offset = 0; offset < before.length; offset += 4) {
+    if (before[offset] === after[offset] && before[offset + 1] === after[offset + 1] && before[offset + 2] === after[offset + 2] && before[offset + 3] === after[offset + 3]) continue;
+    overlay.set(rgba, offset);
+  }
+  return encodeGeneralImagePixels(source.width, source.height, overlay);
+}
+
+/** Highlights transparent mask pixels, whose source bytes are protected from edits. */
+export function deriveGeneralImageProtectedOverlay(mask: GeneralImagePixels, rgba: readonly [number, number, number, number]): GeneralImagePixels | null {
+  if (rgba.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255)) return null;
+  const support = decodeGeneralImagePixels(mask);
+  if (!support) return null;
+  const overlay = new Uint8Array(support.length);
+  for (let offset = 0; offset < support.length; offset += 4) if (support[offset + 3] === 0) overlay.set(rgba, offset);
+  return encodeGeneralImagePixels(mask.width, mask.height, overlay);
+}
+
 /** Keep callers use this before publication so an unchanged candidate cannot mint empty history. */
 export function countGeneralImageChangedPixels(source: GeneralImagePixels, candidate: GeneralImagePixels): number | null {
   if (source.width !== candidate.width || source.height !== candidate.height) return null;
@@ -82,6 +105,28 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
   }
   const png = encodeRgba8Png({ width, height, data });
   return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
+}
+
+/** Downsamples review marks with block-OR so a single changed pixel stays visible. */
+export async function createGeneralImageOverlayPreview(overlay: GeneralImagePixels, assetId: string): Promise<GeneralImagePreview> {
+  const bytes = decodeGeneralImagePixels(overlay);
+  if (!bytes) throw new Error('Invalid overlay pixels.');
+  const scale = Math.min(1, 512 / Math.max(overlay.width, overlay.height));
+  const width = Math.max(1, Math.round(overlay.width * scale));
+  const height = Math.max(1, Math.round(overlay.height * scale));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const startX = Math.floor(x * overlay.width / width); const endX = Math.max(startX + 1, Math.ceil((x + 1) * overlay.width / width));
+    const startY = Math.floor(y * overlay.height / height); const endY = Math.max(startY + 1, Math.ceil((y + 1) * overlay.height / height));
+    let found = -1;
+    for (let sourceY = startY; sourceY < endY && found === -1; sourceY += 1) for (let sourceX = startX; sourceX < endX; sourceX += 1) {
+      const offset = (sourceY * overlay.width + sourceX) * 4;
+      if (bytes[offset + 3] !== 0) { found = offset; break; }
+    }
+    if (found !== -1) data.set(bytes.subarray(found, found + 4), (y * width + x) * 4);
+  }
+  const png = encodeRgba8Png({ width, height, data });
+  return { assetId, role: 'candidate', width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
 }
 
 /** Inspection crops retain source coordinates so a model cannot mistake a close-up for a new asset. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { countGeneralImageChangedPixels, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, deriveGeneralImageOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -42,5 +43,22 @@ describe('general image pixels', () => {
     expect(countGeneralImageChangedPixels(source, opaque)).toBe(1);
     expect(deriveGeneralImageOverlay(source, encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 8, 7, 254, 4, 5, 6, 255]))!)).toBeNull();
     expect(deriveGeneralImageOverlay(source, encodeGeneralImagePixels(1, 1, Uint8Array.from([9, 8, 7, 255]))!)).toBeNull();
+  });
+  it('marks exact changes and protected mask pixels without changing the review inputs', () => {
+    const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]))!;
+    const candidate = encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 2, 3, 255, 4, 5, 6, 255]))!;
+    const mask = encodeGeneralImagePixels(2, 1, Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 255]))!;
+    expect(decodeGeneralImagePixels(deriveGeneralImageChangeOverlay(source, candidate, [10, 20, 30, 200])!)).toEqual(Uint8Array.from([10, 20, 30, 200, 0, 0, 0, 0]));
+    expect(decodeGeneralImagePixels(deriveGeneralImageProtectedOverlay(mask, [40, 50, 60, 190])!)).toEqual(Uint8Array.from([40, 50, 60, 190, 0, 0, 0, 0]));
+    expect(decodeGeneralImagePixels(source)).toEqual(Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]));
+  });
+  it('keeps a single marked pixel visible in a block-OR preview', async () => {
+    const bytes = new Uint8Array(1024 * 4); bytes.set([250, 1, 2, 255], 1023 * 4);
+    const overlay = encodeGeneralImagePixels(1024, 1, bytes)!;
+    const preview = await createGeneralImageOverlayPreview(overlay, 'one-change');
+    expect(preview.width).toBe(512);
+    expect(preview.dataUrl.startsWith('data:image/png;base64,iVBOR')).toBe(true);
+    const encoded = Uint8Array.from(atob(preview.dataUrl.slice(preview.dataUrl.indexOf(',') + 1)), character => character.charCodeAt(0));
+    expect(Array.from((await decodeRgba8Png(encoded)).data.slice(-4))).toEqual([250, 1, 2, 255]);
   });
 });
