@@ -5,7 +5,6 @@ import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageWorkerSta
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Task Setup',
   setupMeaning: 'Set the task boundary before Start. Choices then become read-only.',
-  step: (number: number, title: string) => `Step ${number}: ${title}`,
   goal: 'Desired Result',
   pairing: 'Paired Worker',
   pairingAddress: 'Pairing address',
@@ -47,7 +46,6 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   now: 'Now',
   timeLeft: 'Time left',
   taskTimeContinues: 'The task time limit continues while held.',
-  noRequest: 'Waiting for the next safe step',
   pace: 'Task Pace',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted candidate.',
   paceUntilCompleteMeaning: 'Continues while requirements remain and limits allow.',
@@ -85,7 +83,7 @@ export function generalImageAssetSummary(name: string, width: number, height: nu
 }
 
 export function generalImageRequestCopy(request: GeneralImageActiveRequest | null, copy: Readonly<Record<GeneralImageActiveRequest['kind'], string>>, now: number): string {
-  if (!request) return GENERAL_IMAGE_PROGRESS_COPY.noRequest;
+  if (!request) return '';
   const elapsed = Math.max(0, Math.floor((now - request.startedAt) / 1_000));
   return `${copy[request.kind]} · ${formatSeconds(elapsed)} elapsed`;
 }
