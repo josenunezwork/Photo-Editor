@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageCapture, GeneralImageTaskController, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageCapture, GeneralImagePace, GeneralImageTaskController, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -38,7 +38,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const pairingRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
-  const announcedMinuteTask = useRef<string | null>(null);
   const focusNewGoal = useRef(false);
   const mounted = useRef(true);
   const goalInput = useRef<HTMLTextAreaElement>(null);
@@ -50,6 +49,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(null);
   const [sharePreviews, setSharePreviews] = useState(false);
   const [allowImageServices, setAllowImageServices] = useState(false);
+  const [pace, setPace] = useState<GeneralImagePace>('until-accepted');
   const [maxCostMicros, setMaxCostMicros] = useState(0);
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
@@ -76,21 +76,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     return controller.subscribe(update);
   }, [state.controller]);
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
-  const taskId = state.view?.taskId ?? null;
-  const deadline = state.view?.deadlineAt ?? null;
-  const terminal = state.view !== null && ['published', 'stopped', 'expired', 'failed'].includes(state.view.phase);
   useEffect(() => {
     setLiveAnnouncement(semanticUpdate(state.view, state.error));
   }, [state.error, state.view]);
-  useEffect(() => {
-    if (taskId === null || deadline === null || terminal || announcedMinuteTask.current === taskId) return;
-    const timer = window.setTimeout(() => {
-      if (!mounted.current) return;
-      announcedMinuteTask.current = taskId;
-      setLiveAnnouncement(COPY.finalMinuteWarning);
-    }, Math.max(0, deadline - Date.now() - 60_000));
-    return () => window.clearTimeout(timer);
-  }, [deadline, taskId, terminal]);
   useEffect(() => {
     if (focusNewGoal.current && !confirmNew && !locked) {
       focusNewGoal.current = false;
@@ -169,6 +157,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return; }
       if (!paired) { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
+      paired.controller.setPace(pace);
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
         error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
     } catch (error) {
@@ -184,6 +173,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     if (!controller || startDisabledReason !== null || !source) return;
     try {
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
+      controller.setPace(pace);
       setAllowance(nextAllowance);
       setState(previous => ({ ...previous, error: null }));
       await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null,
@@ -275,6 +265,10 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setAssets(previous => previous.filter(asset => asset.id !== assetId));
     if (removed?.role === 'source') setSourceCapture(null);
   }
+  function changePace(nextPace: GeneralImagePace) {
+    setPace(nextPace);
+    state.controller?.setPace(nextPace);
+  }
   const view = state.view;
   const mask = assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
@@ -284,7 +278,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       aria-labelledby={`${id}-title`} data-general-image-task="true"
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
-      data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}>
+      data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}
+      data-general-image-incumbent={view?.incumbentCandidateId ?? 'none'}
+      data-general-image-attempts={String(view?.attempts.length ?? 0)}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
         <div className="min-w-0">
           <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
@@ -293,9 +289,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
           aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          <GeneralImageSetup mode={locked ? 'summary' : 'edit'} goal={goal} onGoalChange={setGoal}
+          {!view?.taskId ? <GeneralImageSetup mode="edit" goal={goal} onGoalChange={setGoal}
             pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
             onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
             onCapture={() => void capturePhoto()} onAddFile={(role, event) => void addFile(role, event)}
@@ -303,8 +299,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
             onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
             onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
             onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
-            pace={view?.pace ?? 'until-accepted'} onPaceChange={pace => state.controller?.setPace(pace)}
-            locked={locked} goalInputRef={goalInput} />
+            pace={pace} onPaceChange={changePace} locked={false} goalInputRef={goalInput} /> : null}
           {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
@@ -318,14 +313,22 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           ) : null}
           {view?.taskId ? (
             <>
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
-                onPaceChange={pace => state.controller?.setPace(pace)} now={Date.now} />
-              {view.summary ? <p className="break-words text-[12px] leading-5 text-secondary">{view.summary}</p> : null}
-              {view.unmet.length ? <p className="break-words text-[12px] leading-5 text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}
+              <Outcome view={view} selected={selected} />
               {view.source && selected ? <GeneralImageCompareView source={view.source} candidate={selected.pixels}
                 candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
               <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              <GeneralImageSetup mode="summary" goal={goal} onGoalChange={setGoal}
+                pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
+                onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
+                onCapture={() => void capturePhoto()} onAddFile={(role, event) => void addFile(role, event)}
+                onRemoveAsset={removeAsset} loadingAsset={loadingAsset} sharePreviews={sharePreviews}
+                onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
+                onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
+                onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
+                pace={view.pace} onPaceChange={changePace} locked={locked} goalInputRef={goalInput} />
+              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+                onPaceChange={changePace} now={Date.now} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
@@ -394,14 +397,14 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
           <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
             className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
             onClick={() => onSelect(candidate.id)}>
-            <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" />
-            <span className="break-words text-[12px] text-primary">{candidate.summary}</span>
-            <span className="break-words text-[12px] leading-4 text-secondary">{candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review)}</span>
+            <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
+              <span className="min-w-0 break-words text-[12px] text-primary">{candidate.summary}</span></div>
+            <span className="break-words text-[11px] leading-4 text-secondary">{candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review)}</span>
           </button>
         ))}
       </div>
       {selected && view.source ? (
-        <section className="grid gap-2 rounded border border-border bg-panel-raised p-2">
+        <section className="grid gap-2 border-t border-border pt-2">
           <h5 className="text-[12px] font-medium text-primary">{COPY.reviewBasis}</h5>
           <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view, sharePreviews)}</p>
           {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view, sharePreviews) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
@@ -413,6 +416,19 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
       ) : null}
     </section>
   );
+}
+
+function Outcome({ view, selected }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null }>) {
+  const current = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && view.pendingDirection === null
+    ? selected.metRequirementIds.length : 0;
+  const kept = view.requirements.filter(requirement => requirement.status === 'kept').length;
+  const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
+  const parts = [view.summary, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter((part): part is string => Boolean(part));
+  if (parts.length === 0) return null;
+  return <section aria-label={COPY.outcome} className="grid gap-1 border-l-2 border-accent pl-2">
+    <h4 className="text-[11px] font-medium uppercase tracking-wide text-secondary">{COPY.outcome}</h4>
+    <p className="break-words text-[12px] leading-5 text-primary">{parts.join(' ')}</p>
+  </section>;
 }
 
 function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
