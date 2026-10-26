@@ -7,7 +7,7 @@ import type { GeneralImageCanvasPort, GeneralImagePublication } from '@/lib/auto
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
-import { addLayer } from '@/model/Document';
+import { addLayer, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
@@ -33,7 +33,19 @@ type SourceRecord = Readonly<{
 export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvironment): GeneralImageCanvasPort {
   let nextSourceKey = 1;
   const captures = new WeakMap<object, SourceRecord>();
+  const resourceWitnesses = new WeakMap<object, Readonly<{
+    compositor: Compositor;
+    witness: NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>;
+  }>>();
   let currentSource: SourceRecord | null = null;
+  const resourceWitnessFor = (document: Document, compositor: Compositor): NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>> | null => {
+    const retained = resourceWitnesses.get(document);
+    if (retained?.compositor === compositor && compositor.documentResourceWitnessMatches(retained.witness)) return retained.witness;
+    const witness = compositor.captureDocumentResourceWitness(document);
+    if (!witness) return null;
+    resourceWitnesses.set(document, Object.freeze({ compositor, witness }));
+    return witness;
+  };
   const sourceResourcesMatch = (record: SourceRecord, document: object): boolean => {
     const resources = record.resources.deref();
     return record.document.deref() === document && resources !== undefined && record.compositor.documentResourceWitnessMatches(resources);
@@ -47,9 +59,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   };
   const sourceKeyFor = (state: ReturnType<typeof useEditorStore.getState>, compositor: Compositor, generation: number): string | null => {
     const document = state.document;
-    const resources = document ? compositor.captureDocumentResourceWitness(document) : null;
-    if (!document || !state.resourceBridge || !resources) return null;
+    if (!document || !state.resourceBridge) return null;
     if (currentSource && sourceIsCurrent(currentSource, state, compositor, generation)) return currentSource.sourceKey;
+    const resources = resourceWitnessFor(document, compositor);
+    if (!resources) return null;
     const issued = Object.freeze({
       document: new WeakRef(document),
       replacementEpoch: state.documentReplacementEpoch,

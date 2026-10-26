@@ -180,4 +180,134 @@ describe('general image canvas host', () => {
     expect(dispose).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
   });
+
+  it('quarantines a committed layer when subscriber-visible resource witnesses change', async () => {
+    const source = createDocument({
+      id: 'general-image-resource-drift', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose } as unknown as LayerResourceBridge });
+    let sourceWitnessCurrent = true;
+    let layerWitnessCurrent = true;
+    const sourceWitness = Object.freeze(Object.create(null));
+    const layerWitness = Object.freeze(Object.create(null));
+    const compositor = {
+      readCompositePixelsSrgb: () => ({ width: 1, height: 1, data: new Uint8Array([20, 30, 40, 255]) }),
+      captureDocumentResourceWitness: vi.fn(() => sourceWitness),
+      documentResourceWitnessMatches: vi.fn(() => sourceWitnessCurrent),
+      captureLayerResourceWitness: vi.fn(() => layerWitness),
+      layerResourceWitnessMatches: vi.fn(() => layerWitnessCurrent),
+    };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 10 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    let mutated = false;
+    const stop = useEditorStore.subscribe((state) => {
+      if (!mutated && state.document?.layers.length === 2) {
+        mutated = true;
+        sourceWitnessCurrent = false;
+        layerWitnessCurrent = false;
+      }
+    });
+    const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([80, 90, 100, 255]));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Witness drift', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    stop();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(compositor.documentResourceWitnessMatches).toHaveBeenCalled();
+    expect(compositor.layerResourceWitnessMatches).toHaveBeenCalled();
+  });
+
+  it('refuses byte growth before the checked installer can allocate a layer', async () => {
+    const source = createDocument({
+      id: 'general-image-admission', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({
+      resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn() } as unknown as LayerResourceBridge,
+      history: { ...useEditorStore.getState().history, estimatedMemoryBytes: Number.MAX_SAFE_INTEGER },
+    });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 7 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Admission', form: 'replacement', signal: controller.signal })).toEqual({ status: 'failed' });
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('rejects an installer that replaces the same-id source before commit', async () => {
+    const source = createDocument({
+      id: 'general-image-install-aba', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    const install = vi.fn(() => { useEditorStore.setState({ document: { ...source } }); return true; });
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 8 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'ABA', form: 'replacement', signal: controller.signal })).toEqual({ status: 'stale' });
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('rejects a compositor read that replaces the same-id source before capture returns', async () => {
+    const source = createDocument({
+      id: 'general-image-read-aba', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    compositor.readCompositePixelsSrgb = () => {
+      useEditorStore.setState({ document: { ...source } });
+      return { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
+    };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 11 });
+    expect(await port.capture(new AbortController().signal)).toBeNull();
+  });
+
+  it('issues fresh source keys across sequential native keeps and restores both commands', async () => {
+    const source = createDocument({
+      id: 'general-image-sequential', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 9 });
+    const controller = new AbortController();
+    const first = await port.capture(controller.signal);
+    if (!first) throw new Error('Expected first capture.');
+    const firstPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([10, 20, 30, 255]));
+    if (!firstPixels) throw new Error('Expected first candidate.');
+    const firstPublication = await port.publish({ binding: first.binding, pixels: firstPixels, name: 'First', form: 'replacement', signal: controller.signal });
+    if (firstPublication.status !== 'published') throw new Error('Expected first publication.');
+    const second = await port.capture(controller.signal);
+    if (!second) throw new Error('Expected second capture.');
+    expect(second.sourceKey).toBe(firstPublication.sourceKey);
+    expect(second.sourceKey).not.toBe(first.sourceKey);
+    const secondPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([40, 50, 60, 255]));
+    if (!secondPixels) throw new Error('Expected second candidate.');
+    expect(await port.publish({ binding: second.binding, pixels: secondPixels, name: 'Second', form: 'replacement', signal: controller.signal })).toMatchObject({ status: 'published' });
+    useEditorStore.getState().undo(); useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    useEditorStore.getState().redo(); useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(3);
+  });
 });
