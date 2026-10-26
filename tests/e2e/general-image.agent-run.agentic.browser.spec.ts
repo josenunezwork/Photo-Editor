@@ -124,6 +124,47 @@ async function captureSettledTaskViews(page: Page, panel: Locator, outputPath: (
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
+async function expectCaptionOrder(panel: Locator, reviewDetails: Locator, candidates: Locator) {
+  const stage = panel.locator('section[data-general-image-stage]').first();
+  const outcome = panel.getByRole('region', { name: COPY.outcome, exact: true });
+  const progress = panel.getByRole('region', { name: PROGRESS_COPY.progress, exact: true });
+  const ordered = [stage, outcome, progress, reviewDetails, candidates];
+  for (const [earlier, later] of ordered.slice(0, -1).map((item, index) => [item, ordered[index + 1]!] as const)) {
+    const laterHandle = await later.elementHandle();
+    expect(laterHandle, 'caption landmark needs a DOM element').not.toBeNull();
+    if (laterHandle) {
+      expect(await earlier.evaluate((element, next) => Boolean(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING), laterHandle)).toBe(true);
+    }
+  }
+}
+
+async function expectReachableCostControl(page: Page, panel: Locator, cost: Locator, description: RegExp) {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 720, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    await cost.scrollIntoViewIfNeeded();
+    await expect(cost).toBeVisible();
+    await expect(cost).toHaveAccessibleDescription(description);
+    const descriptionId = await cost.getAttribute('aria-describedby');
+    expect(descriptionId, 'cost field needs a stable description target').toBeTruthy();
+    const explanation = panel.locator(`#${descriptionId ?? ''}`);
+    await expect(explanation).toBeVisible();
+    const [bodyBox, costBox, explanationBox] = await Promise.all([
+      panel.locator('[data-general-image-body="true"]').boundingBox(), cost.boundingBox(), explanation.boundingBox(),
+    ]);
+    expect(bodyBox, 'task body needs a measurable viewport').not.toBeNull();
+    expect(costBox, 'cost field needs a measurable box').not.toBeNull();
+    expect(explanationBox, 'cost explanation needs a measurable box').not.toBeNull();
+    if (bodyBox && costBox && explanationBox) {
+      for (const box of [costBox, explanationBox]) {
+        expect(box.x).toBeGreaterThanOrEqual(bodyBox.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(bodyBox.x + bodyBox.width);
+        expect(box.y).toBeGreaterThanOrEqual(bodyBox.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(bodyBox.y + bodyBox.height);
+      }
+    }
+  }
+}
+
 async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
@@ -727,6 +768,33 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(firstCandidate).toContainText(`${COPY.candidate} 1`);
   await expect(secondCandidate).toContainText(`${COPY.candidate} 2`);
   await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
+  const reviewDetails = panel.locator('details').filter({ has: panel.getByText(COPY.reviewBasis, { exact: true }) });
+  const reviewSummary = reviewDetails.getByRole('button', { name: COPY.reviewBasis, exact: true });
+  const taskUsageSummary = panel.getByRole('button', { name: PROGRESS_COPY.details, exact: true });
+  await expectCaptionOrder(panel, reviewDetails, candidates);
+  await expect(candidates.locator('details')).toHaveCount(0);
+  await expect(reviewDetails.getByRole('button', { name: REVIEW_COPY.open, exact: true })).toHaveCount(1);
+  await reviewSummary.click();
+  await expect(reviewDetails).not.toHaveAttribute('open', '');
+  await panel.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(taskUsageSummary).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(reviewSummary).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(firstCandidate).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(reviewSummary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(reviewDetails).toHaveAttribute('open', '');
+  const nativeReview = reviewDetails.getByRole('button', { name: REVIEW_COPY.open, exact: true });
+  await page.keyboard.press('Tab');
+  await expect(nativeReview).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true }).getByRole('button', { name: REVIEW_COPY.close, exact: true }).click();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-ready');
   await firstCandidate.click();
   await expect(firstCandidate).toHaveAttribute('aria-pressed', 'true');
@@ -749,6 +817,44 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+});
+
+test('the cost field keeps its exact name and allowance description before and after Start', async ({ page }) => {
+  const workerWithImageService = {
+    ...status,
+    imageService: { provider: 'fixture image service', model: 'fixture painter', maxCostMicrosPerCall: 2_000_000 },
+  };
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = workerWithImageService;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      response = request.role === 'critic'
+        ? { kind: 'critique', verdict: 'accept', summary: 'Fixture review accepted.', issues: [] }
+        : { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Use a local fixture.' };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Fixture candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = page.locator('[data-general-image-task="true"]');
+  await panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true }).fill('Tint the selected object green.');
+  await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
+  await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
+  await panel.getByRole('checkbox', { name: SETUP_COPY.imageServices, exact: true }).check();
+  const cost = panel.getByRole('spinbutton', { name: SETUP_COPY.maximumCost, exact: true });
+  await expectReachableCostControl(page, panel, cost, /total image-service allowance\./);
+  await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+  await expect(panel.getByRole('button', { name: SETUP_COPY.showSetup, exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: SETUP_COPY.showSetup, exact: true }).click();
+  const lockedCost = panel.getByRole('spinbutton', { name: SETUP_COPY.maximumCost, exact: true });
+  await expect(lockedCost).toBeDisabled();
+  await expectReachableCostControl(page, panel, lockedCost, /shared assignment allowance/);
 });
 
 test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
