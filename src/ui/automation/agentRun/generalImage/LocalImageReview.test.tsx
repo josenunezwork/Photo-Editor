@@ -19,6 +19,8 @@ describe('LocalImageReview', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.open }));
     expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
     expect(screen.getByRole('region', { name: COPY.title }).tabIndex).toBe(0);
+    expect(screen.getByRole('group', { name: COPY.viewSize })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.native }).className).toContain('min-h-11');
     expect(createObjectURL).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('img', { name: 'Source' }).className).toContain('max-w-none');
     fireEvent.click(screen.getByRole('button', { name: COPY.close }));

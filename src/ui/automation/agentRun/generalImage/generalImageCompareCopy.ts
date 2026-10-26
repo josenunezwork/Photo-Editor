@@ -1,7 +1,9 @@
 export const GENERAL_IMAGE_COMPARE_COPY = Object.freeze({
   group: 'Compare images',
+  mode: 'Comparison mode',
   source: 'Source',
   candidate: 'Candidate',
+  sourceAndCandidate: 'Source and candidate',
   swipe: 'Swipe position',
   sourceSide: 'Source side',
   candidateSide: 'Candidate side',
@@ -11,5 +13,8 @@ export const GENERAL_IMAGE_COMPARE_COPY = Object.freeze({
   protected: 'Protected area',
   changesLegend: 'Highlight marks pixels that differ from the source. It does not judge whether the edit is correct.',
   protectedLegend: 'Highlight marks transparent mask pixels that were protected from editing.',
+  swipeSummary: 'Candidate overlays the source in one shared frame.',
+  toggleSummary: 'Switch between source and candidate in the same frame.',
+  sideBySideSummary: 'Source and candidate use matching coordinates.',
   checkerboard: 'Transparency checkerboard',
 });

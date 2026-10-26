@@ -14,10 +14,10 @@ const measurement = { changedPixels: 1, totalPixels: 2, meanAbsoluteDelta: 1, ma
 
 describe('GeneralImageCompareView', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-  it('offers named review modes, a keyboard-operable swipe slider, and visible overlay legends', () => {
+  it('defaults to a single shared Swipe frame with keyboard-operable controls and visible captions', () => {
     render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-a" mask={mask} measurement={measurement} size="preview" />);
-    expect(screen.getByRole('group', { name: COPY.group })).toBeTruthy();
-    const swipe = screen.getByRole('button', { name: 'Swipe' }); fireEvent.click(swipe);
+    expect(screen.getByRole('region', { name: COPY.group })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: COPY.mode }).className).toContain('min-h-11');
     const slider = screen.getByRole('slider', { name: COPY.swipe });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toContain(COPY.candidateSide);
@@ -25,21 +25,26 @@ describe('GeneralImageCompareView', () => {
     const clip = document.querySelector('[data-comparison-clip="candidate"]') as HTMLElement;
     expect(clip.className).toContain('inset-0');
     expect(clip.style.clipPath).toBe('inset(0 50% 0 0)');
-    expect(screen.getByRole('button', { name: 'Swipe' }).className).toContain('min-h-11');
-    fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    expect(screen.getByText(COPY.candidateSide)).toBeTruthy();
+    expect(screen.getByText(COPY.sourceSide)).toBeTruthy();
+    fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
+    fireEvent.click(screen.getByRole('option', { name: 'Changes' }));
     expect(screen.getByText(COPY.changesLegend)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Protected Area' }));
+    fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
+    fireEvent.click(screen.getByRole('option', { name: 'Protected Area' }));
     expect(screen.getByText(COPY.protectedLegend)).toBeTruthy();
   });
 
   it('reports Toggle selection with aria-pressed', () => {
     render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-b" mask={null} measurement={measurement} size="preview" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+    fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
+    fireEvent.click(screen.getByRole('option', { name: 'Toggle' }));
     const toggle = screen.getByRole('button', { name: COPY.showingCandidate });
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByRole('button', { name: 'Protected Area' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
+    expect(screen.getByRole('option', { name: 'Protected Area' }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps full-size native layer URLs while Fit changes the shared coordinate frame', () => {

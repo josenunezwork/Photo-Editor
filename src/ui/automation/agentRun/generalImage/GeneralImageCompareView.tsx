@@ -4,6 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { Select } from '@/ui/primitives/Select';
 
 import type { GeneralImageCompareViewProps } from './generalImageWorkspaceTypes';
 import { GENERAL_IMAGE_COMPARE_COPY as COPY } from './generalImageCompareCopy';
@@ -44,7 +45,7 @@ function FrameImage({ pixels, assetId, role, alt, native, url }: Readonly<{ pixe
 
 /** Local comparison modes share decoded pixels and never composite through Canvas2D. */
 export function GeneralImageCompareView({ source, candidate, candidateId, mask, size, fit = false }: Readonly<GeneralImageCompareViewProps>) {
-  const [mode, setMode] = useState<CompareMode>('side-by-side');
+  const [mode, setMode] = useState<CompareMode>('swipe');
   const [swipe, setSwipe] = useState(50);
   const [showCandidate, setShowCandidate] = useState(true);
   const changes = useMemo(() => deriveGeneralImageChangeOverlay(source, candidate, [245, 158, 11, 220]), [candidate, source]);
@@ -60,14 +61,25 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
   const candidateImage = <FrameImage pixels={candidate} assetId={candidateId} role="candidate" alt={COPY.candidate} native={native} url={urls?.candidate ?? null} />;
   const imageFrame = (image: React.ReactNode) => <CoordinateFrame pixels={source} native={native} fit={fit}>{image}</CoordinateFrame>;
   const overlay = (pixels: GeneralImagePixels | null, url: string | null, label: string, legend: string) => <div className="grid gap-1">{imageFrame(<>{candidateImage}{pixels ? native ? url ? <img className="absolute inset-0 h-full w-full max-w-none rounded-none object-contain" src={url} alt={label} /> : null : <OverlayPreview pixels={pixels} assetId={`${candidateId}-${label}`} alt={label} /> : null}</>)}<p className="text-[11px] text-secondary">{legend}</p></div>;
-  return <section className="grid gap-2" aria-label={COPY.group}>
-    <div className="flex flex-wrap gap-1" role="group" aria-label={COPY.group}>{modes.map(item => <button key={item.id} type="button" className="focus-ring min-h-11 min-w-11 rounded border border-control px-2 py-1 text-[12px] text-primary hover:bg-hover aria-pressed:bg-active disabled:opacity-60" aria-pressed={mode === item.id} disabled={item.disabled} onClick={() => setMode(item.id)}>{item.label}</button>)}</div>
-    {mode === 'side-by-side' ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><figure className="grid gap-1"><figcaption className="text-[12px] text-primary">{COPY.source}</figcaption><div className="overflow-auto">{imageFrame(sourceImage)}</div></figure><figure className="grid gap-1"><figcaption className="text-[12px] text-primary">{COPY.candidate}</figcaption><div className="overflow-auto">{imageFrame(candidateImage)}</div></figure></div> : null}
-    {mode === 'swipe' ? <div className="grid gap-2">{imageFrame(<>{sourceImage}<div data-comparison-clip="candidate" className="absolute inset-0" style={{ clipPath: `inset(0 ${String(100 - swipe)}% 0 0)` }}>{candidateImage}</div><div aria-hidden="true" className="absolute inset-y-0 border-r border-primary" style={{ left: `${String(swipe)}%` }} /><span className="absolute left-1 top-1 rounded bg-panel-raised px-1 text-[11px] text-primary">{COPY.candidateSide}</span><span className="absolute right-1 top-1 rounded bg-panel-raised px-1 text-[11px] text-primary">{COPY.sourceSide}</span></>)}<div className="flex min-h-11 items-center"><input type="range" className="focus-ring min-h-11 w-full" min="0" max="100" value={swipe} onChange={event => setSwipe(Number(event.target.value))} aria-label={COPY.swipe} aria-valuetext={`${String(swipe)}% ${COPY.candidateSide}`} /></div></div> : null}
-    {mode === 'toggle' ? <div className="grid gap-2"><button type="button" className="focus-ring min-h-11 min-w-11 rounded border border-control px-2 py-1 text-[12px] text-primary hover:bg-hover" aria-pressed={showCandidate} onClick={() => setShowCandidate(value => !value)}>{showCandidate ? COPY.showingCandidate : COPY.showingSource}</button><div className="overflow-auto">{imageFrame(showCandidate ? candidateImage : sourceImage)}</div></div> : null}
+  const selectedMode = modes.find(item => item.id === mode)!;
+  return <section className="grid gap-2 border-y border-border py-2" aria-label={COPY.group}>
+    <div className="flex min-h-11 flex-wrap items-center gap-2">
+      <span className="text-[11px] font-medium text-secondary">{COPY.mode}</span>
+      <Select className="!h-11 min-h-11 w-[min(100%,13rem)]" label={COPY.mode} value={mode}
+        options={modes.map(item => ({ label: item.label, value: item.id, disabled: item.disabled }))}
+        onChange={value => setMode(value as CompareMode)} />
+      <span className="text-[11px] text-secondary">{selectedMode.label}</span>
+    </div>
+    {mode === 'side-by-side' ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><figure className="grid gap-1"><figcaption className="text-[12px] font-medium text-primary">{COPY.source}</figcaption><div className="overflow-auto">{imageFrame(<>{sourceImage}<FrameCaption position="left" label={COPY.source} /></>)}</div></figure><figure className="grid gap-1"><figcaption className="text-[12px] font-medium text-primary">{COPY.candidate}</figcaption><div className="overflow-auto">{imageFrame(<>{candidateImage}<FrameCaption position="left" label={COPY.candidate} /></>)}</div></figure><p className="sm:col-span-2 text-[11px] text-secondary">{COPY.sideBySideSummary}</p></div> : null}
+    {mode === 'swipe' ? <div className="grid gap-1">{imageFrame(<>{sourceImage}<div data-comparison-clip="candidate" className="absolute inset-0" style={{ clipPath: `inset(0 ${String(100 - swipe)}% 0 0)` }}>{candidateImage}</div><div aria-hidden="true" className="absolute inset-y-0 border-r border-primary" style={{ left: `${String(swipe)}%` }} /><FrameCaption position="left" label={COPY.candidateSide} /><FrameCaption position="right" label={COPY.sourceSide} /></>)}<div className="flex min-h-11 items-center"><input type="range" className="focus-ring min-h-11 w-full" min="0" max="100" value={swipe} onChange={event => setSwipe(Number(event.target.value))} aria-label={COPY.swipe} aria-valuetext={`${String(swipe)}% ${COPY.candidateSide}`} /></div><p className="text-[11px] text-secondary">{COPY.swipeSummary}</p></div> : null}
+    {mode === 'toggle' ? <div className="grid gap-2"><button type="button" className="focus-ring min-h-11 min-w-11 w-fit rounded border border-control px-3 py-1 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover" aria-pressed={showCandidate} onClick={() => setShowCandidate(value => !value)}>{showCandidate ? COPY.showingCandidate : COPY.showingSource}</button><div className="overflow-auto">{imageFrame(<>{showCandidate ? candidateImage : sourceImage}<FrameCaption position="left" label={showCandidate ? COPY.candidate : COPY.source} /></>)}</div><p className="text-[11px] text-secondary">{COPY.toggleSummary}</p></div> : null}
     {mode === 'changes' ? overlay(changes, urls?.changes ?? null, COPY.changes, COPY.changesLegend) : null}
     {mode === 'protected' ? overlay(protectedPixels, urls?.protected ?? null, COPY.protected, COPY.protectedLegend) : null}
   </section>;
+}
+
+function FrameCaption({ position, label }: Readonly<{ position: 'left' | 'right'; label: string }>) {
+  return <span className={`pointer-events-none absolute top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-primary ${position === 'left' ? 'left-1' : 'right-1'}`}>{label}</span>;
 }
 
 function OverlayPreview({ pixels, assetId, alt }: Readonly<{ pixels: GeneralImagePixels; assetId: string; alt: string }>) {

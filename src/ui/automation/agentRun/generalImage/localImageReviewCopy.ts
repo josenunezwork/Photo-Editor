@@ -6,5 +6,8 @@ export const LOCAL_IMAGE_REVIEW_COPY = Object.freeze({
   candidate: 'Candidate at native size',
   native: '1:1',
   fit: 'Fit',
+  viewSize: 'Image size',
+  nativeHint: 'Native pixels with viewport panning',
+  fitHint: 'Fit the shared frame to this review window',
   close: 'Done',
 });
