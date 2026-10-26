@@ -81,7 +81,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
       <div className="flex flex-wrap gap-2">
         {active && !view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onHold}>{COPY.holdAtNextStep}</button> : null}
         {active && view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onCancelHold}>{COPY.cancelHold}</button> : null}
-        {phase === 'held' && canKeep ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep('human')}>{COPY.keepAfterReview}</button> : null}
+        {phase === 'held' && canKeep ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
         {result && canKeep ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
         {result && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
         {continuation && view?.canContinue ? <>

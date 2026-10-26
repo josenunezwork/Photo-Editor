@@ -38,6 +38,17 @@ describe('GeneralImageActionBar', () => {
     expect(screen.getByRole('button', { name: COPY.stop })).toBeTruthy();
   });
 
+  it('keeps a held current model acceptance on its model basis', () => {
+    const onKeep = vi.fn();
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0 };
+    render(<GeneralImageActionBar {...props({ onKeep, selected: accepted, view: view('held', {
+      candidates: [accepted], selectedCandidateId: accepted.id, intentRevision: 0,
+    }) })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
+    expect(onKeep).toHaveBeenCalledWith(undefined);
+    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+  });
+
   it('does not resume from a held task while IME composition is active', () => {
     const onResume = vi.fn();
     render(<GeneralImageActionBar {...props({ direction: 'Warm it', onResume, view: view('held', { holdPoint: 'before-planner' }) })} />);
