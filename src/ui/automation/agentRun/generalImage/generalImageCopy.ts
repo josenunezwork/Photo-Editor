@@ -38,6 +38,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   answer: 'Answer',
   activity: 'Activity',
   candidates: 'Candidates',
+  candidate: 'Candidate',
   outcome: 'Outcome',
   currentRequirements: (count: number) => `${countNoun(count, 'requirement')} currently met in this candidate.`,
   historicalKeeps: (count: number) => `${countNoun(count, 'historical kept step')}.`,

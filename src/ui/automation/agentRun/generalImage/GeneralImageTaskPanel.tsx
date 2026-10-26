@@ -8,6 +8,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
+import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
@@ -332,6 +333,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
               <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+                onPaceChange={changePace} now={Date.now} />
               <GeneralImageSetup mode="summary" goal={goal} onGoalChange={setGoal}
                 pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
                 onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
@@ -341,8 +344,6 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
                 onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
                 pace={view.pace} onPaceChange={changePace} locked={locked} goalInputRef={goalInput} />
-              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
-                onPaceChange={changePace} now={Date.now} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
@@ -409,11 +410,12 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
       <div className="grid grid-flow-col auto-cols-[minmax(132px,1fr)] gap-2 overflow-x-auto pb-1">
         {view.candidates.map(candidate => (
           <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
+            data-general-image-candidate={candidate.id}
             className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
             onClick={() => onSelect(candidate.id)}>
             <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
-              <span className="min-w-0 break-words text-[12px] text-primary">{candidate.summary}</span></div>
-            <span className="break-words text-[11px] leading-4 text-secondary">{candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review)}</span>
+              <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(candidate.id)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
+            <span className="break-words text-[11px] leading-4 text-secondary">{candidateLabel(candidate, view, selected)}</span>
           </button>
         ))}
       </div>
@@ -432,6 +434,16 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
       ) : null}
     </section>
   );
+}
+
+function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
+
+function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
+  const current = candidate.hardChecks === 'passed' && candidate.review === 'accepted'
+    && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
+  if (current && candidate.id === view.incumbentCandidateId) return LEDGER_COPY.workingResult;
+  if (current && candidate.id === selected?.id) return LEDGER_COPY.selectedAlternate;
+  return candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
 }
 
 function Outcome({ view, selected }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null }>) {

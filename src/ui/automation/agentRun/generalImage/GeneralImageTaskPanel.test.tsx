@@ -160,6 +160,21 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.reviewing);
   });
 
+  it('keeps stable candidate identities and selection separate from the working result', async () => {
+    const working = { ...candidate, id: 'candidate-7', review: 'accepted' as const, reviewRevision: 0, summary: 'Clean sign' };
+    const alternate = { ...candidate, id: 'candidate-8', review: 'accepted' as const, reviewRevision: 0, summary: 'Warmer sign' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [working, alternate], selectedCandidateId: working.id, incumbentCandidateId: working.id });
+    await pairTask(task.controller);
+    expect(screen.getByText('Candidate 7')).toBeTruthy();
+    expect(screen.getByText('Clean sign')).toBeTruthy();
+    expect(screen.getByText('Candidate 8')).toBeTruthy();
+    expect(screen.getByText('Warmer sign')).toBeTruthy();
+    expect(screen.getByText('Accepted working result')).toBeTruthy();
+    fireEvent.click(screen.getByText('Candidate 8').closest('button')!);
+    expect(task.controller.selectCandidate).toHaveBeenCalledWith('candidate-8');
+    expect(task.controller.keep).not.toHaveBeenCalled();
+  });
+
   it('announces the final-minute warning once and does not append it to later status changes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-25T12:00:00.000Z'));
