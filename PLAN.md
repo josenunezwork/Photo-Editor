@@ -615,3 +615,12 @@ agentic 14/14, nine killed mutants, both privacy checks, dev boot and real OCI m
 Agentic Agent bytes 784,987 stay below the unchanged 785,000 cap. Native Keep and the
 existing authority boundaries remain intact. Both requested rounds are ready locally;
 the live canary remains deferred and no remote publication is included.
+
+
+### Fluid image workspace (2026-10-26)
+
+🔵 The owner resumed an ongoing Fable-plan/Codex-implementation loop, prioritizing a more
+fluid, dynamic and less form-like interface. The [contract](.codex/gia-fluid-workspace.md)
+records photo-led intake, persistent task imagery, truthful live status and clearer review
+actions, with fixed authority and byte limits. Fable's read-only plan and fresh baseline
+captures are retained. Implementation and qualification are pending.
