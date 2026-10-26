@@ -135,7 +135,7 @@ describe('general image repair continuity boundaries', () => {
     const planner = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'planner' && request.feedback.includes('B_ISSUE'))?.[0];
     expect(planner).toMatchObject({ previousProgram: 'code-B' });
     expect(planner?.feedback).toContain('accepted working result');
-    expect(planner?.feedback).toContain('method differs from previousProgram');
+    expect(planner?.feedback).toContain('Method differs from previousProgram.');
   });
 
   it('does not give an image-service reference a generated method correspondence', async () => {
@@ -155,7 +155,7 @@ describe('general image repair continuity boundaries', () => {
     await controller.start(input(source, { maxImageCostMicros: 10 }));
     const planner = vi.mocked(worker.propose).mock.calls.find(([request]) => request.role === 'planner' && request.feedback.includes('service result'))?.[0];
     expect(planner?.feedback).toContain('accepted working result');
-    expect(planner?.feedback).not.toContain('recorded method matches previousProgram');
+    expect(planner?.feedback).not.toContain('Method matches previousProgram.');
     expect(planner?.previousProgram).toBe('local-code');
   });
 
@@ -258,5 +258,22 @@ describe('general image repair continuity boundaries', () => {
     expect(nextPlanner).toMatchObject({ role: 'planner', userDirections: ['NEW_DIRECTION_SENTINEL'] });
     expect(JSON.stringify(nextPlanner)).not.toContain('STALE_OBSERVATION_SENTINEL');
     expect(JSON.stringify(nextPlanner)).not.toContain('97531');
+  });
+
+  it('retains the actual 4K critic issue in the next planner brief', async () => {
+    const { controller, worker, source } = fixture();
+    const issue = `CRITIC_RESULT_4K_SENTINEL ${'x'.repeat(3980)} CRITIC_RESULT_4K_END_SENTINEL`;
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('long-repair-method'))
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The critic found a long repair condition.', issues: [issue] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The bounded repair is recorded.', unmet: ['repair'] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+
+    await controller.start(input(source));
+
+    const nextPlanner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_SENTINEL');
+    expect(nextPlanner.feedback).toContain('CRITIC_RESULT_4K_END_SENTINEL');
+    expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
   });
 });
