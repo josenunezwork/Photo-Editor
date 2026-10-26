@@ -27,7 +27,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const continuation = CONTINUATION_PHASES.has(phase);
   const publishing = phase === 'publishing';
   const recovery = phase === 'failed';
-  const newTaskAvailable = view?.taskId !== null && !active && !publishing && phase !== 'needs-input';
+  const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && phase !== 'needs-input';
   const canKeep = canKeepSelected(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
 

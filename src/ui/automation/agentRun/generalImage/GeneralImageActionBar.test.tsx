@@ -84,6 +84,13 @@ describe('GeneralImageActionBar', () => {
     expect(onNewTask).toHaveBeenCalledOnce();
   });
 
+  it('recovers a pre-admission failure without a task identifier', () => {
+    render(<GeneralImageActionBar {...props({ view: view('failed', { taskId: null, assignmentId: null }) })} />);
+    expect((screen.getByRole('button', { name: COPY.newTask }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
+  });
+
   it('uses one continuation action for a typed direction', () => {
     const onContinue = vi.fn();
     render(<GeneralImageActionBar {...props({ direction: 'Continue with the lighter sign', onContinue, view: view('stopped') })} />);
