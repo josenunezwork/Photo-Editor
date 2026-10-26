@@ -149,8 +149,9 @@ remaining task time. **Task usage and pace** reveals request, experiment, inspec
 candidate counts. Finished or stopped tasks retain this record without a running countdown.
 The selected result’s outcome sits directly below the comparison. **Review basis**, after the
 progress controls and before the candidate selector, opens its verdict, browser checks,
-measurements and **Inspect Full Resolution**. The selector changes which result is reviewed
-and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
+measurements and **Inspect Full Resolution**. A current accepted summary appears once in the
+outcome; other review summaries remain in the evidence. The selector changes which result is
+reviewed and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
 the cost field has a separate description identifying the total allowance and per-call reserve.
 
 - **Hold at Next Step** lets the current operation settle, then holds before the next planner
@@ -175,10 +176,12 @@ the cost field has a separate description identifying the total allowance and pe
 - **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
   may publish a candidate that passes the browser's checks under your explicit review.
-- **Send Direction** queues ordinary-language steering while work runs. A later direction
-  replaces the one still queued, and **Withdraw** removes an undelivered direction. A queued
+- **Send Direction** queues ordinary-language steering while work runs. When a direction is still
+  queued, **Replace Queued Direction** submits its replacement, and **Withdraw** removes an undelivered direction. A queued
   direction must be resolved before Keep. New intent invalidates older model acceptance;
   the activity distinguishes queued directions from directions actually sent to the provider.
+  From a result, a direction can start work immediately; its announcement distinguishes this
+  from queuing. Neither announcement claims that the requested image change is complete.
 - **Side by Side**, **Swipe**, **Toggle** and **Changes** compare the source with the selected
   candidate. **Protected Area** shows the admitted mask's protected pixels. These overlays
   show locations, not a judgment of image quality. **Inspect Full Resolution** supports Fit

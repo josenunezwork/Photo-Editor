@@ -37,7 +37,7 @@ revised, rejected, pending and unreviewed summary. Keep exact differing Outcome 
 current requirement count checks pendingDirection; current accepted summary does not. Preserve
 open disclosure/native identity. Do not merge acceptance predicates.
 
-B: Existing active/result submission reads Replace Queued Direction when pending. Answer,
+B: Existing active submission reads Replace Queued Direction when pending. Answer,
 held Resume and terminal Continue keep verbs/eligibility. Quiet queued row with spacing and
 left state border, full scrollable text, Withdraw and44px controls. Stable input/form, draft,
 caret/focus/IME, exact Keep/Stop/callbacks stay. Consolidate repeated submit preventDefault at
@@ -64,7 +64,7 @@ Root serializes all test/build/browser jobs. Integrate A/B/C. Reviewers read onl
 
 - Panel: four steer outcomes, refused draft retention, current summary once, stale/other
   summaries preserved, pending predicate distinction, selected/native identity.
-- Actions: replacement label/callback; ordinary/answer/held/continuation verbs and guards;
+- Actions: active replacement label/callback; result/ordinary/answer/held/continuation verbs and guards;
   empty Resume/Continue; IME refusal and node/caret/focus continuity.
 - Extend existing route-controlled browser proof with real keyboard direction replacement,
   correct boundary payload, once-only current summary with review open. Preserve existing
@@ -80,3 +80,16 @@ Root serializes all test/build/browser jobs. Integrate A/B/C. Reviewers read onl
 - Measure bytes, no guard/evidence/feature removal. Optional cuts: queue styling, replacement
   verb. Started truth and evidence correctness first. If cap fails preserve branch and report;
   no cap increase is authorized.
+
+## Source-review deviation
+
+> DEVIATION: Restrict the replacement verb to active planning/experimenting/reviewing phases.
+> The real controller uses correct(), returning started, for ready/partial/unsupported when
+> idle; that path does not replace pendingDirection. Keep the existing Send Direction label
+> for result phases. Tests must reflect actual callbacks rather than an invented replacement.
+
+Independent review identified an existing runtime follow-up: a direction queued during an
+experiment can survive the sharing-off/no-change ready transition, then an immediate correction
+adds new direction while retaining the old pending text. This round changes presentation only
+and does not claim to fix that queue lifecycle. A future bounded runtime round should reproduce
+it and determine explicit replacement/withdrawal semantics without widening authority or budgets.
