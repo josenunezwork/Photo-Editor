@@ -61,6 +61,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
 
     {active || publishing || recovery || phase === 'held' || continuation || phase === 'ready' || phase === 'partial' || phase === 'unsupported' ? <>
       {!publishing && !recovery ? <form className="flex flex-wrap gap-2" onSubmit={event => {
+        if (phase === 'held') { event.preventDefault(); if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuation) { event.preventDefault(); if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
         submitDirection(event);
       }}>

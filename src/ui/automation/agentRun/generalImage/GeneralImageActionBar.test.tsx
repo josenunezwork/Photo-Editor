@@ -46,6 +46,17 @@ describe('GeneralImageActionBar', () => {
     expect((screen.getByRole('button', { name: COPY.resumeWithDirection }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: COPY.resumeWithDirection }));
     expect(onResume).not.toHaveBeenCalled();
+    fireEvent.submit(input.closest('form')!);
+    expect(onResume).not.toHaveBeenCalled();
+  });
+
+  it('submits a held direction through Resume With Direction', () => {
+    const onResume = vi.fn();
+    const onSendDirection = vi.fn();
+    render(<GeneralImageActionBar {...props({ direction: 'Warm it', onResume, onSendDirection, view: view('held', { holdPoint: 'before-planner' }) })} />);
+    fireEvent.submit(screen.getByLabelText(ACTION_COPY.direction).closest('form')!);
+    expect(onResume).toHaveBeenCalledWith('Warm it');
+    expect(onSendDirection).not.toHaveBeenCalled();
   });
 
   it('keeps model acceptance current to the intent revision and fences actions during settlement', () => {
