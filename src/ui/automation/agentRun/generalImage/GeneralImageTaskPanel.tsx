@@ -132,6 +132,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setDirection(previous => previous.trim() ? previous : queuedDirection.text);
   }, [phase, queuedDirection]);
 
+  function setError(error: string | null) { setState(previous => ({ ...previous, error })); }
+
   async function addFile(role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null;
     event.currentTarget.value = '';
@@ -140,9 +142,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     try {
       const asset = await readAsset(file, role);
       if (!mounted.current) return;
-      if (!asset) { setState(previous => ({ ...previous, error: COPY.decodeFailed })); return; }
+      if (!asset) { setError(COPY.decodeFailed); return; }
       if (role === 'mask' && source && (asset.width !== source.width || asset.height !== source.height)) {
-        setState(previous => ({ ...previous, error: COPY.maskDimensions }));
+        setError(COPY.maskDimensions);
         return;
       }
       if (role === 'mask') {
@@ -152,15 +154,15 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           if (bytes[index] !== 0) editable += 1;
         }
         if (!bytes || editable === 0 || editable === asset.width * asset.height) {
-          setState(previous => ({ ...previous, error: COPY.maskCoverage }));
+          setError(COPY.maskCoverage);
           return;
         }
       }
       setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
       if (role === 'source') setSourceCapture(null);
-      setState(previous => ({ ...previous, error: null }));
+      setError(null);
     } catch {
-      if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed }));
+      if (mounted.current) setError(COPY.decodeFailed);
     } finally {
       if (mounted.current) setLoadingAsset(false);
     }
@@ -171,20 +173,20 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     try {
       const capture = await captureCurrentPhoto();
       if (!mounted.current) return;
-      if (!capture) { setState(previous => ({ ...previous, error: COPY.noSource })); return; }
+      if (!capture) { setError(COPY.noSource); return; }
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'
         && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
       setSourceCapture(capture);
-      setState(previous => ({ ...previous, error: null }));
+      setError(null);
     } catch {
-      if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed }));
+      if (mounted.current) setError(COPY.decodeFailed);
     } finally {
       if (mounted.current) setLoadingAsset(false);
     }
   }
   async function pair(replace = false) {
     if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
-      if (!pairingAddress.trim()) setState(previous => ({ ...previous, error: COPY.noPairing }));
+      if (!pairingAddress.trim()) setError(COPY.noPairing);
       return;
     }
     pairingRequest.current?.abort();
@@ -196,13 +198,13 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     try {
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return; }
-      if (!paired) { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
+      if (!paired) { setError(COPY.unavailable); return; }
       paired.controller.setPace(pace);
       setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
         error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
     } catch (error) {
       if (!request.signal.aborted && mounted.current) {
-        setState(previous => ({ ...previous, error: error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable }));
+        setError(error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable);
       }
     } finally {
       if (pairingRequest.current === request && mounted.current) setPairing(false);
@@ -215,11 +217,11 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
-      setState(previous => ({ ...previous, error: null }));
+      setError(null);
       await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null,
         sourceKey: sourceCapture?.sourceKey ?? null, sharePreviews, maxImageCostMicros: nextAllowance });
     } catch {
-      if (mounted.current) setState(previous => ({ ...previous, error: COPY.unavailable }));
+      if (mounted.current) setError(COPY.unavailable);
     }
   }
   function sendDirection() {
@@ -232,9 +234,9 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     }
     const outcome = controller.steer(text);
     if (outcome === 'refused') {
-      setState(previous => ({ ...previous, error: COPY.directionRefused }));
+      setError(COPY.directionRefused);
     } else {
-      setState(previous => ({ ...previous, error: null }));
+      setError(null);
       setDirection('');
       setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
     }
@@ -243,11 +245,11 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     const controller = state.controller;
     if (!controller || state.view?.transitionPending) return;
     if (text && controller.steer(text) === 'refused') {
-      setState(previous => ({ ...previous, error: COPY.directionRefused }));
+      setError(COPY.directionRefused);
       return;
     }
     if (text) setDirection('');
-    setState(previous => ({ ...previous, error: null }));
+    setError(null);
     await controller.resume();
   }
   async function answer(text: string) {

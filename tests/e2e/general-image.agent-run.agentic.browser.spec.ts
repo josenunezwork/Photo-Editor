@@ -1290,7 +1290,8 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await reviewBasis.click();
   const outcome = panel.getByRole('region', { name: COPY.outcome, exact: true });
   await expect(outcome).toContainText(`${COPY.modelAccepted} The revised direction is reviewed.`);
-  expect((await panel.innerText()).split('The revised direction is reviewed.')).toHaveLength(2);
+  expect((await outcome.innerText()).split('The revised direction is reviewed.')).toHaveLength(2);
+  await expect(reviewBasis.locator('..')).not.toContainText('The revised direction is reviewed.');
   await expect(panel.getByText(COPY.hardChecksPassed, { exact: true })).toBeVisible();
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'held-direction-ready');
   expect(criticCalls).toBe(1);

@@ -125,3 +125,14 @@ Pending review uses the existing phase-neutral Model review is pending sentence 
 including stopped and expired. Actual in-flight request activity remains Progress-owned.
 Remove the now-unused modelReviewInProgress copy key only after checking all references.
 This prevents a stopped pending review from being described as an active model request.
+
+## Error-state consolidation
+
+Narrative source342b2673a measures785013/785000; retain this failed measurement. Local
+architecture review confirms17 identical error-only functional state updates in TaskPanel.
+Consolidate those through a local setError(error: string | null) helper that retains the
+functional previous-state merge. Preserve every call-site mounted/abort/transition guard,
+call order and full controller/worker/view reset. No equal-error bailout, new guard, callback
+identity contract or effect dependency is introduced. Measure actual gzip before qualification.
+The browser once-only narrative assertion is scoped to Outcome and Review basis; Activity
+retains the historical critique receipt and is deliberately excluded from deduplication.
