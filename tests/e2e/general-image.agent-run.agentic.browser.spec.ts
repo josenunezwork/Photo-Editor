@@ -174,6 +174,33 @@ async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, action
   }
 }
 
+async function expectQuestionActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  if (!viewport) return;
+  for (const control of [
+    actionBar.getByRole('textbox', { name: COPY.answer, exact: true }),
+    actionBar.getByRole('button', { name: COPY.answer, exact: true }),
+    actionBar.getByRole('button', { name: COPY.stop, exact: true }),
+  ]) {
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box, 'clarification controls need a measurable box').not.toBeNull();
+    if (box) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+  }
+  if (viewport.width === 720 && viewport.height === 400) {
+    const body = panel.locator('[data-general-image-body="true"]');
+    const bodyBox = await body.boundingBox();
+    expect(bodyBox?.height).toBeGreaterThanOrEqual(160);
+  }
+}
+
 test('general task repairs a candidate and publishes exact transparent output with native Undo and Redo', async ({ page }, testInfo) => {
   const turns: GeneralImageModelRequest[] = [];
   const captures: GeneralImagePixels[] = [];
@@ -779,7 +806,7 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
       if (request.role === 'planner') {
         planners += 1;
         response = planners <= 3
-          ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Try a bounded result.' }
+          ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Try a bounded result.', requirementIds: ['req-1'] }
           : { kind: 'finish', outcome: 'partial', summary: 'The bounded retry proof is complete.', unmet: ['new edit'] };
       } else { critics += 1; response = { kind: 'critique', verdict: 'revise', summary: 'Revise the changed candidate.', issues: ['Try another edit.'], metRequirementIds: [], unmetRequirementIds: ['req-1'] }; }
     }
@@ -799,12 +826,104 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
   expect(critics).toBe(1);
   const plannerTurns = turns.filter(turn => turn.role === 'planner');
   expect(plannerTurns[1]!.feedback).toContain('made no pixel changes');
+  expect(plannerTurns[1]!.feedback).toContain('experiment/no-change/rejected attempted req-1:');
   expect(plannerTurns[1]!.feedback).not.toContain('Private worker report');
   expect(plannerTurns[1]!.observations).toEqual([{ sequence: 1, report: { summary: 'Private worker report.', measurements: { changed: 0 } } }]);
+  expect(plannerTurns[2]!.feedback).toContain('experiment/candidate/revise attempted req-1:');
   expect(plannerTurns[3]!.feedback).toContain('exactly repeats an earlier rejected result');
+  expect(plannerTurns[3]!.feedback).toContain('experiment/repeat/revise attempted req-1:');
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+});
+
+test('a clarification keeps the question current, sends exact option and freeform directions, and preserves native history', async ({ page }, testInfo) => {
+  const turns: GeneralImageModelRequest[] = [];
+  const framingQuestion = 'Which framing should guide the repair?';
+  const retainedFraming = 'Keep the original framing.';
+  const tighterFraming = 'Crop tighter around the object.';
+  const finishQuestion = 'What finish should the repaired object use?';
+  const freeformAnswer = 'Use a matte finish with a subtle warm highlight.';
+  let planners = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'critic') {
+        response = { kind: 'critique', verdict: 'accept', summary: 'The candidate is a useful working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      } else {
+        planners += 1;
+        response = planners === 1
+          ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.', requirementIds: ['req-1'] }
+          : planners === 2
+            ? { kind: 'question', question: framingQuestion, options: [retainedFraming, tighterFraming] }
+            : planners === 3
+              ? { kind: 'question', question: finishQuestion, options: [] }
+              : { kind: 'finish', outcome: 'partial', summary: 'The clarification proof is complete.', unmet: ['publication is still a human decision'] };
+      }
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Clarification candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+
+  await prepare(page);
+  const panel = await start(page, true, 'Repair the object while preserving its established framing.');
+  const actionBar = panel.locator('[data-general-image-action-bar]');
+  const question = panel.getByRole('region', { name: COPY.question, exact: true });
+  const answer = actionBar.getByRole('textbox', { name: COPY.answer, exact: true });
+  await expect(phaseStatus(panel, 'needs-input')).toBeVisible();
+  await expect(question.getByText(framingQuestion, { exact: true })).toBeVisible();
+  await expect(question).toBeFocused();
+  await expect(question.getByRole('button', { name: retainedFraming, exact: true })).toBeVisible();
+  await expect(question.getByRole('button', { name: tighterFraming, exact: true })).toBeVisible();
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+  await expect(panel.locator('[role="status"][aria-live="polite"]')).toHaveCount(1);
+  await expect(panel.getByLabel(PROGRESS_COPY.timeLeft, { exact: true })).toHaveAttribute('aria-live', 'off');
+  expect(await answer.evaluate((element, text) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/).some(id => document.getElementById(id)?.textContent === text), framingQuestion)).toBe(true);
+  const [outcomeBox, questionBox, comparisonBox] = await Promise.all([
+    panel.getByRole('region', { name: COPY.outcome, exact: true }).boundingBox(),
+    question.boundingBox(),
+    panel.getByRole('region', { name: COMPARE_COPY.group, exact: true }).boundingBox(),
+  ]);
+  expect(outcomeBox).not.toBeNull();
+  expect(questionBox).not.toBeNull();
+  expect(comparisonBox).not.toBeNull();
+  if (outcomeBox && questionBox && comparisonBox) {
+    expect(outcomeBox.y + outcomeBox.height).toBeLessThanOrEqual(questionBox.y + 1);
+    expect(questionBox.y + questionBox.height).toBeLessThanOrEqual(comparisonBox.y + 1);
+  }
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    await expectQuestionActionBarFullyUsable(page, panel, actionBar);
+    await settleNaturally(page);
+    await panel.screenshot({ path: testInfo.outputPath(`clarification-${String(viewport.width)}x${String(viewport.height)}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await question.getByRole('button', { name: retainedFraming, exact: true }).click();
+  await expect(question.getByText(finishQuestion, { exact: true })).toBeVisible();
+  const optionPlanner = turns.filter(turn => turn.role === 'planner')[2]!;
+  expect(optionPlanner.userDirections).toEqual([`Regarding “${framingQuestion}”, the user answered “${retainedFraming}”.`]);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+  await expect(question).toBeFocused();
+  await answer.focus();
+  await expect(answer).toBeFocused();
+  await answer.fill(freeformAnswer);
+  await expect(answer).toHaveValue(freeformAnswer);
+  await expect(answer).toBeFocused();
+  await actionBar.getByRole('button', { name: COPY.answer, exact: true }).click();
+  await expect(phaseStatus(panel, 'partial')).toBeVisible();
+  const freeformPlanner = turns.filter(turn => turn.role === 'planner')[3]!;
+  expect(freeformPlanner.userDirections).toEqual([
+    `Regarding “${framingQuestion}”, the user answered “${retainedFraming}”.`,
+    `Regarding “${finishQuestion}”, the user answered “${freeformAnswer}”.`,
+  ]);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
 });
 
 test('a stopped continuation retains its kept step and rejects a late planner before a fresh third task', async ({ page }) => {
