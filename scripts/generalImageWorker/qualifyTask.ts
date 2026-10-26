@@ -11,7 +11,7 @@ import { GeneralImageDockerRunner } from './dockerRunner';
 import { createGeneralImageProviderBackend } from './provider';
 import { createGeneralImageWorkerService } from './service';
 import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest, type GeneralImageCompoundQualificationFixture, type GeneralImageQualificationFixture } from './qualification/fixtures';
-import { createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
+import { createQualificationCanvasStub, endlessProgram, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, observationProgram, qualificationFixtureAssets, qualificationPixelsDigest, qualificationProviderResponse, syntaxFailureProgram } from './qualification/harness';
 import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS, createLiveCallReservation } from './qualification/liveBudget';
 
 type Mode = 'dry-run' | 'mock' | 'live';
@@ -111,6 +111,10 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
   let critic = 0;
   const firstProgram = expectedCompoundFixtureProgram(fixture, 1);
   const secondProgram = expectedCompoundFixtureProgram(fixture, 2);
+  const criticLedger = [
+    { id: 'req-1', text: 'Place the supplied artwork exactly in the marked area.' },
+    { id: 'req-2', text: 'Recolour the marked artwork band while preserving its mask.' },
+  ];
   return (async (_input, init) => {
     const metadata = requestMetadata(init);
     const role = String(metadata.role);
@@ -119,7 +123,8 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
     if (role === 'critic') {
       assert.equal(metadata.previousProgram, null, 'The critic must not receive the planner program.');
       assert.deepEqual(metadata.observations, [], 'The critic must not receive planner reports or diagnostics.');
-      assert.ok(requirements.every(entry => !Object.hasOwn(entry, 'status')), 'The critic ledger must withhold requirement statuses.');
+      assert.deepEqual(metadata.journal, [], 'The critic must not receive the author journal.');
+      assert.deepEqual(requirements, criticLedger, 'Each critic must receive both requirement ids and texts without statuses.');
       const step = Number(metadata.step);
       if (critic++ === 0) {
         assert.equal(step, 1);
@@ -153,7 +158,7 @@ async function runFixture(fixture: GeneralImageQualificationFixture, runner: Gen
   await service.listen();
   let controller: ReturnType<typeof createGeneralImageTaskController> | null = null;
   try {
-    const canvas = createQualificationCanvasStub(); const activeController = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => `qualification-${fixture.id}` }); controller = activeController;
+    const canvas = createQualificationCanvasStub(qualificationFixtureAssets(fixture).find(asset => asset.role === 'source')!); const activeController = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => `qualification-${fixture.id}` }); controller = activeController;
     await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0 }));
     const view = activeController.getSnapshot(); assert.equal(view.phase, 'ready');
     const publication = await activeController.keep(); assert.equal(publication.status, 'published');
@@ -190,13 +195,19 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
     const second = canvas.publications[1]!;
     const firstBytes = decodeGeneralImagePixels(first.pixels); const secondBytes = decodeGeneralImagePixels(second.pixels);
     assert.ok(firstBytes); assert.ok(secondBytes);
+    assert.equal(canvas.captures.length, 1, 'Continuation must capture exactly one committed source.');
+    const captured = canvas.captures[0]!;
+    const capturedBytes = decodeGeneralImagePixels(captured);
+    assert.ok(capturedBytes);
+    assert.deepEqual(capturedBytes, firstBytes, 'The second runner input must equal the actual first committed composite.');
+    assert.equal(qualificationPixelsDigest({ width: captured.width, height: captured.height, rgba: capturedBytes }), qualificationPixelsDigest(fixture.stepOne.expected), 'The second runner input must be the first committed composite.');
     const firstReceipt = fixtureReceipt(fixture.stepOne, { width: first.pixels.width, height: first.pixels.height, rgba: firstBytes });
     const secondReceipt = fixtureReceipt(fixture.stepTwo, { width: second.pixels.width, height: second.pixels.height, rgba: secondBytes });
     assert.equal(firstReceipt.oracle.passed, true, 'The first compound step must exactly match its opaque-overlay oracle.');
     assert.equal(secondReceipt.oracle.passed, true, 'The second compound step must exactly match its masked replacement oracle.');
     const view = controller.getSnapshot();
     assert.equal(view.steps.length, 2);
-    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false });
+    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: roles.length, experiments: 2, inspections: 0, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false });
   } finally { controller.dispose(); await service.close(); }
 }
 

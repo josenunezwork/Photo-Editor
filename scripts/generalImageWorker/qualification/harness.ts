@@ -10,6 +10,7 @@ import { evaluateGeneralImageQualificationFixture, type GeneralImageQualificatio
 export interface QualificationPublicationStub {
   readonly port: GeneralImageCanvasPort;
   readonly publications: readonly Readonly<{ pixels: GeneralImagePixels; historyEntryId: string; form: 'overlay' | 'replacement' }> [];
+  readonly captures: readonly GeneralImagePixels[];
 }
 export interface QualificationFixtureReceipt {
   readonly fixtureId: string;
@@ -20,6 +21,7 @@ export interface QualificationFixtureReceipt {
 }
 
 function digest(value: QualificationRgba): string { return createHash('sha256').update(`${value.width}x${value.height}\0`).update(value.rgba).digest('hex'); }
+export function qualificationPixelsDigest(value: QualificationRgba): string { return digest(value); }
 function asset(id: string, name: string, role: GeneralImageAsset['role'], value: QualificationRgba): GeneralImageAsset {
   const encoded = encodeGeneralImagePixels(value.width, value.height, value.rgba);
   if (encoded === null) throw new Error('Qualification fixture bytes are malformed.');
@@ -45,7 +47,27 @@ export function expectedFixtureProgram(fixture: GeneralImageQualificationFixture
 }
 
 export function expectedCompoundFixtureProgram(fixture: GeneralImageCompoundQualificationFixture, step: 1 | 2): string {
-  return expectedFixtureProgram(step === 1 ? fixture.stepOne : fixture.stepTwo);
+  if (step === 1) {
+    return [
+      'def edit(images, context):',
+      '    out = images["source"].copy()',
+      '    artwork = images["reference"]',
+      '    out[4:7, 6:10] = artwork',
+      '    return {"pixels": out, "summary": "Placed the admitted artwork.", "measurements": {"placed pixels": 12}}',
+    ].join('\n');
+  }
+  return [
+    'def edit(images, context):',
+    '    out = images["source"].copy()',
+    '    mask = images["mask"][:, :, 3] > 0',
+    '    ys, xs = np.indices(mask.shape)',
+    '    selected = mask & (ys < 6)',
+    '    out[:, :, 0][selected] = 38 + xs[selected] * 7',
+    '    out[:, :, 1][selected] = 190 - ys[selected] * 11',
+    '    out[:, :, 2][selected] = 62 + xs[selected] * 9',
+    '    out[:, :, 3][selected] = 180',
+    '    return {"pixels": out, "summary": "Recoloured the admitted masked band.", "measurements": {"recoloured pixels": int(selected.sum())}}',
+  ].join('\n');
 }
 
 export function observationProgram(): string {
@@ -79,15 +101,18 @@ function overlay(source: GeneralImagePixels, candidate: GeneralImagePixels): Gen
 /** This native-proof stub captures each committed composite and admits one publication per source revision. */
 export function createQualificationCanvasStub(initial: GeneralImageAsset | null = null): QualificationPublicationStub {
   const published: Array<Readonly<{ pixels: GeneralImagePixels; historyEntryId: string; form: 'overlay' | 'replacement' }>> = [];
+  const captures: GeneralImagePixels[] = [];
   let source: GeneralImagePixels | null = initial;
   let binding: GeneralImageSourceBinding = { documentId: 'qualification-document', revision: 1, generation: 1 };
   let sourceKey = 'qualification-source-1';
   const usedRevisions = new Set<string>();
   return Object.freeze({
     get publications() { return Object.freeze([...published]); },
+    get captures() { return Object.freeze([...captures]); },
     port: {
       async capture(signal: AbortSignal) {
         if (signal.aborted || source === null) return null;
+        captures.push(source);
         return { binding, asset: Object.freeze({ id: 'source', name: 'Captured qualification composite', role: 'source', ...source }), sourceKey };
       },
       async publish(input: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> {
@@ -102,10 +127,9 @@ export function createQualificationCanvasStub(initial: GeneralImageAsset | null 
         published.push(Object.freeze({ pixels: next, historyEntryId, form: input.form }));
         usedRevisions.add(revisionKey);
         source = next;
-        const publishedSourceKey = sourceKey;
         binding = { ...binding, revision: binding.revision + 1 };
         sourceKey = `qualification-source-${binding.revision}`;
-        return { status: 'published', historyEntryId, layerId: `qualification-layer-${count}`, form: input.form, binding: input.binding, sourceKey: publishedSourceKey };
+        return { status: 'published', historyEntryId, layerId: `qualification-layer-${count}`, form: input.form, binding: input.binding, sourceKey };
       },
     },
   });

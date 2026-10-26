@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 import { GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, GENERAL_IMAGE_QUALIFICATION_FIXTURES, generalImageQualificationFixtureDigest } from './fixtures';
-import { createQualificationCanvasStub, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets, qualificationProviderResponse } from './harness';
+import { createQualificationCanvasStub, expectedCompoundFixtureProgram, expectedFixtureProgram, fixtureReceipt, qualificationFixtureAssets, qualificationProviderResponse } from './harness';
 
 describe('general image qualification harness helpers', () => {
   it('turns each frozen fixture into bounded admitted assets and an independent receipt', () => {
@@ -36,17 +36,33 @@ describe('general image qualification harness helpers', () => {
     expect(fixtureReceipt(fixture.stepTwo, fixture.stepTwo.expected).oracle.passed).toBe(true);
   });
 
+  it('constructs compound programs from admitted source, reference, and mask data rather than frozen output bytes', () => {
+    const fixture = GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE;
+    const first = expectedCompoundFixtureProgram(fixture, 1);
+    const second = expectedCompoundFixtureProgram(fixture, 2);
+    expect(first).toContain('images["source"].copy()');
+    expect(first).toContain('images["reference"]');
+    expect(second).toContain('images["source"].copy()');
+    expect(second).toContain('images["mask"][:, :, 3] > 0');
+    expect(second).toContain('selected = mask & (ys < 6)');
+    expect(`${first}\n${second}`).not.toContain('np.array([');
+    expect(`${first}\n${second}`).not.toContain(fixture.stepOne.expected.rgba.slice(0, 8).join(','));
+  });
+
   it('captures the first composite after an opaque overlay and permits the next source revision once', async () => {
     const fixture = GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE;
     const assets = qualificationFixtureAssets(fixture.stepOne);
     const canvas = createQualificationCanvasStub(assets.find(asset => asset.role === 'source')!);
     const first = await canvas.port.publish({ binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, pixels: encodeGeneralImagePixels(fixture.stepOne.expected.width, fixture.stepOne.expected.height, fixture.stepOne.expected.rgba)!, name: 'opaque', form: 'overlay', signal: new AbortController().signal });
-    expect(first).toMatchObject({ status: 'published', form: 'overlay', sourceKey: 'qualification-source-1' });
+    expect(first).toMatchObject({ status: 'published', form: 'overlay', sourceKey: 'qualification-source-2' });
     const captured = await canvas.port.capture(new AbortController().signal);
     expect(captured).toMatchObject({ binding: { revision: 2 }, sourceKey: 'qualification-source-2' });
     expect(decodeGeneralImagePixels(captured!.asset)).toEqual(fixture.stepOne.expected.rgba);
     const second = await canvas.port.publish({ binding: captured!.binding, pixels: encodeGeneralImagePixels(fixture.stepTwo.expected.width, fixture.stepTwo.expected.height, fixture.stepTwo.expected.rgba)!, name: 'alpha', form: 'replacement', signal: new AbortController().signal });
-    expect(second).toMatchObject({ status: 'published', form: 'replacement' });
+    expect(second).toMatchObject({ status: 'published', form: 'replacement', sourceKey: 'qualification-source-3' });
+    const afterMixedKeeps = await canvas.port.capture(new AbortController().signal);
+    expect(afterMixedKeeps).toMatchObject({ binding: { revision: 3 }, sourceKey: 'qualification-source-3' });
+    expect(decodeGeneralImagePixels(afterMixedKeeps!.asset)).toEqual(fixture.stepTwo.expected.rgba);
     await expect(canvas.port.publish({ binding: captured!.binding, pixels: assets[0]!, name: 'duplicate', form: 'replacement', signal: new AbortController().signal })).resolves.toEqual({ status: 'invalid' });
   });
 });
