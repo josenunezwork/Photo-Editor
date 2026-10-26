@@ -17,10 +17,11 @@ import { LIVE_CALL_RESERVE_MICROS, LIVE_MAX_INPUT_TOKENS, LIVE_MAX_OUTPUT_TOKENS
 type Mode = 'dry-run' | 'mock' | 'live';
 interface Options { readonly mode: Mode; readonly dockerSocket: string; readonly liveAllowed: boolean; readonly maxCostMicros: number; readonly maxCalls: number }
 interface Usage { readonly inputTokens: number | null; readonly outputTokens: number | null; readonly totalTokens: number | null }
-interface TaskReceipt { readonly fixtureId: string; readonly phase: string; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly publication: string; readonly fixtureHashes: unknown; readonly oracle: unknown; readonly roles: readonly string[]; readonly sawDiagnostic: boolean; readonly sawObservation: boolean; readonly sawCrop: boolean }
+interface TaskReceipt { readonly fixtureId: string; readonly phase: string; readonly modelCalls: number; readonly experiments: number; readonly inspections: number; readonly publication: string; readonly fixtureHashes: unknown; readonly oracle: unknown; readonly roles: readonly string[]; readonly sawDiagnostic: boolean; readonly sawObservation: boolean; readonly sawCrop: boolean; readonly taskReceipts?: readonly Readonly<{ taskId: string; step: number; historyEntryId: string; layerId: string; publication: string }>[] }
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_SOCKET = '/Users/josenunez/.colima/gimpshop-image-agent/docker.sock';
+const STEER_DIRECTION = 'Use a cooler blue for the marked recolour while preserving every protected pixel.';
 const exec = promisify(execFile);
 
 function argument(name: string): string | null { const at = process.argv.indexOf(name); return at < 0 ? null : process.argv[at + 1] ?? null; }
@@ -73,6 +74,16 @@ async function waitForWorkerRemoval(socket: string): Promise<void> {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) { if ((await workerContainers(socket, true)).length === 0) return; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error('Stopped OCI work did not leave an empty worker namespace.');
+}
+
+async function waitForHeld(controller: ReturnType<typeof createGeneralImageTaskController>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const view = controller.getSnapshot();
+    if (view.phase === 'held' && view.holdPoint === 'before-critic') return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error('The compound qualification did not hold before critic review.');
 }
 
 function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[], observations: { diagnostic: boolean; report: boolean; crop: boolean }): typeof fetch {
@@ -131,6 +142,7 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
         return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The opaque artwork satisfies the placement requirement.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
       }
       assert.equal(step, 2);
+      assert.ok(Array.isArray(metadata.userDirections) && metadata.userDirections.includes(STEER_DIRECTION), 'The resumed critic must receive the direct mid-task direction.');
       return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The artwork remains placed and its marked band is recoloured.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] });
     }
     const stage = planner++;
@@ -168,7 +180,7 @@ async function runFixture(fixture: GeneralImageQualificationFixture, runner: Gen
   } finally { controller?.dispose(); await service.close(); }
 }
 
-async function runCompound(fixture: GeneralImageCompoundQualificationFixture, runner: GeneralImageDockerRunner): Promise<TaskReceipt> {
+async function runCompound(fixture: GeneralImageCompoundQualificationFixture, runner: GeneralImageDockerRunner, socket: string): Promise<TaskReceipt> {
   const roles: string[] = [];
   const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: compoundMockFetcher(fixture, roles), workerId: 'qualification-compound' });
   const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'e'.repeat(64), workerId: 'qualification-compound' });
@@ -185,7 +197,14 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
     const firstPublication = await controller.keep();
     assert.equal(firstPublication.status, 'published');
     assert.equal(firstPublication.form, 'overlay');
-    await withNodeOrigin(() => controller.continueAssignment('Continue with the masked recolour.'));
+    controller.setPace('each-candidate');
+    const continuation = withNodeOrigin(() => controller.continueAssignment('Continue with the masked recolour.'));
+    await waitForHeld(controller);
+    assert.equal(controller.getSnapshot().holdPoint, 'before-critic');
+    assert.deepEqual(await workerContainers(socket, true), [], 'A browser-only hold must not retain a labeled worker container.');
+    assert.equal(controller.steer(STEER_DIRECTION), 'queued');
+    await controller.resume();
+    await continuation;
     assert.equal(controller.getSnapshot().phase, 'ready');
     const secondPublication = await controller.keep();
     assert.equal(secondPublication.status, 'published');
@@ -211,7 +230,8 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
     assert.equal(new Set(view.steps.map(step => step.taskId)).size, 2);
     assert.equal(new Set(view.steps.map(step => step.historyEntryId)).size, 2);
     assert.equal(new Set(view.steps.map(step => step.layerId)).size, 2);
-    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: roles.length, experiments: 2, inspections: 0, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false });
+    const taskReceipts = Object.freeze(view.steps.map(step => Object.freeze({ taskId: step.taskId, step: step.step, historyEntryId: step.historyEntryId, layerId: step.layerId, publication: step.step === 1 ? firstPublication.status : secondPublication.status })));
+    return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: roles.length, experiments: 2, inspections: 0, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false, taskReceipts });
   } finally { controller.dispose(); await service.close(); }
 }
 
@@ -251,7 +271,7 @@ async function runMock(input: Options): Promise<void> {
       await runner.drain();
       assert.deepEqual(await workerContainers(input.dockerSocket, true), []);
     }
-    receipts.push(await runCompound(GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, runner));
+    receipts.push(await runCompound(GENERAL_IMAGE_COMPOUND_QUALIFICATION_FIXTURE, runner, input.dockerSocket));
     await runner.drain();
     assert.deepEqual(await workerContainers(input.dockerSocket, true), []);
     const explicit = await explicitKeepAndStop(GENERAL_IMAGE_QUALIFICATION_FIXTURES[0], runner, input.dockerSocket);
