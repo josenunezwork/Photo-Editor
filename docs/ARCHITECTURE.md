@@ -1917,3 +1917,16 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 `src/lib/automation/generalImage/` holds bounded inert task contracts, exact pixel interchange, numerical preservation checks, and the paired loopback client. `src/automationRuntime/generalImage/` runs the planner, isolated experiments, independent critique, clarification and correction loop. `src/ui/automation/agentRun/generalImage/` is opened explicitly inside Ask; `src/ui/canvas/agent/generalImage/` owns the lazy source capture and checked native layer publication. ADRs 0090–0093 describe their authority boundaries.
 
 The optional Node service in `scripts/generalImageWorker/` brokers requests and starts fixed Python containers through a local Unix socket. It is outside the browser build and hosted control plane. Provider credentials never enter compute containers. The first supported result is a new native raster layer with Undo/Redo; references and masks are explicitly task-selected.
+
+The assignment coordinator retains a bounded requirement ledger and kept-step receipts in memory
+across explicit continuation tasks. Each task has its own deadline and worker grant; image-service
+reservations belong to the assignment and cannot reset through continuation. Browser-only source
+continuity keys bind exact document/history/resource identity and never enter provider payloads.
+Every critic receives all requirement texts and the original goal without prior statuses or author
+findings. Current completion can be revoked while historical publication receipts remain.
+
+The canvas host publishes an opaque-change overlay when possible, preserving existing visibility,
+or a full replacement when changed transparency requires it. Both forms admit durable memory growth,
+recheck the exact predecessor after resource installation, and prove one native command. Candidate
+digests precede publication; uncertain publication blocks continuation. No-op candidates create no
+history. The assignment surface and its ledger remain on demand in the agentic artifact.

@@ -18,8 +18,9 @@ function fixture() {
     propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+  let sequence = 0;
   const controller = createGeneralImageTaskController(worker, canvas, {
-    createTaskId: () => 'task-1',
+    createTaskId: () => `task-${++sequence}`,
     createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
   });
   return { controller, worker, canvas, source };
@@ -43,6 +44,8 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
     expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [expect.objectContaining({ assetId: 'source' })] });
     expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: expect.arrayContaining([expect.objectContaining({ assetId: 'source' }), expect.objectContaining({ assetId: 'candidate-1' })]), imageServicesAllowed: false, journal: [], observations: [], previousProgram: null });
+    expect(vi.mocked(worker.propose).mock.calls[0]![0].browserMeasurement).toBeUndefined();
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].browserMeasurement).toEqual(expect.objectContaining({ changedPixels: 1 }));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).not.toContain('Adjusted warmth.');
 
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
@@ -248,10 +251,11 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'question', question: 'Keep the existing shadows?', options: ['Yes', 'No'] })
       .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     await controller.start(input(source));
+    await vi.advanceTimersByTimeAsync(599_000);
     const pending = controller.answer('Yes.');
     await vi.advanceTimersByTimeAsync(0);
     expect(worker.propose).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
@@ -267,10 +271,11 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] })
       .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     await controller.start(input(source));
+    await vi.advanceTimersByTimeAsync(599_000);
     const pending = controller.correct('Make the highlights softer.');
     await vi.advanceTimersByTimeAsync(0);
     expect(worker.propose).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(600_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(controller.getSnapshot().phase).toBe('expired');
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     release({ kind: 'finish', outcome: 'partial', summary: 'Late.', unmet: [] });
@@ -315,8 +320,308 @@ describe('general image task controller', () => {
     await controller.start({ ...input(source), sharePreviews: true });
     const first = controller.keep();
     await expect(controller.keep()).resolves.toEqual({ status: 'invalid' });
+    await vi.waitFor(() => expect(canvas.publish).toHaveBeenCalledTimes(1));
     release({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
     await expect(first).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publish).toHaveBeenCalledTimes(1);
   });
+
+  it('records a proved publication when Stop wins the visible-phase race', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([31, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    let release: (result: Awaited<ReturnType<GeneralImageCanvasPort['publish']>>) => void = () => { throw new Error('Publication was not requested.'); };
+    vi.mocked(canvas.publish).mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    await controller.start(input(source)); const pending = controller.keep('human');
+    await vi.waitFor(() => expect(canvas.publish).toHaveBeenCalledTimes(1)); controller.stop();
+    release({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    await expect(pending).resolves.toMatchObject({ status: 'published' });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', steps: [expect.objectContaining({ historyEntryId: 'history-1' })] });
+  });
+
+  it('keeps an attributed step and continues from one freshly captured task source', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const first = pixels([30, 40, 50, 255]);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the photo.', 'Preserve the background.'], summary: 'Two steps.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm it.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is complete.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Await the next step.', unmet: ['req-2'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: first, report: { summary: 'Warm.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: 'published-1' });
+    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.keep();
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...first }, sourceKey: 'published-1' });
+    await controller.continueAssignment('Keep the shadows soft.');
+    expect(controller.getSnapshot()).toMatchObject({ step: 2, phase: 'partial', steps: [expect.objectContaining({ requirementIds: ['req-1'], form: 'overlay' })] });
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', step: 2, previousProgram: 'warm', userDirections: ['Keep the shadows soft.'] });
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].requirements).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'req-1', status: 'kept' })]));
+  });
+
+  it('refuses a no-op candidate without minting an empty publication', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'noop', explanation: 'Inspect.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([10, 20, 30, 255]), report: { summary: 'Unchanged.', measurements: {} } });
+    await controller.start(input(source));
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+    expect(canvas.publish).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().summary).toContain('no changes');
+  });
+
+  it('keeps an uncertain publication latched across Stop and Continue', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([11, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'uncertain' });
+    await controller.start(input(source));
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'uncertain' });
+    controller.stop();
+    await controller.continueAssignment(null);
+    expect(canvas.capture).not.toHaveBeenCalled();
+  });
+
+  it('does not continue when the paired worker identity changes', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([12, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    await controller.start(input(source)); await controller.keep('human');
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([12, 20, 30, 255]) }, sourceKey: null });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'other-worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    await controller.continueAssignment(null);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', error: expect.stringContaining('changed') });
+  });
+
+  it('claims one continuation capture while concurrent Continue calls race', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([13, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    await controller.start(input(source)); await controller.keep('human');
+    let release: (capture: Awaited<ReturnType<GeneralImageCanvasPort['capture']>>) => void = () => { throw new Error('Capture was not requested.'); };
+    vi.mocked(canvas.capture).mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const first = controller.continueAssignment(null); const second = controller.continueAssignment(null);
+    await vi.waitFor(() => expect(canvas.capture).toHaveBeenCalledTimes(1));
+    controller.stop(); release({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([13, 20, 30, 255]) }, sourceKey: null });
+    await Promise.all([first, second]);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', transitionPending: false });
+  });
+
+  it('refuses a changed continuation source when a retained mask makes its meaning unverifiable', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const mask = asset('mask', 'mask', [255, 255, 255, 255]);
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([14, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'source-key' });
+    await controller.start({ ...input(source, [mask]), sourceKey: 'source-key' }); await controller.keep('human');
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([14, 20, 30, 255]) }, sourceKey: 'changed-key' });
+    await controller.continueAssignment(null);
+    expect(controller.getSnapshot().summary).toContain('protected mask');
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries a retained mask only when the next capture has the fresh post-Keep source key', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const mask = asset('mask', 'mask', [255, 255, 255, 255]);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Next step.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([15, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'fresh-post-keep' });
+    await controller.start({ ...input(source, [mask]), sourceKey: 'pre-keep' }); await controller.keep('human');
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([15, 20, 30, 255]) }, sourceKey: 'fresh-post-keep' });
+    await controller.continueAssignment(null);
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    expect(controller.getSnapshot().phase).toBe('partial');
+  });
+
+  it('admits only the first requirement plan in one task', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['First requirement.'], summary: 'First plan.' })
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Replacement requirement.'], summary: 'Second plan.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+    await controller.start(input(source));
+    expect(controller.getSnapshot().requirements).toEqual([expect.objectContaining({ text: 'First requirement.' })]);
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('already admitted');
+  });
+
+  it('counts stopped continuations toward the eight-task assignment ceiling', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
+      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([16, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([16, 20, 30, 255]) }, sourceKey: null });
+    await controller.start(input(source)); await controller.keep('human');
+    for (let task = 2; task <= 8; task += 1) { await controller.continueAssignment(null); if (task < 8) controller.stop(); }
+    expect(controller.getSnapshot()).toMatchObject({ step: 8, canContinue: false });
+    await controller.continueAssignment(null);
+    expect(canvas.capture).toHaveBeenCalledTimes(7);
+  });
+
+  it('does not reuse a lower reported image-service charge as worker-grant capacity', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'First edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'First.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Second edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Second.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No grant remains.', unmet: [] });
+    vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([17, 20, 30, 255]), summary: 'First.', measurements: {}, chargedMicros: 1, costStatus: 'reported' });
+    await controller.start({ ...input(source), maxImageCostMicros: 10 });
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    await controller.correct('Try another service edit.');
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().imageCostMicros).toBe(1);
+  });
+
+  it('waits for the exact stopped task retirement before starting a new worker grant', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockImplementation(() => new Promise(() => undefined));
+    let release: () => void = () => { throw new Error('Retirement was not requested.'); };
+    vi.mocked(worker.cancel).mockImplementation(() => new Promise(resolve => { release = () => resolve(undefined); }));
+    const first = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    controller.stop();
+    const second = controller.start({ ...input(source), goal: 'A new task.' });
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.cancel).toHaveBeenCalledWith('task-1');
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+    release(); await second;
+    expect(worker.status).toHaveBeenCalledTimes(2);
+    controller.stop();
+    expect(worker.cancel).toHaveBeenCalledTimes(2);
+    void first;
+  });
+
+  it('blocks a new assignment when the stopped task retirement fails', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(worker.cancel).mockRejectedValue(new Error('cancel failed'));
+    void controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    controller.stop();
+    await vi.waitFor(() => expect(worker.cancel).toHaveBeenCalledTimes(1));
+    await Promise.resolve(); await Promise.resolve();
+    await controller.start({ ...input(source), goal: 'Blocked successor.' });
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', error: expect.stringContaining('could not be retired') });
+  });
+
+  it('does not publish when candidate hashing is unavailable', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([18, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
+    await controller.start(input(source));
+    const originalCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+    try { await expect(controller.keep('human')).resolves.toEqual({ status: 'failed' }); }
+    finally { Object.defineProperty(globalThis, 'crypto', { configurable: true, value: originalCrypto }); }
+    expect(canvas.publish).not.toHaveBeenCalled();
+  });
+  it('revokes a Start awaiting retirement when Stop arrives and excludes a concurrent Start', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Ready for another task.', unmet: [] });
+    await controller.start(input(source));
+    let release!: () => void;
+    vi.mocked(worker.cancel).mockImplementation(() => new Promise(resolve => { release = () => resolve(undefined); }));
+    controller.stop();
+    const pending = controller.start({ ...input(source), goal: 'Successor.' });
+    await controller.start({ ...input(source), goal: 'Concurrent successor.' });
+    await vi.waitFor(() => expect(worker.cancel).toHaveBeenCalledTimes(1));
+    expect(controller.getSnapshot().transitionPending).toBe(true);
+    controller.stop(); release(); await pending;
+    expect(worker.status).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', transitionPending: false, goal: input(source).goal });
+  });
+
+  it('never refunds an unknown old image-service reservation after a fresh continuation', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image', model: 'image', maxCostMicrosPerCall: 60 } });
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Edit.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Allowance retained.', unmet: [] });
+    let release!: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => void;
+    vi.mocked(worker.imageEdit).mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const pending = controller.start({ ...input(source), maxImageCostMicros: 100 });
+    await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledTimes(1));
+    controller.stop();
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: input(source).binding, asset: source, sourceKey: null });
+    await controller.continueAssignment(null);
+    const continued = controller.getSnapshot();
+    expect(continued).toMatchObject({ step: 2, imageCostMicros: 60 });
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0]).toMatchObject({ maxImageCostMicros: 40, imageServicesAllowed: false });
+    release({ pixels: pixels([60, 20, 30, 255]), summary: 'Late charge.', measurements: {}, chargedMicros: 1, costStatus: 'reported' });
+    await pending;
+    expect(controller.getSnapshot()).toEqual(continued);
+  });
+
+  it.each(['resolve', 'reject'] as const)('cancels Keep during digest preparation before a late %s', async settlement => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValue({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([20, 30, 40, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    await controller.start(input(source));
+    let release!: (buffer: ArrayBuffer) => void;
+    let reject!: (reason: Error) => void;
+    const digest = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(() => new Promise((resolve, rejectDigest) => { release = resolve; reject = rejectDigest; }));
+    try {
+      const pending = controller.keep('human');
+      expect(digest).toHaveBeenCalledTimes(1);
+      controller.stop();
+      await controller.start({ ...input(source), goal: 'Cannot replace unsettled Keep.' });
+      if (settlement === 'resolve') release(new Uint8Array(32).buffer); else reject(new Error('Digest unavailable.'));
+      await expect(pending).resolves.toEqual({ status: 'cancelled' });
+      expect(canvas.publish).not.toHaveBeenCalled();
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', transitionPending: false, goal: input(source).goal });
+    } finally { digest.mockRestore(); }
+  });
+
+  it('reopens foreign-source completion and retains the historical kept receipt', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'question', question: 'What next?', options: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: 'published', form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
+    await controller.start(input(source)); await controller.keep('human');
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: input(source).binding, asset: source, sourceKey: 'foreign-edit' });
+    await controller.continueAssignment(null);
+    expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'open', step: null, basis: null });
+    expect(controller.getSnapshot().steps).toHaveLength(1);
+  });
+
+  it('derives selected-candidate claims without default attribution and revokes rejected regressions', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Keep A.', 'Improve B.'], summary: 'Two requirements.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'a', explanation: 'A.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'A met.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'b', explanation: 'B.', requirementIds: ['req-2'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Unattributed review.', issues: [] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'complete', summary: 'Reviewed candidate ready.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    await controller.start({ ...input(source), sharePreviews: true });
+    await controller.correct('Try the second candidate.');
+    expect(controller.getSnapshot().candidates[1]!.metRequirementIds).toEqual([]);
+    expect(controller.getSnapshot().requirements.every(requirement => requirement.status === 'open')).toBe(true);
+    controller.selectCandidate('candidate-1');
+    expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['met', 'open']);
+    await controller.correct('Finish the reviewed candidate.');
+    expect(controller.getSnapshot().phase).toBe('ready');
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: 'published', form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
+    await controller.keep();
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: input(source).binding, asset: source, sourceKey: 'published' });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'regress', explanation: 'Try B.', requirementIds: ['req-2'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'reject', summary: 'A regressed.', issues: [], unmetRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'question', question: 'Revise?', options: [] });
+    await controller.continueAssignment(null);
+    expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'open', basis: null, step: null });
+    expect(controller.getSnapshot().steps[0]!.requirementIds).toEqual(['req-1']);
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].feedback).toContain('req-1: Keep A.');
+  });
+
 });

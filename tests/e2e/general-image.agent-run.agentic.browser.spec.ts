@@ -31,11 +31,11 @@ async function prepare(page: Page, width = 32) {
   return openTask(page);
 }
 
-async function start(page: Page, previews = false) {
+async function start(page: Page, previews = false, goal = 'Remove the left background and tint the remaining object green. Preserve partial transparency.') {
   const panel = page.locator('[data-general-image-task="true"]');
   const prompt = panel.getByRole('textbox', { name: COPY.prompt, exact: true });
   await expect(prompt).toBeEditable();
-  await prompt.fill('Remove the left background and tint the remaining object green. Preserve partial transparency.');
+  await prompt.fill(goal);
   await panel.getByLabel(COPY.pairing, { exact: true }).fill(pairing);
   await panel.getByRole('button', { name: COPY.pair, exact: true }).click();
   await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
@@ -43,6 +43,37 @@ async function start(page: Page, previews = false) {
   await expect(panel.getByRole('button', { name: COPY.start, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
   return panel;
+}
+
+function changedFixturePixels(source: GeneralImagePixels): GeneralImagePixels {
+  const bytes = Buffer.from(source.rgbaBase64, 'base64');
+  bytes.set([40, 180, 80, 255], 0);
+  return { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') };
+}
+
+async function nativeStatus(page: Page) {
+  return page.evaluate(() => {
+    const current = window.gimpshopAutomation!.getStatus();
+    return { layers: current.structure.layerCount, visible: current.structure.visibleLayerCount,
+      hidden: current.structure.hiddenLayerCount, undo: current.history.undoCount, redo: current.history.redoCount };
+  });
+}
+
+async function captureNativePixels(page: Page, expected: Buffer, tolerance = 0): Promise<Buffer> {
+  const panel = page.locator('[data-general-image-task="true"]');
+  const capture = panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true });
+  const before = await nativeStatus(page);
+  await capture.click();
+  await expect(capture).toBeEnabled();
+  let observed: Buffer = Buffer.alloc(0);
+  await expect.poll(async () => {
+    const url = await panel.locator('img').first().getAttribute('src').catch(() => null);
+    if (!url?.startsWith('data:image/png;base64,')) return 256;
+    observed = PNG.sync.read(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')).data;
+    return observed.length === expected.length ? Math.max(...observed.map((value, index) => Math.abs(value - expected[index]!))) : 256;
+  }).toBeLessThanOrEqual(tolerance);
+  expect(await nativeStatus(page)).toEqual(before);
+  return observed;
 }
 
 test('general task repairs a candidate and publishes exact transparent output with native Undo and Redo', async ({ page }, testInfo) => {
@@ -95,26 +126,21 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   checking = true;
-  async function capture() {
-    const count = captures.length;
+  async function capture(expected: Buffer, tolerance = 0) {
     await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-    await start(page);
-    await expect(panel.getByRole('button', { name: COPY.keepAfterReview, exact: true })).toBeEnabled();
-    await expect(panel.getByText(COPY.notReviewed, { exact: false })).toBeVisible();
-    expect(captures).toHaveLength(count + 1);
-    return Buffer.from(captures.at(-1)!.rgbaBase64, 'base64');
+    return captureNativePixels(page, expected, tolerance);
   }
-  const kept = await capture();
   const expected = Buffer.from(candidate!.rgbaBase64, 'base64');
+  const kept = await capture(expected, 1);
   expect(Math.max(...kept.map((value, index) => Math.abs(value - expected[index]!)))).toBeLessThanOrEqual(1);
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(0);
-  expect(await capture()).toEqual(Buffer.from(captures[0]!.rgbaBase64, 'base64'));
+  expect(await captureNativePixels(page, Buffer.from(captures[0]!.rgbaBase64, 'base64'))).toEqual(Buffer.from(captures[0]!.rgbaBase64, 'base64'));
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
-  expect(await capture()).toEqual(kept);
+  expect(await captureNativePixels(page, kept)).toEqual(kept);
   await panel.screenshot({ path: testInfo.outputPath('general-image-task.png') });
   await testInfo.attach('transparent-history-proof', { body: JSON.stringify({ turns: turns.length, critics, captures: captures.length, maxPixelError: 1, undoRedo: true }), contentType: 'application/json' });
 });
@@ -184,7 +210,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
       const source = request.assets.find(asset => asset.role === 'source')!;
       response = experiments++ === 0
         ? { kind: 'observation', report: { summary: 'author-only-local-report', measurements: { 'target x': 3 } } }
-        : { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }, report: { summary: 'author-only-candidate-report', measurements: { confidence: 1 } } };
+        : { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'author-only-candidate-report', measurements: { confidence: 1 } } };
     }
     await route.fulfill({ status: code, json: response });
   });
@@ -224,7 +250,7 @@ test('withheld visual evidence requires explicit human review before native publ
     if (path.endsWith('/experiment')) {
       const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
       const source = request.assets.find(asset => asset.role === 'source')!;
-      response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }, report: { summary: 'Local program finding remains on device.', measurements: { tested: 1 } } };
+      response = { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'Local program finding remains on device.', measurements: { tested: 1 } } };
     }
     await route.fulfill({ json: response });
   });
@@ -254,4 +280,165 @@ test('withheld visual evidence requires explicit human review before native publ
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   await panel.getByRole('button', { name: COPY.close, exact: true }).click();
   await expect(page.getByRole('button', { name: COPY.launch, exact: true })).toBeFocused();
+});
+
+test('compound assignment keeps overlay and transparency steps with current-source capture and two native Undo/Redo entries', async ({ page }, testInfo) => {
+  const goal = 'Tint the left half green and make the upper-right quarter transparent.';
+  const requirements = ['Tint the left half green.', 'Make the upper-right quarter transparent.'];
+  const program = 'def edit(images, context):\n    return {"pixels": images["source"].copy()}';
+  const turns: GeneralImageModelRequest[] = [];
+  const sources: GeneralImagePixels[] = [];
+  const candidates: GeneralImagePixels[] = [];
+  const plannerCounts = new Map<string, number>();
+  const taskIds: string[] = [];
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (!taskIds.includes(request.taskId)) taskIds.push(request.taskId);
+      if (request.role === 'planner') {
+        const count = plannerCounts.get(request.taskId) ?? 0;
+        plannerCounts.set(request.taskId, count + 1);
+        response = request.step === 1 && count === 0
+          ? { kind: 'plan', requirements, summary: 'Keep the color and transparency changes as separate reviewed steps.' }
+          : { kind: 'experiment', program, explanation: 'Apply the next requirement.', requirementIds: [request.step === 1 ? 'req-1' : 'req-2'] };
+      } else response = { kind: 'critique', verdict: 'accept', summary: 'Useful checked progress.', issues: [], metRequirementIds: request.step === 1 ? ['req-1'] : ['req-1', 'req-2'], unmetRequirementIds: request.step === 1 ? ['req-2'] : [] };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const step = taskIds.indexOf(request.taskId) + 1;
+      sources.push(source);
+      const bytes = Buffer.from(source.rgbaBase64, 'base64');
+      for (let offset = 0; offset < bytes.length; offset += 4) {
+        const x = (offset / 4) % source.width;
+        const y = Math.floor(offset / 4 / source.width);
+        if (step === 1 && x < source.width / 2) bytes.set([40, 180, 80, 255], offset);
+        if (step === 2 && x >= source.width / 2 && y < source.height / 2) bytes.set([0, 0, 0, 0], offset);
+      }
+      const candidate = { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') };
+      candidates.push(candidate);
+      response = { kind: 'candidate', pixels: candidate, report: { summary: 'Compound fixture candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = await start(page, true, goal);
+  const ledger = panel.getByRole('region', { name: COPY.requirements, exact: true });
+  const keptSteps = panel.getByRole('region', { name: COPY.keptSteps, exact: true });
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+  await expect(ledger.getByText(requirements[0]!, { exact: true })).toBeVisible();
+  await expect(ledger.getByText(requirements[1]!, { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await expect(keptSteps.getByRole('listitem')).toHaveCount(1);
+  await panel.getByRole('button', { name: COPY.continueRemaining, exact: true }).click();
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  expect(sources).toHaveLength(2);
+  expect(taskIds).toHaveLength(2);
+  const secondPlanner = turns.find(turn => turn.role === 'planner' && turn.step === 2)!;
+  expect(secondPlanner.previousProgram).toBe(program);
+  expect(secondPlanner.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'kept' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
+  const nativeA = Buffer.from(sources[1]!.rgbaBase64, 'base64');
+  const candidateA = Buffer.from(candidates[0]!.rgbaBase64, 'base64');
+  expect(Math.max(...nativeA.map((value, index) => Math.abs(value - candidateA[index]!)))).toBeLessThanOrEqual(1);
+  for (const critic of turns.filter(turn => turn.role === 'critic')) {
+    expect(critic.goal).toBe(goal);
+    expect(critic.requirements).toEqual(requirements.map((text, index) => ({ id: `req-${index + 1}`, text })));
+    expect(critic.previousProgram).toBeNull();
+    expect(critic.journal).toEqual([]);
+    expect(critic.observations).toEqual([]);
+    expect(Object.hasOwn(critic, 'sourceKey')).toBe(false);
+    expect(Object.hasOwn(critic, 'steps')).toBe(false);
+  }
+  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 3, visible: 1, hidden: 2, undo: 2, redo: 0 });
+  await expect(keptSteps.getByRole('listitem')).toHaveCount(2);
+  await keptSteps.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('compound-assignment.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await keptSteps.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('compound-assignment-narrow.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  const nativeB = await captureNativePixels(page, Buffer.from(candidates[1]!.rgbaBase64, 'base64'), 1);
+  const nativeS = Buffer.from(sources[0]!.rgbaBase64, 'base64');
+  for (const [key, expectedStatus, pixels] of [
+    ['ControlOrMeta+z', { layers: 2, visible: 2, hidden: 0, undo: 1, redo: 1 }, nativeA],
+    ['ControlOrMeta+z', { layers: 1, visible: 1, hidden: 0, undo: 0, redo: 2 }, nativeS],
+    ['ControlOrMeta+Shift+z', { layers: 2, visible: 2, hidden: 0, undo: 1, redo: 1 }, nativeA],
+    ['ControlOrMeta+Shift+z', { layers: 3, visible: 1, hidden: 2, undo: 2, redo: 0 }, nativeB],
+  ] as const) {
+    await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+    await page.keyboard.press(key);
+    await expect.poll(() => nativeStatus(page)).toEqual(expectedStatus);
+    expect(await captureNativePixels(page, pixels)).toEqual(pixels);
+  }
+  await testInfo.attach('compound-native-history-proof', { body: JSON.stringify({ taskIds, requirements, forms: ['overlay', 'replacement'], publications: 2, maxPixelError: 1, undoRedo: 2 }), contentType: 'application/json' });
+});
+
+test('a stopped continuation retains its kept step and rejects a late planner before a fresh third task', async ({ page }) => {
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  const cancellations: string[] = [];
+  let finish!: () => void;
+  let waiting = false;
+  let lateResponseSettled = false;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    let delayed = false;
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'planner' && request.step === 2) {
+        delayed = true; waiting = true;
+        await new Promise<void>(resolve => { finish = resolve; });
+      }
+      response = request.role === 'critic'
+        ? { kind: 'critique', verdict: 'accept', summary: 'Checked color progress.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+        : { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Test the next color.', requirementIds: ['req-1'] };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const bytes = Buffer.from(source.rgbaBase64, 'base64');
+      bytes.set(experiments.length === 1 ? [40, 180, 80, 255] : [80, 100, 200, 255], 0);
+      response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Checked color candidate.', measurements: {} } };
+    }
+    if (path.endsWith('/cancel')) cancellations.push((route.request().postDataJSON() as { taskId: string }).taskId);
+    await route.fulfill({ json: response }).catch(() => undefined);
+    if (delayed) lateResponseSettled = true;
+  });
+  await prepare(page);
+  const panel = await start(page, true, 'Improve the color in several reviewed steps.');
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
+  await expect.poll(() => waiting).toBe(true);
+  const stoppedId = turns.find(turn => turn.step === 2)!.taskId;
+  await panel.getByRole('button', { name: COPY.stop, exact: true }).click();
+  await expect.poll(() => cancellations.includes(stoppedId)).toBe(true);
+  finish();
+  await expect.poll(() => lateResponseSettled).toBe(true);
+  await expect(panel.getByText(`${COPY.phase}: stopped`, { exact: true })).toBeVisible();
+  expect(experiments).toHaveLength(1);
+  await expect(panel.getByRole('region', { name: COPY.keptSteps, exact: true }).getByRole('listitem')).toHaveCount(1);
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  const planners = turns.filter(turn => turn.role === 'planner');
+  expect(planners.map(turn => turn.step)).toEqual([1, 2, 3]);
+  expect(new Set(planners.map(turn => turn.taskId)).size).toBe(3);
+  expect(planners[2]!.requirements[0]!.status).toBe('kept');
+  expect(experiments).toHaveLength(2);
+  expect(Array.from(Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64').subarray(0, 4))).toEqual([40, 180, 80, 255]);
+  expect(await nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
 });

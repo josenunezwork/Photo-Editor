@@ -34,7 +34,9 @@ precedence over its suggested shapes and mechanics; they do not substitute a new
    before capture. Stop/dispose/new assignment invalidate it. Refused capture cannot
    consume a task, change directions/source, or dispatch a worker request. Start/Continue
    stay blocked while capture or publication settles, even if Stop changes visible phase.
-   Publication uncertainty is latched and cannot be cleared through Stop/Continue.
+   Publication uncertainty is latched and cannot be cleared through Stop/Continue. The view
+   exposes transitionPending so New Task cannot replace the controller while a capture or
+   publication is still settling after Stop.
 5. Hash the full candidate before publication, then recheck cancellation/currentness.
    After proven commit, recording the historical step has no fallible awaited operation.
    Reconcile a proven commit before late cancellation; Stop cannot erase actual history.
@@ -82,10 +84,19 @@ harness/qualifyTask. Integrate serially. Preserve historical dirty scratch workt
 Required interface clarifications to Fable's shapes: sourceKey is browser-only on capture,
 task input, proven publication and step records; sourceKey may be null only where no native
 continuity proof is available, causing conservative invalidation/refusal. The publication
-form and returned layerId are mandatory. Model requests carry requirements and step, and
+form and returned layerId are mandatory. transitionPending exposes capture/publication
+settlement to UI controls without inferring it from a stopped phase. Model requests carry requirements and step, and
 exact parsers reject statuses on critic entries. New fields on wire proposals may normalize
 absent/null attribution lists; they do not authorize unknown ids or grow a ledger. Protocol
 is general-image-v3; v1/v2 callers get the existing update-required response.
+
+Implementation refinements: critique wire attribution is spelled metRequirementIds and
+unmetRequirementIds to distinguish it from free-text finish.unmet. Independent browser evidence
+uses an optional, exact numeric browserMeasurement field (absent normalizes to null); the critic
+never receives generic author/repair feedback. Planner requests cannot supply that measurement.
+Document/history identities are weakly retained, while a document-keyed ephemeron cache keeps its
+resource witness alive for normal asynchronous review without pinning retired history. Close,
+New Task and Continue cannot replace the controller during capture/publication settlement.
 
 ## Verification and completion
 

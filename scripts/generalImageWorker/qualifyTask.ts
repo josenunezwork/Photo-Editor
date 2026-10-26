@@ -131,7 +131,7 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
         return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The opaque artwork satisfies the placement requirement.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
       }
       assert.equal(step, 2);
-      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The masked recolour satisfies the remaining requirement.', issues: [], metRequirementIds: ['req-2'], unmetRequirementIds: [] });
+      return outputProposal({ kind: 'critique', verdict: 'accept', summary: 'The artwork remains placed and its marked band is recoloured.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] });
     }
     const stage = planner++;
     if (stage === 0) {
@@ -207,6 +207,10 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
     assert.equal(secondReceipt.oracle.passed, true, 'The second compound step must exactly match its masked replacement oracle.');
     const view = controller.getSnapshot();
     assert.equal(view.steps.length, 2);
+    assert.deepEqual(view.requirements.map(requirement => requirement.status), ['kept', 'kept']);
+    assert.equal(new Set(view.steps.map(step => step.taskId)).size, 2);
+    assert.equal(new Set(view.steps.map(step => step.historyEntryId)).size, 2);
+    assert.equal(new Set(view.steps.map(step => step.layerId)).size, 2);
     return Object.freeze({ fixtureId: fixture.id, phase: view.phase, modelCalls: roles.length, experiments: 2, inspections: 0, publication: secondPublication.status, fixtureHashes: { compound: fixture.digest, stepOne: firstReceipt.oracle.candidateDigest, stepTwo: secondReceipt.oracle.candidateDigest }, oracle: { stepOne: firstReceipt.oracle, stepTwo: secondReceipt.oracle }, roles: Object.freeze(roles), sawDiagnostic: false, sawObservation: false, sawCrop: false });
   } finally { controller.dispose(); await service.close(); }
 }
@@ -217,7 +221,7 @@ async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, ru
   await humanService.listen();
   let explicitKeep = 'not-run';
   try {
-    const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(humanService.pairUri), canvas.port, { createTaskId: () => 'qualification-explicit-keep' });
+    const canvas = createQualificationCanvasStub(qualificationFixtureAssets(fixture).find(asset => asset.role === 'source')!); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(humanService.pairUri), canvas.port, { createTaskId: () => 'qualification-explicit-keep' });
     await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 }));
     assert.equal(controller.getSnapshot().phase, 'ready'); assert.equal((await controller.keep()).status, 'invalid');
     explicitKeep = (await controller.keep('human')).status; assert.equal(explicitKeep, 'published'); controller.dispose();

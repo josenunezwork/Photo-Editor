@@ -16,6 +16,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### General image tasks (2026-10-25)
 
+- Carry a compound request through a visible requirement ledger and up to eight explicit tasks in
+  one assignment, retaining references, directions and the admitted method between tasks.
+- Keep each reviewed result as a separate Undo/Redo step, preserving existing layer visibility
+  when an opaque-change overlay can represent the result exactly.
+- Recheck current requirement completion after follow-up edits, retain historical Keep receipts,
+  and share one image-service allowance across the assignment.
+
 - Describe a broader image-editing goal in the agentic build, pair an optional local worker,
   and let a planner test custom image-processing programs, review candidates, and revise them.
 - Add reference images and a protection mask, review optional model-preview and image-service

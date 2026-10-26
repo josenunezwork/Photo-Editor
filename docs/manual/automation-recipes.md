@@ -92,7 +92,7 @@ Start the app and supply the worker's key as described above. Stop the worker be
 VM with `colima stop gimpshop-image-agent`. The initial macOS qualification used this profile;
 other operating systems and runtime configurations need their own qualification.
 
-### Run one task
+### Run an assignment
 
 1. Open **Ask** from the top bar, **Window ▸ Panels ▸ Ask…**, or `Cmd/Ctrl+K`, then choose
    **Choose How Ask Helps**, then **General Image Task** in the Ask workspace.
@@ -119,11 +119,24 @@ other operating systems and runtime configurations need their own qualification.
    **Keep Selected Candidate**. Without visual evidence, the candidate is explicitly unreviewed.
    **Keep After My Review** lets you choose a candidate when the critic is unavailable or disagrees,
    provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
-7. **Keep** installs one new raster candidate layer. The full original composite is preserved by
-   hiding the original root layers in the same Undoable transaction, so transparent and removed
-   pixels remain exact. Ordinary Undo removes the candidate and restores those layer visibilities;
-   Redo reapplies the same result. A stale source, failed resource installation, Stop, or uncertain
-   publication does not silently retry or modify the document.
+7. Review the visible requirement ledger alongside the candidate. The planner can split a request
+   into up to six requirements; the independent critic checks the complete request and every
+   requirement. Model and human attribution are shown separately. A kept result is historical
+   evidence; later edits can reopen requirements that are no longer satisfied.
+8. **Keep** installs one new raster layer in one Undoable transaction. When every changed pixel
+   is opaque, the layer contains just those changes and preserves all existing layer visibility.
+   Changes to transparency use a full replacement layer and hide the existing roots in the same
+   transaction. Undo restores the preceding image and visibility; Redo reapplies that step.
+   An unchanged candidate creates no layer. A stale source, failed resource installation, Stop,
+   or uncertain publication never silently retries.
+9. After Keep, Stop, or expiry, choose **Continue Assignment** with a follow-up direction, or
+   **Continue With Remaining Requirements**. This explicitly captures the current photo and starts
+   a fresh bounded task, retaining the requirements, references, admitted program and directions.
+   Each kept step has its own Undo/Redo command. The sharing choices and total image-service
+   allowance stay fixed. An external edit reopens current completion claims; with a retained mask,
+   changed or unverified continuity requires a new task and a freshly reviewed mask.
+10. **New Task** clears the assignment and checks the retained pairing address again. An assignment
+    exists only in the open session; it is not saved across a reload.
 
 ### Limits and current boundary
 
@@ -131,12 +144,17 @@ Each source, reference, or mask asset is limited to 4,194,304 pixels; a task adm
 input assets. One source-sized intermediate is reserved within the eight-asset, 8,388,608-pixel
 execution limit. Later local methods can use that previous candidate at full resolution, including
 an image-service result, while preservation checks still compare against the original source.
-A task has at most eight experiments, 24 text-model calls,
+An assignment admits at most eight tasks, each with at most eight experiments, 24 text-model calls,
 six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 10-minute overall deadline.
+The assignment therefore permits at most 192 text-model requests; their provider charges remain
+separate from the image-service allowance. Image-service requests reserve their maximum cost before
+dispatch. Failed, aborted or unknown outcomes retain that reservation, and Continue receives only
+the original allowance remaining. Review time for an unpublished candidate still counts toward
+its task deadline. Answering a question or correcting a candidate does not reset that deadline.
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v2`; a V1 worker
+are never automatically retried. Browser and worker must both use `general-image-v3`; a V1 or V2 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
@@ -147,7 +165,9 @@ npm run automation:image-worker:qualify-task -- --mode dry-run
 
 The `--mode mock --docker-socket /path/to/docker.sock` arm exercises the real controller, HTTP
 service, provider adapter and isolated Python worker with deterministic model responses. It checks
-six frozen fixtures spanning supplied-art placement, background repair and selective color/alpha.
+six frozen fixtures spanning supplied-art placement, background repair and selective color/alpha,
+plus a separately digested compound assignment with two explicitly kept steps. These deterministic
+responses prove execution and containment mechanics; they do not establish live model quality.
 Live mode additionally requires `--allow-live`, an environment key, `--max-calls` and
 `--max-cost-micros`. It reserves a conservative model-call allowance before every dispatch; uncertain
 calls retain their reservation. The receipt distinguishes measured token-cost estimates from an invoice.

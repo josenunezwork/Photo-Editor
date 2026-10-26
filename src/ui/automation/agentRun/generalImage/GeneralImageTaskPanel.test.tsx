@@ -45,6 +45,8 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'http://127.0.0.1:48732/#token' } });
     fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('http://127.0.0.1:48732/#token', expect.any(AbortSignal)));
+    expect(screen.queryByRole('region', { name: COPY.requirements })).toBeNull();
+    expect(screen.queryByText(COPY.task(0, 8))).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({
       goal: 'replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0,
