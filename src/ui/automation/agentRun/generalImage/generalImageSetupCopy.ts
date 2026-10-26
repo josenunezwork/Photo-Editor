@@ -1,5 +1,5 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Task Setup',
@@ -43,23 +43,20 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
 
 export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   progress: 'Task Progress',
-  status: 'Status',
   now: 'Now',
   timeLeft: 'Time left',
   taskTimeContinues: 'The task time limit continues while held.',
   noRequest: 'Waiting for the next safe step',
   pace: 'Task Pace',
-  paceMeaning: 'Choose when this bounded task pauses for you.',
   paceUntilAcceptedMeaning: 'Pauses after the first accepted candidate.',
   paceUntilCompleteMeaning: 'Continues only while requirements remain and capacity is available.',
   paceEachCandidateMeaning: 'Pauses before each candidate review.',
-  counts: 'Task usage',
+  details: 'Task usage and pace',
   task: (step: number, maximum: number) => `Task ${String(step)} of ${String(maximum)}`,
   candidate: 'candidate',
   modelCall: 'model call',
   experiment: 'experiment',
   inspection: 'close-up',
-  held: 'Held at a safe boundary',
   attempts: (count: number) => `Local attempts (${String(count)})`,
   attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'recent attempt')} made no progress.` : ''}`,
   attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${String(sequence)} · ${kind} · ${outcome}`,
@@ -84,10 +81,6 @@ export function generalImageWorkerSummary(worker: GeneralImageWorkerStatus | nul
 
 export function generalImageAssetSummary(name: string, width: number, height: number, role: string): string {
   return `${role}: ${name} (${dimensionText(width, height)})`;
-}
-
-export function generalImagePhaseStatusCopy(phase: GeneralImageTaskPhase, status: string): string {
-  return `${GENERAL_IMAGE_PROGRESS_COPY.status}: ${status}.`;
 }
 
 export function generalImageRequestCopy(request: GeneralImageActiveRequest | null, copy: Readonly<Record<GeneralImageActiveRequest['kind'], string>>, now: number): string {
