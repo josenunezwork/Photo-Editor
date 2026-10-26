@@ -144,8 +144,11 @@ describe('general image adaptive feedback boundaries', () => {
     const criticRequest = criticRequests[0]!;
     const laterCriticRequest = criticRequests[1]!;
     const nextPlanner = calls.find(([request]) => request.role === 'planner' && request.feedback.includes('PROJECTION_NOTE_SENTINEL'))![0];
-    const boundedAttemptLine = nextPlanner.feedback.split('\n').find(line => line.includes('PROJECTION_NOTE_SENTINEL'));
+    const boundedAttemptLine = nextPlanner.feedback
+      .split('\n')
+      .find(line => line.startsWith('experiment/candidate/revise attempted req-1: '));
     expect(boundedAttemptLine).toContain('experiment/candidate/revise attempted req-1');
+    expect(boundedAttemptLine).toContain('PROJECTION_NOTE_SENTINEL');
     expect(boundedAttemptLine!.length).toBeLessThanOrEqual(240);
     expect(nextPlanner.feedback.length).toBeLessThanOrEqual(16_000);
     expect(JSON.stringify(criticRequest)).not.toContain('PROJECTION_NOTE_SENTINEL');
