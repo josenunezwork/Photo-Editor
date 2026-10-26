@@ -47,6 +47,12 @@ async function start(page: Page, previews = false, goal = 'Remove the left backg
   return panel;
 }
 
+async function selectTaskPace(panel: Locator, pace: 'until-accepted' | 'until-complete' | 'each-candidate') {
+  const selector = panel.getByRole('combobox', { name: 'Task Pace', exact: true });
+  await expect(selector).toBeVisible();
+  await selector.selectOption(pace);
+}
+
 function changedFixturePixels(source: GeneralImagePixels): GeneralImagePixels {
   const bytes = Buffer.from(source.rgbaBase64, 'base64');
   bytes.set([40, 180, 80, 255], 0);
@@ -453,6 +459,88 @@ test('compound assignment keeps overlay and transparency steps with current-sour
     expect(await captureNativePixels(page, pixels)).toEqual(pixels);
   }
   await testInfo.attach('compound-native-history-proof', { body: JSON.stringify({ taskIds, requirements, forms: ['overlay', 'replacement'], publications: 2, maxPixelError: 1, undoRedo: 2 }), contentType: 'application/json' });
+});
+
+test('all requirements completes one task from an incumbent reference and keeps one explicitly reviewed whole candidate', async ({ page }) => {
+  const goal = 'Tint the left half green and make the upper-right quarter transparent.';
+  const requirements = ['Tint the left half green.', 'Make the upper-right quarter transparent.'];
+  const program = 'def edit(images, context):\n    return {"pixels": images["source"].copy()}';
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  const candidateBytes: Buffer[] = [];
+  const secondPlanner = deferred<void>();
+  let planners = 0;
+  let critics = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'planner') {
+        const current = planners++;
+        if (current === 0) response = { kind: 'plan', requirements, summary: 'Check each requirement against one whole candidate.' };
+        else if (current === 1) response = { kind: 'experiment', program, explanation: 'Tint the left half.', requirementIds: ['req-1'] };
+        else { await secondPlanner.promise; response = { kind: 'experiment', program, explanation: 'Return one candidate that preserves the tint and adds transparency.', requirementIds: ['req-1', 'req-2'] }; }
+      } else {
+        critics += 1;
+        response = critics === 1
+          ? { kind: 'critique', verdict: 'accept', summary: 'The candidate only proves the tint.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] }
+          : { kind: 'critique', verdict: 'accept', summary: 'This whole candidate proves both requirements.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] };
+      }
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const bytes = Buffer.from(source.rgbaBase64, 'base64');
+      for (let offset = 0; offset < bytes.length; offset += 4) {
+        const x = (offset / 4) % source.width;
+        const y = Math.floor(offset / 4 / source.width);
+        if (x < source.width / 2) bytes.set([40, 180, 80, 255], offset);
+        if (experiments.length === 2 && x >= source.width / 2 && y < source.height / 2) bytes.set([0, 0, 0, 0], offset);
+      }
+      candidateBytes.push(Buffer.from(bytes));
+      response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Whole candidate fixture.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = page.locator('[data-general-image-task="true"]');
+  const prompt = panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true });
+  await prompt.fill(goal);
+  await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
+  await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
+  await panel.getByRole('checkbox', { name: COPY.previews, exact: false }).check();
+  await selectTaskPace(panel, 'until-complete');
+  await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+  await expect.poll(() => planners).toBe(3);
+  expect(critics).toBe(1);
+  expect(experiments).toHaveLength(1);
+  expect(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId)).toHaveLength(3);
+  expect(new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))).toHaveSize(1);
+  const originalSource = Buffer.from(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
+  const continuation = turns.filter(turn => turn.role === 'planner')[2]!;
+  expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'open' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
+  expect(continuation.previews.some(preview => preview.assetId === 'previous-candidate')).toBe(true);
+  expect(Buffer.from(continuation.previews.find(preview => preview.assetId === 'previous-candidate')!.dataUrl.split(',')[1]!, 'base64').length).toBeGreaterThan(0);
+  for (const critic of turns.filter(turn => turn.role === 'critic')) {
+    expect(critic.requirements).toEqual(requirements.map((text, index) => ({ id: `req-${index + 1}`, text })));
+    expect(critic.journal).toEqual([]);
+    expect(critic.observations).toEqual([]);
+    expect(critic.previousProgram).toBeNull();
+    expect(JSON.stringify(critic)).not.toContain('attempt');
+  }
+  secondPlanner.resolve();
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  expect(experiments).toHaveLength(2);
+  expect(critics).toBe(2);
+  expect(Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64')).toEqual(originalSource);
+  expect(Buffer.from(experiments[1]!.assets.find(asset => asset.id === 'previous-candidate')!.rgbaBase64, 'base64')).toEqual(candidateBytes[0]);
+  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
 });
 
 test('a stopped continuation retains its kept step and rejects a late planner before a fresh third task', async ({ page }) => {

@@ -119,7 +119,10 @@ describe('general image provider backend', () => {
     expect(experiment?.required).toContain('requirementIds');
     expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
+    expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
+    expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
     expect(outbound(fetcher).instructions).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
+    expect(outbound(fetcher).instructions).toContain('accepted working reference for the next experiment only');
     expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
   });
 
