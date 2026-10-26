@@ -147,11 +147,10 @@ The photo stays visible while the first plan is prepared. The task status is in 
 activity beside the photo shows an actual request in flight and its elapsed time, plus the
 remaining task time. **Task usage and pace** reveals request, experiment, inspection and
 candidate counts. Finished or stopped tasks retain this record without a running countdown.
-The selected result’s outcome sits directly below the comparison. **Review basis**, after the
-progress controls and before the candidate selector, opens its verdict, browser checks,
-measurements and **Inspect Full Resolution**. A current accepted summary appears once in the
-outcome; other review summaries remain in the evidence. The selector changes which result is
-reviewed and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
+The selected result’s verdict and summary sit directly below the comparison. Earlier-direction
+and unreviewed results keep their explicit review labels. **Review basis**, after progress and
+before candidate selection, opens browser checks, measurements and **Inspect Full Resolution**.
+The selector changes which result is reviewed and kept. Image-service figures show reserved allowance, not an invoice or text-model cost;
 the cost field has a separate description identifying the total allowance and per-call reserve.
 
 - **Hold at Next Step** lets the current operation settle, then holds before the next planner

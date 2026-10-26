@@ -120,3 +120,8 @@ summary in Review basis fails; dropping stale summary or its stale verdict fails
 checks once-only summary and explicit verdict before open evidence. Root will remeasure before
 full qualification. Optional control cuts remain available if this coherent simplification
 still exceeds the cap. No authority, runtime or sharing change is admitted.
+
+Pending review uses the existing phase-neutral Model review is pending sentence in every phase,
+including stopped and expired. Actual in-flight request activity remains Progress-owned.
+Remove the now-unused modelReviewInProgress copy key only after checking all references.
+This prevents a stopped pending review from being described as an active model request.
