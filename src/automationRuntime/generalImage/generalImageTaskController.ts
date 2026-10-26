@@ -541,7 +541,7 @@ export function createGeneralImageTaskController(
     };
   };
 
-  const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number }> | null> => {
+  const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number }> | 'stale' | null> => {
     if (input === null || !input.sharePreviews) return null;
     if (!(await suspendAt(run, 'before-critic', 'reviewing'))) return null;
     if (!reserveModelCall()) { updateCandidate(candidate, 'unreviewed', 'The visual critic could not be reached within task limits.'); fail(run, 'The model-call limit was reached.', 'partial'); return null; }
@@ -550,18 +550,18 @@ export function createGeneralImageTaskController(
     while (live(run)) {
       const reviewRevision = view.intentRevision;
       const request = await criticRequest(run, reviewRevision, candidate, crops);
-      if (request === null) return null;
+      if (request === null) return reviewRevision !== view.intentRevision ? 'stale' : null;
       try {
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const proposal = await proposeWithOneRepair(run, request, direction);
-        if (proposal === null) return null;
+        if (proposal === null) return reviewRevision !== view.intentRevision ? 'stale' : null;
         if (!live(run)) return null;
-        if (reviewRevision !== view.intentRevision) return null;
+        if (reviewRevision !== view.intentRevision) return 'stale';
         if (proposal.kind !== 'inspect') return Object.freeze({ proposal, revision: reviewRevision });
         const nextCrops = await inspectionPreviews(run, reviewRevision, proposal, candidate);
         if (nextCrops === null) {
-          if (reviewRevision !== view.intentRevision) return null;
+          if (reviewRevision !== view.intentRevision) return 'stale';
           updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'The requested close-up evidence is outside the task limits.', 'partial'); return null;
         }
         if (!reserveModelCall()) { updateCandidate(candidate, 'unreviewed', 'The visual critic could not complete review within task limits.'); fail(run, 'The model-call limit was reached.', 'partial'); return null; }
@@ -840,10 +840,12 @@ export function createGeneralImageTaskController(
         if (pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before ending this task.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
-      const criticRevision = view.intentRevision;
       const critiqueResult = await criticCandidate(runEpoch, candidate);
+      if (critiqueResult === 'stale') {
+        if (live(runEpoch)) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+        return;
+      }
       if (critiqueResult === null) {
-        if (live(runEpoch) && (criticRevision !== view.intentRevision || pendingDirection !== null)) { feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
         return;
       }
       if (!live(runEpoch)) return;

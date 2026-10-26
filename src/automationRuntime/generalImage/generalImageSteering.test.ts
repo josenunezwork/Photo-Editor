@@ -123,6 +123,25 @@ describe('general image steering runtime', () => {
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).not.toContain('Keep the highlights soft.');
   });
 
+  it('does not replan after a resumed held critic request fails', async () => {
+    const { controller, worker, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise);
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+    controller.setPace('each-candidate');
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+    expect(controller.steer('Keep the original background.')).toBe('queued');
+    await controller.resume();
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    critic.reject(new Error('critic unavailable'));
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', activeRequest: null, pendingDirection: null });
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+  });
+
   it('holds before an image-service dispatch without reserving allowance or cancelling the planner task', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
