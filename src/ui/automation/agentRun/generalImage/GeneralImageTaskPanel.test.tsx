@@ -97,4 +97,33 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } }); fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
     await waitFor(() => expect(screen.getByText('The worker rejected the requested experiment.')).toBeTruthy());
   });
+
+  it('separates selected-candidate requirements from kept history and continues only with an explicit direction choice', async () => {
+    const candidate = {
+      id: 'candidate-1', pixels: source, summary: 'Replaced the sign.', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed' as const, review: 'accepted' as const, reviewSummary: 'Checked.', requirementIds: ['req-1'], metRequirementIds: ['req-1'],
+    };
+    const task = liveController({ ...idle, taskId: 'task-1', assignmentId: 'assignment-1', step: 2, phase: 'published', source, canContinue: true, requirements: [{ id: 'req-1', text: 'Replace the old sign.', status: 'met', step: null, basis: 'model' }], steps: [{ step: 1, taskId: 'task-0', candidateId: 'candidate-0', candidateDigest: 'digest', requirementIds: ['req-1'], basis: 'human', form: 'overlay', historyEntryId: 'history-1', layerId: 'layer-1', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source-1', changedPixels: 1 }], candidates: [candidate], selectedCandidateId: candidate.id });
+    const pairWorker = vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
+    fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
+    await waitFor(() => expect(screen.getByRole('region', { name: COPY.requirements })).toBeTruthy());
+    expect(screen.getByText('Task 2 of 8')).toBeTruthy();
+    expect(screen.getByText(COPY.requirementMet)).toBeTruthy();
+    expect(screen.getByRole('region', { name: COPY.keptSteps }).textContent).toContain(COPY.humanBasis);
+    fireEvent.change(screen.getByLabelText(COPY.continuationDirection), { target: { value: 'Make the new mark smaller.' } });
+    expect((screen.getByRole('button', { name: COPY.continueRemaining }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: COPY.continueAssignment }));
+    await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Make the new mark smaller.'));
+  });
+
+  it('keeps continuation and task reset disabled while a capture or publication is settling', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', assignmentId: 'assignment-1', step: 1, phase: 'stopped', canContinue: true, transitionPending: true });
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
+    fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
+    await waitFor(() => expect(screen.getByText(COPY.transitionPending)).toBeTruthy());
+    expect((screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: COPY.newTask }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

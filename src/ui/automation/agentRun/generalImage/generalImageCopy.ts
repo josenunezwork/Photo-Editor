@@ -8,7 +8,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   newTask: 'New Task',
   pairingBusy: 'Checking…',
   maskMeaning: 'Mask transparency protects pixels; nontransparent pixels may change. Use a mask with both transparent and nontransparent areas.',
-  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply, with at most 24 requests. Generated code may return to that same provider for debugging even when visual evidence sharing is off. Full image pixels go to the local worker for computation.',
+  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply: up to 24 requests per task and 192 requests per assignment. Generated code may return to that same provider for debugging even when visual evidence sharing is off. Full image pixels go to the local worker for computation.',
   title: 'General Image Task',
   intro: 'Describe the result you want. The task can test bounded local methods, then keep one checked editable candidate.',
   prompt: 'Describe the result you want',
@@ -35,6 +35,26 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   stop: 'Stop Task',
   keep: 'Keep Selected Candidate',
   keepAfterReview: 'Keep After My Review',
+  noChangesToKeep: 'This candidate has no changed pixels, so there is no native edit to keep.',
+  continueAssignment: 'Continue Assignment',
+  continueRemaining: 'Continue With Remaining Requirements',
+  continuationDirection: 'Direction for the next task',
+  continuationMeaning: 'Continue captures the current photo and starts a fresh bounded task with the same sharing choices and remaining image-service allowance.',
+  transitionPending: 'The previous capture or publication is settling.',
+  requirements: 'Current Requirements',
+  keptSteps: 'Kept Steps',
+  task: (step: number, maximum: number) => `Task ${String(step)} of ${String(maximum)}`,
+  requirementOpen: 'Open',
+  requirementMet: 'Met in selected candidate',
+  requirementKept: (step: number) => `Kept in step ${String(step)}`,
+  requirementDeclined: 'Declined',
+  noRequirements: 'Requirements will appear when the task plan is ready.',
+  noKeptSteps: 'No candidate has been kept in this assignment.',
+  keptStep: (step: number) => `Step ${String(step)}`,
+  modelBasis: 'Model review',
+  humanBasis: 'Human review',
+  overlay: 'Overlay layer',
+  replacement: 'Replacement layer',
   correction: 'Describe what to correct',
   sendCorrection: 'Send Correction',
   question: 'The worker needs clarification.',
@@ -72,6 +92,13 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
 export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
   return `${money(micros)} total image-service allowance.${service ? ` ${service.provider} / ${service.model}: up to ${money(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+}
+
+export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
+  const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
+  const remaining = Math.max(0, allowanceMicros - reservedMicros);
+  const reservation = `${money(reservedMicros)} reserved or used from the shared assignment allowance; ${money(remaining)} remains.`;
+  return `${reservation}${service ? ` ${service.provider} / ${service.model}: up to ${money(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;
