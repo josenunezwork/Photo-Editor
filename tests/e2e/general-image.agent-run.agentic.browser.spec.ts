@@ -803,8 +803,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await expect(secondCandidate).toContainText(`${COPY.candidate} 2`);
   await expect(secondCandidate).toContainText(LEDGER_COPY.workingResult);
   const reviewDetails = reviewBasis.locator('..');
-  const reviewSummary = reviewDetails.getByRole('button', { name: COPY.reviewBasis, exact: true });
-  const taskUsageSummary = panel.getByRole('button', { name: PROGRESS_COPY.details, exact: true });
+  const reviewSummary = reviewDetails.locator('summary').filter({ hasText: COPY.reviewBasis });
+  const taskUsageSummary = panel.locator('summary').filter({ hasText: PROGRESS_COPY.details });
   await expectCaptionOrder(panel, reviewDetails, candidates);
   await expect(candidates.locator('details')).toHaveCount(0);
   await expect(reviewDetails.getByRole('button', { name: REVIEW_COPY.open, exact: true })).toHaveCount(1);
