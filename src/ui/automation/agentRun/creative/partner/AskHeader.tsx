@@ -68,12 +68,28 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
   const labels: Readonly<Record<AskBody, string>> = { conversation: ASK_COPY.conversation, context: ASK_COPY.context, activity: ASK_COPY.activity };
   // The same closed-set rule `AskInvolvementControl` applies to decide select versus label.
   const involvementIsSelect = new Set(view.involvement.qualified).size > 1;
+  const scopeLabel = !view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto;
+
+  if (taskWorkspaceActive) {
+    return <header data-ask-header="true" data-ask-header-task="true" className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-panel px-1 py-0">
+      {/* The task panel names the work. Ask context remains available to assistive technology without spending a second title band. */}
+      <h2 id={titleId} className="sr-only">{ASK_COPY.title}</h2>
+      <p className="sr-only">{scopeLabel}</p>
+      {sourceLabel ? <p className="sr-only" aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
+        {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
+        {onClose ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onClose}>{ASK_COPY.close}</button> : null}
+      </div>
+    </header>;
+  }
+
   return <header data-ask-header="true" className={`grid shrink-0 gap-2 border-b border-border bg-panel px-3 py-3 ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padY}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {/* Task identity, scope and the photo this assignment is bound to are one block:
           three short lines beside the close control, not three competing bands. */}
       <div className="min-w-0"><h2 id={titleId} className="text-[13px] font-semibold text-primary">{ASK_COPY.title}</h2>
-        <p className="text-[11px] text-secondary">{!view.source && !canAdmitCurrentPhoto ? ASK_COPY.noPhoto : view.scope.kind === 'region' ? ASK_COPY.reviewedArea : ASK_COPY.wholePhoto}</p>
+        <p className="text-[11px] text-secondary">{scopeLabel}</p>
         {/* `role="group"` is load-bearing: a roleless <p> is role=generic, where ARIA
             1.2 prohibits naming, so the browser dropped ASK_COPY.source entirely. */}
         {sourceLabel ? <p className={`break-words text-[11px] text-secondary ${ASK_SHORT_CHROME.truncateSource}`} aria-label={ASK_COPY.source} role="group">{sourceLabel}</p> : null}
@@ -85,24 +101,24 @@ export function AskHeader({ view, activeBody, onBodyChange, onInput, onShowEdito
     </div>
     <div data-ask-header-secondary="true" className={`flex flex-wrap items-start gap-2 ${ASK_SHORT_CHROME.stackGap}`}>
       {/* Switcher and manual-panels escape come first: involvement is the secondary one. */}
-      {!taskWorkspaceActive ? <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
+      <nav className={`flex min-w-0 flex-1 basis-full flex-wrap gap-1 ${ASK_SHORT_CHROME.switcherBasis}`} aria-label={ASK_COPY.bodyNavigation}>
         {(Object.keys(labels) as AskBody[]).map(body => <button type="button" key={body}
           ref={body === 'conversation' ? conversationButtonRef : undefined} className={`${ASK_CONTROL_CLASS} flex-1 aria-[current=page]:bg-active`}
           aria-current={body === activeBody ? 'page' : undefined} aria-controls={`${bodyId}-${body}`}
           onClick={() => onBodyChange(body)}>{labels[body]}</button>)}
-      </nav> : null}
+      </nav>
       <div className={`flex min-w-0 flex-1 basis-full flex-wrap gap-2 ${ASK_SHORT_CHROME.escapeBasis}`}>
         <button type="button" className={`${ASK_CONTROL_CLASS} flex-1`} onClick={onShowEditorPanels}>{ASK_COPY.showEditorPanels}</button>
         {onRequestPeek ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onRequestPeek}>{ASK_COPY.viewPhoto}</button> : null}
       </div>
-      {!taskWorkspaceActive && (simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
+      {simplifiedEmpty ? <details className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis}`}>
         <summary className="focus-ring min-h-11 cursor-pointer rounded border border-border px-3 py-2 text-[12px] text-primary">{ASK_COPY.pacingDetails}</summary>
         <div className={`mt-2 ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}><AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} /></div>
       </details> : <div className={`min-w-0 flex-1 basis-full ${ASK_SHORT_CHROME.involvementBasis} ${involvementIsSelect ? COMPACT_INVOLVEMENT_MEANING : ''}`}>
         <AskInvolvementControl involvement={view.involvement} availability={view.actions['set-involvement']}
           onChange={(involvement) => { onInput({ type: 'set-involvement', involvement }); }} />
-      </div>)}
+      </div>}
     </div>
   </header>;
 }

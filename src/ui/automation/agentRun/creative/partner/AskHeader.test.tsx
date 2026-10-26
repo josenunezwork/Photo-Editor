@@ -59,13 +59,33 @@ describe('AskHeader escapes', () => {
 });
 
 describe('AskHeader task workspace', () => {
-  it('keeps manual exits while withholding parent navigation and pacing controls', () => {
-    render(<AskHeader {...props({ taskWorkspaceActive: true, onRequestPeek: vi.fn() })} />);
+  it('uses one compact task row while retaining Ask context for assistive technology', () => {
+    const onClose = vi.fn();
+    render(<AskHeader {...props({ taskWorkspaceActive: true, onRequestPeek: vi.fn(), onClose, sourceLabel: 'Portrait.png' })} />);
 
     expect(screen.queryByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeNull();
     expect(screen.queryByText(ASK_COPY.pacingDetails)).toBeNull();
     expect(screen.getByRole('button', { name: ASK_COPY.showEditorPanels })).toBeTruthy();
     expect(screen.getByRole('button', { name: ASK_COPY.viewPhoto })).toBeTruthy();
+    expect(screen.getByRole('button', { name: ASK_COPY.close })).toBeTruthy();
+    expect(header().getAttribute('data-ask-header-task')).toBe('true');
+    expect(header().className).toContain('min-h-11');
+    expect(header().className).toContain('py-0');
+    expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).toContain('sr-only');
+    expect(screen.getByLabelText(ASK_COPY.source).className).toContain('sr-only');
+
+    screen.getByRole('button', { name: ASK_COPY.close }).click();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the full Ask identity and controls intact outside a task workspace', () => {
+    render(<AskHeader {...props({ sourceLabel: 'Portrait.png' })} />);
+
+    expect(header().getAttribute('data-ask-header-task')).toBeNull();
+    expect(screen.getByRole('heading', { name: ASK_COPY.title }).className).not.toContain('sr-only');
+    expect(screen.getByText(ASK_COPY.wholePhoto).className).not.toContain('sr-only');
+    expect(screen.getByRole('navigation', { name: ASK_COPY.bodyNavigation })).toBeTruthy();
   });
 });
 
