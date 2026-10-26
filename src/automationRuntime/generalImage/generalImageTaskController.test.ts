@@ -640,6 +640,25 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().tasks[0]).toEqual(published);
   });
 
+  it('preserves a stopped task end time when Stop cancels its deferred successor capture', async () => {
+    let clock = 0;
+    const source = asset('source', 'source');
+    const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }), propose: vi.fn().mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] }), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
+    const capture = new Promise<Awaited<ReturnType<GeneralImageCanvasPort['capture']>>>(() => undefined);
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn().mockImplementation(() => capture), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock, createTaskId: (() => { let id = 0; return () => `task-${++id}`; })() });
+    await controller.start(input(source));
+    clock = 10;
+    controller.stop();
+    const stopped = controller.getSnapshot().tasks[0]!;
+    void controller.continueAssignment(null);
+    await vi.waitFor(() => expect(canvas.capture).toHaveBeenCalledTimes(1));
+    clock = 30;
+    controller.stop();
+
+    expect(controller.getSnapshot().tasks[0]).toEqual(stopped);
+  });
+
   it('derives selected-candidate claims without default attribution and revokes rejected regressions', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)

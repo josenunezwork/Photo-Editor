@@ -49,6 +49,7 @@ export interface GeneralImageTaskControllerOptions {
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
+const MAX_MODEL_FEEDBACK_CHARACTERS = 16_000;
 
 function createInitialView(): GeneralImageTaskView {
   return {
@@ -220,7 +221,8 @@ export function createGeneralImageTaskController(
   const recordTask = (outcome: GeneralImageTaskPhase, keptStep: number | null = null) => {
     if (view.taskId === null || view.startedAt === null) return;
     const previous = view.tasks.find(task => task.taskId === view.taskId);
-    if (previous?.keptStep !== undefined && previous.keptStep !== null) return;
+    if ((previous?.keptStep !== undefined && previous.keptStep !== null)
+      || (keptStep === null && (previous?.outcome === 'stopped' || previous?.outcome === 'expired'))) return;
     const summary = Object.freeze({ taskId: view.taskId, step: view.step, outcome, startedAt: view.startedAt, endedAt: now(), modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, candidates: view.candidates.length, keptStep, lateResultsIgnored: previous?.lateResultsIgnored ?? 0 });
     set({ tasks: Object.freeze([...view.tasks.filter(task => task.taskId !== summary.taskId), summary].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxTaskSummaries)) });
   };
@@ -407,7 +409,7 @@ export function createGeneralImageTaskController(
     if (shared === null || !live(run)) return null;
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
-      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${plannerDirectionFeedback()}${plannerFeedbackDirections.length === 0 ? '' : '\n'}${feedback.slice(0, 6000)}`.trim(), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${plannerDirectionFeedback()}${plannerFeedbackDirections.length === 0 ? '' : '\n'}${feedback.slice(0, 6000)}`.trim().slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null
         && status.imageService.maxCostMicrosPerCall > 0
         && assignmentAllowance - assignmentReserved >= status.imageService.maxCostMicrosPerCall
@@ -789,7 +791,7 @@ export function createGeneralImageTaskController(
       if (candidate === undefined || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       const changedPixels = countGeneralImageChangedPixels(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
       if (changedPixels === null || changedPixels === 0) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
-      const preview = makePreview(candidate.pixels, candidate.id, 'candidate').then(result => result.dataUrl, () => null);
+      const preview = Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
       keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true });
       let digest: string;
       try { digest = await sha256Bytes(decodeGeneralImagePixels(candidate.pixels)!); } catch {
