@@ -1,56 +1,49 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import type {
-  GeneralImageAsset,
-  GeneralImageAssetRole,
-  GeneralImageCandidate,
-  GeneralImageCapture,
-  GeneralImageTaskController,
-  GeneralImageTaskView,
-  GeneralImageWorkerStatus,
-} from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageCapture, GeneralImageTaskController, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
-import { dimensionText } from '@/lib/shell/copyFormat';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GeneralImageActionBar } from './GeneralImageActionBar';
+import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger } from './GeneralImageAssignmentLedger';
+import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
-import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GeneralImageProgress } from './GeneralImageProgress';
+import { GeneralImageSetup } from './GeneralImageSetup';
+import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
   readonly onClose: () => void;
-  readonly pairWorker: (pairingAddress: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
+  readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
   readonly captureCurrentPhoto: () => Promise<GeneralImageCapture | null>;
 }
-
 interface PanelState {
   readonly controller: GeneralImageTaskController | null;
   readonly worker: GeneralImageWorkerStatus | null;
   readonly view: GeneralImageTaskView | null;
   readonly error: string | null;
 }
-
 const MAX_ASSETS = 7;
+const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
+const LOCKED = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'held', 'publishing', 'published', 'stopped', 'expired', 'failed']);
+function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
-function isActive(view: GeneralImageTaskView | null): boolean {
-  return view?.phase === 'planning' || view?.phase === 'experimenting' || view?.phase === 'reviewing' || view?.phase === 'publishing';
-}
-
-function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null {
-  if (!view?.selectedCandidateId) return null;
-  return view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null;
-}
-
+/** Task composition retains browser capture and controller ownership while satellites render each view. */
 export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
+  const confirmationCancel = useRef<HTMLButtonElement>(null);
+  const announcedMinuteTask = useRef<string | null>(null);
+  const focusNewGoal = useRef(false);
   const mounted = useRef(true);
+  const goalInput = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
   const [pairing, setPairing] = useState(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; pairingRequest.current?.abort(); }; }, []);
   const [goal, setGoal] = useState(initialGoal);
   const [pairingAddress, setPairingAddress] = useState('');
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
@@ -58,39 +51,58 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [sharePreviews, setSharePreviews] = useState(false);
   const [allowImageServices, setAllowImageServices] = useState(false);
   const [maxCostMicros, setMaxCostMicros] = useState(0);
-  const [assignmentAllowanceMicros, setAssignmentAllowanceMicros] = useState<number | null>(null);
-  const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
+  const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
-  const [correction, setCorrection] = useState('');
-  const id = useId();
-  const goalInput = useRef<HTMLTextAreaElement>(null);
+  const [direction, setDirection] = useState('');
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
-  const active = isActive(state.view);
   const selected = selectedCandidate(state.view);
-  const locked = active || !!state.view?.taskId;
-  const canCorrect = !!state.view && ['ready', 'partial', 'unsupported'].includes(state.view.phase);
-  const continuationPhase = state.view?.phase === 'published' || state.view?.phase === 'stopped' || state.view?.phase === 'expired';
-  const canContinue = !!state.view && continuationPhase && state.view.canContinue && !state.view.transitionPending;
-  const hasRemainingRequirements = !!state.view?.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined');
-  const canResetTask = !!state.view?.taskId && !active && !state.view.transitionPending;
+  const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
+  const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
+  const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : null, [goal, loadingAsset, pairing, source, sourceCapture, state.worker]);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; pairingRequest.current?.abort(); };
+  }, []);
   useEffect(() => {
     const controller = state.controller;
     currentController.current = controller;
     if (!controller) return;
-    setState(previous => ({ ...previous, view: controller.getSnapshot() }));
-    const unsubscribe = controller.subscribe(() => setState(previous => previous.controller === controller
-      ? { ...previous, view: controller.getSnapshot() }
-      : previous));
-    return () => {
-      if (currentController.current === controller) currentController.current = null;
-      unsubscribe();
-    };
+    const update = () => setState(previous => previous.controller === controller ? { ...previous, view: controller.getSnapshot() } : previous);
+    update();
+    return controller.subscribe(update);
   }, [state.controller]);
-
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
-
-  const sharing = useMemo(() => assets.map(asset => `${asset.role}: ${asset.name} (${dimensionText(asset.width, asset.height)})`).join('; '), [assets]);
+  const taskId = state.view?.taskId ?? null;
+  const deadline = state.view?.deadlineAt ?? null;
+  const terminal = state.view !== null && ['published', 'stopped', 'expired', 'failed'].includes(state.view.phase);
+  useEffect(() => {
+    setLiveAnnouncement(semanticUpdate(state.view, state.error));
+  }, [state.error, state.view]);
+  useEffect(() => {
+    if (taskId === null || deadline === null || terminal || announcedMinuteTask.current === taskId) return;
+    const timer = window.setTimeout(() => {
+      if (!mounted.current) return;
+      announcedMinuteTask.current = taskId;
+      setLiveAnnouncement(COPY.finalMinuteWarning);
+    }, Math.max(0, deadline - Date.now() - 60_000));
+    return () => window.clearTimeout(timer);
+  }, [deadline, taskId, terminal]);
+  useEffect(() => {
+    if (focusNewGoal.current && !confirmNew && !locked) {
+      focusNewGoal.current = false;
+      goalInput.current?.focus();
+    }
+  }, [confirmNew, locked]);
+  const phase = state.view?.phase;
+  const queuedDirection = state.view?.pendingDirection;
+  useEffect(() => {
+    if (!phase || !['published', 'stopped', 'expired'].includes(phase) || !queuedDirection) return;
+    setDirection(previous => previous.trim() ? previous : queuedDirection.text);
+  }, [phase, queuedDirection]);
 
   async function addFile(role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null;
@@ -102,20 +114,29 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       if (!mounted.current) return;
       if (!asset) { setState(previous => ({ ...previous, error: COPY.decodeFailed })); return; }
       if (role === 'mask' && source && (asset.width !== source.width || asset.height !== source.height)) {
-        setState(previous => ({ ...previous, error: COPY.maskDimensions })); return;
+        setState(previous => ({ ...previous, error: COPY.maskDimensions }));
+        return;
       }
       if (role === 'mask') {
         const bytes = decodeGeneralImagePixels(asset);
         let editable = 0;
-        for (let index = 3; bytes && index < bytes.length; index += 4) if (bytes[index] !== 0) editable += 1;
-        if (!bytes || editable === 0 || editable === asset.width * asset.height) { setState(previous => ({ ...previous, error: COPY.maskCoverage })); return; }
+        for (let index = 3; bytes && index < bytes.length; index += 4) {
+          if (bytes[index] !== 0) editable += 1;
+        }
+        if (!bytes || editable === 0 || editable === asset.width * asset.height) {
+          setState(previous => ({ ...previous, error: COPY.maskCoverage }));
+          return;
+        }
       }
       setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
       if (role === 'source') setSourceCapture(null);
       setState(previous => ({ ...previous, error: null }));
-    } catch { if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed })); } finally { if (mounted.current) setLoadingAsset(false); }
+    } catch {
+      if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed }));
+    } finally {
+      if (mounted.current) setLoadingAsset(false);
+    }
   }
-
   async function capturePhoto() {
     if (loadingAsset || assets.length >= MAX_ASSETS) return;
     setLoadingAsset(true);
@@ -123,111 +144,288 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       const capture = await captureCurrentPhoto();
       if (!mounted.current) return;
       if (!capture) { setState(previous => ({ ...previous, error: COPY.noSource })); return; }
-      setAssets(previous => [...previous.filter(asset => asset.role !== 'source' && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
+      setAssets(previous => [...previous.filter(asset => asset.role !== 'source'
+        && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
       setSourceCapture(capture);
       setState(previous => ({ ...previous, error: null }));
-    } catch { if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed })); } finally { if (mounted.current) setLoadingAsset(false); }
+    } catch {
+      if (mounted.current) setState(previous => ({ ...previous, error: COPY.decodeFailed }));
+    } finally {
+      if (mounted.current) setLoadingAsset(false);
+    }
   }
-
-  async function start() {
-    if (!source) { setState(previous => ({ ...previous, error: COPY.noSource })); return; }
-    if (!pairingAddress.trim()) { setState(previous => ({ ...previous, error: COPY.noPairing })); return; }
-    const controller = state.controller;
-    if (!controller || !state.worker?.providerReady || state.worker.runtime !== 'ready') { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
-    try {
-      const allowance = allowImageServices ? maxCostMicros : 0;
-      setAssignmentAllowanceMicros(allowance);
-      await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null, sourceKey: sourceCapture?.sourceKey ?? null, sharePreviews, maxImageCostMicros: allowance });
-    } catch { setState(previous => ({ ...previous, error: COPY.unavailable })); }
-  }
-
-  async function pair() {
-    if (!pairingAddress.trim() || active) { if (!pairingAddress.trim()) setState(previous => ({ ...previous, error: COPY.noPairing })); return; }
+  async function pair(replace = false) {
+    if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
+      if (!pairingAddress.trim()) setState(previous => ({ ...previous, error: COPY.noPairing }));
+      return;
+    }
     pairingRequest.current?.abort();
     state.controller?.dispose();
     setState({ controller: null, worker: null, view: null, error: null });
-    const request = new AbortController(); pairingRequest.current = request; setPairing(true);
+    const request = new AbortController();
+    pairingRequest.current = request;
+    setPairing(true);
     try {
       const paired = await pairWorker(pairingAddress.trim(), request.signal);
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return; }
       if (!paired) { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
-      setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(), error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
-    } catch (error) { if (!request.signal.aborted && mounted.current) setState(previous => ({ ...previous, error: error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable })); }
-    finally { if (pairingRequest.current === request && mounted.current) setPairing(false); }
+      setState({ controller: paired.controller, worker: paired.status, view: paired.controller.getSnapshot(),
+        error: paired.status.runtime === 'ready' && paired.status.providerReady ? null : COPY.unavailable });
+    } catch (error) {
+      if (!request.signal.aborted && mounted.current) {
+        setState(previous => ({ ...previous, error: error instanceof GeneralImageWorkerUpdateRequiredError ? COPY.workerUpdateRequired : COPY.unavailable }));
+      }
+    } finally {
+      if (pairingRequest.current === request && mounted.current) setPairing(false);
+    }
   }
-
-  const keepImeComposition = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing && event.key === 'Enter') event.preventDefault();
-  };
-
-  async function continueAssignment(remainingOnly: boolean) {
-    if (!canContinue) return;
-    const direction = correction.trim();
-    if (remainingOnly && direction) return;
+  async function start() {
     const controller = state.controller;
-    const taskId = state.view?.taskId ?? null;
-    if (!controller || taskId === null) return;
-    await controller.continueAssignment(remainingOnly ? null : (direction || null));
-    const nextTaskId = controller.getSnapshot().taskId;
-    if (mounted.current && currentController.current === controller && nextTaskId !== null && nextTaskId !== taskId) setCorrection('');
+    if (!controller || startDisabledReason !== null || !source) return;
+    try {
+      const nextAllowance = allowImageServices ? maxCostMicros : 0;
+      setAllowance(nextAllowance);
+      setState(previous => ({ ...previous, error: null }));
+      await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null,
+        sourceKey: sourceCapture?.sourceKey ?? null, sharePreviews, maxImageCostMicros: nextAllowance });
+    } catch {
+      if (mounted.current) setState(previous => ({ ...previous, error: COPY.unavailable }));
+    }
   }
-
-  async function resetTask() {
-    if (!canResetTask || !pairingAddress.trim()) return;
+  function sendDirection() {
+    const controller = state.controller;
+    const text = direction.trim();
+    if (!controller || !text || state.view?.transitionPending) return;
+    if (state.view && ['published', 'stopped', 'expired'].includes(state.view.phase)) {
+      void continueAssignment(false);
+      return;
+    }
+    const outcome = controller.steer(text);
+    if (outcome === 'refused') {
+      setState(previous => ({ ...previous, error: COPY.directionRefused }));
+    } else {
+      setState(previous => ({ ...previous, error: null }));
+      setDirection('');
+      setLiveAnnouncement(outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
+    }
+  }
+  async function resume(text: string | null) {
+    const controller = state.controller;
+    if (!controller || state.view?.transitionPending) return;
+    if (text && controller.steer(text) === 'refused') {
+      setState(previous => ({ ...previous, error: COPY.directionRefused }));
+      return;
+    }
+    if (text) setDirection('');
+    setState(previous => ({ ...previous, error: null }));
+    await controller.resume();
+  }
+  async function answer(text: string) {
+    const controller = state.controller;
+    if (!controller || !text.trim() || state.view?.transitionPending) return;
+    const before = controller.getSnapshot();
+    const completion = controller.answer(text.trim());
+    const admitted = controller.getSnapshot();
+    if (admitted.intentRevision !== before.intentRevision || admitted.phase !== before.phase) {
+      setDirection(previous => previous.trim() === text.trim() ? '' : previous);
+    }
+    await completion;
+  }
+  async function continueAssignment(remainingOnly: boolean) {
+    const controller = state.controller;
+    const view = state.view;
+    const text = direction.trim();
+    if (!controller || !view || !view.canContinue || view.transitionPending
+      || !['published', 'stopped', 'expired'].includes(view.phase) || (remainingOnly && text)) return;
+    const taskId = view.taskId;
+    const completion = controller.continueAssignment(remainingOnly ? null : (text || null));
+    await completion;
+    const nextId = controller.getSnapshot().taskId;
+    if (mounted.current && currentController.current === controller && taskId !== null && nextId !== null && nextId !== taskId) {
+      setDirection(previous => previous.trim() === text ? '' : previous);
+    }
+  }
+  async function replaceAssignment() {
+    if (!pairingAddress.trim() || state.view?.transitionPending) return;
+    focusNewGoal.current = true;
+    setConfirmNew(false);
+    setGoal('');
+    setAssets([]);
+    setSourceCapture(null);
+    setSharePreviews(false);
+    setAllowImageServices(false);
+    setMaxCostMicros(0);
+    setAllowance(null);
+    setDirection('');
+    await pair(true);
+  }
+  function requestNewAssignment() {
+    if (state.view?.transitionPending) return;
+    setConfirmNew(true);
+  }
+  function changePairingAddress(text: string) {
+    pairingRequest.current?.abort();
+    setPairing(false);
     state.controller?.dispose();
+    setPairingAddress(text);
     setState({ controller: null, worker: null, view: null, error: null });
-    setAssets([]); setSourceCapture(null); setSharePreviews(false); setAllowImageServices(false); setAssignmentAllowanceMicros(null); setCorrection('');
-    await pair();
-    if (mounted.current) goalInput.current?.focus();
   }
+  function removeAsset(assetId: string) {
+    const removed = assets.find(asset => asset.id === assetId);
+    setAssets(previous => previous.filter(asset => asset.id !== assetId));
+    if (removed?.role === 'source') setSourceCapture(null);
+  }
+  const view = state.view;
+  const mask = assets.find(asset => asset.role === 'mask') ?? null;
+  const taskError = state.error ?? view?.error ?? null;
 
-  return <section className="grid gap-3 rounded border border-border bg-panel p-3" aria-labelledby={`${id}-title`} data-general-image-task="true">
-    <div className="flex items-start justify-between gap-3"><div><h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
-      <p className="mt-1 text-[12px] leading-5 text-secondary">{COPY.intro}</p></div>
-      <button type="button" className={ASK_CONTROL_CLASS} disabled={!!state.view?.transitionPending} onClick={onClose}>{COPY.close}</button></div>
-    <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-goal`}>{COPY.prompt}
-      <textarea ref={goalInput} id={`${id}-goal`} className="focus-ring min-h-20 rounded border border-control bg-input p-2 text-[12px] text-primary" value={goal} maxLength={4000} onChange={event => setGoal(event.target.value)} disabled={locked} /></label>
-    <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-pairing`}>{COPY.pairing}
-      <input id={`${id}-pairing`} aria-label={COPY.pairing} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="password" autoComplete="off" value={pairingAddress} onChange={event => { pairingRequest.current?.abort(); setPairing(false); state.controller?.dispose(); setPairingAddress(event.target.value); setState({ controller: null, worker: null, view: null, error: null }); }} disabled={locked} />
-      <span className="text-[11px] leading-4 text-secondary">{COPY.pairingMeaning}</span></label>
-    <div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={locked || pairing} onClick={() => void pair()}>{pairing ? COPY.pairingBusy : COPY.pair}</button>
-      {state.worker ? <p role="status" className="text-[11px] leading-4 text-secondary">{state.worker.runtime === 'ready' && state.worker.providerReady ? COPY.paired : COPY.unavailable} {state.worker.workerId} · {state.worker.provider} / {state.worker.model}</p> : null}</div>
-    <div className="grid gap-2"><div className="flex flex-wrap items-center gap-2"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => void capturePhoto()} disabled={loadingAsset || locked}>{COPY.useCurrentPhoto}</button>
-      <label className={`focus-ring-within ${ASK_CONTROL_CLASS}`}>{COPY.addReference}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('reference', event)} disabled={loadingAsset || locked} /></label>
-      <label className={`focus-ring-within ${ASK_CONTROL_CLASS}`}>{COPY.addMask}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('mask', event)} disabled={loadingAsset || locked} /></label></div>
-      <p className="text-[11px] leading-4 text-secondary">{COPY.currentPhotoMeaning} {COPY.maskMeaning}</p>
-      {assets.map(asset => <div key={asset.id} className="flex items-center gap-2 rounded border border-border p-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role={asset.role === 'source' ? 'source' : 'reference'} />
-        <p className="min-w-0 flex-1 truncate text-[12px] text-primary">{asset.role}: {asset.name} <span className="text-secondary">{dimensionText(asset.width, asset.height)}</span></p>
-        <button type="button" className={ASK_CONTROL_CLASS} disabled={locked} onClick={() => { setAssets(previous => previous.filter(value => value.id !== asset.id)); if (asset.role === 'source') setSourceCapture(null); }}>{COPY.remove}</button></div>)}</div>
-    <fieldset className="grid gap-2 rounded border border-border p-3"><legend className="px-1 text-[12px] text-primary">{COPY.sharing}</legend>
-      <p className="text-[11px] leading-4 text-secondary">{sharing || COPY.noSharing}</p><p className="text-[11px] leading-4 text-secondary">{COPY.modelSharing}</p>
-      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={sharePreviews} disabled={locked} onChange={event => setSharePreviews(event.target.checked)} /><span>{COPY.previews}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.previewsMeaning} {state.worker ? `${state.worker.provider} / ${state.worker.model}` : ''}</span></span></label>
-      <label className="flex items-start gap-2 text-[12px] text-primary"><input type="checkbox" checked={allowImageServices} disabled={locked} onChange={event => setAllowImageServices(event.target.checked)} /><span>{COPY.imageServices}<span className="mt-1 block text-[11px] leading-4 text-secondary">{COPY.imageServicesMeaning}</span></span></label>
-      {allowImageServices ? <label className="grid gap-1 text-[12px] text-primary" htmlFor={`${id}-cost`}>{COPY.maxCost}<input id={`${id}-cost`} className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" type="number" min="0" max="100" step="0.01" value={maxCostMicros / 1_000_000} disabled={locked} onChange={event => setMaxCostMicros(Math.max(0, Math.round((Number(event.target.value) || 0) * 1_000_000)))} /><span className="text-[11px] text-secondary">{state.view && assignmentAllowanceMicros !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, assignmentAllowanceMicros, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null)}</span></label> : null}</fieldset>
-    {state.error ? <p role="status" className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error}</p> : null}
-    {state.view?.source && selected ? <LocalImageReview source={state.view.source} candidate={selected.pixels} /> : null}
-    {state.view ? <>{state.view.assignmentId ? <p className="text-[12px] text-primary">{COPY.task(state.view.step, GENERAL_IMAGE_LIMITS.maxAssignmentTasks)}</p> : null}<TaskActivity view={state.view} source={state.view.source} selected={selected} onSelect={candidate => state.controller?.selectCandidate(candidate)} />
-      {state.view.assignmentId ? <GeneralImageAssignmentLedger requirements={state.view.requirements} selectedCandidate={selected} steps={state.view.steps} /> : null}</> : null}
-    {state.view?.phase === 'needs-input' && state.view.question ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (correction.trim()) { void state.controller?.answer(correction.trim()); setCorrection(''); } }}><p className="text-[12px] text-primary">{COPY.question}</p><p className="text-[12px] text-secondary">{state.view.question.text}</p><div className="flex flex-wrap gap-2">{state.view.question.options.map(option => <button key={option} type="button" className={ASK_CONTROL_CLASS} onClick={() => void state.controller?.answer(option)}>{option}</button>)}</div><input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} aria-label={COPY.answer} /><button type="submit" className={`${ASK_PRIMARY_CLASS} w-fit`}>{COPY.answer}</button></form> : null}
-    {canCorrect || (active && !!state.view?.candidates.length) ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (canCorrect && correction.trim()) { void state.controller?.correct(correction.trim()); setCorrection(''); } }}><label className="grid gap-1 text-[12px] text-primary">{COPY.correction}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} /></label><button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!canCorrect}>{COPY.sendCorrection}</button></form> : null}
-    {state.view?.transitionPending ? <p role="status" className="text-[12px] text-secondary">{COPY.transitionPending}</p> : null}
-    {continuationPhase ? <div className="grid gap-2 rounded border border-border p-2"><label className="grid gap-1 text-[12px] text-primary">{COPY.continuationDirection}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} maxLength={4000} disabled={!canContinue} /></label><p className="text-[11px] leading-4 text-secondary">{COPY.continuationMeaning}</p><div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={!canContinue} onClick={() => void continueAssignment(false)}>{COPY.continueAssignment}</button>{hasRemainingRequirements ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinue || !!correction.trim()} onClick={() => void continueAssignment(true)}>{COPY.continueRemaining}</button> : null}</div></div> : null}
-    <div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={locked || loadingAsset || pairing || !source || !sourceCapture || !goal.trim() || !state.worker?.providerReady || state.worker.runtime !== 'ready'} onClick={() => void start()}>{active ? COPY.starting : COPY.start}</button>
-      {state.view && !['idle', 'published', 'failed', 'stopped', 'expired', 'unsupported'].includes(state.view.phase) ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => state.controller?.stop()}>{COPY.stop}</button> : null}
-      {state.view?.taskId && !active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canResetTask || pairing} onClick={() => void resetTask()}>{COPY.newTask}</button> : null}
-      {selected && selected.measurement.changedPixels === 0 ? <p className="text-[12px] text-secondary">{COPY.noChangesToKeep}</p> : null}
-      {selected && selected.measurement.changedPixels !== 0 && selected.review === 'accepted' && state.view && ['ready', 'partial', 'unsupported'].includes(state.view.phase) ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => void state.controller?.keep()}>{COPY.keep}</button> : null}
-      {selected && selected.measurement.changedPixels !== 0 && selected.review !== 'accepted' && selected.hardChecks === 'passed' && state.view && ['ready', 'partial', 'unsupported'].includes(state.view.phase) ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => void state.controller?.keep('human')}>{COPY.keepAfterReview}</button> : null}</div>
-  </section>;
+  return (
+    <section className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
+      aria-labelledby={`${id}-title`} data-general-image-task="true"
+      data-general-image-phase={view?.phase ?? 'idle'}
+      data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
+      data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}>
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-2">
+        <div className="min-w-0">
+          <h3 id={`${id}-title`} className="text-[13px] font-medium text-primary">{COPY.title}</h3>
+          {!locked ? <p className="mt-1 text-[12px] leading-4 text-secondary">{COPY.intro}</p> : null}
+        </div>
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
+          disabled={!!view?.transitionPending} onClick={onClose}>{COPY.close}</button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="grid gap-3">
+          <GeneralImageSetup mode={locked ? 'summary' : 'edit'} goal={goal} onGoalChange={setGoal}
+            pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
+            onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
+            onCapture={() => void capturePhoto()} onAddFile={(role, event) => void addFile(role, event)}
+            onRemoveAsset={removeAsset} loadingAsset={loadingAsset} sharePreviews={sharePreviews}
+            onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
+            onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
+            onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
+            locked={locked} goalInputRef={goalInput} />
+          {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
+          {view?.notice ? (
+            <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
+              <p className="text-[12px] leading-5 text-primary">{view.notice.text}</p>
+              {view.notice.kind === 'publication-uncertain' ? <p className="text-[12px] leading-5 text-primary">{COPY.checkHistory}</p> : null}
+              <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`}
+                disabled={!!view.transitionPending} onClick={requestNewAssignment}>
+                {view.notice.kind === 'retirement-failed' || view.notice.kind === 'worker-changed' || view.notice.kind === 'worker-unavailable' ? COPY.pairAgain : COPY.newTask}
+              </button>
+            </section>
+          ) : null}
+          {view?.taskId ? (
+            <>
+              <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
+                onPaceChange={pace => state.controller?.setPace(pace)} now={Date.now} />
+              {view.summary ? <p className="break-words text-[12px] leading-5 text-secondary">{view.summary}</p> : null}
+              {view.unmet.length ? <p className="break-words text-[12px] leading-5 text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}
+              {view.source && selected ? <GeneralImageCompareView source={view.source} candidate={selected.pixels}
+                candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
+              <CandidateStrip view={view} selected={selected} mask={mask}
+                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
+                activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
+                selectedCandidate={selected} steps={view.steps} intentRevision={view.intentRevision}
+                pendingDirection={view.pendingDirection} /> : null}
+              {view.phase === 'needs-input' && view.question ? (
+                <section aria-label={COPY.question} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
+                  <h4 className="text-[12px] font-medium text-primary">{COPY.question}</h4>
+                  <p className="break-words text-[12px] text-primary">{view.question.text}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {view.question.options.map(option => <button key={option} type="button"
+                      className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
+                      onClick={() => void answer(option)}>{option}</button>)}
+                  </div>
+                </section>
+              ) : null}
+              {view.observations.length ? (
+                <section aria-label={COPY.localFindings} className="grid gap-2 rounded border border-border p-3">
+                  <h4 className="text-[12px] font-medium text-primary">{COPY.localFindings}</h4>
+                  {view.observations.map((observation, index) => <p key={index} className="break-words text-[12px] leading-5 text-secondary">
+                    {'report' in observation ? generalImageProgramFindingCopy(observation.report.summary, observation.report.measurements) : `${observation.diagnostic.stage}: ${observation.diagnostic.code}`}
+                  </p>)}
+                </section>
+              ) : null}
+              <GeneralImageActivityTimeline entries={view.journal} tasks={view.tasks}
+                requirements={view.requirements} now={Date.now} />
+            </>
+          ) : null}
+        </div>
+      </div>
+      <GeneralImageActionBar view={view} selected={selected} direction={direction}
+        onDirectionChange={setDirection} startDisabledReason={startDisabledReason}
+        onStart={() => void start()} onStop={() => state.controller?.stop()}
+        onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
+        onResume={text => void resume(text)} onSendDirection={sendDirection}
+        onWithdrawDirection={() => state.controller?.withdrawDirection()}
+        onKeep={review => void state.controller?.keep(review)}
+        onContinue={remainingOnly => void continueAssignment(remainingOnly)}
+        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} busy={loadingAsset || pairing} />
+      <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
+        description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button ref={confirmationCancel} type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+            onClick={() => setConfirmNew(false)}>{COPY.cancel}</button>
+          <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`}
+            disabled={!!view?.transitionPending} onClick={() => void replaceAssignment()}>{COPY.newAssignmentConfirm}</button>
+        </div>
+      </Dialog>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </p>
+    </section>
+  );
 }
 
-function TaskActivity({ view, source, selected, onSelect }: Readonly<{ view: GeneralImageTaskView; source: GeneralImageAsset | null; selected: GeneralImageCandidate | null; onSelect: (id: string) => void }>) {
-  const reviewBasis = selected === null ? null : selected.review === 'accepted' ? COPY.modelAccepted : selected.review === 'pending' ? COPY.modelReviewInProgress : selected.review === 'unreviewed' ? selected.reviewSummary === 'No visual evidence was shared with the model.' ? COPY.notReviewed : COPY.criticUnavailable : COPY.modelRequestedChanges;
-  return <div className="grid gap-2">{view.summary ? <p className="text-[12px] text-secondary">{view.summary}</p> : null}{view.error ? <p role="status" className="text-[12px] text-primary">{view.error}</p> : null}{view.unmet.length ? <p className="text-[12px] text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}<p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-primary">{COPY.phase}: <span className="text-secondary">{view.phase}</span>{view.phase === 'needs-input' && view.question ? <span className="sr-only"> {COPY.question} {view.question.text}</span> : null}</p>
-    {selected ? <div className="grid gap-2 rounded border border-border p-2"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{source ? <div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.source}</span><GeneralImagePreviewImage pixels={source} assetId="source-review" role="source" className="max-h-64 min-h-32 w-full" /></div> : null}<div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.candidate}</span><GeneralImagePreviewImage pixels={selected.pixels} assetId={selected.id} role="candidate" className="max-h-64 min-h-32 w-full" /></div></div><p className="text-[12px] text-primary">{selected.reviewSummary}</p><p className="text-[11px] text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p><p className="text-[11px] text-secondary">{COPY.reviewBasis}: {reviewBasis} {selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p></div> : null}
-    {view.observations.length ? <div className="grid gap-1 rounded border border-border p-2"><p className="text-[12px] text-primary">{COPY.localFindings}</p>{view.observations.map(observation => <p key={observation.sequence} className="text-[11px] leading-4 text-secondary">{'report' in observation ? generalImageProgramFindingCopy(observation.report.summary, observation.report.measurements) : `${observation.diagnostic.stage}: ${observation.diagnostic.code}`}</p>)}</div> : null}
-    {view.journal.length ? <div className="grid gap-1"><p className="text-[12px] text-primary">{COPY.activity}</p>{view.journal.map(entry => <p key={entry.sequence} className="text-[11px] leading-4 text-secondary">{entry.summary}</p>)}</div> : null}
-    {view.candidates.length ? <div className="grid gap-2"><p className="text-[12px] text-primary">{COPY.candidates}</p>{view.candidates.map(candidate => <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id} className={`focus-ring grid gap-1 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`} onClick={() => onSelect(candidate.id)}>
-      <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" /><span className="text-[12px] text-primary">{candidate.summary}</span><span className="text-[11px] text-secondary">{candidate.review}</span></button>)}</div> : null}
-  </div>;
+function CandidateStrip({ view, selected, mask, onSelect }: Readonly<{
+  view: GeneralImageTaskView; selected: GeneralImageCandidate | null; mask: GeneralImageAsset | null;
+  onSelect: (candidateId: string) => void;
+}>) {
+  if (view.candidates.length === 0) return null;
+  return (
+    <section aria-label={COPY.candidates} className="grid gap-2">
+      <h4 className="text-[12px] font-medium text-primary">{COPY.candidates}</h4>
+      <div className="grid grid-flow-col auto-cols-[minmax(132px,1fr)] gap-2 overflow-x-auto pb-1">
+        {view.candidates.map(candidate => (
+          <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id}
+            className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
+            onClick={() => onSelect(candidate.id)}>
+            <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" />
+            <span className="break-words text-[12px] text-primary">{candidate.summary}</span>
+            <span className="break-words text-[12px] leading-4 text-secondary">{reviewCopy(candidate, view)}</span>
+          </button>
+        ))}
+      </div>
+      {selected && view.source ? (
+        <section className="grid gap-2 rounded border border-border bg-panel-raised p-2">
+          <h5 className="text-[12px] font-medium text-primary">{COPY.reviewBasis}</h5>
+          <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view)}</p>
+          {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
+          <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
+          <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
+          <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id}
+            mask={mask} measurement={selected.measurement} />
+        </section>
+      ) : null}
+    </section>
+  );
+}
+
+function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView): string {
+  if (candidate.review === 'pending' && view.phase === 'held') return COPY.notYetModelReviewed;
+  if (candidate.review === 'pending') return COPY.modelReviewInProgress;
+  if (candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision) return COPY.reviewOutdated;
+  if (candidate.review === 'accepted') return COPY.modelAccepted;
+  if (candidate.review === 'unreviewed') return candidate.reviewSummary === COPY.notReviewed ? COPY.notReviewed : candidate.reviewSummary || COPY.criticUnavailable;
+  return COPY.modelRequestedChanges;
+}
+
+function semanticUpdate(view: GeneralImageTaskView | null, error: string | null): string {
+  if (error) return error;
+  if (!view) return '';
+  const status = view.phase === 'held' ? COPY.held : GENERAL_IMAGE_STATUS_COPY[view.phase];
+  const details = [view.notice?.text, view.error, view.pendingDirection ? COPY.directionQueuedNotice : null, view.question?.text, view.summary];
+  return [status, ...details].filter(Boolean).join(' ');
 }
