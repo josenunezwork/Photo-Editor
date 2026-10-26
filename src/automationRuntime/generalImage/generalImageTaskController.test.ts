@@ -58,7 +58,7 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'first', explanation: 'First attempt.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The first result is too blue.', issues: ['Reduce blue.'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The first result is too blue.\r\nReduce blue.', issues: ['Reduce blue.'] })
       .mockResolvedValueOnce({ kind: 'experiment', program: 'second', explanation: 'Repair the color balance.' })
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The correction is balanced.', issues: [] });
     vi.mocked(worker.experiment)
@@ -77,6 +77,7 @@ describe('general image task controller', () => {
       previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
     });
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('experiment/candidate/revise attempted req-1:');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback.split('\n').find(line => line.startsWith('experiment/candidate/revise'))).toBe('experiment/candidate/revise attempted req-1: The first result is too blue. Reduce blue.');
     expect(vi.mocked(worker.propose).mock.calls[2]![0].observations).toEqual(expect.arrayContaining([expect.objectContaining({ report: expect.objectContaining({ summary: 'Blue candidate.' }) })]));
   });
 

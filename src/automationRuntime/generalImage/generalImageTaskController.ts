@@ -393,7 +393,7 @@ export function createGeneralImageTaskController(
   const plannerAttemptFeedback = () => {
     if (!input?.sharePreviews) return '';
     const lines = view.attempts.slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackLines).map(attempt =>
-      `${attempt.kind}/${attempt.outcome}/${attempt.verdict ?? 'none'} attempted ${attempt.requirementIds.join(',') || 'none'}: ${attempt.note}`.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters));
+      `${attempt.kind}/${attempt.outcome}/${attempt.verdict ?? 'none'} attempted ${attempt.requirementIds.join(',') || 'none'}: ${attempt.note.replace(/[\r\n\u2028\u2029]+/g, ' ')}`.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters));
     return lines.join('\n').slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackCharacters);
   };
 
