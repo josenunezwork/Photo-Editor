@@ -76,7 +76,7 @@ describe('general image task controller', () => {
       role: 'planner',
       previews: expect.arrayContaining([expect.objectContaining({ role: 'candidate' })]),
     });
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('experiment/candidate/revise req-1:');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('experiment/candidate/revise attempted req-1:');
     expect(vi.mocked(worker.propose).mock.calls[2]![0].observations).toEqual(expect.arrayContaining([expect.objectContaining({ report: expect.objectContaining({ summary: 'Blue candidate.' }) })]));
   });
 
