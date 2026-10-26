@@ -523,6 +523,23 @@ describe('general image task controller', () => {
     finally { Object.defineProperty(globalThis, 'crypto', { configurable: true, value: originalCrypto }); }
     expect(canvas.publish).not.toHaveBeenCalled();
   });
+
+  it('keeps a proven publication when preview creation throws synchronously', async () => {
+    const source = asset('source', 'source');
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+      propose: vi.fn().mockResolvedValue({ kind: 'experiment', program: 'edit', explanation: 'Edit.' }),
+      experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } }),
+      imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'overlay', binding: input(source).binding, sourceKey: null }) };
+    const controller = createGeneralImageTaskController(worker, canvas, { createPreview: () => { throw new Error('preview unavailable'); } });
+
+    await controller.start(input(source));
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+    expect(controller.getSnapshot().steps[0]?.previewDataUrl).toBeNull();
+    expect(canvas.publish).toHaveBeenCalledTimes(1);
+  });
   it('revokes a Start awaiting retirement when Stop arrives and excludes a concurrent Start', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose).mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Ready for another task.', unmet: [] });

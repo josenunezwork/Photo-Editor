@@ -9,6 +9,8 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
   return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
@@ -445,6 +447,45 @@ describe('general image steering runtime', () => {
     replanner.resolve({ kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] });
     await started;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', activeRequest: null });
+  });
+
+  it('keeps four critic-seen maximum-length directions parseable for the next planner request', async () => {
+    const previews = Array.from({ length: 4 }, () => deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>());
+    let candidatePreview = 0;
+    const { controller, worker, source } = fixture({
+      createPreview: async (image, assetId, role) => role === 'candidate' && candidatePreview < previews.length
+        ? previews[candidatePreview++]!.promise
+        : { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' },
+    });
+    const criticTurns = Array.from({ length: 4 }, () => deferred<GeneralImageProposal>());
+    const planner = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose).mockImplementation(() => {
+      const call = vi.mocked(worker.propose).mock.calls.length;
+      if (call === 1) return Promise.resolve({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+      if (call <= 5) return criticTurns[call - 2]!.promise;
+      if (call === 6) return Promise.reject(new GeneralImageModelTurnError('invalid-proposal'));
+      return planner.promise;
+    });
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+    const directions = Array.from({ length: 4 }, (_, index) => `${index}:${'d'.repeat(3998)}`);
+    const started = controller.start(input(source));
+
+    for (const [index, direction] of directions.entries()) {
+      await vi.waitFor(() => expect(candidatePreview).toBe(index + 1));
+      expect(controller.steer(direction)).toBe('queued');
+      previews[index]!.resolve({ assetId: 'candidate-1', role: 'candidate', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' });
+      await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(index + 2));
+      criticTurns[index]!.resolve(index === directions.length - 1
+        ? { kind: 'critique', verdict: 'revise', summary: 'Use a planner repair.', issues: [] }
+        : { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] });
+    }
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(7));
+    const request = vi.mocked(worker.propose).mock.calls[6]![0];
+    expect(request.userDirections).toEqual(directions);
+    expect(request.feedback.length).toBeLessThanOrEqual(16_000);
+    expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    planner.resolve({ kind: 'finish', outcome: 'partial', summary: 'Directions retained.', unmet: [] });
+    await started;
   });
 
   it('clears activeRequest when worker status rejects', async () => {

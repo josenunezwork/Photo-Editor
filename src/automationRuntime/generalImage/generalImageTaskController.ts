@@ -381,7 +381,8 @@ export function createGeneralImageTaskController(
       catch (error) {
         if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !reserveModelCall() || !live(run)) throw error;
         repairs += 1;
-        current = { ...current, feedback: `${current.feedback}\nReturn one valid ${current.role} proposal using the required response shape.`.trim() };
+        const repair = `Return one valid ${current.role} proposal using the required response shape.`;
+        current = { ...current, feedback: `${current.feedback.slice(0, MAX_MODEL_FEEDBACK_CHARACTERS - repair.length - 1)}\n${repair}`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
       } finally { endRequest(active); }
     }
@@ -685,8 +686,10 @@ export function createGeneralImageTaskController(
     set({ phase: 'planning', question: null });
     try {
       const active = beginRequest('worker-status');
-      try { status = await worker.status(abort.signal); } finally { endRequest(active); }
+      let checkedStatus: GeneralImageWorkerStatus;
+      try { checkedStatus = await worker.status(abort.signal); } finally { endRequest(active); }
       if (!live(runEpoch)) return;
+      status = checkedStatus;
       if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready' || !status.providerReady) { set({ notice: { kind: 'worker-unavailable', text: 'The paired worker is unavailable.' } }); fail(runEpoch, 'The paired worker is unavailable.'); return; }
       if (pairedStatus === null) pairedStatus = status;
       else if (pairedStatus.workerId !== status.workerId || pairedStatus.provider !== status.provider || pairedStatus.model !== status.model
