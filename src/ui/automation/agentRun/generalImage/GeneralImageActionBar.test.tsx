@@ -31,7 +31,7 @@ describe('GeneralImageActionBar', () => {
     expect(onDirectionChange).not.toHaveBeenCalled();
   });
 
-  it('uses the replacement verb for queued active and result directions', () => {
+  it('uses the replacement verb only for queued active directions', () => {
     const onSendDirection = vi.fn();
     const queued = { text: 'Keep the logo', queuedAt: 1 };
     const rendered = render(<GeneralImageActionBar {...props({ direction: 'Correct the sign', onSendDirection, view: view('planning', { pendingDirection: queued }) })} />);
@@ -39,7 +39,8 @@ describe('GeneralImageActionBar', () => {
     expect(onSendDirection).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeTruthy();
     rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the sign', view: view('ready', { pendingDirection: queued }) })} />);
-    expect(screen.getByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.sendDirection })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeNull();
   });
 
   it('offers held review controls and resumes with the typed direction', () => {

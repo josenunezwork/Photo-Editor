@@ -36,7 +36,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const hasDecisionActions = phase !== 'idle' && !answering;
   const canKeep = canKeepSelected(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
-  const directionLabel = view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
+  const directionLabel = active && view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
 
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
