@@ -125,21 +125,82 @@ One browser/heavy job at a time; no source edits during a frozen gate.
 
 ## Implementation and qualification
 
-Implementation is integrated for qualification; main remains at the prior qualified baseline.
-The first built-agentic run at `38652acdd` passed 14/15. Held-with-queued-direction at
-720×400 left a 153px body against the existing 160px floor. Header/footer padding is
-being reduced without changing 44px targets. The first official agentic size check
-reported 785.25kB against 785.00kB; shared pace markup is being deduplicated within
-this UI slice. Neither failure is waived. Raw first browser artifacts are retained
-under `browser-initial/`.
+The round is qualified on `d1db997bb32aa0d838fa52e7f57188dc0d9b10f6`.
+Product implementation is unchanged from `d55d382f6`; the final qualification commit
+adds the new shared Pace control to the literal source-pin collision test inventory.
+The retained `qualified-source-manifest.json` binds all 21 changed source/test files,
+six unchanged critical boundaries and the built Agentic index. Local landing status and
+the eventual documentation commit are recorded in `qualification.json` under primary
+`.artifacts/retained/general-image-fluid-20261026/`.
 
-> **DEVIATION (verification, 2026-10-26):** The first baseline status mock used protocol
-> v1 while the source requires v3; its paired captures actually showed an unavailable
-> worker. They are preserved in `baseline-ui/first-protocol-mismatch/`. Corrected v3
-> captures retain the same fixture, source and built index hash and show readiness,
-> one metadata-only status request and no native history changes. An initial Playwright
-> `--list` used the default configuration and found no matching tests. The explicit
-> agentic configuration lists all 15. These tooling errors are retained separately
-> from product failures.
+Implemented: photo-led explicit capture; compact assets; task source visible before a real
+candidate; proportional, height-bounded preview; aligned Swipe image and slider; visible
+phone phase; factual active request and fixed deadline; no ticking/request strip in any
+terminal phase; selected identity tied to Keep; and decision controls above the same stable
+direction field. Shared pace markup and setup props preserve the existing mount sites,
+locked summary and intake-versus-running pace. All eight default activity records remain.
+Mask-protection meaning is shown once beside capture. Only unused comparison measurement
+props/defaults and dead copy were removed: actual candidate measurements and checks remain.
 
-Full qualification remains pending.
+| Check | Result |
+| --- | --- |
+| Frozen `npm install && npm run gate` | GREEN, 17m31s on Node 24.19.0 |
+| Complete unit corpus | 1,625 files; 20,824 passed; 32 existing skips |
+| Editor / Agent Run browser suites | 212 / 282 passed |
+| UI census | All five layout contexts passed |
+| Dedicated built-Agentic suite | 15/15 passed, 50.3s; source `d55d382f6` |
+| Mutation sensitivity | 55-test baseline; six mutants killed; exact source restoration |
+| Agentic Agent aggregate | 785,000 / 785,000 gzip bytes, +13 from baseline |
+| Standalone Agent aggregate | 718,515 / 735,000 gzip bytes |
+| Privacy / development boot | Both artifacts pass; native 1600 × 1000 document, no browser errors |
+| Independent source / UX review | No actionable source finding or blocking UX finding |
+
+The official Agentic budget passes exactly, with zero headroom. No cap, routing or dependency
+change is included. Subsequent UI work must recover space before it grows this aggregate.
+The new Pace control has the existing `agent-image-task` winner and shadowed `agent-run`
+pin; the test retains complete collision equality and unexpected-collision rejection.
+
+Six corrected baseline captures and 12 final intake/sharing/cost captures cover 1280×800,
+390×844 and 720×400, with real scroll positions and natural animation/font settlement.
+The full cost field and allowance/service recipient disclosure are inside the body in all
+three supplemental cost captures. Their mocked worker makes only one metadata status GET;
+no Start, model, experiment or image-service request occurs, and native history stays empty.
+Final task/review screenshots additionally cover source, candidate, clarification, held,
+terminal and native-resolution presentation. Screen-reader output is not separately
+qualified. These fixtures prove UI and native workflow behavior, not live model quality.
+
+### First failures and retained corrections
+
+- The first built-Agentic run at `38652acdd` passed 14/15. Held-with-queued-direction at
+  720×400 left a 153px body against the existing 160px floor. Header/footer spacing was
+  reduced while preserving 44px controls; the unchanged assertion now passes.
+- Initial Agentic aggregate checks reported 785.25, 785.19 and 785.12 kB. Shared pace,
+  common setup props, preview geometry and unused presentation plumbing recover the size.
+  The final actual aggregate and official guard pass; estimates were never acceptance proof.
+- The first full gate passed 20,823 tests but failed the newly added Pace file's missing
+  collision-inventory entry. The exact literal entry was added without production routing
+  changes; 43 focused checks and independent review passed before the full green rerun.
+- Baseline capture initially mocked protocol v1 instead of required v3. Those unavailable-
+  worker images remain in `baseline-ui/first-protocol-mismatch/`; corrected captures bind
+  the same fixture, source and prior built index. That baseline is not a rebuilt-parity claim.
+- The initial Playwright `--list` used the default config and found no matching tests.
+  The explicit Agentic config lists and runs all 15; no routing rule was weakened.
+- The first final capture driver used an exact cost-label locator that omitted the label's
+  nested disclosure. Its two incomplete images remain in `after-ui/first-driver-attempt/`.
+  The repaired driver reaches the actual associated number input. Initial disclosure
+  captures partly clipped that field; supplemental captures reach its real label and prove
+  the entire input and explanation are within the body. A 0.046875px fractional clip from
+  normal scrolling is retained in `first-cost-detail-attempt/`; centering the same label
+  resolves it without resetting the intake scroll or relaxing the geometry assertion.
+
+Raw first failures, final logs, source hashes, browser evidence, mutation restoration and
+review summaries remain in the retained packet. No archived mutation source tree was added.
+The existing primary `.artifacts` lint-snapshot issue remains separate from source checks.
+No OCI rerun is needed for this UI-only round: worker, controller, native publication and
+source/mask admission are unchanged. The owner-deferred live canary stays deferred.
+
+The current-chat hourly heartbeat continues the Fable-plan/Codex-implementation loop.
+Next bounded refinements may remove redundant adjacent separators and shorten the cost
+field's accessible label by associating its explanation through `aria-describedby`.
+They require the next plan and qualification; they are not claimed as implemented here.
+No push or deployment is included. Stop still ends new work and pauses this heartbeat.

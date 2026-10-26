@@ -619,8 +619,14 @@ the live canary remains deferred and no remote publication is included.
 
 ### Fluid image workspace (2026-10-26)
 
-🔵 The owner resumed an ongoing Fable-plan/Codex-implementation loop, prioritizing a more
-fluid, dynamic and less form-like interface. The [contract](.codex/gia-fluid-workspace.md)
-records photo-led intake, persistent task imagery, truthful live status and clearer review
-actions, with fixed authority and byte limits. Fable's read-only plan and fresh baseline
-captures are retained. Implementation and qualification are pending.
+✅ Qualified on `d1db997bb`; [implementation and evidence](.codex/gia-fluid-workspace.md)
+record photo-led intake, persistent source imagery, aligned comparison controls, visible
+phone phase and a stable direction/decision footer. Terminal tasks stop their request/clock
+strip; explicit Keep, Stop, sharing, cost and native history remain intact. The full Node 24
+gate is GREEN in 17m31s: 20,824 tests (32 existing skips), 212 editor and 282 Agent Run browser
+cases, plus five UI census contexts. Dedicated Agentic 15/15, six killed mutants, both privacy
+checks and development boot pass. Agentic Agent bytes are exactly 785,000 at the unchanged cap.
+The retained packet binds source, corrected first failures and desktop/phone/short visual proof.
+The ongoing hourly Fable-plan/Codex-implementation loop remains active; next UI refinements
+must recover bundle space and receive their own qualification. No live canary or remote
+publication is included. Local landing is recorded in the retained qualification receipt.
