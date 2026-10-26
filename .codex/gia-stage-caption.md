@@ -114,9 +114,48 @@ therefore affect compressed bytes even across documentation commits. Identity-in
 churn is the supported explanation, not a byte-for-byte reconstruction of unretained old JS.
 This round must recover real space under the same limit before landing.
 
-## Status
+## Qualified frozen source — 2026-10-26
 
-Lanes A, B and C are integrated. Root combined verification passes: verify:quick, six focused
-files / 66 tests, and docs:check. A reviewer caught a missed stage separator; the correction
-also keeps the review details inline with no extra component or non-null assertion. Frozen
-browser, byte, mutation, privacy, development and full-gate qualification remain pending.
+Source `5e777da675311a8d64ee0cd53b24bb4e64fcbfd5` is qualified for local landing.
+The complete unmodified `npm install && npm run gate` passes in **17m50s**: 1,625 unit
+files, **20,828 passes / 32 existing skips**, 212 editor and 282 Agent Run browser cases,
+five UI census contexts and the standalone bundle check. The dedicated built-Agentic suite
+passes **16/16 in 52.3s**, including real Tab/Enter disclosure/native inspection, current
+question order, cost name/description and reachable cost geometry, ready 44px Keep/Stop and
+160px short-view body. The frozen tree remains clean.
+
+Five targeted mutations fail as intended (Outcome order, nested review evidence, cost label,
+cost description association, partial-null URL cleanup); all source hashes are restored.
+The independent source and UX reviews have no remaining blockers. Twelve supplemental
+intake/sharing/cost captures are naturally settled, with the full cost disclosure visible at
+all three sizes. The ready evidence retains the scroll reached by real review interaction;
+it is not a claim about the first opening position.
+
+The official Agentic checker passes at **784,970 / 785,000 bytes**, 35 bytes below this round's
+fresh 785,005-byte baseline. Standalone Agent passes at **718,507 / 735,000**. Both privacy
+inspections pass. Development boot creates a 1600 × 1000 document with no browser errors;
+the owned server stops and its port is free. No cap, routing, provider, worker, controller or
+native publication authority changes. The live canary stays deferred; no push/deployment.
+
+### Corrections retained with the proof
+
+- Source review found the missed outer stage separator. The correction also keeps review
+  details inline, avoiding a new component or non-null assertion.
+- A test-copy import initially named a nonexistent module; quick verification caught it and
+  it was corrected before the commit.
+- The first browser run passed 14/16: its Review basis locator accidentally included the panel
+  ancestor inside the details filter, and an old clarification assertion expected Outcome
+  before the question. Both now check the accepted semantic layout.
+- The second passed 15/16: native `summary` did not match the test's assumed button role.
+  The final proof addresses actual summary controls and retains the full real-keyboard path.
+  No product guard was relaxed to fix these tests.
+
+Receipts, source hashes, Fable plan, first failures, screenshots and logs are retained in
+primary `.artifacts/retained/general-image-contextual-20261026/`. `qualification.json`
+records the later local landing separately. Because Git identity affects compressed import
+hashes even for docs-only changes, the final documentation commit receives another Agentic
+build/budget check before landing; that receipt does not replace this frozen source's proof.
+
+The hourly loop continues. A future bounded round may remove repeated model-summary prose
+from expanded Review basis while preserving verdict, browser checks, measurements and native
+inspection. It needs its own Fable plan and qualification; no additional work is admitted here.

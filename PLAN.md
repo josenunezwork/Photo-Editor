@@ -634,8 +634,13 @@ publication is included. Local landing is recorded in the retained qualification
 
 ### Stage caption (2026-10-26)
 
-🔵 The ongoing improvement loop starts from the qualified Fluid baseline. The
-[accepted plan](.codex/gia-stage-caption.md) brings the existing Outcome and review evidence
-next to the image, removes redundant framing, shortens the cost field accessible name and
-removes unused presentation plumbing. Authority, comparison/direction lifetimes and byte caps
-remain fixed. Fable planned read-only; implementation and qualification are pending.
+✅ Qualified on `5e777da67`; [implementation and evidence](.codex/gia-stage-caption.md)
+place Outcome below the image and review evidence before candidate selection, reduce duplicate
+framing and give the cost field a short accessible name with its full description. The frozen
+Node 24 gate is GREEN in 17m50s: 20,828 unit passes (32 existing skips), 212 editor and 282
+Agent Run browser cases, five census contexts. Dedicated Agentic 16/16, five killed mutations,
+both privacy checks, 12 intake/sharing/cost captures and development boot pass. Agentic Agent
+bytes are 784,970 under the unchanged 785,000 cap; native Keep/Stop/history and all worker/
+sharing limits remain intact. First test failures and their corrections are retained. Local
+landing is recorded separately in the retained receipt; no live canary or remote publication.
+The loop remains active, with repeated review-summary prose as one optional next refinement.
