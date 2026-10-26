@@ -70,13 +70,14 @@ describe('general image provider backend', () => {
 
   it('defensively removes planner evidence from a critic request', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', browserMeasurement: { changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 }, shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
     const body = JSON.stringify(outbound(fetcher));
     expect(body).not.toContain('author program secret');
     expect(body).not.toContain('author report secret');
     expect(body).not.toContain('critic-withheld-code');
     expect(body).not.toContain('author feedback secret');
     expect(metadata(fetcher).requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
+    expect(metadata(fetcher).browserMeasurement).toEqual({ changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 });
     expect(body).not.toContain('"status"');
   });
 
@@ -133,6 +134,7 @@ describe('general image provider backend', () => {
       step: 2,
       requirements: [{ id: 'req-1', text: 'Place the new logo.', status: 'kept' }, { id: 'req-2', text: 'Repair the corner.', status: 'open' }],
     });
+    expect(metadata(fetcher)).not.toHaveProperty('browserMeasurement');
   });
 
   it('normalizes null attribution arrays without treating them as satisfaction', async () => {
