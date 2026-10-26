@@ -1,5 +1,6 @@
 import {
   GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_VIEW_LIMITS,
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
   type GeneralImageCandidate,
@@ -184,6 +185,7 @@ export function createGeneralImageTaskController(
   let plannerDeliveredRevision = 0;
   let held: Readonly<{ token: number; epoch: number; point: GeneralImageHoldPoint; resume: () => void }> | null = null;
   let holdSequence = 0;
+  let requestSequence = 0;
 
   const emit = () => { for (const listener of listeners) listener(); };
   const continuationAvailable = () => !disposed && input !== null && !publicationUncertain && !keeping && transition === null
@@ -192,6 +194,12 @@ export function createGeneralImageTaskController(
   const set = (next: Partial<GeneralImageTaskView>) => { view = { ...view, ...next }; view = { ...view, canContinue: continuationAvailable() }; emit(); };
   const live = (run: number): boolean => !disposed && run === epoch && abort !== null && !abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
+  const beginRequest = (kind: GeneralImageTaskView['activeRequest'] extends infer T ? T extends Readonly<{ kind: infer K }> ? K : never : never, extra: Readonly<{ candidateId?: string; reservedMicros?: number }> = {}) => {
+    const token = ++requestSequence;
+    set({ activeRequest: Object.freeze({ kind, startedAt: now(), ...extra }) });
+    return token;
+  };
+  const endRequest = (token: number) => { if (token === requestSequence) set({ activeRequest: null }); };
 
   const releaseHeld = () => {
     const waiter = held;
@@ -237,7 +245,7 @@ export function createGeneralImageTaskController(
   const journal = (stage: GeneralImageJournalEntry['stage'], summary: string, candidateId?: string, measurement?: GeneralImageMeasurement) => {
     const event: GeneralImageActivityEvent = stage === 'experiment' ? 'experiment-started' : stage === 'review' ? 'verdict' : stage === 'question' ? 'question' : stage === 'failure' ? 'failure' : stage;
     const entry = { sequence: view.journal.length === 0 ? 1 : view.journal[view.journal.length - 1]!.sequence + 1, stage, summary, at: now(), event, taskId: view.taskId ?? '', step: view.step, ...(candidateId === undefined ? {} : { candidateId }), ...(measurement === undefined ? {} : { measurement }) };
-    set({ journal: Object.freeze([...view.journal, entry].slice(-GENERAL_IMAGE_LIMITS.maxHistory)) });
+    set({ journal: Object.freeze([...view.journal, entry].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxActivityEntries)) });
   };
 
   const retainObservation = (observation: Readonly<{ report: GeneralImageProgramReport }> | Readonly<{ diagnostic: GeneralImageExperimentDiagnostic }>) => {
@@ -303,13 +311,14 @@ export function createGeneralImageTaskController(
     let repairs = 0;
     let current = request;
     while (live(run)) {
+      const active = beginRequest(current.role === 'planner' ? 'planner' : 'critic');
       try { return await worker.propose(current, abort!.signal); }
       catch (error) {
         if (!(error instanceof GeneralImageModelTurnError) || !isRepairableGeneralImageModelTurnFailure(error.reason) || repairs >= GENERAL_IMAGE_LIMITS.maxModelRepairsPerTurn || !reserveModelCall() || !live(run)) throw error;
         repairs += 1;
         current = { ...current, feedback: `${current.feedback}\nReturn one valid ${current.role} proposal using the required response shape.`.trim() };
         journal('failure', `The model response was incomplete or malformed (${error.reason}); one repair was requested.`);
-      }
+      } finally { endRequest(active); }
     }
     return null;
   };
@@ -507,8 +516,10 @@ export function createGeneralImageTaskController(
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
         set({ phase: 'experimenting', experiments: view.experiments + 1 }); journal('plan', proposal.explanation);
+        const active = beginRequest('experiment');
         try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets() }, abort!.signal); }
         catch { if (live(runEpoch)) { journal('failure', 'The experiment failed.'); feedback = 'The local program did not return an admissible result. Propose a different bounded method.'; continue; } return; }
+        finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before calling an image service.'; continue; }
@@ -522,7 +533,9 @@ export function createGeneralImageTaskController(
         const serviceSource = input!.assets.find((asset) => asset.id === proposal.sourceAssetId)!;
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         try {
+          const active = beginRequest('image-edit', { reservedMicros: reserved });
           const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved }, abort!.signal);
+          endRequest(active);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
@@ -551,7 +564,11 @@ export function createGeneralImageTaskController(
       if (candidate.hardChecks === 'failed') { feedback = candidate.reviewSummary; continue; }
       if (!input!.sharePreviews) { set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); running = false; return; }
       const critique = await criticCandidate(runEpoch, candidate);
-      if (critique === null || !live(runEpoch)) return;
+      if (critique === null) {
+        if (live(runEpoch) && pendingDirection !== null) { feedback = 'The critic result predates a new user direction. Re-plan before dispatching work.'; continue; }
+        return;
+      }
+      if (!live(runEpoch)) return;
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, critiqueInvalid); return; }
       if (critique.kind !== 'critique') { fail(runEpoch, 'The critic returned a planner response.'); return; }
@@ -575,7 +592,9 @@ export function createGeneralImageTaskController(
     armDeadline(view.taskId!);
     set({ phase: 'planning', question: null });
     try {
+      const active = beginRequest('worker-status');
       status = await worker.status(abort.signal);
+      endRequest(active);
       if (!live(runEpoch)) return;
       if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready' || !status.providerReady) { fail(runEpoch, 'The paired worker is unavailable.'); return; }
       if (pairedStatus === null) pairedStatus = status;
@@ -617,6 +636,7 @@ export function createGeneralImageTaskController(
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      set({ startedAt: now(), deadlineAt: deadline, notice: null });
       const scheduledTaskId = view.taskId!;
       armDeadline(scheduledTaskId);
       await begin('Start from the submitted goal.');
@@ -723,7 +743,7 @@ export function createGeneralImageTaskController(
         candidateSequence = 0; lastCandidate = null; lastQuestion = ''; planAdmitted = false; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
-        view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, canContinue: false }; emit();
+        view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
         await begin(direction?.trim() ? `Continuation: ${direction.trim()}` : 'Continue the assignment from the current captured photo.');
       } finally { if (transition?.epoch === continuationEpoch) { transition = null; set({ transitionPending: false }); } }
     },

@@ -657,4 +657,21 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.propose).mock.calls[1]![0].userDirections).toContain('Preserve the background.');
   });
 
+  it('returns a critic made stale by steering to the planner and delivers the direction once', async () => {
+    const { controller, worker, source } = fixture();
+    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    const started = controller.start({ ...input(source), sharePreviews: true });
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.steer('Keep the sky unchanged.')).toBe('queued');
+    release({ kind: 'critique', verdict: 'accept', summary: 'Old verdict.', issues: [] });
+    await started;
+    expect(controller.getSnapshot().candidates[0]!.review).toBe('pending');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].userDirections).toEqual(expect.arrayContaining(['Keep the sky unchanged.']));
+  });
+
 });
