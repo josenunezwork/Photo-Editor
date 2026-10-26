@@ -531,4 +531,21 @@ describe('general image steering runtime', () => {
     expect(controller.getSnapshot().tasks.filter(task => task.lateResultsIgnored > 0)).toHaveLength(1);
     expect(controller.getSnapshot().tasks.at(-1)).toMatchObject({ step: 2, lateResultsIgnored: 0 });
   });
+
+  it('clears a critic-time Hold when default pace reaches its ready boundary', async () => {
+    const { controller, worker, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise);
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
+
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.hold()).toBe(true);
+    critic.resolve({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] });
+    await started;
+
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', holdRequested: false, canProceed: false });
+  });
 });
