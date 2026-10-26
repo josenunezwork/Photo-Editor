@@ -96,10 +96,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       captures.set(binding, currentSource);
       const capture = currentSource;
       if (raw.width !== source.width || raw.height !== source.height || !generalImageSignalIsLive(signal)
+        || environment.compositor() !== compositor
         || !capture || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
       const pixels = encodeGeneralImagePixels(raw.width, raw.height, raw.data);
-      if (!pixels || !generalImageSignalIsLive(signal) || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
+      if (!pixels || !generalImageSignalIsLive(signal) || environment.compositor() !== compositor
+        || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
       return Object.freeze({
         binding,
@@ -178,7 +180,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !compositor.layerResourceWitnessMatches(installedResources)
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = 'Keep general image candidate';
+        let commitAttempted = false;
         try {
+          commitAttempted = true;
           const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
             label, target, draft, redo, () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id), undefined, candidate.byteLength,
           );
@@ -200,7 +204,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             || (command !== null && published.history.undoStack.includes(command))) return Object.freeze({ status: 'uncertain' as const });
         } catch {
           const live = useEditorStore.getState();
-          if (live.document?.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
+          if (commitAttempted || live.document?.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
         }
         dispose();
         return Object.freeze({ status: 'failed' as const });

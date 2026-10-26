@@ -281,6 +281,53 @@ describe('general image canvas host', () => {
     expect(await port.capture(new AbortController().signal)).toBeNull();
   });
 
+  it('rejects a compositor replacement during readback even when source fields stay unchanged', async () => {
+    const source = createDocument({
+      id: 'general-image-compositor-swap', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const original = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    const replacement = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    let current = original;
+    original.readCompositePixelsSrgb = () => {
+      current = replacement;
+      return { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) };
+    };
+    const port = createGeneralImageCanvasPort({ compositor: () => current as never, generation: () => 12 });
+    expect(await port.capture(new AbortController().signal)).toBeNull();
+  });
+
+  it('retains a command that commits before a subscriber replaces the live document and throws', async () => {
+    const source = createDocument({
+      id: 'general-image-throw-after-commit', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([1, 2, 3, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 13 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    let thrown = false;
+    const stop = useEditorStore.subscribe((state) => {
+      if (!thrown && state.document?.layers.length === 2) {
+        thrown = true;
+        useEditorStore.setState({ document: source });
+        throw new Error('Subscriber failure after command publication.');
+      }
+    });
+    const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4, 5, 6, 255]));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Throw', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    stop();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
   it('issues fresh source keys across sequential native keeps and restores both commands', async () => {
     const source = createDocument({
       id: 'general-image-sequential', name: 'Source', width: 1, height: 1,
