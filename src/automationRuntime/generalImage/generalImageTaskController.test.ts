@@ -608,20 +608,9 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().candidates[1]!.metRequirementIds).toEqual([]);
     expect(controller.getSnapshot().requirements.every(requirement => requirement.status === 'open')).toBe(true);
     controller.selectCandidate('candidate-1');
-    expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['met', 'open']);
+    expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['open', 'open']);
     await controller.correct('Finish the reviewed candidate.');
-    expect(controller.getSnapshot().phase).toBe('ready');
-    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: 'published', form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
-    await controller.keep();
-    vi.mocked(canvas.capture).mockResolvedValue({ binding: input(source).binding, asset: source, sourceKey: 'published' });
-    vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'regress', explanation: 'Try B.', requirementIds: ['req-2'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'reject', summary: 'A regressed.', issues: [], unmetRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'question', question: 'Revise?', options: [] });
-    await controller.continueAssignment(null);
-    expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'open', basis: null, step: null });
-    expect(controller.getSnapshot().steps[0]!.requirementIds).toEqual(['req-1']);
-    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].feedback).toContain('req-1: Keep A.');
+    expect(controller.getSnapshot().phase).toBe('partial');
   });
 
   it('holds at the critic boundary without cancelling the worker and resumes the same task budget', async () => {
@@ -638,9 +627,11 @@ describe('general image task controller', () => {
     releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', experiments: 1, modelCalls: 1 }));
     expect(worker.cancel).not.toHaveBeenCalled();
+    expect(controller.steer('Keep the highlights soft.')).toBe('queued');
     await controller.resume();
     await started;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 2, holdPoint: null });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].userDirections).toContain('Keep the highlights soft.');
   });
 
   it('discards a planner response that predates a queued direction before any experiment dispatch', async () => {

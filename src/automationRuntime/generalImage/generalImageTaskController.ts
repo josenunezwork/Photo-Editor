@@ -224,12 +224,18 @@ export function createGeneralImageTaskController(
     return true;
   };
 
-  const queueDirection = (text: string) => {
+  const advanceIntent = () => {
     const revision = view.intentRevision + 1;
-    pendingDirection = Object.freeze({ text, queuedAt: now(), revision });
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
-    set({ intentRevision: revision, pendingDirection: Object.freeze({ text, queuedAt: pendingDirection.queuedAt }), requirements: reopened, notice: null });
+    set({ intentRevision: revision, requirements: reopened, notice: null });
+    return revision;
+  };
+
+  const queueDirection = (text: string) => {
+    const revision = advanceIntent();
+    pendingDirection = Object.freeze({ text, queuedAt: now(), revision });
+    set({ pendingDirection: Object.freeze({ text, queuedAt: pendingDirection.queuedAt }) });
     journal('plan', 'A new direction is waiting for the next bounded decision.');
   };
 
@@ -379,6 +385,8 @@ export function createGeneralImageTaskController(
   const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<GeneralImageProposal | null> => {
     if (input === null || !input.sharePreviews) return null;
     if (!(await suspendAt(run, 'before-critic', 'reviewing'))) return null;
+    // A direction received while held at B must accompany this critic turn before it can be cleared.
+    consumeDirectionForPlanner();
     const reviewRevision = view.intentRevision;
     if (!reserveModelCall()) { updateCandidate(candidate, 'unreviewed', 'The visual critic could not be reached within task limits.'); fail(run, 'The model-call limit was reached.', 'partial'); return null; }
     set({ phase: 'reviewing' });
@@ -502,7 +510,8 @@ export function createGeneralImageTaskController(
         journal('question', proposal.question); set({ phase: 'needs-input', question: Object.freeze({ text: proposal.question, options: Object.freeze([...proposal.options]) }) }); running = false; return;
       }
       if (proposal.kind === 'finish') {
-        const accepted = view.candidates.find(candidate => candidate.id === view.selectedCandidateId)?.review === 'accepted';
+        const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+        const accepted = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && pendingDirection === null;
         const phase = proposal.outcome === 'complete' ? accepted ? 'ready' : 'partial' : proposal.outcome;
         const requirements = Object.freeze(view.requirements.map(requirement => requirement.status === 'open' ? { ...requirement, status: 'declined' as const } : requirement));
         set({ phase, requirements, summary: proposal.summary, unmet: Object.freeze([...proposal.unmet, ...(proposal.outcome === 'complete' && !accepted ? ['No reviewed candidate was accepted.'] : [])]), question: null });
@@ -645,12 +654,14 @@ export function createGeneralImageTaskController(
     async answer(answer) {
       if (disposed || running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
+      advanceIntent();
       userDirections = Object.freeze([...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Clarification received: ${answer.trim()}`); await begin(`Clarification: ${answer.trim()}`);
     },
     async correct(correction) {
       if (disposed || running || input === null || !['ready', 'partial', 'unsupported', 'needs-input'].includes(view.phase) || correction.trim().length === 0 || correction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
       if (now() >= deadline) { stopForDeadline(view.taskId!); return; }
+      advanceIntent();
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
@@ -686,13 +697,13 @@ export function createGeneralImageTaskController(
       if (running || keeping) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
       if (candidate === undefined) return;
-      set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.review === 'accepted' ? candidate.metRequirementIds : []) });
+      set({ selectedCandidateId: id, requirements: candidateRequirements(candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision ? candidate.metRequirementIds : []) });
     },
     async keep(review): Promise<GeneralImagePublication> {
       if (disposed || keeping || transition !== null || running || input === null || !['ready', 'partial', 'unsupported'].includes(view.phase) || view.selectedCandidateId === null || abort === null || abort.signal.aborted || now() >= deadline) return { status: 'invalid' };
       const candidate = view.candidates.find((entry) => entry.id === view.selectedCandidateId);
       const acceptedByModel = candidate?.review === 'accepted' && candidate.reviewRevision === view.intentRevision && pendingDirection === null;
-      const acceptedByHuman = review === 'human' && candidate !== undefined && candidate.hardChecks === 'passed' && candidate.review !== 'accepted';
+      const acceptedByHuman = review === 'human' && pendingDirection === null && candidate !== undefined && candidate.hardChecks === 'passed' && candidate.review !== 'accepted';
       if (candidate === undefined || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       const changedPixels = countGeneralImageChangedPixels(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
       if (changedPixels === null || changedPixels === 0) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
