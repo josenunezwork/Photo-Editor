@@ -121,7 +121,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     const controller = state.controller;
     if (!controller || !state.worker?.providerReady || state.worker.runtime !== 'ready') { setState(previous => ({ ...previous, error: COPY.unavailable })); return; }
     try {
-      await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null, sharePreviews, maxImageCostMicros: allowImageServices ? maxCostMicros : 0 });
+      await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null, sourceKey: sourceCapture?.sourceKey ?? null, sharePreviews, maxImageCostMicros: allowImageServices ? maxCostMicros : 0 });
     } catch { setState(previous => ({ ...previous, error: COPY.unavailable })); }
   }
 

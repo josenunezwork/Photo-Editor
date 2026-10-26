@@ -33,6 +33,38 @@ export function encodeGeneralImagePixels(width: number, height: number, rgba: Ui
   return { width, height, rgbaBase64: bytesToBase64(rgba) };
 }
 
+/** Sparse overlays retain only opaque changed pixels, so transparent output cannot replace source color. */
+export function deriveGeneralImageOverlay(source: GeneralImagePixels, candidate: GeneralImagePixels): GeneralImagePixels | null {
+  if (source.width !== candidate.width || source.height !== candidate.height) return null;
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  if (!before || !after) return null;
+  const overlay = new Uint8Array(before.length);
+  for (let offset = 0; offset < before.length; offset += 4) {
+    const changed = before[offset] !== after[offset] || before[offset + 1] !== after[offset + 1] || before[offset + 2] !== after[offset + 2] || before[offset + 3] !== after[offset + 3];
+    if (!changed) continue;
+    if (after[offset + 3] !== 255) return null;
+    overlay[offset] = after[offset]!;
+    overlay[offset + 1] = after[offset + 1]!;
+    overlay[offset + 2] = after[offset + 2]!;
+    overlay[offset + 3] = 255;
+  }
+  return encodeGeneralImagePixels(source.width, source.height, overlay);
+}
+
+/** Keep callers use this before publication so an unchanged candidate cannot mint empty history. */
+export function countGeneralImageChangedPixels(source: GeneralImagePixels, candidate: GeneralImagePixels): number | null {
+  if (source.width !== candidate.width || source.height !== candidate.height) return null;
+  const before = decodeGeneralImagePixels(source);
+  const after = decodeGeneralImagePixels(candidate);
+  if (!before || !after) return null;
+  let changed = 0;
+  for (let offset = 0; offset < before.length; offset += 4) {
+    if (before[offset] !== after[offset] || before[offset + 1] !== after[offset + 1] || before[offset + 2] !== after[offset + 2] || before[offset + 3] !== after[offset + 3]) changed += 1;
+  }
+  return changed;
+}
+
 /** Preview downsampling has no publication authority; native candidates retain their original bytes. */
 export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']): Promise<GeneralImagePreview> {
   const bytes = decodeGeneralImagePixels(pixels);

@@ -31,7 +31,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const candidate = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(128));
     if (!candidate) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', signal: controller.signal })).toMatchObject({ status: 'published' });
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Candidate', form: 'replacement', signal: controller.signal })).toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(useEditorStore.getState().document?.layers.find(layer => layer.id === 'base')?.visible).toBe(false);
     controller.abort();
@@ -61,7 +61,7 @@ describe('general image canvas host', () => {
     useEditorStore.setState({ document: { ...source } });
     const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array(4));
     if (!pixels) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', signal: controller.signal })).toEqual({ status: 'stale' });
+    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', form: 'replacement', signal: controller.signal })).toEqual({ status: 'stale' });
   });
 
   it('disposes a provisional resource when checked installation reports failure', async () => {
@@ -81,7 +81,7 @@ describe('general image canvas host', () => {
     if (!capture) throw new Error('Expected source capture.');
     const pixels = encodeGeneralImagePixels(1, 1, new Uint8Array(4));
     if (!pixels) throw new Error('Expected candidate pixels.');
-    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', signal: controller.signal })).toEqual({ status: 'failed' });
+    expect(await port.publish({ binding: capture.binding, pixels, name: 'Candidate', form: 'replacement', signal: controller.signal })).toEqual({ status: 'failed' });
     expect(dispose).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });

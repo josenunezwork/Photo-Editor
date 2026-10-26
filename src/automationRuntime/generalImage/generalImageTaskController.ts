@@ -43,7 +43,7 @@ const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
 
 function createInitialView(): GeneralImageTaskView {
   return {
-    taskId: null, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null,
+    taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null,
     question: null, summary: '', unmet: [], experiments: 0, modelCalls: 0, imageCostMicros: 0, observations: [], inspections: 0, error: null,
   };
 }
@@ -64,6 +64,8 @@ function cloneView(view: GeneralImageTaskView): GeneralImageTaskView {
       : { sequence: observation.sequence, diagnostic: Object.freeze({ ...observation.diagnostic }) }))),
     question: view.question === null ? null : Object.freeze({ text: view.question.text, options: Object.freeze([...view.question.options]) }),
     unmet: Object.freeze([...view.unmet]),
+    requirements: Object.freeze(view.requirements.map(requirement => Object.freeze({ ...requirement }))),
+    steps: Object.freeze(view.steps.map(step => Object.freeze({ ...step, requirementIds: Object.freeze([...step.requirementIds]) }))),
   });
 }
 
@@ -246,6 +248,8 @@ export function createGeneralImageTaskController(
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
       observations: plannerObservations(),
       userDirections,
+      requirements: Object.freeze([{ id: 'req-1', text: view.goal, status: 'open' as const }]),
+      step: 1,
     };
   };
 
@@ -260,6 +264,8 @@ export function createGeneralImageTaskController(
       imageServicesAllowed: false, maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: true, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
       observations: [], userDirections,
+      requirements: Object.freeze([{ id: 'req-1', text: view.goal }]),
+      step: 1,
     };
   };
 
@@ -319,6 +325,8 @@ export function createGeneralImageTaskController(
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
+      requirementIds: Object.freeze([]),
+      metRequirementIds: Object.freeze([]),
     });
     set({ candidates: Object.freeze([...view.candidates, candidate].slice(-GENERAL_IMAGE_LIMITS.maxCandidates)), selectedCandidateId: candidate.hardChecks === 'passed' ? candidate.id : view.selectedCandidateId });
     journal('experiment', 'A candidate was returned and measured locally.', candidate.id, measurement);
@@ -452,7 +460,7 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; userDirections = []; status = null; view = { ...createInitialView(), taskId: makeTaskId(), goal: input.goal }; emit();
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; userDirections = []; status = null; view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       const scheduledTaskId = view.taskId!;
       armDeadline(scheduledTaskId);
@@ -479,7 +487,7 @@ export function createGeneralImageTaskController(
       if (candidate === undefined || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       keeping = true; const keepEpoch = epoch; set({ phase: 'publishing' });
       try {
-        const result = await canvas.publish({ binding: input.binding, pixels: candidate.pixels, name: 'General image candidate', signal: abort.signal });
+        const result = await canvas.publish({ binding: input.binding, pixels: candidate.pixels, name: 'General image candidate', form: 'replacement', signal: abort.signal });
         if (keepEpoch !== epoch || disposed || abort.signal.aborted) return { status: 'cancelled' };
         if (result.status === 'published') { set({ phase: 'published', summary: candidate.reviewSummary }); journal('publish', acceptedByHuman ? 'The candidate was published after human review.' : 'The accepted candidate was published.', candidate.id, candidate.measurement); endDeadline(); }
         else if (result.status === 'uncertain') { set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.' }); journal('failure', 'Publication is uncertain.'); }
@@ -489,6 +497,7 @@ export function createGeneralImageTaskController(
       } catch { if (keepEpoch === epoch && !disposed) { set({ phase: 'failed', error: 'Publication failed.' }); journal('failure', 'Publication failed.'); } return { status: 'failed' }; }
       finally { keeping = false; }
     },
+    async continueAssignment() { return; },
     stop() {
       if (disposed || view.taskId === null) return;
       epoch += 1; abort?.abort(); abortWorker(); running = false; endDeadline();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
 
@@ -32,12 +32,12 @@ describe('general image protocol', () => {
     expect(parseGeneralImageExperimentOutcome({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'other', programLine: 0, detail: 'leak' } })).toBeNull();
   });
   it('rejects evidence reports without sharing and critic journals with any author history', () => {
-    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [{ sequence: 1, report: { summary: 'Local detail.', measurements: {} } }], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0 };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [{ sequence: 1, report: { summary: 'Local detail.', measurements: {} } }], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest(request)).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, shareEvidence: true, role: 'critic', journal: [{ sequence: 1, stage: 'experiment', summary: 'author text' }], observations: [] })).toBeNull();
   });
   it('retains a full prior program only for the planner projection', () => {
-    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: 'x'.repeat(32768), shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0 };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: 'x'.repeat(32768), shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest(request)?.previousProgram).toHaveLength(32768);
     expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8064)] })?.userDirections[0]).toHaveLength(8064);
     expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8065)] })).toBeNull();
@@ -47,5 +47,15 @@ describe('general image protocol', () => {
   it('requires no more than two valid inspection rectangles', () => {
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 512, height: 1 } }, { assetId: 'candidate-1', rect: { x: 1.5, y: 0, width: 1, height: 1 } }] })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }, { assetId: 'reference', rect: { x: 2, y: 3, width: 4, height: 5 } }] })).toMatchObject({ kind: 'inspect' });
+  });
+  it('normalizes absent attribution and rejects status leakage or plan role confusion', () => {
+    expect(parseGeneralImageProposal({ kind: 'experiment', program: 'x', explanation: 'Try this.' })).toMatchObject({ requirementIds: [] });
+    expect(parseGeneralImageProposal({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] })).toMatchObject({ metRequirementIds: [], unmetRequirementIds: [] });
+    expect(parseGeneralImageProposalForRole({ kind: 'plan', requirements: ['Repair the badge.'], summary: 'Split the request.' }, 'critic')).toBeNull();
+    expect(parseGeneralImageProposalForRole({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] }, 'planner')).toBeNull();
+    const planner = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1 };
+    expect(parseGeneralImageModelRequest(planner)).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...planner, role: 'critic', requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], previousProgram: null })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...planner, version: 'general-image-v2' })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
+import { countGeneralImageChangedPixels, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, deriveGeneralImageOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -32,5 +32,15 @@ describe('general image pixels', () => {
     expect(preview.crop).toEqual({ x: 1, y: 0, width: 2, height: 2, sourceWidth: 3, sourceHeight: 2 });
     expect(preview.width).toBe(2);
     await expect(createGeneralImagePreviewCrop(source, 'source', 'source', { x: 2, y: 0, width: 2, height: 1 })).rejects.toThrow('Invalid inspection crop');
+  });
+  it('derives only opaque changed pixels and refuses transparent replacements', () => {
+    const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]))!;
+    const opaque = encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 8, 7, 255, 4, 5, 6, 255]))!;
+    const overlay = deriveGeneralImageOverlay(source, opaque);
+    expect(overlay && decodeGeneralImagePixels(overlay)).toEqual(Uint8Array.from([9, 8, 7, 255, 0, 0, 0, 0]));
+    expect(countGeneralImageChangedPixels(source, source)).toBe(0);
+    expect(countGeneralImageChangedPixels(source, opaque)).toBe(1);
+    expect(deriveGeneralImageOverlay(source, encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 8, 7, 254, 4, 5, 6, 255]))!)).toBeNull();
+    expect(deriveGeneralImageOverlay(source, encodeGeneralImagePixels(1, 1, Uint8Array.from([9, 8, 7, 255]))!)).toBeNull();
   });
 });

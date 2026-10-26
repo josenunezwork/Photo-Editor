@@ -1,6 +1,6 @@
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
-export const GENERAL_IMAGE_PROTOCOL = 'general-image-v2' as const;
-export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 8, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32 });
+export const GENERAL_IMAGE_PROTOCOL = 'general-image-v3' as const;
+export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 8, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
 export interface GeneralImageAsset extends GeneralImagePixels { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole }
@@ -11,6 +11,10 @@ export interface GeneralImagePreview { readonly assetId: string; readonly role: 
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
 export interface GeneralImageJournalEntry { readonly sequence: number; readonly stage: 'plan' | 'experiment' | 'review' | 'question' | 'failure' | 'publish'; readonly summary: string; readonly candidateId?: string; readonly measurement?: GeneralImageMeasurement }
 export interface GeneralImageProgramReport { readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
+export type GeneralImageRequirementStatus = 'open' | 'met' | 'kept' | 'declined';
+export interface GeneralImageRequirementInfo { readonly id: string; readonly text: string; readonly status?: GeneralImageRequirementStatus }
+export interface GeneralImageRequirement extends GeneralImageRequirementInfo { readonly status: GeneralImageRequirementStatus; readonly step: number | null; readonly basis: 'model' | 'human' | null }
+export type GeneralImagePublicationForm = 'overlay' | 'replacement';
 export interface GeneralImageExperimentDiagnostic {
   readonly stage: 'compile' | 'execute' | 'result' | 'runtime';
   readonly code: 'syntax-error' | 'import-unavailable' | 'program-error' | 'invalid-result' | 'deadline' | 'resource-limit' | 'runtime-unavailable';
@@ -41,14 +45,17 @@ export interface GeneralImageModelRequest {
   readonly remainingExperiments: number;
   readonly imageServicesAllowed: boolean;
   readonly maxImageCostMicros: number;
+  readonly requirements: readonly GeneralImageRequirementInfo[];
+  readonly step: number;
 }
 export type GeneralImageProposal =
-  | Readonly<{ kind: 'experiment'; program: string; explanation: string }>
-  | Readonly<{ kind: 'image-edit'; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string }>
+  | Readonly<{ kind: 'plan'; requirements: readonly string[]; summary: string }>
+  | Readonly<{ kind: 'experiment'; program: string; explanation: string; requirementIds?: readonly string[] }>
+  | Readonly<{ kind: 'image-edit'; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
   | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
-  | Readonly<{ kind: 'critique'; verdict: 'accept' | 'revise' | 'reject'; summary: string; issues: readonly string[] }>;
+  | Readonly<{ kind: 'critique'; verdict: 'accept' | 'revise' | 'reject'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
 export interface GeneralImageExperimentRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly program: string; readonly assets: readonly GeneralImageAsset[] }
 /** Image-service candidates retain the narrow pixel-only result contract. */
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
@@ -63,15 +70,16 @@ export interface GeneralImageWorkerPort {
   cancel(taskId: string): Promise<void>;
 }
 export interface GeneralImageSourceBinding { readonly documentId: string; readonly revision: number; readonly generation: number }
-export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset }
-export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; binding: GeneralImageSourceBinding }> | Readonly<{ status: 'stale' | 'cancelled' | 'invalid' | 'unavailable' | 'failed' | 'uncertain' }>;
+export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly sourceKey: string | null }
+export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null }> | Readonly<{ status: 'stale' | 'cancelled' | 'invalid' | 'unavailable' | 'failed' | 'uncertain' }>;
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal): Promise<GeneralImageCapture | null>;
-  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; signal: AbortSignal }>): Promise<GeneralImagePublication>;
+  publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; signal: AbortSignal }>): Promise<GeneralImagePublication>;
 }
 export type GeneralImageCandidateReview = 'pending' | 'unreviewed' | 'accepted' | 'revise' | 'rejected';
-export interface GeneralImageCandidate { readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string }
-export interface GeneralImageTaskInput { readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sharePreviews: boolean; readonly maxImageCostMicros: number }
+export interface GeneralImageCandidate { readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[] }
+export interface GeneralImageStep { readonly step: number; readonly taskId: string; readonly candidateId: string; readonly candidateDigest: string; readonly requirementIds: readonly string[]; readonly basis: 'model' | 'human'; readonly form: GeneralImagePublicationForm; readonly historyEntryId: string; readonly layerId: string; readonly binding: GeneralImageSourceBinding; readonly sourceKey: string | null; readonly changedPixels: number }
+export interface GeneralImageTaskInput { readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly sharePreviews: boolean; readonly maxImageCostMicros: number }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'failed' | 'publishing' | 'published';
-export interface GeneralImageTaskView { readonly taskId: string | null; readonly phase: GeneralImageTaskPhase; readonly goal: string; readonly journal: readonly GeneralImageJournalEntry[]; readonly observations: readonly GeneralImageObservation[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidateId: string | null; readonly question: Readonly<{ text: string; options: readonly string[] }> | null; readonly summary: string; readonly unmet: readonly string[]; readonly experiments: number; readonly inspections: number; readonly modelCalls: number; readonly imageCostMicros: number; readonly error: string | null }
-export interface GeneralImageTaskController { getSnapshot(): GeneralImageTaskView; subscribe(listener: () => void): () => void; start(input: GeneralImageTaskInput): Promise<void>; answer(text: string): Promise<void>; correct(text: string): Promise<void>; selectCandidate(id: string): void; keep(review?: 'human'): Promise<GeneralImagePublication>; stop(): void; dispose(): void }
+export interface GeneralImageTaskView { readonly taskId: string | null; readonly assignmentId: string | null; readonly step: number; readonly requirements: readonly GeneralImageRequirement[]; readonly steps: readonly GeneralImageStep[]; readonly source: GeneralImageAsset | null; readonly canContinue: boolean; readonly transitionPending: boolean; readonly phase: GeneralImageTaskPhase; readonly goal: string; readonly journal: readonly GeneralImageJournalEntry[]; readonly observations: readonly GeneralImageObservation[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidateId: string | null; readonly question: Readonly<{ text: string; options: readonly string[] }> | null; readonly summary: string; readonly unmet: readonly string[]; readonly experiments: number; readonly inspections: number; readonly modelCalls: number; readonly imageCostMicros: number; readonly error: string | null }
+export interface GeneralImageTaskController { getSnapshot(): GeneralImageTaskView; subscribe(listener: () => void): () => void; start(input: GeneralImageTaskInput): Promise<void>; answer(text: string): Promise<void>; correct(text: string): Promise<void>; selectCandidate(id: string): void; keep(review?: 'human'): Promise<GeneralImagePublication>; continueAssignment(direction: string | null): Promise<void>; stop(): void; dispose(): void }

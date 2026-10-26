@@ -4,7 +4,7 @@ import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposalForRole, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 
 export interface GeneralImageWorkerBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -119,7 +119,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (controller.signal.aborted) throw new Error('cancelled');
-      if (isExactDataRecord(value) && value.version === 'general-image-v1') { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -138,7 +138,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         grant.calls += 1; operation!.taskId = parsed.taskId;
         armTaskDeadline(grant);
         try {
-          const result = parseGeneralImageProposal(await options.backend.propose(parsed, controller.signal));
+          const result = parseGeneralImageProposalForRole(await options.backend.propose(parsed, controller.signal), parsed.role);
           if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
         } catch (error) {
           if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError) send(response, 422, { code: 'model-turn-refused', reason: error.reason }, origin);

@@ -106,7 +106,7 @@ async function runFixture(fixture: GeneralImageQualificationFixture, runner: Gen
   let controller: ReturnType<typeof createGeneralImageTaskController> | null = null;
   try {
     const canvas = createQualificationCanvasStub(); const activeController = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => `qualification-${fixture.id}` }); controller = activeController;
-    await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0 }));
+    await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0 }));
     const view = activeController.getSnapshot(); assert.equal(view.phase, 'ready');
     const publication = await activeController.keep(); assert.equal(publication.status, 'published');
     const pixels = canvas.publications[0]?.pixels; assert.ok(pixels); const bytes = decodeGeneralImagePixels(pixels); assert.ok(bytes);
@@ -122,7 +122,7 @@ async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, ru
   let explicitKeep = 'not-run';
   try {
     const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(humanService.pairUri), canvas.port, { createTaskId: () => 'qualification-explicit-keep' });
-    await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0 }));
+    await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 }));
     assert.equal(controller.getSnapshot().phase, 'ready'); assert.equal((await controller.keep()).status, 'invalid');
     explicitKeep = (await controller.keep('human')).status; assert.equal(explicitKeep, 'published'); controller.dispose();
   } finally { await humanService.close(); }
@@ -131,7 +131,7 @@ async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, ru
   await stopService.listen();
   try {
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(stopService.pairUri), createQualificationCanvasStub().port, { createTaskId: () => 'qualification-stop' });
-    const start = withNodeOrigin(async () => controller.start({ goal: 'Stop must revoke an active program.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: false, maxImageCostMicros: 0 }));
+    const start = withNodeOrigin(async () => controller.start({ goal: 'Stop must revoke an active program.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 }));
     await waitForWorkerContainer(socket); controller.stop(); await start;
     assert.equal(controller.getSnapshot().phase, 'stopped'); await waitForWorkerRemoval(socket); assert.deepEqual(await workerContainers(socket, true), []); controller.dispose(); return Object.freeze({ explicitKeep, stop: 'stopped' });
   } finally { await stopService.close(); assert.deepEqual(await workerContainers(socket, true), []); }
@@ -179,7 +179,7 @@ async function runLive(input: Options): Promise<void> {
     const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'b'.repeat(64), workerId: 'qualification-live' }); await service.listen();
     try {
         const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => 'qualification-live-development' });
-      await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0 }));
+      await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0 }));
       const view = controller.getSnapshot(); const candidate = view.candidates.at(-1); const bytes = candidate === undefined ? null : decodeGeneralImagePixels(candidate.pixels);
       const oracle = bytes === null ? null : fixtureReceipt(fixture, { width: candidate!.pixels.width, height: candidate!.pixels.height, rgba: bytes }).oracle;
       process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, responses, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');

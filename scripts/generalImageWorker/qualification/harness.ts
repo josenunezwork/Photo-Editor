@@ -64,7 +64,7 @@ export function createQualificationCanvasStub(): QualificationPublicationStub {
       async publish(input: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> {
         if (published.length !== 0 || input.binding.documentId !== 'qualification-document' || input.binding.revision !== 1 || input.binding.generation !== 1) return { status: 'invalid' };
         published.push(Object.freeze({ pixels: input.pixels, historyEntryId: 'qualification-history-1' }));
-        return { status: 'published', historyEntryId: 'qualification-history-1', binding: input.binding };
+        return { status: 'published', historyEntryId: 'qualification-history-1', layerId: 'qualification-layer-1', form: input.form, binding: input.binding, sourceKey: null };
       },
     },
   });

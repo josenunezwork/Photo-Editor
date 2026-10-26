@@ -1,7 +1,7 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { decodeGeneralImagePixels, generalImageByteLength } from './pixels';
-import { GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from './types';
+import { GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
 const text = (v: unknown, max = 4000, empty = false): v is string => typeof v === 'string' && v.length <= max && (empty || v.trim().length > 0);
@@ -11,6 +11,20 @@ const strings = (v: unknown, max = 12, maxCharacters = 2000): readonly string[] 
   const values = readDenseDataArray(v, max);
   return values && values.every((item): item is string => text(item, maxCharacters)) ? values : null;
 };
+const requirementIds = (value: unknown): readonly string[] | null => value === undefined || value === null ? [] : strings(value, LIMIT.maxRequirements, 80)?.every(id) ? strings(value, LIMIT.maxRequirements, 80) : null;
+const requirementStatuses: readonly GeneralImageRequirementStatus[] = ['open', 'met', 'kept', 'declined'];
+function requirements(value: unknown, role: GeneralImageModelRequest['role']): readonly GeneralImageRequirementInfo[] | null {
+  const values = readDenseDataArray(value, LIMIT.maxRequirements);
+  if (!values || values.length === 0) return null;
+  const parsed = values.map((item) => {
+    const entry = readExactDataRecord(item, { required: ['id', 'text'], optional: ['status'] });
+    if (!entry || !id(entry.id) || !text(entry.text, LIMIT.maxRequirementCharacters)) return null;
+    if (role === 'planner') return typeof entry.status === 'string' && requirementStatuses.includes(entry.status as GeneralImageRequirementStatus) ? { id: entry.id, text: entry.text, status: entry.status as GeneralImageRequirementStatus } : null;
+    return entry.status === undefined ? { id: entry.id, text: entry.text } : null;
+  });
+  if (parsed.some((item) => item === null) || new Set(parsed.map((item) => item!.id)).size !== parsed.length) return null;
+  return parsed as GeneralImageRequirementInfo[];
+}
 
 export function parseGeneralImagePixels(value: unknown): GeneralImagePixels | null {
   const v = readExactDataRecord(value, { required: ['width', 'height', 'rgbaBase64'] });
@@ -43,13 +57,20 @@ export function parseGeneralImageAssets(value: unknown): readonly GeneralImageAs
 export function parseGeneralImageProposal(value: unknown): GeneralImageProposal | null {
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
+    case 'plan': {
+      const v = readExactDataRecord(value, { required: ['kind', 'requirements', 'summary'] });
+      const proposed = v ? strings(v.requirements, LIMIT.maxRequirements, LIMIT.maxRequirementCharacters) : null;
+      return v && proposed && proposed.length > 0 && text(v.summary) ? { kind: 'plan', requirements: proposed, summary: v.summary } : null;
+    }
     case 'experiment': {
-      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'] });
-      return v && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) ? { kind: 'experiment', program: v.program, explanation: v.explanation } : null;
+      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds'] });
+      const ids = v ? requirementIds(v.requirementIds) : null;
+      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) ? { kind: 'experiment', program: v.program, explanation: v.explanation, requirementIds: ids } : null;
     }
     case 'image-edit': {
-      const v = readExactDataRecord(value, { required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'] });
-      return v && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation } : null;
+      const v = readExactDataRecord(value, { required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'], optional: ['requirementIds'] });
+      const ids = v ? requirementIds(v.requirementIds) : null;
+      return v && ids && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation, requirementIds: ids } : null;
     }
     case 'question': {
       const v = readExactDataRecord(value, { required: ['kind', 'question', 'options'] });
@@ -78,12 +99,19 @@ export function parseGeneralImageProposal(value: unknown): GeneralImageProposal 
       return v && ['complete', 'partial', 'unsupported'].includes(String(v.outcome)) && text(v.summary) && unmet ? { kind: 'finish', outcome: v.outcome as 'complete' | 'partial' | 'unsupported', summary: v.summary, unmet } : null;
     }
     case 'critique': {
-      const v = readExactDataRecord(value, { required: ['kind', 'verdict', 'summary', 'issues'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'verdict', 'summary', 'issues'], optional: ['metRequirementIds', 'unmetRequirementIds'] });
       const issues = v ? strings(v.issues) : null;
-      return v && ['accept', 'revise', 'reject'].includes(String(v.verdict)) && text(v.summary) && issues ? { kind: 'critique', verdict: v.verdict as 'accept' | 'revise' | 'reject', summary: v.summary, issues } : null;
+      const metRequirementIds = v ? requirementIds(v.metRequirementIds) : null;
+      const unmetRequirementIds = v ? requirementIds(v.unmetRequirementIds) : null;
+      return v && metRequirementIds && unmetRequirementIds && ['accept', 'revise', 'reject'].includes(String(v.verdict)) && text(v.summary) && issues ? { kind: 'critique', verdict: v.verdict as 'accept' | 'revise' | 'reject', summary: v.summary, issues, metRequirementIds, unmetRequirementIds } : null;
     }
     default: return null;
   }
+}
+export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role']): GeneralImageProposal | null {
+  const proposal = parseGeneralImageProposal(value);
+  if (!proposal || (role === 'planner' && proposal.kind === 'critique') || (role === 'critic' && proposal.kind !== 'critique')) return null;
+  return proposal;
 }
 function measurement(value: unknown): GeneralImageMeasurement | null {
   const v = readExactDataRecord(value, { required: ['changedPixels', 'totalPixels', 'meanAbsoluteDelta', 'maxOutsideMaskDelta', 'opaquePixels'] });
@@ -110,16 +138,16 @@ function preview(value: unknown): GeneralImagePreview | null {
   return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height, ...(crop ? { crop } : {}) };
 }
 export function parseGeneralImageModelRequest(value: unknown): GeneralImageModelRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'requirements', 'step'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
-  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64);
-  if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !userDirections) return null;
+  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64); const requestRequirements = requirements(v.requirements, v.role);
+  if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !userDirections || !requestRequirements || !count(v.step, LIMIT.maxAssignmentTasks) || v.step < 1) return null;
   const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(preview);
   const observations = rawObservations.map(observation);
   if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item)) return null;
   if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
-  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros };
+  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step };
 }
 export function parseGeneralImageExperimentRequest(value: unknown): GeneralImageExperimentRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'program', 'assets'] });

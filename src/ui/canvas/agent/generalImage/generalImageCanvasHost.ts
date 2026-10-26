@@ -41,10 +41,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       capturedDocuments.set(binding, source);
       return Object.freeze({
         binding,
+        sourceKey: null,
         asset: Object.freeze({ id: 'source', name: source.name || 'Current photo', role: 'source' as const, ...pixels }),
       });
     },
-    publish: async ({ binding, pixels, name, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
+    publish: async ({ binding, pixels, name, form, signal }: Parameters<GeneralImageCanvasPort['publish']>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
@@ -64,7 +65,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const layer = createRasterLayer({ name: sanitizeFileName(name.trim() || 'General image candidate'), width: pixels.width, height: pixels.height });
         // A candidate is a complete composite; visible source roots would refill
         // transparent output pixels. History retains their original visibility.
-        const hiddenSource = { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) };
+        const hiddenSource = form === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
         const draft = { ...addLayer(hiddenSource, layer), revision: target.revision };
         const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };
         const dispose = () => {
@@ -107,7 +108,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (witness?.documentId === target.id && witness.revision === target.revision + 1
             && published.document?.id === target.id && published.document.revision === witness.revision
             && command?.label === label && !historyBefore.undoStack.includes(command)
-            && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)) return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${witness.revision}`, binding });
+            && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)) return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${witness.revision}`, layerId: layer.id, form, binding, sourceKey: null });
           if (published.document?.id === target.id && published.document.revision === target.revision + 1
             && published.document.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
         } catch {

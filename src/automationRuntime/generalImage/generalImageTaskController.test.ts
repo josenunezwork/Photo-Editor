@@ -26,7 +26,7 @@ function fixture() {
 }
 
 function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] = []) {
-  return { goal: 'Make this photo look warmer.', assets: [source, ...extras], binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sharePreviews: false, maxImageCostMicros: 0 } as const;
+  return { goal: 'Make this photo look warmer.', assets: [source, ...extras], binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 } as const;
 }
 
 describe('general image task controller', () => {
@@ -37,7 +37,7 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The warmer candidate meets the request.', issues: [] });
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Adjusted warmth.', measurements: {} } });
     const task = { ...input(source), sharePreviews: true };
-    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: task.binding });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: task.binding, sourceKey: null });
 
     await controller.start(task);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
@@ -109,7 +109,7 @@ describe('general image task controller', () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose).mockResolvedValue({ kind: 'experiment', program: 'candidate', explanation: 'Return a candidate.' });
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } });
-    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', binding: input(source).binding });
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
 
     await controller.start(input(source));
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1', candidates: [expect.objectContaining({ review: 'unreviewed', hardChecks: 'passed' })] });
@@ -315,7 +315,7 @@ describe('general image task controller', () => {
     await controller.start({ ...input(source), sharePreviews: true });
     const first = controller.keep();
     await expect(controller.keep()).resolves.toEqual({ status: 'invalid' });
-    release({ status: 'published', historyEntryId: 'history-1', binding: input(source).binding });
+    release({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
     await expect(first).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publish).toHaveBeenCalledTimes(1);
   });

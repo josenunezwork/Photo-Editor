@@ -22,7 +22,7 @@ describe('general image qualification harness helpers', () => {
     const canvas = createQualificationCanvasStub(); const fixture = GENERAL_IMAGE_QUALIFICATION_FIXTURES[0];
     const pixels = qualificationFixtureAssets(fixture)[0]!;
     const binding = { documentId: 'qualification-document', revision: 1, generation: 1 };
-    await expect(canvas.port.publish({ binding, pixels, name: 'candidate', signal: new AbortController().signal })).resolves.toMatchObject({ status: 'published' });
-    await expect(canvas.port.publish({ binding, pixels, name: 'candidate', signal: new AbortController().signal })).resolves.toEqual({ status: 'invalid' });
+    await expect(canvas.port.publish({ binding, pixels, name: 'candidate', form: 'replacement', signal: new AbortController().signal })).resolves.toMatchObject({ status: 'published' });
+    await expect(canvas.port.publish({ binding, pixels, name: 'candidate', form: 'replacement', signal: new AbortController().signal })).resolves.toEqual({ status: 'invalid' });
   });
 });

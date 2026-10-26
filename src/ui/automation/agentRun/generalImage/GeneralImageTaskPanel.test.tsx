@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeneralImageAsset, GeneralImageTaskController, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -9,24 +9,24 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 afterEach(cleanup);
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
-const idle: GeneralImageTaskView = { taskId: null, phase: 'idle', goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, error: null };
+const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, transitionPending: false, phase: 'idle', goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, error: null };
 type PairedWorker = Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }>;
 
 function controller(): GeneralImageTaskController {
-  return { getSnapshot: () => idle, subscribe: () => () => {}, start: vi.fn(async () => {}), answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), stop: vi.fn(), dispose: vi.fn() };
+  return { getSnapshot: () => idle, subscribe: () => () => {}, start: vi.fn(async () => {}), answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn() };
 }
 
 function liveController(initial: GeneralImageTaskView): Readonly<{ controller: GeneralImageTaskController; setView: (view: GeneralImageTaskView) => void }> {
   let view = initial;
   const listeners = new Set<() => void>();
   const setView = (next: GeneralImageTaskView) => { view = next; listeners.forEach(listener => listener()); };
-  return { controller: { getSnapshot: () => view, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); }, start: vi.fn(async () => {}), answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), stop: vi.fn(), dispose: vi.fn() }, setView };
+  return { controller: { getSnapshot: () => view, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); }, start: vi.fn(async () => {}), answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn() }, setView };
 }
 
 describe('GeneralImageTaskPanel', () => {
   it('does not capture or pair a worker until an explicit task action', () => {
     const captureCurrentPhoto = vi.fn(async () => null);
-    const pairWorker = vi.fn(async () => ({ controller: controller(), status: { version: 'general-image-v2' as const, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
+    const pairWorker = vi.fn(async () => ({ controller: controller(), status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
     render(<GeneralImageTaskPanel initialGoal="replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} />);
     expect(captureCurrentPhoto).not.toHaveBeenCalled();
@@ -36,8 +36,8 @@ describe('GeneralImageTaskPanel', () => {
 
   it('captures the current photo only when selected, then starts with the explicit pairing address', async () => {
     const task = controller();
-    const captureCurrentPhoto = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 2, generation: 4 }, asset: source }));
-    const pairWorker = vi.fn(async () => ({ controller: task, status: { version: 'general-image-v2' as const, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
+    const captureCurrentPhoto = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 2, generation: 4 }, sourceKey: null, asset: source }));
+    const pairWorker = vi.fn(async () => ({ controller: task, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
     render(<GeneralImageTaskPanel initialGoal="replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto }));
@@ -67,7 +67,7 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'second' } });
     if (deferred.resolve === null) throw new Error('Pairing did not start.');
-    deferred.resolve({ controller: late, status: { version: 'general-image-v2', workerId: 'late', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null } });
+    deferred.resolve({ controller: late, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'late', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null } });
     await waitFor(() => expect(late.dispose).toHaveBeenCalledOnce());
     expect(screen.queryByText(/late/)).toBeNull();
     rendered.unmount();
@@ -75,8 +75,8 @@ describe('GeneralImageTaskPanel', () => {
 
   it.each(['needs-input', 'ready'] as const)('locks task settings after a %s task starts', async phase => {
     const task = liveController({ ...idle, taskId: 'task-1', phase, question: phase === 'needs-input' ? { text: 'Which mark?', options: ['A'] } : null });
-    const pairWorker = vi.fn(async () => ({ controller: task.controller, status: { version: 'general-image-v2' as const, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
-    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, asset: source }))} />);
+    const pairWorker = vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto }));
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.remove })).toBeTruthy());
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } }); fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
@@ -93,7 +93,7 @@ describe('GeneralImageTaskPanel', () => {
 
   it('keeps a worker failure visible before any candidate exists', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', error: 'The worker rejected the requested experiment.' });
-    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: { version: 'general-image-v2' as const, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } }); fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
     await waitFor(() => expect(screen.getByText('The worker rejected the requested experiment.')).toBeTruthy());
   });

@@ -57,7 +57,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-      if (isExactDataRecord(value) && value.version === 'general-image-v1') throw new GeneralImageWorkerUpdateRequiredError();
+        if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
     async propose(input, signal) { return admitted(parseGeneralImageProposal(await request('turn', input, signal))); },
