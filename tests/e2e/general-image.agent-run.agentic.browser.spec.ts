@@ -399,7 +399,7 @@ test('repair feedback stays bounded through inspection and measurement while an 
     expect(request.feedback).toContain(`req-1: ${goal}`);
     expect(request.feedback.match(new RegExp(issue, 'g'))).toHaveLength(1);
     expect(request.feedback).toContain('“previous-candidate” is the accepted working result (candidate-1).');
-    expect(request.feedback).toContain('Its recorded method differs from previousProgram.');
+    expect(request.feedback).toContain('Method differs from previousProgram.');
   }
   expect(repairTurns.slice(0, 3).map(turn => turn.remainingExperiments)).toEqual([6, 6, 6]);
   expect(repairTurns[3]!.remainingExperiments).toBe(5);
