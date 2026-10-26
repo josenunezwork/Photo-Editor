@@ -99,6 +99,36 @@ describe('GeneralImageActionBar', () => {
     expect(onContinue).toHaveBeenCalledWith(false);
   });
 
+  it('offers same-task Keep Going only from controller-derived eligibility', () => {
+    const onProceed = vi.fn();
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, metRequirementIds: ['requirement-1'] };
+    render(<GeneralImageActionBar {...props({ onProceed, selected: accepted, view: view('partial', {
+      canProceed: true, candidates: [accepted], selectedCandidateId: accepted.id, incumbentCandidateId: accepted.id,
+      requirements: [{ id: 'requirement-1', text: 'Keep the logo', status: 'met', step: null, basis: 'model' }, { id: 'requirement-2', text: 'Correct the sign', status: 'open', step: null, basis: null }],
+    }) })} />);
+    fireEvent.click(screen.getByRole('button', { name: ACTION_COPY.keepGoing }));
+    expect(onProceed).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: COPY.continueAssignment })).toBeNull();
+  });
+
+  it('does not invent same-task continuation when the controller fences it', () => {
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0 };
+    render(<GeneralImageActionBar {...props({ selected: accepted, view: view('ready', {
+      canProceed: false, candidates: [accepted], selectedCandidateId: accepted.id, incumbentCandidateId: accepted.id,
+    }) })} />);
+    expect(screen.queryByRole('button', { name: ACTION_COPY.keepGoing })).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.keep })).toBeTruthy();
+  });
+
+  it('keeps an unreviewed result explicitly human-reviewed', () => {
+    const onKeep = vi.fn();
+    render(<GeneralImageActionBar {...props({ onKeep, selected: candidate, view: view('ready', {
+      candidates: [candidate], selectedCandidateId: candidate.id,
+    }) })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
+    expect(onKeep).toHaveBeenCalledWith('human');
+  });
+
   it('bounds the queued-direction strip while preserving the full direction in its scrollable text', () => {
     const longDirection = 'refine '.repeat(600);
     const { container } = render(<GeneralImageActionBar {...props({ view: view('planning', { pendingDirection: { text: longDirection, queuedAt: 1 } }) })} />);

@@ -8,6 +8,7 @@ import type { GeneralImageActionBarProps } from './generalImageWorkspaceTypes';
 
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing']);
 const CONTINUATION_PHASES = new Set<GeneralImageTaskPhase>(['published', 'stopped', 'expired']);
+const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsupported']);
 
 function canKeepSelected(props: GeneralImageActionBarProps): boolean {
   const { selected, view } = props;
@@ -25,6 +26,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const canSendDirection = direction.length > 0 && !composing && !fenced;
   const active = ACTIVE_PHASES.has(phase);
   const continuation = CONTINUATION_PHASES.has(phase);
+  const result = RESULT_PHASES.has(phase);
+  const directionActionClass = result ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const publishing = phase === 'publishing';
   const recovery = phase === 'failed';
   const newTaskAvailable = (phase === 'failed' || view?.taskId !== null) && !active && !publishing && phase !== 'needs-input';
@@ -59,8 +62,8 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
       <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button>
     </form> : null}
 
-    {active || publishing || recovery || phase === 'held' || continuation || phase === 'ready' || phase === 'partial' || phase === 'unsupported' ? <>
-      {!publishing && !recovery ? <form className="flex flex-wrap gap-2" onSubmit={event => {
+    {active || publishing || recovery || phase === 'held' || continuation || result ? <>
+      {!publishing && !recovery ? <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2" onSubmit={event => {
         if (phase === 'held') { event.preventDefault(); if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuation) { event.preventDefault(); if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
         submitDirection(event);
@@ -72,14 +75,15 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
           onChange={event => props.onDirectionChange(event.target.value)} />
         {phase === 'held'
           ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={ASK_PRIMARY_CLASS} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
+          : <button type="submit" className={continuation ? ASK_PRIMARY_CLASS : directionActionClass} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
       </form> : null}
 
       <div className="flex flex-wrap gap-2">
         {active && !view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onHold}>{COPY.holdAtNextStep}</button> : null}
         {active && view?.holdRequested ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onCancelHold}>{COPY.cancelHold}</button> : null}
-        {phase === 'held' && canKeep ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep('human')}>{COPY.keepAfterReview}</button> : null}
-        {(phase === 'ready' || phase === 'partial' || phase === 'unsupported') && canKeep ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
+        {phase === 'held' && canKeep ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={() => props.onKeep('human')}>{COPY.keepAfterReview}</button> : null}
+        {result && canKeep ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced} onClick={() => props.onKeep(modelAccepted ? undefined : 'human')}>{modelAccepted ? COPY.keep : COPY.keepAfterReview}</button> : null}
+        {result && view?.canProceed ? <button type="button" className={`${ASK_CONTROL_CLASS} border-accent-muted bg-accent-surface`} disabled={fenced} onClick={props.onProceed}>{ACTION_COPY.keepGoing}</button> : null}
         {continuation && view?.canContinue ? <>
           {view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined') ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced || direction.length > 0} onClick={() => props.onContinue(true)}>{COPY.continueRemaining}</button> : null}
         </> : null}
