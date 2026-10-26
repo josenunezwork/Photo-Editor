@@ -352,7 +352,7 @@ test('withheld visual evidence requires explicit human review before native publ
   const inspection = page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true });
   await expect(inspection).toBeVisible();
   const comparison = inspection.getByRole('group', { name: COMPARE_COPY.group, exact: true });
-  await expect(comparison.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true })).toHaveText(COPY.compareSwipe);
+  await expect(comparison.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true })).toHaveValue('swipe');
   const swipe = inspection.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true });
   const swipeFrame = inspection.getByTestId('comparison-frame');
   const sourceImage = swipeFrame.getByRole('img', { name: COMPARE_COPY.source, exact: true });
