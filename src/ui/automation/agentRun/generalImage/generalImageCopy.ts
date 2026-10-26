@@ -1,5 +1,8 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { GeneralImageMeasurement, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+
+export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, string>> = Object.freeze({ idle: 'Ready', planning: 'Planning', experimenting: 'Testing local method', reviewing: 'Reviewing candidate', 'needs-input': 'Needs clarification', ready: 'Candidate ready', partial: 'Partial result', unsupported: 'Unsupported request', expired: 'Task expired', stopped: 'Task stopped', held: 'Held at a safe boundary', failed: 'Task failed', publishing: 'Publishing candidate', published: 'Candidate kept' });
+export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking paired worker', retire: 'Retiring prior task', planner: 'Planning next step', critic: 'Reviewing candidate', experiment: 'Running local experiment', 'image-edit': 'Requesting image edit', capture: 'Capturing current photo', publish: 'Publishing candidate' });
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'General Image Task',
@@ -31,6 +34,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   imageServicesMeaning: 'When enabled, an image service may receive the approved source, mask, and edit prompt. The displayed per-call allowance is an operator-configured upper estimate, not an invoice.',
   maxCost: 'Maximum image-service cost',
   start: 'Start Task',
+  holdAtNextStep: 'Hold at Next Step', cancelHold: 'Cancel Hold', resume: 'Resume', resumeWithDirection: 'Resume With Direction', sendDirection: 'Send Direction', withdraw: 'Withdraw', showSetup: 'Show Setup', hideSetup: 'Hide Setup', pairAgain: 'Pair Again', startNewAssignment: 'Start New Assignment', paceUntilAccepted: 'Until Accepted', paceEachCandidate: 'Pause at Each Candidate', compareSideBySide: 'Side by Side', compareSwipe: 'Swipe', compareToggle: 'Toggle', compareChanges: 'Changes', compareProtectedArea: 'Protected Area',
   starting: 'Starting…',
   stop: 'Stop Task',
   keep: 'Keep Selected Candidate',

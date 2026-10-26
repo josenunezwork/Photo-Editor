@@ -5,17 +5,17 @@ import type {
   GeneralImageAssetRole,
   GeneralImageCandidate,
   GeneralImageCapture,
-  GeneralImagePixels,
   GeneralImageTaskController,
   GeneralImageTaskView,
   GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
-import { createGeneralImagePreview, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageAssignmentLedger } from './GeneralImageAssignmentLedger';
+import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
@@ -196,7 +196,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       <label className={`focus-ring-within ${ASK_CONTROL_CLASS}`}>{COPY.addReference}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('reference', event)} disabled={loadingAsset || locked} /></label>
       <label className={`focus-ring-within ${ASK_CONTROL_CLASS}`}>{COPY.addMask}<input className="sr-only" type="file" accept="image/*" onChange={event => void addFile('mask', event)} disabled={loadingAsset || locked} /></label></div>
       <p className="text-[11px] leading-4 text-secondary">{COPY.currentPhotoMeaning} {COPY.maskMeaning}</p>
-      {assets.map(asset => <div key={asset.id} className="flex items-center gap-2 rounded border border-border p-2"><GeneralImageThumbnail pixels={asset} assetId={asset.id} role={asset.role === 'source' ? 'source' : 'reference'} />
+      {assets.map(asset => <div key={asset.id} className="flex items-center gap-2 rounded border border-border p-2"><GeneralImagePreviewImage pixels={asset} assetId={asset.id} role={asset.role === 'source' ? 'source' : 'reference'} />
         <p className="min-w-0 flex-1 truncate text-[12px] text-primary">{asset.role}: {asset.name} <span className="text-secondary">{dimensionText(asset.width, asset.height)}</span></p>
         <button type="button" className={ASK_CONTROL_CLASS} disabled={locked} onClick={() => { setAssets(previous => previous.filter(value => value.id !== asset.id)); if (asset.role === 'source') setSourceCapture(null); }}>{COPY.remove}</button></div>)}</div>
     <fieldset className="grid gap-2 rounded border border-border p-3"><legend className="px-1 text-[12px] text-primary">{COPY.sharing}</legend>
@@ -221,23 +221,13 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   </section>;
 }
 
-function GeneralImageThumbnail({ pixels, assetId, role, className = 'h-10 w-10' }: Readonly<{ pixels: GeneralImagePixels; assetId: string; role: 'source' | 'reference' | 'candidate'; className?: string }>) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    void createGeneralImagePreview(pixels, assetId, role).then(preview => { if (current) setUrl(preview.dataUrl); }, () => { if (current) setUrl(null); });
-    return () => { current = false; };
-  }, [assetId, pixels, role]);
-  return url ? <img className={`${className} rounded object-contain`} src={url} alt="" /> : <div className={`${className} rounded border border-border`} aria-hidden="true" />;
-}
-
 function TaskActivity({ view, source, selected, onSelect }: Readonly<{ view: GeneralImageTaskView; source: GeneralImageAsset | null; selected: GeneralImageCandidate | null; onSelect: (id: string) => void }>) {
   const reviewBasis = selected === null ? null : selected.review === 'accepted' ? COPY.modelAccepted : selected.review === 'pending' ? COPY.modelReviewInProgress : selected.review === 'unreviewed' ? selected.reviewSummary === 'No visual evidence was shared with the model.' ? COPY.notReviewed : COPY.criticUnavailable : COPY.modelRequestedChanges;
   return <div className="grid gap-2">{view.summary ? <p className="text-[12px] text-secondary">{view.summary}</p> : null}{view.error ? <p role="status" className="text-[12px] text-primary">{view.error}</p> : null}{view.unmet.length ? <p className="text-[12px] text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}<p role="status" aria-live="polite" aria-atomic="true" className="text-[12px] text-primary">{COPY.phase}: <span className="text-secondary">{view.phase}</span>{view.phase === 'needs-input' && view.question ? <span className="sr-only"> {COPY.question} {view.question.text}</span> : null}</p>
-    {selected ? <div className="grid gap-2 rounded border border-border p-2"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{source ? <div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.source}</span><GeneralImageThumbnail pixels={source} assetId="source-review" role="source" className="max-h-64 min-h-32 w-full" /></div> : null}<div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.candidate}</span><GeneralImageThumbnail pixels={selected.pixels} assetId={selected.id} role="candidate" className="max-h-64 min-h-32 w-full" /></div></div><p className="text-[12px] text-primary">{selected.reviewSummary}</p><p className="text-[11px] text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p><p className="text-[11px] text-secondary">{COPY.reviewBasis}: {reviewBasis} {selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p></div> : null}
+    {selected ? <div className="grid gap-2 rounded border border-border p-2"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{source ? <div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.source}</span><GeneralImagePreviewImage pixels={source} assetId="source-review" role="source" className="max-h-64 min-h-32 w-full" /></div> : null}<div className="grid gap-1"><span className="text-[11px] text-secondary">{COPY.candidate}</span><GeneralImagePreviewImage pixels={selected.pixels} assetId={selected.id} role="candidate" className="max-h-64 min-h-32 w-full" /></div></div><p className="text-[12px] text-primary">{selected.reviewSummary}</p><p className="text-[11px] text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p><p className="text-[11px] text-secondary">{COPY.reviewBasis}: {reviewBasis} {selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p></div> : null}
     {view.observations.length ? <div className="grid gap-1 rounded border border-border p-2"><p className="text-[12px] text-primary">{COPY.localFindings}</p>{view.observations.map(observation => <p key={observation.sequence} className="text-[11px] leading-4 text-secondary">{'report' in observation ? generalImageProgramFindingCopy(observation.report.summary, observation.report.measurements) : `${observation.diagnostic.stage}: ${observation.diagnostic.code}`}</p>)}</div> : null}
     {view.journal.length ? <div className="grid gap-1"><p className="text-[12px] text-primary">{COPY.activity}</p>{view.journal.map(entry => <p key={entry.sequence} className="text-[11px] leading-4 text-secondary">{entry.summary}</p>)}</div> : null}
     {view.candidates.length ? <div className="grid gap-2"><p className="text-[12px] text-primary">{COPY.candidates}</p>{view.candidates.map(candidate => <button type="button" key={candidate.id} aria-pressed={selected?.id === candidate.id} className={`focus-ring grid gap-1 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`} onClick={() => onSelect(candidate.id)}>
-      <GeneralImageThumbnail pixels={candidate.pixels} assetId={candidate.id} role="candidate" /><span className="text-[12px] text-primary">{candidate.summary}</span><span className="text-[11px] text-secondary">{candidate.review}</span></button>)}</div> : null}
+      <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" /><span className="text-[12px] text-primary">{candidate.summary}</span><span className="text-[11px] text-secondary">{candidate.review}</span></button>)}</div> : null}
   </div>;
 }

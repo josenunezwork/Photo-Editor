@@ -8,6 +8,7 @@ import {
   type GeneralImageExperimentOutcome,
   type GeneralImageInspectionRect,
   type GeneralImageJournalEntry,
+  type GeneralImageActivityEvent,
   type GeneralImageMeasurement,
   type GeneralImageModelRequest,
   type GeneralImageObservation,
@@ -20,6 +21,7 @@ import {
   type GeneralImagePublication,
   type GeneralImageTaskController,
   type GeneralImageTaskInput,
+  type GeneralImagePace,
   type GeneralImageTaskPhase,
   type GeneralImageTaskView,
   type GeneralImageWorkerPort,
@@ -49,6 +51,7 @@ const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
 function createInitialView(): GeneralImageTaskView {
   return {
     taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, transitionPending: false, phase: 'idle', goal: '', journal: [], candidates: [], selectedCandidateId: null,
+    pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0,
     question: null, summary: '', unmet: [], experiments: 0, modelCalls: 0, imageCostMicros: 0, observations: [], inspections: 0, error: null,
   };
 }
@@ -186,7 +189,8 @@ export function createGeneralImageTaskController(
   const activeTaskId = () => view.taskId;
 
   const journal = (stage: GeneralImageJournalEntry['stage'], summary: string, candidateId?: string, measurement?: GeneralImageMeasurement) => {
-    const entry: GeneralImageJournalEntry = { sequence: view.journal.length === 0 ? 1 : view.journal[view.journal.length - 1]!.sequence + 1, stage, summary, ...(candidateId === undefined ? {} : { candidateId }), ...(measurement === undefined ? {} : { measurement }) };
+    const event: GeneralImageActivityEvent = stage === 'experiment' ? 'experiment-started' : stage === 'review' ? 'verdict' : stage === 'question' ? 'question' : stage === 'failure' ? 'failure' : stage;
+    const entry = { sequence: view.journal.length === 0 ? 1 : view.journal[view.journal.length - 1]!.sequence + 1, stage, summary, at: now(), event, taskId: view.taskId ?? '', step: view.step, ...(candidateId === undefined ? {} : { candidateId }), ...(measurement === undefined ? {} : { measurement }) };
     set({ journal: Object.freeze([...view.journal, entry].slice(-GENERAL_IMAGE_LIMITS.maxHistory)) });
   };
 
@@ -374,6 +378,7 @@ export function createGeneralImageTaskController(
       hardChecks: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? 'passed' : 'failed',
       review: measurement.maxOutsideMaskDelta === 0 || measurement.maxOutsideMaskDelta === null ? input?.sharePreviews ? 'pending' : 'unreviewed' : 'rejected',
       reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
+      reviewRevision: null,
       requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
     });
     set({ candidates: Object.freeze([...view.candidates, candidate].slice(-GENERAL_IMAGE_LIMITS.maxCandidates)), selectedCandidateId: candidate.hardChecks === 'passed' ? candidate.id : view.selectedCandidateId, ...(candidate.hardChecks === 'passed' ? { requirements: candidateRequirements([]) } : {}) });
@@ -572,6 +577,11 @@ export function createGeneralImageTaskController(
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`); await begin(`Correction: ${correction.trim()}`);
     },
+    steer() { return 'refused'; },
+    withdrawDirection() {},
+    hold() { return false; },
+    async resume() {},
+    setPace(_pace: GeneralImagePace) {},
     selectCandidate(id) {
       if (running || keeping) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
@@ -600,7 +610,7 @@ export function createGeneralImageTaskController(
         const result = await canvas.publish({ binding: input.binding, pixels: overlay ?? candidate.pixels, name: `General image step ${view.step}`, form, signal });
         if (result.status === 'published') {
           const ids = acceptedByHuman ? candidate.requirementIds : candidate.metRequirementIds;
-          const step = Object.freeze({ step: publicationStep, taskId: publicationTaskId, candidateId: candidate.id, candidateDigest: digest, requirementIds: Object.freeze([...ids]), basis: acceptedByHuman ? 'human' as const : 'model' as const, form, historyEntryId: result.historyEntryId, layerId: result.layerId, binding: result.binding, sourceKey: result.sourceKey, changedPixels });
+          const step = Object.freeze({ step: publicationStep, taskId: publicationTaskId, candidateId: candidate.id, candidateDigest: digest, requirementIds: Object.freeze([...ids]), basis: acceptedByHuman ? 'human' as const : 'model' as const, form, historyEntryId: result.historyEntryId, layerId: result.layerId, binding: result.binding, sourceKey: result.sourceKey, changedPixels, previewDataUrl: null });
           const requirements = Object.freeze(view.requirements.map(requirement => ids.includes(requirement.id) ? Object.freeze({ ...requirement, status: 'kept' as const, step: publicationStep, basis: acceptedByHuman ? 'human' as const : 'model' as const }) : requirement));
           currentSourceKey = result.sourceKey;
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
