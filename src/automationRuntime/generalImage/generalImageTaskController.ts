@@ -721,7 +721,7 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; status = null; pairedStatus = null;
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;

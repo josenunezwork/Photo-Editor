@@ -98,7 +98,8 @@ describe('general image steering runtime', () => {
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise);
+      .mockImplementationOnce(() => critic.promise)
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'New assignment.', unmet: [] });
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
@@ -115,6 +116,9 @@ describe('general image steering runtime', () => {
     critic.resolve({ kind: 'critique', verdict: 'accept', summary: 'Accepted with direction.', issues: [] });
     await started;
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', holdPoint: null, pendingDirection: null, modelCalls: 2, experiments: 1 });
+    await controller.start({ ...input(source), goal: 'Start without the old direction.' });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0]).toMatchObject({ role: 'planner', userDirections: [] });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).not.toContain('Keep the highlights soft.');
   });
 
   it('holds before an image-service dispatch without reserving allowance or cancelling the planner task', async () => {
