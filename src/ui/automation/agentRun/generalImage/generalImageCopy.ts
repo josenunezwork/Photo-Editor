@@ -50,6 +50,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   requirementUnattributed: 'No kept step is attributed to this requirement',
   requirementDeclined: 'Declined',
   noRequirements: 'Requirements will appear when the task plan is ready.',
+  noRequirementsAttributed: 'No requirements were attributed to this kept step.',
   noKeptSteps: 'No candidate has been kept in this assignment.',
   keptStep: (step: number) => `Step ${String(step)}`,
   modelBasis: 'Model review',

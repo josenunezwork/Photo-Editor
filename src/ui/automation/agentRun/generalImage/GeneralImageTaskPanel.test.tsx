@@ -102,7 +102,7 @@ describe('GeneralImageTaskPanel', () => {
     const candidate = {
       id: 'candidate-1', pixels: source, summary: 'Replaced the sign.', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed' as const, review: 'accepted' as const, reviewSummary: 'Checked.', requirementIds: ['req-1'], metRequirementIds: ['req-1'],
     };
-    const task = liveController({ ...idle, taskId: 'task-1', assignmentId: 'assignment-1', step: 2, phase: 'published', source, canContinue: true, requirements: [{ id: 'req-1', text: 'Replace the old sign.', status: 'met', step: null, basis: 'model' }], steps: [{ step: 1, taskId: 'task-0', candidateId: 'candidate-0', candidateDigest: 'digest', requirementIds: ['req-1'], basis: 'human', form: 'overlay', historyEntryId: 'history-1', layerId: 'layer-1', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source-1', changedPixels: 1 }], candidates: [candidate], selectedCandidateId: candidate.id });
+    const task = liveController({ ...idle, taskId: 'task-1', assignmentId: 'assignment-1', step: 2, phase: 'published', source, canContinue: true, requirements: [{ id: 'req-1', text: 'Replace the old sign.', status: 'met', step: null, basis: 'model' }, { id: 'req-2', text: 'Keep the stone texture.', status: 'open', step: null, basis: null }], steps: [{ step: 1, taskId: 'task-0', candidateId: 'candidate-0', candidateDigest: 'digest', requirementIds: ['req-1'], basis: 'human', form: 'overlay', historyEntryId: 'history-1', layerId: 'layer-1', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'source-1', changedPixels: 1 }, { step: 2, taskId: 'task-1', candidateId: 'candidate-1', candidateDigest: 'digest-2', requirementIds: [], basis: 'human', form: 'replacement', historyEntryId: 'history-2', layerId: 'layer-2', binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: 'source-2', changedPixels: 1 }], candidates: [candidate], selectedCandidateId: candidate.id });
     const pairWorker = vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }));
     render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
     fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } });
@@ -111,10 +111,12 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByText('Task 2 of 8')).toBeTruthy();
     expect(screen.getByText(COPY.requirementMet)).toBeTruthy();
     expect(screen.getByRole('region', { name: COPY.keptSteps }).textContent).toContain(COPY.humanBasis);
+    expect(screen.getByText(COPY.noRequirementsAttributed)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(COPY.continuationDirection), { target: { value: 'Make the new mark smaller.' } });
     expect((screen.getByRole('button', { name: COPY.continueRemaining }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: COPY.continueAssignment }));
     await waitFor(() => expect(task.controller.continueAssignment).toHaveBeenCalledWith('Make the new mark smaller.'));
+    expect((screen.getByLabelText(COPY.continuationDirection) as HTMLInputElement).value).toBe('Make the new mark smaller.');
   });
 
   it('keeps continuation and task reset disabled while a capture or publication is settling', async () => {
@@ -125,5 +127,14 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(screen.getByText(COPY.transitionPending)).toBeTruthy());
     expect((screen.getByRole('button', { name: COPY.continueAssignment }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: COPY.newTask }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('does not offer a remaining-requirements continuation when every requirement is already kept', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', assignmentId: 'assignment-1', step: 1, phase: 'published', canContinue: true, requirements: [{ id: 'req-1', text: 'Replace the old sign.', status: 'kept', step: 1, basis: 'human' }] });
+    render(<GeneralImageTaskPanel initialGoal="replace" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task.controller, status: { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready' as const, provider: 'test', model: 'test', providerReady: true, imageService: null } }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => null)} />);
+    fireEvent.change(screen.getByLabelText(COPY.pairing), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.pair }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.continueAssignment })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: COPY.continueRemaining })).toBeNull();
   });
 });

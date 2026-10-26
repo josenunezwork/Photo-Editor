@@ -47,6 +47,7 @@ function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandi
 
 export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
+  const currentController = useRef<GeneralImageTaskController | null>(null);
   const mounted = useRef(true);
   const [pairing, setPairing] = useState(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; pairingRequest.current?.abort(); }; }, []);
@@ -70,15 +71,21 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const canCorrect = !!state.view && ['ready', 'partial', 'unsupported'].includes(state.view.phase);
   const continuationPhase = state.view?.phase === 'published' || state.view?.phase === 'stopped' || state.view?.phase === 'expired';
   const canContinue = !!state.view && continuationPhase && state.view.canContinue && !state.view.transitionPending;
+  const hasRemainingRequirements = !!state.view?.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined');
   const canResetTask = !!state.view?.taskId && !active && !state.view.transitionPending;
 
   useEffect(() => {
     const controller = state.controller;
+    currentController.current = controller;
     if (!controller) return;
     setState(previous => ({ ...previous, view: controller.getSnapshot() }));
-    return controller.subscribe(() => setState(previous => previous.controller === controller
+    const unsubscribe = controller.subscribe(() => setState(previous => previous.controller === controller
       ? { ...previous, view: controller.getSnapshot() }
       : previous));
+    return () => {
+      if (currentController.current === controller) currentController.current = null;
+      unsubscribe();
+    };
   }, [state.controller]);
 
   useEffect(() => () => state.controller?.dispose(), [state.controller]);
@@ -155,8 +162,12 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     if (!canContinue) return;
     const direction = correction.trim();
     if (remainingOnly && direction) return;
-    await state.controller?.continueAssignment(remainingOnly ? null : (direction || null));
-    if (!remainingOnly) setCorrection('');
+    const controller = state.controller;
+    const taskId = state.view?.taskId ?? null;
+    if (!controller || taskId === null) return;
+    await controller.continueAssignment(remainingOnly ? null : (direction || null));
+    const nextTaskId = controller.getSnapshot().taskId;
+    if (mounted.current && currentController.current === controller && nextTaskId !== null && nextTaskId !== taskId) setCorrection('');
   }
 
   async function resetTask() {
@@ -198,7 +209,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     {state.view?.phase === 'needs-input' && state.view.question ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (correction.trim()) { void state.controller?.answer(correction.trim()); setCorrection(''); } }}><p className="text-[12px] text-primary">{COPY.question}</p><p className="text-[12px] text-secondary">{state.view.question.text}</p><div className="flex flex-wrap gap-2">{state.view.question.options.map(option => <button key={option} type="button" className={ASK_CONTROL_CLASS} onClick={() => void state.controller?.answer(option)}>{option}</button>)}</div><input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} aria-label={COPY.answer} /><button type="submit" className={`${ASK_PRIMARY_CLASS} w-fit`}>{COPY.answer}</button></form> : null}
     {canCorrect || (active && !!state.view?.candidates.length) ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); if (canCorrect && correction.trim()) { void state.controller?.correct(correction.trim()); setCorrection(''); } }}><label className="grid gap-1 text-[12px] text-primary">{COPY.correction}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} /></label><button type="submit" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={!canCorrect}>{COPY.sendCorrection}</button></form> : null}
     {state.view?.transitionPending ? <p role="status" className="text-[12px] text-secondary">{COPY.transitionPending}</p> : null}
-    {continuationPhase ? <div className="grid gap-2 rounded border border-border p-2"><label className="grid gap-1 text-[12px] text-primary">{COPY.continuationDirection}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} maxLength={4000} disabled={!canContinue} /></label><p className="text-[11px] leading-4 text-secondary">{COPY.continuationMeaning}</p><div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={!canContinue} onClick={() => void continueAssignment(false)}>{COPY.continueAssignment}</button><button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinue || !!correction.trim()} onClick={() => void continueAssignment(true)}>{COPY.continueRemaining}</button></div></div> : null}
+    {continuationPhase ? <div className="grid gap-2 rounded border border-border p-2"><label className="grid gap-1 text-[12px] text-primary">{COPY.continuationDirection}<input className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-[12px] text-primary" value={correction} onChange={event => setCorrection(event.target.value)} onKeyDown={keepImeComposition} maxLength={4000} disabled={!canContinue} /></label><p className="text-[11px] leading-4 text-secondary">{COPY.continuationMeaning}</p><div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={!canContinue} onClick={() => void continueAssignment(false)}>{COPY.continueAssignment}</button>{hasRemainingRequirements ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canContinue || !!correction.trim()} onClick={() => void continueAssignment(true)}>{COPY.continueRemaining}</button> : null}</div></div> : null}
     <div className="flex flex-wrap gap-2"><button type="button" className={ASK_PRIMARY_CLASS} disabled={locked || loadingAsset || pairing || !source || !sourceCapture || !goal.trim() || !state.worker?.providerReady || state.worker.runtime !== 'ready'} onClick={() => void start()}>{active ? COPY.starting : COPY.start}</button>
       {state.view && !['idle', 'published', 'failed', 'stopped', 'expired', 'unsupported'].includes(state.view.phase) ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => state.controller?.stop()}>{COPY.stop}</button> : null}
       {state.view?.taskId && !active ? <button type="button" className={ASK_CONTROL_CLASS} disabled={!canResetTask || pairing} onClick={() => void resetTask()}>{COPY.newTask}</button> : null}

@@ -20,7 +20,7 @@ function stepRequirementText(step: GeneralImageStep, requirements: readonly Gene
   const texts = step.requirementIds
     .map(id => requirements.find(requirement => requirement.id === id)?.text)
     .filter((text): text is string => text !== undefined);
-  return texts.length === 0 ? COPY.noRequirements : texts.join(' ');
+  return texts.length === 0 ? COPY.noRequirementsAttributed : texts.join(' ');
 }
 
 function basisText(step: GeneralImageStep): string {
