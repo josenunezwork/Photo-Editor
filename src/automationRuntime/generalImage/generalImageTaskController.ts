@@ -780,8 +780,8 @@ export function createGeneralImageTaskController(
         finally { endRequest(active); }
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
-      if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
       set({ activeRequirementIds: [] });
+      if (requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before dispatching any work.'; continue; }
       if (result.kind === 'observation') {
         retainObservation({ report: result.report }, requestRevision);
         recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
