@@ -93,3 +93,30 @@ experiment can survive the sharing-off/no-change ready transition, then an immed
 adds new direction while retaining the old pending text. This round changes presentation only
 and does not claim to fix that queue lifecycle. A future bounded runtime round should reproduce
 it and determine explicit replacement/withdrawal semantics without widening authority or budgets.
+
+## Measured narrative-ownership revision
+
+Initial703f18eb6 is785058/785000; typography consolidation979839461 is785092/785000.
+The image-task chunk remains33380bytes in both: repeated class removal did not recover gzip
+space. Both failed measurements stay retained; no identity/cap tuning qualifies them.
+
+> DEVIATION before further implementation: Adopt Fable's one-explanation caption more fully.
+> Outcome owns the selected model review verdict AND raw review summary for every review state,
+> followed by the existing current/historical/open requirement counts. Pass the already-derived
+> reviewCopy string to Outcome; remove outcomeSummary and its summary-only predicate. Review
+> basis owns browser hard checks, measurements and the same unkeyed LocalImageReview only.
+> This removes duplicate narrative rendering and guards instead of dropping the replacement
+> control. Stale/pending/unreviewed/rejected/revise verdict labels must precede their raw summary,
+> so historical claims never stand alone as current success. Preserve the independent current
+> requirement-count predicate, including pendingDirection===null. No review grants change.
+> Keep all native checks/measurements in the disclosure and every raw summary accessible in
+> the caption, including sharing-off evidence. No comparison/input remount, new timer or focus.
+
+A owns the same Panel/test/copy files for this revision. Test the verdict-plus-summary exactly
+once in Outcome for each review state (including stale and pending intent), browser checks
+and native inspection retained in Review basis, all prior steering/currentness guards.
+Replace duplicate/stale omission mutation targets to match final ownership: duplicating caption
+summary in Review basis fails; dropping stale summary or its stale verdict fails. Browser proof
+checks once-only summary and explicit verdict before open evidence. Root will remeasure before
+full qualification. Optional control cuts remain available if this coherent simplification
+still exceeds the cap. No authority, runtime or sharing change is admitted.
