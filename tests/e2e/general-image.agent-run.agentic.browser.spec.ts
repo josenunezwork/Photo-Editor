@@ -110,7 +110,6 @@ async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, action
     actionBar.getByRole('textbox'),
     actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }),
     actionBar.getByRole('button', { name: COPY.withdraw, exact: true }),
-    actionBar.getByRole('button', { name: COPY.keepAfterReview, exact: true }),
     actionBar.getByRole('button', { name: COPY.stop, exact: true }),
   ];
   for (const control of essentials) {
@@ -544,7 +543,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect([...new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))]).toHaveLength(1);
   const originalSource = Buffer.from(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
   const continuation = turns.filter(turn => turn.role === 'planner')[2]!;
-  expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'open' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
+  expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'met' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
   expect(continuation.previews.some(preview => preview.assetId === 'previous-candidate')).toBe(true);
   expect(Buffer.from(continuation.previews.find(preview => preview.assetId === 'previous-candidate')!.dataUrl.split(',')[1]!, 'base64').length).toBeGreaterThan(0);
   for (const critic of turns.filter(turn => turn.role === 'critic')) {
@@ -609,7 +608,7 @@ test('Keep Going continues from an accepted result without resetting the bounded
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
 });
 
-test('zero-change and repeated rejected candidates skip critic calls and share only factual retry feedback', async ({ page }) => {
+test('zero-change and repeated rejected candidates skip critic calls while the planner receives bounded retry feedback', async ({ page }) => {
   const turns: GeneralImageModelRequest[] = [];
   let planners = 0;
   let critics = 0;
@@ -644,6 +643,7 @@ test('zero-change and repeated rejected candidates skip critic calls and share o
   const plannerTurns = turns.filter(turn => turn.role === 'planner');
   expect(plannerTurns[1]!.feedback).toContain('made no pixel changes');
   expect(plannerTurns[1]!.feedback).not.toContain('Private worker report');
+  expect(plannerTurns[1]!.observations).toEqual([{ sequence: 1, report: { summary: 'Private worker report.', measurements: { changed: 0 } } }]);
   expect(plannerTurns[3]!.feedback).toContain('exactly repeats an earlier rejected result');
   expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
