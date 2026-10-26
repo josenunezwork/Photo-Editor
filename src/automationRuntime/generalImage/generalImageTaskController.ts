@@ -713,13 +713,13 @@ export function createGeneralImageTaskController(
       }
       if (proposal.kind === 'critique') { fail(runEpoch, 'The planner returned a critic response.'); return; }
       if (proposal.kind === 'plan') {
-        if (planAdmitted) { setNote('A requirement plan was already admitted for this task. Continue with one bounded task action.'); feedback = ''; continue; }
+        if (planAdmitted) { setNote('Plan already admitted; take one task action.'); feedback = ''; continue; }
         const accepted = proposal.requirements.map(text => text.trim()).filter(text => text.length > 0 && text.length <= GENERAL_IMAGE_LIMITS.maxRequirementCharacters);
-        if (accepted.length === 0 || accepted.length > GENERAL_IMAGE_LIMITS.maxRequirements) { setNote('The requirement plan was invalid. Continue with one bounded task action.'); feedback = ''; continue; }
+        if (accepted.length === 0 || accepted.length > GENERAL_IMAGE_LIMITS.maxRequirements) { setNote('Plan invalid; take one task action.'); feedback = ''; continue; }
         const canReplace = placeholderRequirement && view.candidates.length === 0 && view.steps.length === 0 && view.requirements.length === 1 && view.requirements[0]?.id === 'req-1';
         const existing = canReplace ? [] : view.requirements;
         const available = GENERAL_IMAGE_LIMITS.maxRequirements - existing.length;
-        if (accepted.length > available) { setNote('The requirement plan exceeds the assignment limit. Continue with one bounded task action.'); feedback = ''; continue; }
+        if (accepted.length > available) { setNote('Plan exceeds limit; take one task action.'); feedback = ''; continue; }
         const requirements = Object.freeze([...existing, ...accepted.map((text, index) => Object.freeze({ id: `req-${existing.length + index + 1}`, text, status: 'open' as const, step: null, basis: null }))]);
         planAdmitted = true; placeholderRequirement = false; set({ requirements, summary: proposal.summary }); journal('plan', proposal.summary);
         setNote('Requirements recorded; continue with one task action.'); feedback = ''; continue;
@@ -754,14 +754,14 @@ export function createGeneralImageTaskController(
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const active = beginRequest('experiment');
         try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets() }, abort!.signal); }
-        catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.'); journal('failure', 'The experiment failed.'); feedback = 'The local program did not return an admissible result. Propose a different bounded method.'; continue; } return; }
+        catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.'); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
         attemptKind = 'image-edit';
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
-        if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before calling an image service.'; continue; }
+        if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before image service.'; continue; }
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
-        if (!imageServiceCapacity()) { feedback = 'The image-service allowance cannot cover another disclosed call. Use a local experiment or finish.'; continue; }
+        if (!imageServiceCapacity()) { feedback = 'Image-service allowance cannot cover this call. Use local work or finish.'; continue; }
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
@@ -776,7 +776,7 @@ export function createGeneralImageTaskController(
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           result = { kind: 'candidate', pixels: service.pixels, report: { summary: service.summary, measurements: service.measurements } };
-        } catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The image-service call failed; its reservation remains spent.'); journal('failure', 'The image-service call failed; its reservation remains spent.'); feedback = 'The image-service call failed. Its disclosed allowance remains reserved.'; continue; } return; }
+        } catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The image-service call failed; its reservation remains spent.'); journal('failure', 'The image-service call failed; its reservation remains spent.'); feedback = 'Image-service call failed; allowance remains reserved.'; continue; } return; }
         finally { endRequest(active); }
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
@@ -800,7 +800,7 @@ export function createGeneralImageTaskController(
       retainObservation({ report: result.report }, requestRevision);
       const candidateShape = requirementShape();
       const candidate = addCandidate(result, source, mask, claimed);
-      if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'The candidate was rejected because its dimensions or bytes were invalid.'; continue; }
+      if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
       candidatePrograms.set(candidate.id, candidateProgram);
       candidateLedgerShapes.set(candidate.id, candidateShape);
       lastCandidate = candidate;
@@ -835,7 +835,7 @@ export function createGeneralImageTaskController(
         continue;
       }
       if (!input!.sharePreviews) {
-        if (pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before ending this task.'; continue; }
+        if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
       const critiqueResult = await criticCandidate(runEpoch, candidate);
@@ -869,7 +869,7 @@ export function createGeneralImageTaskController(
         const incomplete = acceptedIncumbent !== null && view.requirements.some(requirement => !acceptedIncumbent.metRequirementIds.includes(requirement.id));
         if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
           set({ phase: 'planning', summary: critique.summary, question: null });
-          feedback = 'An accepted result is retained, but open requirements remain. Continue with one bounded task action.';
+          feedback = 'Accepted result retained; open requirements remain. Take one task action.';
           continue;
         }
         running = false;

@@ -465,7 +465,7 @@ describe('general image task controller', () => {
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
     await controller.start(input(source));
     expect(controller.getSnapshot().requirements).toEqual([expect.objectContaining({ text: 'First requirement.' })]);
-    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('already admitted');
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('Plan already admitted');
   });
 
   it('counts stopped continuations toward the eight-task assignment ceiling', async () => {
