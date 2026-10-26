@@ -964,7 +964,7 @@ test('a deferred planner keeps the captured source staged until a real selected 
 
   await prepare(page, 64);
   const panel = await start(page, true, 'Refine the captured checker-grid photo without changing its geometry.');
-  const sourcePreview = panel.locator('section[data-general-image-stage="source"] img');
+  const sourcePreview = panel.locator('[data-general-image-body] section[data-general-image-stage="source"] img');
   const actionBar = panel.locator('[data-general-image-action-bar]');
   const direction = actionBar.getByRole('textbox', { name: ACTION_COPY.direction, exact: true });
   await expect.poll(() => plannerEntered).toBe(true);
