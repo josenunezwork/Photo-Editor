@@ -63,6 +63,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const selected = selectedCandidate(state.view);
+  const stageSource = state.view?.taskId ? state.view.source : source;
+  const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
   const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
@@ -315,11 +317,12 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
       data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}
       data-general-image-incumbent={view?.incumbentCandidateId ?? 'none'}
-      data-general-image-attempts={String(view?.attempts.length ?? 0)}>
-      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 id={`${id}-title`} className="truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
-          <span className="hidden shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary sm:inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
+      data-general-image-attempts={String(view?.attempts.length ?? 0)}
+      data-general-image-stage={stage}>
+      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-0.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <h3 id={`${id}-title`} className="min-w-0 truncate text-[13px] font-medium text-primary">{COPY.title}</h3>
+          <span className="shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
           aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
@@ -360,12 +363,14 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                   </div>
                 </section>
               ) : null}
-              {view.source && selected ? <GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
-              <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
-                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
+              {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
+                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt="" className="h-[clamp(96px,34svh,360px)] w-full max-w-full" />}
+              </section> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
+              <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
+                onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               <GeneralImageSetup mode="summary" goal={goal} onGoalChange={setGoal}
                 pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
                 onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
@@ -402,6 +407,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         onKeep={review => void state.controller?.keep(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
+        keepDescriptionId={selected ? `${id}-selected-candidate` : null}
         onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>

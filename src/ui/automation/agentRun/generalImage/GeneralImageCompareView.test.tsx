@@ -25,6 +25,7 @@ describe('GeneralImageCompareView', () => {
     const clip = document.querySelector('[data-comparison-clip="candidate"]') as HTMLElement;
     expect(clip.className).toContain('inset-0');
     expect(clip.style.clipPath).toBe('inset(0 50% 0 0)');
+    expect((screen.getByTestId('comparison-frame') as HTMLElement).style.maxHeight).toBe('clamp(96px, 34svh, 360px)');
     expect(screen.getByText(COPY.candidateSide)).toBeTruthy();
     expect(screen.getByText(COPY.sourceSide)).toBeTruthy();
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
@@ -52,7 +53,7 @@ describe('GeneralImageCompareView', () => {
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
     const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" />);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
-    expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.width === '2px')).toBe(true);
+    expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.width === '2px' && frame.style.maxHeight === '')).toBe(true);
     const viewport = document.querySelector('[data-comparison-viewport="true"]') as HTMLElement;
     expect(viewport.contains(screen.getByTestId('comparison-frame'))).toBe(true);
     expect(viewport.contains(screen.getByRole('combobox', { name: COPY.mode }))).toBe(false);

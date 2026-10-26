@@ -34,7 +34,7 @@ function useNativeUrls(source: GeneralImagePixels, candidate: GeneralImagePixels
 
 /** Keeps every layer in source coordinates; a non-layout outline preserves exact native pixel dimensions. */
 function CoordinateFrame({ pixels, native, fit, children }: Readonly<{ pixels: GeneralImagePixels; native: boolean; fit: boolean; children: React.ReactNode }>) {
-  const style = native && !fit ? { height: pixels.height, width: pixels.width } : { aspectRatio: `${String(pixels.width)} / ${String(pixels.height)}` };
+  const style = native && !fit ? { height: pixels.height, width: pixels.width } : { aspectRatio: `${String(pixels.width)} / ${String(pixels.height)}`, maxHeight: native ? undefined : 'clamp(96px, 34svh, 360px)' };
   return <div data-testid="comparison-frame" data-comparison-frame="true" className={`relative shrink-0 overflow-hidden checkerboard rounded outline outline-1 outline-border ${native && !fit ? '' : 'w-full'}`} style={style}>{children}</div>;
 }
 

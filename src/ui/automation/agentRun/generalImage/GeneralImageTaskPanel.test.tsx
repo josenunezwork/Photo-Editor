@@ -152,11 +152,27 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('dialog', { name: COPY.newAssignmentTitle })).toBeTruthy();
   });
 
+  it('keeps the current task source visible until a selected candidate arrives', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
+    await pairTask(task.controller);
+    const panel = document.querySelector('[data-general-image-task="true"]');
+    expect(panel?.getAttribute('data-general-image-stage')).toBe('source');
+    expect(document.querySelector('[data-general-image-stage="source"]')).toBeTruthy();
+    expect(screen.queryByLabelText('Compare images')).toBeNull();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'ready', candidates: [candidate], selectedCandidateId: candidate.id }); });
+    expect(panel?.getAttribute('data-general-image-stage')).toBe('candidate');
+    const identity = document.querySelector('[id$="-selected-candidate"]');
+    const comparison = screen.getByLabelText('Compare images');
+    expect(identity?.textContent).toBe(`${COPY.candidate} 1`);
+    expect(identity).toBeTruthy();
+    expect(identity!.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('calls a held pending candidate unreviewed and does not announce reviewing', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'held', holdPoint: 'before-critic', source, candidates: [candidate], selectedCandidateId: candidate.id });
     await pairTask(task.controller);
     expect(screen.getAllByText(COPY.notYetModelReviewed).length).toBeGreaterThan(0);
-    expect(liveStatus().textContent).toContain(COPY.held);
+    await waitFor(() => expect(liveStatus().textContent).toContain(COPY.held));
     expect(liveStatus().textContent).not.toContain(GENERAL_IMAGE_STATUS_COPY.reviewing);
   });
 
@@ -242,7 +258,7 @@ describe('GeneralImageTaskPanel', () => {
     const alternate = { ...candidate, id: 'candidate-8', review: 'accepted' as const, reviewRevision: 0, summary: 'Warmer sign' };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [working, alternate], selectedCandidateId: working.id, incumbentCandidateId: working.id });
     await pairTask(task.controller);
-    expect(screen.getByText('Candidate 7')).toBeTruthy();
+    expect(screen.getAllByText('Candidate 7')).toHaveLength(2);
     expect(screen.getByText('Clean sign')).toBeTruthy();
     expect(screen.getByText('Candidate 8')).toBeTruthy();
     expect(screen.getByText('Warmer sign')).toBeTruthy();
