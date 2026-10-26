@@ -5,6 +5,7 @@ import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -41,8 +42,8 @@ async function start(page: Page, previews = false, goal = 'Remove the left backg
   await prompt.fill(goal);
   await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
   await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
-  await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
-  if (previews) await panel.getByRole('checkbox', { name: COPY.previews, exact: false }).check();
+  await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
+  if (previews) await panel.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false }).check();
   await expect(panel.getByRole('button', { name: COPY.start, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
   return panel;
@@ -80,7 +81,7 @@ function phaseStatus(panel: Locator, phase: keyof typeof GENERAL_IMAGE_STATUS_CO
 
 async function captureNativePixels(page: Page, expected: Buffer, tolerance = 0): Promise<Buffer> {
   const panel = page.locator('[data-general-image-task="true"]');
-  const capture = panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true });
+  const capture = panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true });
   const before = await nativeStatus(page);
   await capture.click();
   await expect(capture).toBeEnabled();
@@ -193,13 +194,13 @@ test('general task repairs a candidate and publishes exact transparent output wi
   });
   await prepare(page);
   const initialPanel = page.locator('[data-general-image-task="true"]');
-  await initialPanel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).focus();
+  await initialPanel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).focus();
   await page.keyboard.press('Tab');
-  const referenceInput = initialPanel.getByLabel(COPY.addReference, { exact: true });
+  const referenceInput = initialPanel.getByLabel(SETUP_COPY.addReference, { exact: true });
   await expect(referenceInput).toBeFocused();
   expect(await referenceInput.evaluate(element => getComputedStyle(element.parentElement!).boxShadow)).not.toBe('none');
   await page.keyboard.press('Tab');
-  await expect(initialPanel.getByLabel(COPY.addMask, { exact: true })).toBeFocused();
+  await expect(initialPanel.getByLabel(SETUP_COPY.addMask, { exact: true })).toBeFocused();
   const panel = await start(page, true);
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
@@ -214,8 +215,8 @@ test('general task repairs a candidate and publishes exact transparent output wi
   checking = true;
   async function capture(expected: Buffer, tolerance = 0) {
     await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-    await expect(page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
-    await page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true }).getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
+    await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toBeVisible();
+    await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
     return captureNativePixels(page, expected, tolerance);
   }
   const expected = Buffer.from(candidate!.rgbaBase64, 'base64');
@@ -441,8 +442,8 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   });
   await prepare(page);
   const panel = await start(page, true, goal);
-  const ledger = panel.getByRole('region', { name: COPY.requirements, exact: true });
-  const keptSteps = panel.getByRole('region', { name: COPY.keptSteps, exact: true });
+  const ledger = panel.getByRole('region', { name: LEDGER_COPY.requirements, exact: true });
+  const keptSteps = panel.getByRole('region', { name: LEDGER_COPY.keptSteps, exact: true });
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(ledger.getByText(requirements[0]!, { exact: true })).toBeVisible();
@@ -479,8 +480,8 @@ test('compound assignment keeps overlay and transparency steps with current-sour
   await page.screenshot({ path: testInfo.outputPath('compound-assignment-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
-  await expect(page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: COPY.newAssignmentConfirmation, exact: true }).getByRole('button', { name: COPY.startNewAssignment, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
   const nativeB = await captureNativePixels(page, Buffer.from(candidates[1]!.rgbaBase64, 'base64'), 1);
   const nativeS = Buffer.from(sources[0]!.rgbaBase64, 'base64');
   for (const [key, expectedStatus, pixels] of [
@@ -548,8 +549,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await prompt.fill(goal);
   await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
   await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
-  await panel.getByRole('button', { name: COPY.useCurrentPhoto, exact: true }).click();
-  await panel.getByRole('checkbox', { name: COPY.previews, exact: false }).check();
+  await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
+  await panel.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false }).check();
   await selectTaskPace(panel, 'until-complete');
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
   await expect.poll(() => planners).toBe(3);
@@ -742,7 +743,7 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   await expect.poll(() => lateResponseSettled).toBe(true);
   await expect(phaseStatus(panel, 'stopped')).toBeVisible();
   expect(experiments).toHaveLength(1);
-  await expect(panel.getByRole('region', { name: COPY.keptSteps, exact: true }).getByRole('listitem')).toHaveCount(1);
+  await expect(panel.getByRole('region', { name: LEDGER_COPY.keptSteps, exact: true }).getByRole('listitem')).toHaveCount(1);
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();

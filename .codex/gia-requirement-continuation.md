@@ -204,4 +204,37 @@ providers; the earlier owner-deferred canary stays deferred.
 
 ## Status
 
-Contracts and documentation in preparation; implementation and qualification pending.
+Implementation is integrated; combined qualification and local landing are pending.
+
+
+## Integration findings and falsification — 2026-10-25
+
+Independent review and eleven continuation-boundary tests exercise strict coverage,
+incomparable candidates, retention, method provenance, deadline/Stop/single-flight admission,
+changed intent and changed ledgers, independent local/image capacity and outbound privacy.
+Review found and implementation corrected selected-alternative evidence leaking into Proceed,
+a dangling selection after seventh-slot hard failure, false image capacity after eight calls,
+and critic failure leaving a recoverable incumbent unavailable for further work.
+
+Six targeted mutations cover continuation, strict promotion, zero-change review bypass,
+incumbent retention, incumbent evidence restoration and planner-feedback sharing. The initial
+sharing-gate mutation survived: the test stopped before a subsequent planner request. An
+independent explicit-correction retry test closes that gap; the final 89-test baseline passes
+and removing the sharing gate fails that test. Original survival evidence is retained.
+
+> **DEVIATION (implementation, 2026-10-25):** The prior browser and OCI fixtures repeatedly
+> supplied identical pixels after a critic requested revision. This no longer reaches the
+> critic because exact-repeat rejection is intended behavior. Repair fixtures now need a
+> genuinely distinct first result followed by the original exact final oracle. Updating the
+> fixture must preserve malformed-response repair and rejection evidence, not skip them.
+
+The first combined browser pass exposed a real short-window body-height defect. Compact
+wrapping action controls preserve 44 px targets and a useful direction input. Follow-up
+browser evidence passes held geometry at desktop, phone and 720 × 400. Setup now places
+explicit photo capture immediately after the goal. Settled setup body heights are 528,
+680 and 236 px at 1280 × 800, 390 × 844 and 720 × 400 respectively, compared with baseline
+410, 534 and 134 px. Goal and source controls no longer overlap the action bar.
+
+The first official combined agentic budget measured 785.89 kB against the unchanged 785 kB
+fence. Dead presentation copy is being removed; final emitted bytes, not estimates, determine
+acceptance. No routing, dependency, runtime guard or budget changes are admitted for this trim.
