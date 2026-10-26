@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Changed
+- Image-task retries include historical review verdicts and attempted requirements. Clarification questions appear before image comparison, with a connected answer field and focus that respects ongoing typing.
 - Image tasks retain repair objectives while inspecting or measuring, identify the accepted working image and its method context, and present compact progress controls with distinct candidate identities.
 
 

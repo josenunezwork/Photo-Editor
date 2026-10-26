@@ -156,8 +156,15 @@ allowance, not an invoice or text-model cost.
   limits, retaining an accepted candidate as a working reference. **Keep Going** requests
   that continuation explicitly when work and time remain. Neither choice keeps a layer
   automatically. Every newer candidate must independently support its own requirement claims.
-- Attempts remain inspectable locally. Their bounded feedback reaches the planner only when
-  visual-evidence sharing is enabled. With sharing off, unchanged output stops locally.
+- Attempts remain inspectable locally. Their bounded feedback includes historical verdicts and
+  attempted requirements, and reaches the planner only when visual-evidence sharing is enabled.
+  These are records of work tried, not proof that the current requirements are satisfied. The
+  counter tracks attempts since the last accepted verdict in this task, or since task start.
+  Steering retains that history; pending and unreviewed results are unknown. With sharing off,
+  unchanged output stops locally.
+- A clarification question appears before image comparison. Choose an offered answer or enter
+  your own in **Answer**. Keyboard focus moves to a new question when you are not typing or
+  working in another dialog. Answering continues the same task within its existing limits.
 - Open **Task usage and pace** in the progress strip to adjust pace or inspect usage and attempts. Remaining time and the current request stay visible. Candidate cards identify the accepted working result separately from your selected alternative.
 - **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
