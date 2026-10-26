@@ -65,6 +65,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const selected = selectedCandidate(state.view);
+  const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
   const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
@@ -364,15 +365,23 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                   </div>
                 </section>
               ) : null}
-              {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
+              {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               <Outcome view={view} selected={selected} />
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
-              {selected && view.source ? <ReviewBasis selected={selected} view={view} mask={mask}
-                sharePreviews={sharePreviews} /> : null}
+              {selected && view.source ? <details className="border-t border-border pt-2">
+                <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
+                <div className="mt-2 grid gap-2">
+                  <p className="break-words text-[12px] leading-5 text-secondary">{review}</p>
+                  {selected.reviewSummary && selected.reviewSummary !== review ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
+                  <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
+                  <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
+                  <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
+                </div>
+              </details> : null}
               <CandidateStrip view={view} selected={selected}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
@@ -443,22 +452,6 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
       </div>
     </section>
   );
-}
-
-function ReviewBasis({ selected, view, mask, sharePreviews }: Readonly<{
-  selected: GeneralImageCandidate; view: GeneralImageTaskView; mask: GeneralImageAsset | null; sharePreviews: boolean;
-}>) {
-  const review = reviewCopy(selected, view, sharePreviews);
-  return <details className="border-t border-border pt-2">
-    <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
-    <div className="mt-2 grid gap-2">
-      <p className="break-words text-[12px] leading-5 text-secondary">{review}</p>
-      {selected.reviewSummary && selected.reviewSummary !== review ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
-      <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
-      <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
-      <LocalImageReview source={view.source!} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
-    </div>
-  </details>;
 }
 
 function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
