@@ -47,6 +47,8 @@ export interface GeneralImageModelRequest {
   readonly maxImageCostMicros: number;
   readonly requirements: readonly GeneralImageRequirementInfo[];
   readonly step: number;
+  /** Critic-only local aggregate; it carries no author text, pixels, program, or lineage. */
+  readonly browserMeasurement?: GeneralImageMeasurement | null;
 }
 export type GeneralImageProposal =
   | Readonly<{ kind: 'plan'; requirements: readonly string[]; summary: string }>

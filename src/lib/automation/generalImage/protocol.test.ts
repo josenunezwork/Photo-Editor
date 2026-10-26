@@ -59,4 +59,15 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...planner, role: 'critic', requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], previousProgram: null })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...planner, version: 'general-image-v2' })).toBeNull();
   });
+  it('admits only a structured critic browser measurement', () => {
+    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    const measurement = { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 };
+    expect(parseGeneralImageModelRequest(base)?.browserMeasurement).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserMeasurement: null })?.browserMeasurement).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserMeasurement: measurement })).toBeNull();
+    const critic = { ...base, role: 'critic' as const, requirements: [{ id: 'req-1', text: 'Repair' }], browserMeasurement: measurement };
+    expect(parseGeneralImageModelRequest(critic)?.browserMeasurement).toEqual(measurement);
+    expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, meanAbsoluteDelta: Number.NaN } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, authorText: 'do not share' } })).toBeNull();
+  });
 });
