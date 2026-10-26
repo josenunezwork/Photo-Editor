@@ -136,3 +136,34 @@ call order and full controller/worker/view reset. No equal-error bailout, new gu
 identity contract or effect dependency is introduced. Measure actual gzip before qualification.
 The browser once-only narrative assertion is scoped to Outcome and Review basis; Activity
 retains the historical critique receipt and is deliberately excluded from deduplication.
+
+## Qualification
+
+Frozen source `9d721e6d0199de7f7bfabe3f6f5cd8878f62202a` passes the unchanged
+`npm install && git diff --exit-code && npm run gate` on Node24.19.0, zlib1.3.2.1-motley-3246f1b
+in 17m59s: 1,625 unit files, 20,837 passes, 32 existing skips, 212 editor and282 Agent Run
+browser cases, five UI census contexts, and the official standalone bundle check. Dedicated
+Agentic proof passes16/16 in58.1s; Agentic privacy and the official785000-byte cap pass
+exactly at785000. Standalone privacy and real development boot pass. The six retained runtime,
+protocol, provider, dependency, chunk-routing and cap boundary files match the landed baseline.
+
+Independent source review has no remaining actionable findings. UX review finds no blocking
+issue in queued, held and ready views at1280×800,390×844,720×400 and the short source stage.
+The opening source stage has no fresh desktop/phone capture; real mobile keyboard, screen-reader
+and maximum-length queued-direction usability are not claimed. The current caption retains
+verdict-before-summary and open requirements. Review basis retains browser checks/measurements
+and native inspection; Activity keeps its historical critique receipt.
+
+The exact-default focused baseline passes47 tests; all five deliberate regressions fail by
+assertion, with exact source restoration. The first two proof attempts were sandbox startup
+failures; an intermediate runner-loader variant was retained, then superseded by the exact
+default invocation. The first dedicated browser run passed15/16; its new locator incorrectly
+assumed native summary exposed a button role. The corrected summary locator passes without
+product changes. All failed budget measurements and first browser artifacts are retained.
+
+Receipts, Fable design-only plan and sharing rejection, local planning/reviews, source hashes,
+mutation results, screenshots and logs live in primary
+`.artifacts/retained/general-image-direction-20261026/`. The final documentation identity
+requires a fresh Agentic build/budget/privacy check because Git identity changes compressed
+import hashes. Local landing is recorded separately in qualification.json. No push, deployment,
+live app-provider canary, credential repair, or runtime authority expansion is included.

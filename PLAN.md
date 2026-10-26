@@ -648,8 +648,18 @@ The loop remains active, with repeated review-summary prose as one optional next
 
 ### Direction clarity (2026-10-26)
 
-🔵 [Contract](.codex/gia-direction-clarity.md): truthful started/queued direction feedback,
-contextual replacement controls and one current outcome summary. Fable supplied design-only
-planning after source sharing was blocked; local specialists ground it in code. Existing
-authority, Keep/Stop, focus/IME, source/mask, sharing/cost and785000-byte Agentic cap remain.
-Qualification and local landing pending.
+✅ Qualified on `9d721e6d0`; [implementation and evidence](.codex/gia-direction-clarity.md)
+give immediate directions truthful feedback, label active queued replacements, and keep the
+selected review verdict and summary together below comparison. Review basis retains native
+checks and inspection; historical and pending verdicts remain explicit. The frozen Node 24
+gate is GREEN in 17m59s: 20,837 unit passes (32 existing skips), 212 editor and 282 Agent Run
+browser cases, and five census contexts. Dedicated Agentic 16/16, five killed mutations,
+independent source/UX review, both privacy checks and development boot pass. The frozen
+Agentic artifact is exactly 785,000 bytes at the unchanged cap; the final documentation
+identity receives a separate fresh measurement before local landing. Fable supplied design-only
+planning; local specialists grounded it in source. No live canary or remote publication.
+
+The loop remains active. A future bounded runtime round should reproduce the existing
+sharing-off/no-change transition that retains an older queued direction before an immediate
+correction, then define explicit replacement semantics without widening authority or budgets.
+Local landing and final artifact measurements are recorded in the retained qualification receipt.
