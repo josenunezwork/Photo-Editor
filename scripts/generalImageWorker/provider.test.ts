@@ -121,6 +121,12 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
+    expect(outbound(fetcher).instructions).toContain('Raw historical verdicts and attempted requirement claims do not by themselves prove current satisfaction');
+    expect(outbound(fetcher).instructions).toContain('rejected output may reflect a hard check or another rejection');
+    expect(outbound(fetcher).instructions).toContain('never call every rejected state a model rejection');
+    expect(outbound(fetcher).instructions).toContain('distinct revised or rejected output to choose a different method, or request inspection or deterministic measurement');
+    expect(outbound(fetcher).instructions).toContain('pending or unreviewed candidate is unknown, not failed');
+    expect(outbound(fetcher).instructions).toContain('does not authorize more experiments, acceptance, automatic termination, or publication');
     expect(outbound(fetcher).instructions).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
     expect(outbound(fetcher).instructions).toContain('feedback identifies “previous-candidate” as an accepted working result');
     expect(outbound(fetcher).instructions).toContain('preserve every requirement verified on that accepted working reference');
