@@ -58,11 +58,11 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   experiment: 'experiment',
   inspection: 'close-up',
   attempts: (count: number) => `Local attempts (${String(count)})`,
-  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'recent attempt')} made no progress.` : ''}`,
+  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'attempt')} since the latest accepted verdict or task start.` : ''}`,
   attemptEntry: (sequence: number, kind: string, outcome: string) => `Attempt ${String(sequence)} · ${kind} · ${outcome}`,
   attemptCandidate: (candidateId: string) => `Candidate: ${candidateId}`,
-  attemptRequirements: (requirementIds: readonly string[]) => `Requirements: ${requirementIds.join(', ') || 'none'}`,
-  attemptReview: (review: string | null) => `Review: ${review ?? 'not reviewed'}`,
+  attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
+  attemptReview: (review: string | null) => `Verdict: ${review ?? 'not reviewed'}`,
   attemptNote: (note: string) => `Local note: ${note}`,
 });
 
