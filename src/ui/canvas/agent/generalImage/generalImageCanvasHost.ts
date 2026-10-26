@@ -18,45 +18,46 @@ export interface GeneralImageCanvasEnvironment {
   readonly generation: () => number;
 }
 
+type SourceRecord = Readonly<{
+  document: WeakRef<object>;
+  replacementEpoch: number;
+  history: WeakRef<object>;
+  bridge: LayerResourceBridge;
+  compositor: Compositor;
+  generation: number;
+  resources: WeakRef<NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>>;
+  sourceKey: string;
+}>;
+
 /** A lazy canvas host that retains native resource and history authority. */
 export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvironment): GeneralImageCanvasPort {
   let nextSourceKey = 1;
-  const captures = new WeakMap<object, Readonly<{
-    document: object;
-    replacementEpoch: number;
-    history: object;
-    bridge: LayerResourceBridge;
-    compositor: Compositor;
-    generation: number;
-    resources: NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>;
-    sourceKey: string;
-  }>>();
-  let currentSource: Readonly<{
-    document: object;
-    replacementEpoch: number;
-    history: object;
-    bridge: LayerResourceBridge;
-    compositor: Compositor;
-    generation: number;
-    resources: NonNullable<ReturnType<Compositor['captureDocumentResourceWitness']>>;
-    sourceKey: string;
-  }> | null = null;
+  const captures = new WeakMap<object, SourceRecord>();
+  let currentSource: SourceRecord | null = null;
+  const sourceResourcesMatch = (record: SourceRecord, document: object): boolean => {
+    const resources = record.resources.deref();
+    return record.document.deref() === document && resources !== undefined && record.compositor.documentResourceWitnessMatches(resources);
+  };
+  const sourceIsCurrent = (record: SourceRecord, state: ReturnType<typeof useEditorStore.getState>, compositor: Compositor, generation: number): boolean => {
+    const document = state.document;
+    const history = record.history.deref();
+    return document !== null && history !== undefined && state.history === history
+      && state.documentReplacementEpoch === record.replacementEpoch && state.resourceBridge === record.bridge
+      && compositor === record.compositor && generation === record.generation && sourceResourcesMatch(record, document);
+  };
   const sourceKeyFor = (state: ReturnType<typeof useEditorStore.getState>, compositor: Compositor, generation: number): string | null => {
     const document = state.document;
     const resources = document ? compositor.captureDocumentResourceWitness(document) : null;
     if (!document || !state.resourceBridge || !resources) return null;
-    if (currentSource && currentSource.document === document && currentSource.replacementEpoch === state.documentReplacementEpoch
-      && currentSource.history === state.history && currentSource.bridge === state.resourceBridge
-      && currentSource.compositor === compositor && currentSource.generation === generation
-      && compositor.documentResourceWitnessMatches(currentSource.resources!)) return currentSource.sourceKey;
+    if (currentSource && sourceIsCurrent(currentSource, state, compositor, generation)) return currentSource.sourceKey;
     const issued = Object.freeze({
-      document,
+      document: new WeakRef(document),
       replacementEpoch: state.documentReplacementEpoch,
-      history: state.history,
+      history: new WeakRef(state.history),
       bridge: state.resourceBridge,
       compositor,
       generation,
-      resources,
+      resources: new WeakRef(resources),
       sourceKey: `general-image-source-${nextSourceKey++}`,
     });
     currentSource = issued;
@@ -82,12 +83,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       captures.set(binding, currentSource);
       const capture = currentSource;
       if (raw.width !== source.width || raw.height !== source.height || !generalImageSignalIsLive(signal)
-        || !capture || capture.document !== source || capture.replacementEpoch !== before.documentReplacementEpoch
-        || capture.history !== before.history || capture.bridge !== before.resourceBridge || capture.compositor !== compositor
-        || !compositor.documentResourceWitnessMatches(capture.resources)
+        || !capture || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
       const pixels = encodeGeneralImagePixels(raw.width, raw.height, raw.data);
-      if (!pixels || !generalImageSignalIsLive(signal) || !compositor.documentResourceWitnessMatches(capture.resources)
+      if (!pixels || !generalImageSignalIsLive(signal) || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
         || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
       return Object.freeze({
         binding,
@@ -106,10 +105,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const historyBefore = initial.history;
         const capture = captures.get(binding);
         const compositor = environment.compositor();
-        if (!target || !initialBridge || !capture || !compositor || capture.document !== target
-          || capture.replacementEpoch !== initial.documentReplacementEpoch || capture.history !== historyBefore
-          || capture.bridge !== initialBridge || capture.compositor !== compositor || capture.generation !== environment.generation()
-          || !compositor.documentResourceWitnessMatches(capture.resources)
+        if (!target || !initialBridge || !capture || !compositor || !sourceIsCurrent(capture, initial, compositor, environment.generation())
           || !generalImageBindingMatches(binding, target, environment.generation())) return Object.freeze({ status: 'stale' as const });
         if (pixels.width !== target.width || pixels.height !== target.height) return Object.freeze({ status: 'invalid' as const });
         const decoded = decodeGeneralImagePixels(pixels);
@@ -139,9 +135,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const bridge = live.resourceBridge;
           const installPixels = bridge?.installLayerPixelsChecked;
           if (!generalImageSignalIsLive(signal) || bridge !== initialBridge || !installPixels
-            || capture.document !== target || capture.replacementEpoch !== initial.documentReplacementEpoch
-            || capture.history !== historyBefore || capture.bridge !== initialBridge || capture.compositor !== compositor
-            || !compositor.documentResourceWitnessMatches(capture.resources)
+            || !sourceIsCurrent(capture, live, compositor, environment.generation())
             || !generalImageBindingMatches(binding, live.document, environment.generation())
             || installPixels.call(bridge, layer, pixels.width, pixels.height, candidate) !== true) {
             throw new Error('General image candidate lost its checked publication boundary.');
@@ -161,12 +155,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           dispose();
           return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
         }
+        const installedResources = compositor.captureLayerResourceWitness(layer.id, pixels.width, pixels.height);
+        if (!installedResources) { dispose(); return Object.freeze({ status: 'failed' as const }); }
         const beforeCommit = useEditorStore.getState();
         if (!generalImageSignalIsLive(signal)) { dispose(); return Object.freeze({ status: 'cancelled' as const }); }
         if (beforeCommit.document !== target || beforeCommit.resourceBridge !== initialBridge
-          || beforeCommit.documentReplacementEpoch !== initial.documentReplacementEpoch || beforeCommit.history !== historyBefore
+          || !sourceIsCurrent(capture, beforeCommit, compositor, environment.generation())
           || environment.compositor() !== compositor || environment.generation() !== capture.generation
-          || !compositor.documentResourceWitnessMatches(capture.resources)
+          || !compositor.layerResourceWitnessMatches(installedResources)
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = 'Keep general image candidate';
         try {
@@ -179,17 +175,19 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && published.document?.id === target.id && published.document.revision === witness.revision
             && command !== null && command === commandPublishedForDocument(published.document)
             && published.history.undoStack.includes(command) && !historyBefore.undoStack.includes(command)
-            && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)) {
+            && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)
+            && published.resourceBridge === initialBridge && published.documentReplacementEpoch === initial.documentReplacementEpoch
+            && environment.compositor() === compositor && environment.generation() === capture.generation
+            && sourceResourcesMatch(capture, target) && compositor.layerResourceWitnessMatches(installedResources)) {
             const sourceKey = sourceKeyFor(published, compositor, environment.generation());
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
             return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-${layer.id}`, layerId: layer.id, form, binding, sourceKey });
           }
-          if (published.document?.id === target.id && published.document.revision === target.revision + 1
-            && published.document.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
+          if (published.document?.layers.some((candidateLayer) => candidateLayer.id === layer.id)
+            || (command !== null && published.history.undoStack.includes(command))) return Object.freeze({ status: 'uncertain' as const });
         } catch {
           const live = useEditorStore.getState();
-          if (live.document?.id === target.id && live.document.revision === target.revision + 1
-            && live.document.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
+          if (live.document?.layers.some((candidateLayer) => candidateLayer.id === layer.id)) return Object.freeze({ status: 'uncertain' as const });
         }
         dispose();
         return Object.freeze({ status: 'failed' as const });

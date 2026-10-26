@@ -11,12 +11,16 @@ function compositorWithPixels(width: number, height: number, data = new Uint8Arr
   readCompositePixelsSrgb: () => { width: number; height: number; data: Uint8Array };
   captureDocumentResourceWitness: ReturnType<typeof vi.fn>;
   documentResourceWitnessMatches: ReturnType<typeof vi.fn>;
+  captureLayerResourceWitness: ReturnType<typeof vi.fn>;
+  layerResourceWitnessMatches: ReturnType<typeof vi.fn>;
 } {
   const witness = Object.freeze(Object.create(null));
   return {
     readCompositePixelsSrgb: () => ({ width, height, data }),
     captureDocumentResourceWitness: vi.fn(() => witness),
     documentResourceWitnessMatches: vi.fn(() => true),
+    captureLayerResourceWitness: vi.fn(() => Object.freeze(Object.create(null))),
+    layerResourceWitnessMatches: vi.fn(() => true),
   };
 }
 
@@ -146,5 +150,34 @@ describe('general image canvas host', () => {
     expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Invalid overlay', form: 'overlay', signal: controller.signal })).toEqual({ status: 'invalid' });
     expect(install).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('quarantines a committed layer when a synchronous subscriber swaps the bridge', async () => {
+    const source = createDocument({
+      id: 'general-image-subscriber-drift', name: 'Source', width: 1, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    const bridge = { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose } as unknown as LayerResourceBridge;
+    useEditorStore.setState({ resourceBridge: bridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 6 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture) throw new Error('Expected source capture.');
+    let swapped = false;
+    const stop = useEditorStore.subscribe((state) => {
+      if (!swapped && state.document?.layers.length === 2) {
+        swapped = true;
+        useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+      }
+    });
+    const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([80, 90, 100, 255]));
+    if (!candidate) throw new Error('Expected candidate pixels.');
+    expect(await port.publish({ binding: capture.binding, pixels: candidate, name: 'Drift', form: 'replacement', signal: controller.signal })).toEqual({ status: 'uncertain' });
+    stop();
+    expect(dispose).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
   });
 });
