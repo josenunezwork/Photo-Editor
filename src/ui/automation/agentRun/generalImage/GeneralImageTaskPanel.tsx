@@ -364,8 +364,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 </section>
               ) : null}
               {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
-                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt="" className="h-[clamp(96px,34svh,360px)] w-full max-w-full" />}
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
+                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={{ aspectRatio: `${String(stageSource.width)} / ${String(stageSource.height)}`, width: `min(100%, calc(clamp(96px, 34svh, 360px) * ${String(stageSource.width / stageSource.height)}))` }}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt="" className="h-full w-full" /></div>}
               </section> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
@@ -407,7 +407,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         onKeep={review => void state.controller?.keep(review)}
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
-        keepDescriptionId={selected ? `${id}-selected-candidate` : null}
+        keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
         onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>

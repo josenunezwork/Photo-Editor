@@ -258,7 +258,7 @@ describe('GeneralImageTaskPanel', () => {
     const alternate = { ...candidate, id: 'candidate-8', review: 'accepted' as const, reviewRevision: 0, summary: 'Warmer sign' };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [working, alternate], selectedCandidateId: working.id, incumbentCandidateId: working.id });
     await pairTask(task.controller);
-    expect(screen.getAllByText('Candidate 7')).toHaveLength(2);
+    expect(screen.getByText(`${COPY.candidate} 7 · Accepted working result`)).toBeTruthy();
     expect(screen.getByText('Clean sign')).toBeTruthy();
     expect(screen.getByText('Candidate 8')).toBeTruthy();
     expect(screen.getByText('Warmer sign')).toBeTruthy();

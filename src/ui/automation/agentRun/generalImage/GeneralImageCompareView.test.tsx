@@ -25,7 +25,10 @@ describe('GeneralImageCompareView', () => {
     const clip = document.querySelector('[data-comparison-clip="candidate"]') as HTMLElement;
     expect(clip.className).toContain('inset-0');
     expect(clip.style.clipPath).toBe('inset(0 50% 0 0)');
-    expect((screen.getByTestId('comparison-frame') as HTMLElement).style.maxHeight).toBe('clamp(96px, 34svh, 360px)');
+    const frame = screen.getByTestId('comparison-frame') as HTMLElement;
+    expect(frame.style.width).toContain('clamp');
+    expect(frame.className).not.toContain('w-full');
+    expect(frame.style.aspectRatio).toBe('2 / 1');
     expect(screen.getByText(COPY.candidateSide)).toBeTruthy();
     expect(screen.getByText(COPY.sourceSide)).toBeTruthy();
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
