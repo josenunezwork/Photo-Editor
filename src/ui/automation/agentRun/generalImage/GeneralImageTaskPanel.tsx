@@ -11,6 +11,7 @@ import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
+import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress } from './GeneralImageProgress';
@@ -365,7 +366,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               ) : null}
               {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={{ aspectRatio: `${String(stageSource.width)} / ${String(stageSource.height)}`, width: `min(100%, calc(clamp(96px, 34svh, 360px) * ${String(stageSource.width / stageSource.height)}))` }}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt="" className="h-full w-full" /></div>}
+                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={{ aspectRatio: `${String(stageSource.width)} / ${String(stageSource.height)}`, width: `min(100%, calc(clamp(96px, 34svh, 360px) * ${String(stageSource.width / stageSource.height)}))` }}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />

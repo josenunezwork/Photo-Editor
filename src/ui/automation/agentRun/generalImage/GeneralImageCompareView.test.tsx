@@ -39,13 +39,15 @@ describe('GeneralImageCompareView', () => {
     expect(screen.getByText(COPY.protectedLegend)).toBeTruthy();
   });
 
-  it('reports Toggle selection with aria-pressed', () => {
-    render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-b" mask={null} measurement={measurement} size="preview" />);
+  it('retains Toggle selection when the candidate changes', () => {
+    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-b" mask={null} measurement={measurement} size="preview" />);
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
     fireEvent.click(screen.getByRole('option', { name: 'Toggle' }));
     const toggle = screen.getByRole('button', { name: COPY.showingCandidate });
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
+    view.rerender(<GeneralImageCompareView source={source} candidate={source} candidateId="candidate-c" mask={null} measurement={measurement} size="preview" />);
     expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
     expect(screen.getByRole('option', { name: 'Protected Area' }).getAttribute('aria-disabled')).toBe('true');

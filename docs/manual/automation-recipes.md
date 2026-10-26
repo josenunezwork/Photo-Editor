@@ -98,11 +98,11 @@ other operating systems and runtime configurations need their own qualification.
    **Choose How Ask Helps**, then **General Image Task** in the Ask workspace.
 2. Paste the pairing address and choose **Check Paired Worker**. This is a metadata-only
    readiness check; it does not capture or share image pixels.
-3. Write the outcome in **Describe the result you want**, then choose **Use Current Photo** to
-   make one explicit snapshot of the current composite. You can attach relevant reference images
+3. Choose **Use Current Photo** to make one explicit snapshot of the current composite, then
+   write the outcome in **Desired Result** below the photo preview. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **What will be shared**. Previously generated code may return to the same model
+4. Read **Sharing and Allowance** alongside the paired worker and provider information. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
    remain withheld in that mode. Select **Share visual evidence with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
@@ -143,9 +143,11 @@ other operating systems and runtime configurations need their own qualification.
 
 The task owns the Ask workspace while open, with one direction field and persistent controls.
 Setup collapses after Start; **Show Setup** reveals the fixed assets, provider and sharing choices.
-The progress card shows the request actually in flight, elapsed time, the remaining task time,
-and used request/experiment/inspection/candidate counts. Image-service figures show reserved
-allowance, not an invoice or text-model cost.
+The photo stays visible while the first plan is prepared. The task status is in the header;
+activity beside the photo shows an actual request in flight and its elapsed time, plus the
+remaining task time. **Task usage and pace** reveals request, experiment, inspection and
+candidate counts. Finished or stopped tasks retain this record without a running countdown.
+Image-service figures show reserved allowance, not an invoice or text-model cost.
 
 - **Hold at Next Step** lets the current operation settle, then holds before the next planner
   request, candidate model review, or image-service reservation. **Cancel Hold** withdraws a
@@ -165,7 +167,7 @@ allowance, not an invoice or text-model cost.
 - A clarification question appears before image comparison. Choose an offered answer or enter
   your own in **Answer**. Keyboard focus moves to a new question when you are not typing or
   working in another dialog. Answering continues the same task within its existing limits.
-- Open **Task usage and pace** in the progress strip to adjust pace or inspect usage and attempts. Remaining time and the current request stay visible. Candidate cards identify the accepted working result separately from your selected alternative.
+- Open **Task usage and pace** in the progress strip to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the candidate that Keep will use. Candidate cards identify the accepted working result separately from your selected alternative.
 - **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
   may publish a candidate that passes the browser's checks under your explicit review.

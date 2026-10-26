@@ -63,7 +63,7 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
   const imageFrame = (image: React.ReactNode) => <CoordinateFrame pixels={source} native={native} fit={fit}>{image}</CoordinateFrame>;
   const imageViewport = (image: React.ReactNode) => <div data-comparison-viewport="true" className="max-w-full overflow-auto">{imageFrame(image)}</div>;
   const overlay = (pixels: GeneralImagePixels | null, url: string | null, label: string, legend: string) => <div className="grid gap-1">{imageViewport(<>{candidateImage}{pixels ? native ? url ? <img className="absolute inset-0 h-full w-full max-w-none rounded-none object-contain" src={url} alt={label} /> : null : <OverlayPreview pixels={pixels} assetId={`${candidateId}-${label}`} alt={label} /> : null}</>)}<p className="text-[11px] text-secondary">{legend}</p></div>;
-  return <section className="grid gap-2 border-y border-border py-2" aria-label={COPY.group}>
+  return <section className="grid w-full gap-2 border-y border-border py-2" aria-label={COPY.group}>
     <div className="flex min-h-11 flex-wrap items-center gap-2">
       <span className="text-[11px] font-medium text-secondary">{COPY.mode}</span>
       <Select className="!h-11 min-h-11 w-[min(100%,13rem)]" label={COPY.mode} value={mode}

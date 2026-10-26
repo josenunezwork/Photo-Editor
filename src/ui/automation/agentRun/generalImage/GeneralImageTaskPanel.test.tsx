@@ -6,6 +6,7 @@ import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalI
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
@@ -152,17 +153,28 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('dialog', { name: COPY.newAssignmentTitle })).toBeTruthy();
   });
 
+  it('does not substitute the captured intake when a current task has no source', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(document.querySelector('[data-general-image-task]')?.getAttribute('data-general-image-stage')).toBe('source'));
+    await act(async () => { task.setView({ ...idle, taskId: 'task-without-source', phase: 'planning' }); });
+    expect(document.querySelector('[data-general-image-task]')?.getAttribute('data-general-image-stage')).toBe('empty');
+    expect(document.querySelector('[data-general-image-body] section[data-general-image-stage]')).toBeNull();
+    expect(screen.queryByRole('img', { name: COMPARE_COPY.source })).toBeNull();
+  });
+
   it('keeps the current task source visible until a selected candidate arrives', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
     await pairTask(task.controller);
     const panel = document.querySelector('[data-general-image-task="true"]');
     expect(panel?.getAttribute('data-general-image-stage')).toBe('source');
     expect(document.querySelector('[data-general-image-stage="source"]')).toBeTruthy();
-    expect(screen.queryByLabelText('Compare images')).toBeNull();
+    expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'ready', candidates: [candidate], selectedCandidateId: candidate.id }); });
     expect(panel?.getAttribute('data-general-image-stage')).toBe('candidate');
     const identity = document.querySelector('[id$="-selected-candidate"]');
-    const comparison = screen.getByLabelText('Compare images');
+    const comparison = screen.getByLabelText(COMPARE_COPY.group);
     expect(identity?.textContent).toBe(`${COPY.candidate} 1`);
     expect(identity).toBeTruthy();
     expect(identity!.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -180,7 +192,7 @@ describe('GeneralImageTaskPanel', () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'needs-input', source, question: { text: 'Which logo should be retained?', options: ['New logo', 'Original logo'] }, candidates: [candidate], selectedCandidateId: candidate.id });
     await pairTask(task.controller);
     const question = screen.getByText('Which logo should be retained?');
-    const comparison = screen.getByLabelText('Compare images');
+    const comparison = screen.getByLabelText(COMPARE_COPY.group);
     expect(question.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const answer = screen.getByLabelText(COPY.answer);
     expect(answer.getAttribute('aria-describedby')).toBe(question.id);
