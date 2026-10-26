@@ -153,6 +153,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
   let candidate: GeneralImagePixels | null = null;
   let checking = false;
   let critics = 0;
+  let candidateAttempts = 0;
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
     let response: unknown = { ok: true };
@@ -169,9 +170,11 @@ test('general task repairs a candidate and publishes exact transparent output wi
       const source = request.assets.find(asset => asset.role === 'source')!;
       captures.push(source);
       const pixels = Buffer.from(source.rgbaBase64, 'base64');
-      if (!checking) for (let i = 0; i < pixels.length; i += 4) pixels.set((i / 4) % source.width < source.width / 2 ? [0, 0, 0, 0] : [40, 180, 80, 128], i);
+      candidateAttempts += 1;
+      if (!checking && candidateAttempts === 1) pixels.set([180, 80, 40, 255], 0);
+      if (!checking && candidateAttempts > 1) for (let i = 0; i < pixels.length; i += 4) pixels.set((i / 4) % source.width < source.width / 2 ? [0, 0, 0, 0] : [40, 180, 80, 128], i);
       const output = { width: source.width, height: source.height, rgbaBase64: pixels.toString('base64') };
-      if (!checking) candidate = output;
+      if (!checking && candidateAttempts > 1) candidate = output;
       response = { kind: 'candidate', pixels: output, report: { summary: 'Detached image candidate.', measurements: {} } };
     }
     await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -330,6 +333,7 @@ test('withheld visual evidence requires explicit human review before native publ
   await page.setViewportSize({ width: 1280, height: 800 });
   await prepare(page, 1024);
   const panel = await start(page);
+  await panel.getByText(COPY.reviewBasis, { exact: true }).click();
   await expect(panel.getByText(COPY.notReviewed, { exact: false })).toBeVisible();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
   await panel.getByRole('button', { name: REVIEW_COPY.open, exact: true }).click();
@@ -560,7 +564,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect(Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64')).toEqual(originalSource);
   expect(Buffer.from(experiments[1]!.assets.find(asset => asset.id === 'previous-candidate')!.rgbaBase64, 'base64')).toEqual(candidateBytes[0]);
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
-  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+  await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 1, hidden: 1, undo: 1, redo: 0 });
 });
 
 test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
@@ -788,7 +792,7 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   });
   await prepare(page);
   const panel = await start(page, true);
-  await panel.getByRole('radio', { name: COPY.paceEachCandidate, exact: true }).click();
+  await selectTaskPace(panel, 'each-candidate');
   planner.resolve();
   const actionBar = panel.locator('[data-general-image-action-bar]');
   await expect(panel).toHaveAttribute('data-general-image-phase', 'held');
