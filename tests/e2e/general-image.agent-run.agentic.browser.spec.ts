@@ -844,6 +844,9 @@ test('a clarification keeps the question current, sends exact option and freefor
   const tighterFraming = 'Crop tighter around the object.';
   const finishQuestion = 'What finish should the repaired object use?';
   const freeformAnswer = 'Use a matte finish with a subtle warm highlight.';
+  const remainingRequirement = 'Confirm the requested finish.';
+  const candidatePlanner = deferred<void>();
+  let candidatePlannerEntered = false;
   let planners = 0;
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;
@@ -853,16 +856,18 @@ test('a clarification keeps the question current, sends exact option and freefor
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
       if (request.role === 'critic') {
-        response = { kind: 'critique', verdict: 'accept', summary: 'The candidate is a useful working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+        response = { kind: 'critique', verdict: 'accept', summary: 'The candidate is a useful working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
       } else {
         planners += 1;
         response = planners === 1
-          ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.', requirementIds: ['req-1'] }
+          ? { kind: 'plan', requirements: ['Repair the object while preserving its established framing.', remainingRequirement], summary: 'Keep the accepted repair while confirming its finish.' }
           : planners === 2
-            ? { kind: 'question', question: framingQuestion, options: [retainedFraming, tighterFraming] }
+            ? (candidatePlannerEntered = true, await candidatePlanner.promise, { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Return one bounded candidate.', requirementIds: ['req-1'] })
             : planners === 3
-              ? { kind: 'question', question: finishQuestion, options: [] }
-              : { kind: 'finish', outcome: 'partial', summary: 'The clarification proof is complete.', unmet: ['publication is still a human decision'] };
+              ? { kind: 'question', question: framingQuestion, options: [retainedFraming, tighterFraming] }
+              : planners === 4
+                ? { kind: 'question', question: finishQuestion, options: [] }
+                : { kind: 'finish', outcome: 'partial', summary: 'The clarification proof is complete.', unmet: ['publication is still a human decision'] };
       }
     }
     if (path.endsWith('/experiment')) {
@@ -874,6 +879,9 @@ test('a clarification keeps the question current, sends exact option and freefor
 
   await prepare(page);
   const panel = await start(page, true, 'Repair the object while preserving its established framing.');
+  await expect.poll(() => candidatePlannerEntered).toBe(true);
+  await selectTaskPace(panel, 'until-complete');
+  candidatePlanner.resolve();
   const actionBar = panel.locator('[data-general-image-action-bar]');
   const question = panel.getByRole('region', { name: COPY.question, exact: true });
   const answer = actionBar.getByRole('textbox', { name: COPY.answer, exact: true });
@@ -907,7 +915,7 @@ test('a clarification keeps the question current, sends exact option and freefor
   await page.setViewportSize({ width: 1280, height: 800 });
   await question.getByRole('button', { name: retainedFraming, exact: true }).click();
   await expect(question.getByText(finishQuestion, { exact: true })).toBeVisible();
-  const optionPlanner = turns.filter(turn => turn.role === 'planner')[2]!;
+  const optionPlanner = turns.filter(turn => turn.role === 'planner')[3]!;
   expect(optionPlanner.userDirections).toEqual([`Regarding “${framingQuestion}”, the user answered “${retainedFraming}”.`]);
   expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
   await expect(question).toBeFocused();
@@ -918,7 +926,7 @@ test('a clarification keeps the question current, sends exact option and freefor
   await expect(answer).toBeFocused();
   await actionBar.getByRole('button', { name: COPY.answer, exact: true }).click();
   await expect(phaseStatus(panel, 'partial')).toBeVisible();
-  const freeformPlanner = turns.filter(turn => turn.role === 'planner')[3]!;
+  const freeformPlanner = turns.filter(turn => turn.role === 'planner')[4]!;
   expect(freeformPlanner.userDirections).toEqual([
     `Regarding “${framingQuestion}”, the user answered “${retainedFraming}”.`,
     `Regarding “${finishQuestion}”, the user answered “${freeformAnswer}”.`,
