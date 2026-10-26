@@ -347,15 +347,13 @@ export function createGeneralImageTaskController(
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
 
   const setBrief = (text: string, source: 'intent' | 'result', revision = view.intentRevision) => {
-    if (revision !== view.intentRevision) return false;
+    if (revision !== view.intentRevision) return;
     repairBrief = Object.freeze({ text: text.slice(0, 6000), source, revision: view.intentRevision });
     transientNote = null;
-    return true;
   };
   const setNote = (text: string, source: 'operational' | 'result' = 'operational', revision = view.intentRevision) => {
-    if (revision !== view.intentRevision) return false;
+    if (revision !== view.intentRevision) return;
     transientNote = Object.freeze({ text: text.slice(0, 600), source });
-    return true;
   };
   const plannerBrief = () => repairBrief === null || repairBrief.revision !== view.intentRevision
     || (repairBrief.source === 'result' && !input?.sharePreviews) ? '' : repairBrief.text;
@@ -710,7 +708,7 @@ export function createGeneralImageTaskController(
           fail(runEpoch, 'The requested close-up evidence is outside the task limits.', 'partial'); return;
         }
         plannerCrops = crops;
-        setNote('Requested close-up evidence is attached. Continue with an admitted task action.', 'result', requestRevision);
+        setNote('Requested close-ups attached; continue with one task action.', 'result', requestRevision);
         feedback = '';
         continue;
       }
@@ -725,7 +723,7 @@ export function createGeneralImageTaskController(
         if (accepted.length > available) { setNote('The requirement plan exceeds the assignment limit. Continue with one bounded task action.'); feedback = ''; continue; }
         const requirements = Object.freeze([...existing, ...accepted.map((text, index) => Object.freeze({ id: `req-${existing.length + index + 1}`, text, status: 'open' as const, step: null, basis: null }))]);
         planAdmitted = true; placeholderRequirement = false; set({ requirements, summary: proposal.summary }); journal('plan', proposal.summary);
-        setNote('The requirement ledger was recorded. Continue with an admitted task action.'); feedback = ''; continue;
+        setNote('Requirements recorded; continue with one task action.'); feedback = ''; continue;
       }
       if (proposal.kind === 'question') {
         lastQuestion = proposal.question;
@@ -789,7 +787,7 @@ export function createGeneralImageTaskController(
         retainObservation({ report: result.report }, requestRevision);
         recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
         journal('experiment', 'The local program returned findings without a candidate.');
-        setNote('Local program findings are available for the next method.', 'result', requestRevision); feedback = '';
+        setNote('Local findings are available.', 'result', requestRevision); feedback = '';
         continue;
       }
       if (result.kind === 'refused') {
