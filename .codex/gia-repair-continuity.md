@@ -122,7 +122,39 @@ Each lane runs verify:quick before its scoped commit; only root runs heavy/brows
 
 ## Implementation and qualification
 
-Pending. A submitted plan is not implementation or qualification evidence.
+Qualified source: `384ccc14d377be7913fb61971bd4a0272b95b499` on Node 24.19.0,
+zlib 1.3.2.1-motley-3246f1b. The complete `npm install && npm run gate` passed in 17m24s:
+1,624 unit files, 20,806 passing tests and 32 existing skips; 212 editor and 282 Agent Run
+browser cases; five UI census contexts; unchanged standalone bundle/shape gates.
+The separate built-agentic suite passed 13/13 in 47.4s. Both artifact privacy inspections
+and development boot passed (HTTP 200, 1600 × 1000 document, no console/page errors).
+
+The final agentic Agent aggregate is 784,989 bytes: 315 bytes above baseline, 11 bytes
+below the unchanged 785,000 fence. Standalone Agent is 718.47 kB under 735 kB. No chunk
+routing, limit or dependency changes were used. Private context setters discard unused
+return values; equivalent stale-review exits and attempt-state updates share one path.
+
+All seven targeted logical mutations fail the 106-test focused baseline, with restored
+controller bytes matching SHA256 e594d4d19ad1f30de82c0cfa2538257d097557699836641aacaf10ff7ed35230.
+The real OCI mock passes six exact image fixtures, a two-step compound assignment and
+control checks. Its labeled namespace is empty, dedicated VM stopped and default Docker
+context preserved. OCI publication uses a stub; exact native pixels and Undo/Redo are
+proved separately by the browser suite. UX review found no actionable regression in
+nine desktop, phone and short-window active/ready/held captures.
+
+Evidence is retained in primary `.artifacts/retained/general-image-continuity-20261026/`,
+including Fable prompt/plan/receipt, qualification.json, logs, mutation receipts and final
+screenshots. Initial browser runs had 11/13 and 12/13 passes: requirement completion and
+locked setup made the fixtures invalid; corrected proof now opens a fresh task before
+capturing the native composite. Initial mutation survivors exposed test gaps, including
+wrong inspection ordering, invalid long critic fixtures and an assertion on the wrong
+private value; all are corrected without weakening the boundary.
+
+Independent review additionally found steer/withdraw during critic preparation and a
+fresh critic failure after a held direction. The explicit stale result now distinguishes
+replanning from settled Ready/unreviewed failure; Stop/currentness remain fenced. Live
+model quality is unmeasured, the owner-deferred canary remains deferred, and no push or
+deployment is included. This completes only the first of the two requested rounds.
 
 > **DEVIATION (implementation, 2026-10-26):** Independent review narrows the state to
 > a revision-bound evidence brief and existing operational/user context. Same-intent

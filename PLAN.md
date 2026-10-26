@@ -591,7 +591,12 @@ remote publication is included.
 
 ### Repair continuity and focused review (2026-10-26)
 
-🔵 First of two additional owner-requested rounds. Fable's plan is retained;
-[implementation contract](.codex/gia-repair-continuity.md) is recorded before code.
-Repair context, truthful working-frame identity, compact progress and candidate labels
-are pending implementation and frozen-tree qualification. Existing785kB cap stays fixed.
+✅ First of two additional owner-requested rounds is qualified on source `384ccc14d`.
+[Implementation and evidence](.codex/gia-repair-continuity.md) records bounded repair
+continuity, truthful working-image/code identity, private result handling, stale-review
+recovery, compact progress and stable candidate labels. Node 24 full gate passed in 17m24s:
+20,806 unit passes, 212 editor and 282 Agent Run browser cases; 13 separate built-agentic
+cases, seven killed mutations, both privacy checks, real OCI mock and development boot.
+Agentic Agent bytes 784,989 remain below the unchanged 785,000 cap. Native Keep stays
+explicit; live canary remains deferred. The second requested round starts from this
+qualified local baseline; no remote publication is included.
