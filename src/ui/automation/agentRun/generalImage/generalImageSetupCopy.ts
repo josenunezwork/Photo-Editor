@@ -85,7 +85,8 @@ export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number)
 }
 
 export function generalImageUsedCountCopy(value: number, maximum: number, noun: string): string {
-  return `${countNoun(value, noun)} used of ${countNoun(maximum, noun)}`;
+  const nounOnly = countNoun(maximum, noun).replace(/^\d+\s/, '');
+  return `${String(Math.max(0, Math.floor(value)))} / ${String(maximum)} ${nounOnly} used`;
 }
 
 export function generalImageHoldPointCopy(point: 'before-planner' | 'before-critic' | 'before-image-edit' | null, worker: GeneralImageWorkerStatus | null): string | null {

@@ -593,7 +593,7 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   });
   await prepare(page);
   const panel = await start(page, true);
-  await panel.getByRole('button', { name: COPY.paceEachCandidate, exact: true }).click();
+  await panel.getByRole('radio', { name: COPY.paceEachCandidate, exact: true }).click();
   planner.resolve();
   const actionBar = panel.locator('[data-general-image-action-bar]');
   await expect(panel).toHaveAttribute('data-general-image-phase', 'held');

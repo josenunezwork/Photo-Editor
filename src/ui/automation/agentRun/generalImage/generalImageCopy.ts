@@ -8,6 +8,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'General Image Task',
   launchMeaning: 'Use a paired local worker to explore a broader image-editing request.',
   close: 'Close Task and Return to Ask',
+  backToAsk: 'Back to Ask',
+  reviewNeedsUpdate: 'Needs new review',
   cancel: 'Cancel',
   preparingTask: 'Preparing the selected task assets.',
   goalRequired: 'Describe the result you want before starting.',

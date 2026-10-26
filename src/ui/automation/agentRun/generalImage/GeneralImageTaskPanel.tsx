@@ -7,7 +7,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
-import { GeneralImageAssignmentLedger } from './GeneralImageAssignmentLedger';
+import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
@@ -291,7 +291,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           {!locked ? <p className="mt-1 text-[12px] leading-4 text-secondary">{COPY.intro}</p> : null}
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-          disabled={!!view?.transitionPending} onClick={onClose}>{COPY.close}</button>
+          aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <div className="grid gap-3">
@@ -323,7 +323,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               {view.unmet.length ? <p className="break-words text-[12px] leading-5 text-secondary">{COPY.unmet} {view.unmet.join(' ')}</p> : null}
               {view.source && selected ? <GeneralImageCompareView source={view.source} candidate={selected.pixels}
                 candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /> : null}
-              <CandidateStrip view={view} selected={selected} mask={mask}
+              <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
@@ -379,8 +379,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   );
 }
 
-function CandidateStrip({ view, selected, mask, onSelect }: Readonly<{
-  view: GeneralImageTaskView; selected: GeneralImageCandidate | null; mask: GeneralImageAsset | null;
+function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Readonly<{
+  view: GeneralImageTaskView; selected: GeneralImageCandidate | null; mask: GeneralImageAsset | null; sharePreviews: boolean;
   onSelect: (candidateId: string) => void;
 }>) {
   if (view.candidates.length === 0) return null;
@@ -394,15 +394,15 @@ function CandidateStrip({ view, selected, mask, onSelect }: Readonly<{
             onClick={() => onSelect(candidate.id)}>
             <GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" />
             <span className="break-words text-[12px] text-primary">{candidate.summary}</span>
-            <span className="break-words text-[12px] leading-4 text-secondary">{reviewCopy(candidate, view)}</span>
+            <span className="break-words text-[12px] leading-4 text-secondary">{candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review)}</span>
           </button>
         ))}
       </div>
       {selected && view.source ? (
         <section className="grid gap-2 rounded border border-border bg-panel-raised p-2">
           <h5 className="text-[12px] font-medium text-primary">{COPY.reviewBasis}</h5>
-          <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view)}</p>
-          {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
+          <p className="break-words text-[12px] leading-5 text-secondary">{reviewCopy(selected, view, sharePreviews)}</p>
+          {selected.reviewSummary && selected.reviewSummary !== reviewCopy(selected, view, sharePreviews) ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
           <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
           <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
           <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id}
@@ -413,12 +413,12 @@ function CandidateStrip({ view, selected, mask, onSelect }: Readonly<{
   );
 }
 
-function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView): string {
+function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
   if (candidate.review === 'pending' && view.phase === 'held') return COPY.notYetModelReviewed;
   if (candidate.review === 'pending') return COPY.modelReviewInProgress;
   if (candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;
-  if (candidate.review === 'unreviewed') return candidate.reviewSummary === COPY.notReviewed ? COPY.notReviewed : candidate.reviewSummary || COPY.criticUnavailable;
+  if (candidate.review === 'unreviewed') return sharePreviews ? COPY.criticUnavailable : COPY.notReviewed;
   return COPY.modelRequestedChanges;
 }
 
