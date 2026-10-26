@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import type { GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -36,17 +36,14 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
   const hasDecisionActions = phase !== 'idle' && !answering;
   const canKeep = canKeepSelected(props);
   const modelAccepted = props.selected?.review === 'accepted' && props.selected.reviewRevision === view?.intentRevision;
+  const directionLabel = view?.pendingDirection ? ACTION_COPY.replaceQueuedDirection : COPY.sendDirection;
 
-  const submitDirection = (event: FormEvent) => {
-    event.preventDefault();
-    if (canSendDirection) props.onSendDirection();
-  };
   const preventCompositionSubmit = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter' && composing) event.preventDefault();
   };
 
   return <section aria-label={ACTION_COPY.taskActions} data-general-image-action-bar="true" className="grid shrink-0 gap-1 border-t border-border bg-panel px-2 py-0.5">
-    {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 rounded border border-accent-muted bg-accent-surface px-1 py-0 text-[11px] leading-4 text-primary">
+    {view?.pendingDirection ? <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-1 border-l-2 border-action-border py-0 pl-2 pr-1 text-[11px] leading-4 text-primary">
       <span className="max-h-11 min-w-0 overflow-auto break-words"><span className="font-medium">{ACTION_COPY.directionQueued}</span> {view.pendingDirection.text}</span>
       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 min-w-11 px-2 py-1`} disabled={fenced} onClick={props.onWithdrawDirection}>{COPY.withdraw}</button>
     </div> : null}
@@ -66,10 +63,11 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
     </div> : null}
 
     {inputVisible ? <form className="flex flex-wrap gap-1" onSubmit={event => {
-        if (answering) { event.preventDefault(); if (canSendDirection) props.onAnswer(direction); return; }
-        if (phase === 'held') { event.preventDefault(); if (!fenced && !composing) props.onResume(direction || null); return; }
-        if (continuation) { event.preventDefault(); if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
-        submitDirection(event);
+        event.preventDefault();
+        if (answering) { if (canSendDirection) props.onAnswer(direction); return; }
+        if (phase === 'held') { if (!fenced && !composing) props.onResume(direction || null); return; }
+        if (continuation) { if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
+        if (canSendDirection) props.onSendDirection();
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{answering ? COPY.answer : continuation ? COPY.continuationDirection : ACTION_COPY.direction}</label>
         <input id="general-image-direction" aria-describedby={answering ? props.answerDescriptionId ?? undefined : undefined} className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
@@ -78,7 +76,7 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
           onChange={event => props.onDirectionChange(event.target.value)} />
         {phase === 'held'
           ? <button type="button" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={`${directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
+          : <button type="submit" className={`${directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{answering ? COPY.answer : continuation ? COPY.continueAssignment : directionLabel}</button>}
         {answering && showStop ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
       </form> : null}
   </section>;

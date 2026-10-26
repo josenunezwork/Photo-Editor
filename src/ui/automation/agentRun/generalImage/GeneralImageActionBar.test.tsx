@@ -31,6 +31,17 @@ describe('GeneralImageActionBar', () => {
     expect(onDirectionChange).not.toHaveBeenCalled();
   });
 
+  it('uses the replacement verb for queued active and result directions', () => {
+    const onSendDirection = vi.fn();
+    const queued = { text: 'Keep the logo', queuedAt: 1 };
+    const rendered = render(<GeneralImageActionBar {...props({ direction: 'Correct the sign', onSendDirection, view: view('planning', { pendingDirection: queued }) })} />);
+    fireEvent.submit(screen.getByLabelText(ACTION_COPY.direction).closest('form')!);
+    expect(onSendDirection).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeTruthy();
+    rendered.rerender(<GeneralImageActionBar {...props({ direction: 'Correct the sign', view: view('ready', { pendingDirection: queued }) })} />);
+    expect(screen.getByRole('button', { name: ACTION_COPY.replaceQueuedDirection })).toBeTruthy();
+  });
+
   it('offers held review controls and resumes with the typed direction', () => {
     const onResume = vi.fn();
     const onKeep = vi.fn();
@@ -155,6 +166,17 @@ describe('GeneralImageActionBar', () => {
     expect(onContinue).toHaveBeenCalledWith(false);
   });
 
+  it('keeps empty Resume and Continue submissions available at their safe boundaries', () => {
+    const onResume = vi.fn();
+    const onContinue = vi.fn();
+    const rendered = render(<GeneralImageActionBar {...props({ onResume, view: view('held') })} />);
+    fireEvent.submit(screen.getByLabelText(ACTION_COPY.direction).closest('form')!);
+    expect(onResume).toHaveBeenCalledWith(null);
+    rendered.rerender(<GeneralImageActionBar {...props({ onContinue, view: view('stopped') })} />);
+    fireEvent.submit(screen.getByLabelText(COPY.continuationDirection).closest('form')!);
+    expect(onContinue).toHaveBeenCalledWith(false);
+  });
+
   it('offers same-task Keep Going only from controller-derived eligibility', () => {
     const onProceed = vi.fn();
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, metRequirementIds: ['requirement-1'] };
@@ -191,6 +213,9 @@ describe('GeneralImageActionBar', () => {
     const stripText = container.querySelector('span.max-h-11');
     expect(stripText?.textContent).toContain(longDirection);
     expect(stripText?.className).toContain('overflow-auto');
+    expect(stripText?.parentElement?.className).toContain('border-l-2');
+    expect(stripText?.parentElement?.className).toContain('border-action-border');
+    expect(stripText?.parentElement?.className).not.toContain('rounded');
     expect(container.querySelector('[data-general-image-action-bar="true"]')).toBeTruthy();
   });
 

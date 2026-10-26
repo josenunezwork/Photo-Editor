@@ -4,5 +4,6 @@ export const GENERAL_IMAGE_ACTION_COPY = Object.freeze({
   direction: 'Direction for this task',
   directionPlaceholder: 'Describe the next correction',
   directionQueued: 'Direction queued.',
+  replaceQueuedDirection: 'Replace Queued Direction',
   keepGoing: 'Keep Going',
 });
