@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Changed
+- Image tasks retain repair objectives while inspecting or measuring, identify the accepted working image and its method context, and present compact progress controls with distinct candidate identities.
+
+
 ### General image tasks (2026-10-25)
 
 - Choose All requirements to continue within the same bounded task, retain an accepted result,

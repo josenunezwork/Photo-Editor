@@ -42,8 +42,9 @@ credential repair, push or deploy. ADR0094 stays reserved. Node24 is mandatory f
    observation-only inspect, measurement and plan bookkeeping. At most6000 characters
    for the brief,600 for transient notes,16000 total existing feedback; directions and
    exact request metadata remain intact. New candidate results/review replace the prior
-   repair context. New intent invalidates obsolete repair context. Start/Continue and
-   new run entry do not inherit a prior task's repair brief. Hold preserves it.
+   repair context. New intent invalidates obsolete repair context. Start and Continue
+   Assignment clear it; same-intent Proceed and Hold preserve it. Operational failures
+   without new pixels replace only the transient note.
 2. Reference feedback is derived from the exact candidate used for previews and
    experiment previous-candidate bytes. Current incumbent is identified as accepted
    working result; latest noncurrent reference carries no current acceptance claim.
@@ -122,3 +123,10 @@ Each lane runs verify:quick before its scoped commit; only root runs heavy/brows
 ## Implementation and qualification
 
 Pending. A submitted plan is not implementation or qualification evidence.
+
+> **DEVIATION (implementation, 2026-10-26):** Independent review narrows the state to
+> a revision-bound evidence brief and existing operational/user context. Same-intent
+> Proceed retains current repair detail; Start, Continue Assignment and changed intent
+> clear it. Syntax refusals and failed measurement do not replace the visual objective.
+> Async writes bind their originating revision and request composition checks freshness
+> after preview/crop preparation. A differing program has no claimed chronology.

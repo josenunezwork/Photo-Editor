@@ -158,6 +158,7 @@ allowance, not an invoice or text-model cost.
   automatically. Every newer candidate must independently support its own requirement claims.
 - Attempts remain inspectable locally. Their bounded feedback reaches the planner only when
   visual-evidence sharing is enabled. With sharing off, unchanged output stops locally.
+- Open **Task usage** in the progress strip to adjust pace or inspect usage and attempts. Remaining time and the current request stay visible. Candidate cards identify the accepted working result separately from your selected alternative.
 - **Each candidate** holds before model review so you can inspect the candidate first.
   It has not yet been reviewed by the model. Resume requests review; **Keep After My Review**
   may publish a candidate that passes the browser's checks under your explicit review.
