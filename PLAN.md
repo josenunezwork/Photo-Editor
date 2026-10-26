@@ -573,11 +573,17 @@ and no remote publication is included.
 
 ## Requirement continuation and refined task workspace (2026-10-25)
 
-🔵 The owner requests another autonomy and tasteful modern UI round. Fable 5.1 completed
-read-only planning; independent review corrects historical-versus-current evidence and
-keeps private local findings behind the existing sharing choice. The
-[contract](.codex/gia-requirement-continuation.md) covers opt-in same-task continuation,
-retained accepted candidates, bounded attempt feedback and an image-focused workspace.
-Implementation uses isolated contract/runtime/UI/proof lanes; qualification is pending.
-The 785 kB agentic fence and every other guard stay fixed. No live canary or remote
-publication is included.
+✅ This round adds opt-in **All requirements** continuation inside the same bounded task,
+retains an accepted working result, skips redundant review of unchanged/rejected identical
+pixels, and keeps local attempt feedback behind visual-evidence sharing. Current requirement
+claims belong to one candidate. The refined workspace leads with the goal and image, uses a
+shared Swipe frame, and keeps steering controls accessible across desktop, phone and short windows.
+
+Fable 5.1 supplied the read-only plan; Codex implemented it in isolated lanes and incorporated
+independent runtime, privacy and UX review. The [qualification record](.codex/gia-requirement-continuation.md#qualified-requirement-continuation-milestone--2026-10-25)
+records the GREEN 17m25s frozen gate at `0bae4149d`: 20,787 passing unit tests, 506 browser
+cases across separate suites, five viewport census contexts, both artifact privacy inspections,
+real OCI mock fixtures/compound task, targeted mutations, and development boot. The final
+agentic bundle is 784,674 bytes under the unchanged 785,000-byte cap. Native Keep remains
+explicit. The round is qualified for local landing; the live canary remains deferred and no
+remote publication is included.

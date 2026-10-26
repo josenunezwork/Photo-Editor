@@ -204,7 +204,7 @@ providers; the earlier owner-deferred canary stays deferred.
 
 ## Status
 
-Implementation is integrated; combined qualification and local landing are pending.
+Implementation and combined qualification are complete. The round is ready for local landing.
 
 
 ## Integration findings and falsification — 2026-10-25
@@ -236,5 +236,33 @@ explicit photo capture immediately after the goal. Settled setup body heights ar
 410, 534 and 134 px. Goal and source controls no longer overlap the action bar.
 
 The first official combined agentic budget measured 785.89 kB against the unchanged 785 kB
-fence. Dead presentation copy is being removed; final emitted bytes, not estimates, determine
-acceptance. No routing, dependency, runtime guard or budget changes are admitted for this trim.
+fence. Removing 58 unused presentation-copy members reduces the final output to 784,674
+bytes, 326 bytes below the cap. No routing, dependency, runtime guard or budget changes are included.
+
+
+## Qualified requirement-continuation milestone — 2026-10-25
+
+This round lets one bounded General Image Task make further progress on a compound request without making publication automatic. **All requirements** is an opt-in pace: after a partial accepted result, the task returns to its existing before-planner boundary and may make another bounded attempt within the original deadline, capacity, sharing choices, worker grant, and image-service allowance. **First accepted candidate** remains the default, and **Each candidate** retains its existing held review behavior.
+
+Current completion comes from one current accepted candidate, never a union of claims across images. The controller retains that candidate as the incumbent only when hard checks, current-intent review, and no queued direction remain true. A later result replaces it only when it strictly expands the attributed requirement set and has nonzero measured changes. Equal, incomparable, zero-change, rejected, or stale alternatives remain inspectable but cannot displace current evidence. Retention stays bounded to six candidates, preserves the incumbent through eviction and recovery, restores its requirement evidence after an unsuccessful attempt, and keeps generated-method provenance with the selected candidate used for a later Keep. An image-service candidate has no generated method; a later failed experiment cannot replace a kept method.
+
+Attempt records provide a compact local history. Under visual-evidence sharing, a bounded factual projection can inform the next planner request. With sharing off, local no-change, measurement, and ledger findings stay in the browser and do not become a planner retry instruction; critic, experiment, and image-edit payloads remain free of this state. The worker protocol, OCI image, native publication authority, capture flow, provider choice, and cost rules do not change.
+
+The task workspace now puts the outcome and current candidate first, uses one shared Swipe comparison frame on narrow screens, keeps comparison modes and native inspection available, exposes a compact pace selector and budget, and moves attempts/activity behind disclosures. Setup places the desired result first and flatly groups photo/assets and sharing. Persistent actions wrap while preserving 44 px controls, visible focus, and explicit Keep Going versus new-task Continue actions.
+
+Fable 5.1 was consulted through Claude Code 2.1.258 as `claude-fable-5-1`, read-only plan mode with Read, Glob, and Grep under an empty strict MCP configuration. The retained receipt records 97 turns, 1,015,090 ms, and a USD 9.58558475 list-basis estimate, not an invoice. Codex implemented the accepted scope through isolated contract, runtime, comparison, setup, action, panel, ledger, host, and proof lanes, then incorporated independent runtime/privacy and UX review. The accepted clarifications in this specification control where Fable's proposal would have treated historical receipts as current proof, shared local findings without visual-evidence consent, continued a failed task generically, or forced narrow side-by-side comparison.
+
+### Evidence and recovery record
+
+- **Runtime, privacy, and mutation review:** the initial six continuation mutations covered the continuation boundary, strict incumbent promotion, zero-change local rejection, incumbent pinning, incumbent-evidence restoration, and planner-feedback sharing. Five were killed; the sharing-gate mutation initially survived because the focused test stopped before a later planner request. A new explicit-correction retry test closed that gap: removing the sharing gate then produced one failure and 88 passes in the 89-test focused baseline. The harness restored its temporary source after every mutation. The receipt intentionally identifies the earlier source revisions and must not be represented as full final-source coverage.
+- **Independent review corrections:** the integrated controller prevents a selected alternate from lending evidence to Keep Going, removes a dangling selection after seventh-slot hard failure, accounts for failed local and image-service capacity, and keeps a recoverable incumbent available after critic failure. These are implementation fixes, not claims that a model completed an image request.
+- **Actual OCI mock qualification:** the first final fixture run correctly exposed an outdated expectation (`partial` observed where the fixture expected `ready`). The fixture was corrected to send a genuinely distinct revision candidate while preserving rejection and malformed-response repair evidence. The final run at source `0827c9f41fe830c4bb45dec33be952f9b9c58673` passed in 7,274 ms: six single fixtures and both compound steps passed their oracles with zero protected-pixel errors; the compound task published two native-admission steps, and the mechanical stop control ended stopped. The labeled namespace was empty before and after cleanup, the dedicated profile stopped, its socket absent, and Docker context stayed `default`. The OCI canvas stub proves controller publication admission only; browser/GPU/history proof remains separate.
+- **Agentic bundle budget:** final measured Agent Run on-demand output is 784,674 bytes against the fixed 785,000-byte cap, a 326-byte headroom. The prior baseline was 782,321 bytes. This followed removal of dead presentation copy; no routing, dependency, runtime guard, or budget limit was changed.
+- **Measured workspace geometry:** settled setup-body height increased from 410 to 528 px at 1280 × 800, 534 to 680 px at 390 × 844, and 134 to 236 px at 720 × 400. In the retained captures, the goal and 44 px Start action are visible and hit-test as themselves; the 720 × 400 body is 236 px with a 73 px persistent action bar. These captures support the specified setup geometry, not the final behavioral browser proof.
+- **Final built-agentic browser proof:** `0bae4149db7fed0cd9edf221578bd7017206c99f`, `npm exec playwright test -- --config=playwright.agentic.config.ts tests/e2e/general-image.agent-run.agentic.browser.spec.ts`: 12 passed in 43.3 seconds, with native Keep/Undo/Redo, same-task continuation and independent review, retained under `browser-final/` with `gia-autonomy-browser-qualified-final.log`.
+- **Frozen combined Node 24 gate:** `npm install && npm run gate` is GREEN at `0bae4149d` under Node 24.19.0 in 17m25s: 1,623 unit files, 20,787 passed and 32 existing skips; 212 editor browser cases; 282 Agent Run browser cases; all five UI-census contexts; build, contracts, automation and bundle/shape/precache/WASM gates. Log: `gia-autonomy-gate-final.log`. The dedicated 12-case agentic arm brings browser coverage to 506 cases across separate suites.
+- **Artifact privacy inspections and loopback dev boot:** both standalone and agentic inspections pass at the frozen source. Loopback development port 5317 returned HTTP 200, New Document created a 1600 × 1000 document, and the browser reported no page or console errors. The temporary server stopped and its port was free.
+
+The implementation and OCI/bundle receipt use `0827c9f41`; only the browser proof changes between that revision and frozen `0bae4149d`. Later closeout edits are documentation only. Retained logs and `qualification.json` live under `.artifacts/retained/general-image-autonomy-20261025/` in the primary checkout. Final setup screenshots were refreshed at `0bae4149d`; all three geometry measurements are unchanged and no browser errors were observed.
+
+The owner-deferred live canary remains deferred. Deterministic browser, OCI, and local-provider evidence establishes bounded mechanics, containment, and review/UI behavior; it does not establish paid-provider quality, actual provider cost, or success on arbitrary visual tasks. No push, deployment, credential repair, cross-platform worker qualification, collection/batch processing, reusable method library, native layered composition, or GIA4 collection/reuse/delivery work is included.
