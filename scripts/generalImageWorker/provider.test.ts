@@ -123,8 +123,13 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
     expect(outbound(fetcher).instructions).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
     expect(outbound(fetcher).instructions).toContain('feedback identifies “previous-candidate” as an accepted working result');
-    expect(outbound(fetcher).instructions).toContain('otherwise it may be the latest candidate');
+    expect(outbound(fetcher).instructions).toContain('preserve every requirement verified on that accepted working reference');
+    expect(outbound(fetcher).instructions).toContain('original source as the protected-pixel proof basis');
+    expect(outbound(fetcher).instructions).toContain('latest unaccepted or stale candidate, whose edits are unverified');
+    expect(outbound(fetcher).instructions).toContain('use an inspect request or deterministic measurement to resolve uncertainty before repair');
+    expect(outbound(fetcher).instructions).toContain('previousProgram field is debugging context that may not belong to the working result and does not establish chronology');
     expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
+    expect(outbound(fetcher).instructions).toContain('An image-service output has no generated method');
   });
 
   it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {
