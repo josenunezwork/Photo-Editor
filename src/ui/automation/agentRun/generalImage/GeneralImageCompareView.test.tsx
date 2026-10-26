@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
@@ -13,7 +13,7 @@ const mask = encodeGeneralImagePixels(2, 1, Uint8Array.from([0, 0, 0, 0, 0, 0, 0
 const measurement = { changedPixels: 1, totalPixels: 2, meanAbsoluteDelta: 1, maxOutsideMaskDelta: 0, opaquePixels: 2 };
 
 describe('GeneralImageCompareView', () => {
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   it('offers named review modes, a keyboard-operable swipe slider, and visible overlay legends', () => {
     render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-a" mask={mask} measurement={measurement} size="preview" />);
     expect(screen.getByRole('group', { name: COPY.group })).toBeTruthy();
@@ -21,6 +21,11 @@ describe('GeneralImageCompareView', () => {
     const slider = screen.getByRole('slider', { name: COPY.swipe });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toContain(COPY.candidateSide);
+    expect(slider.className).toContain('min-h-11');
+    const clip = document.querySelector('[data-comparison-clip="candidate"]') as HTMLElement;
+    expect(clip.className).toContain('inset-0');
+    expect(clip.style.clipPath).toBe('inset(0 50% 0 0)');
+    expect(screen.getByRole('button', { name: 'Swipe' }).className).toContain('min-h-11');
     fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
     expect(screen.getByText(COPY.changesLegend)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Protected Area' }));
@@ -35,5 +40,18 @@ describe('GeneralImageCompareView', () => {
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Protected Area' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('keeps full-size native layer URLs while Fit changes the shared coordinate frame', () => {
+    const createObjectURL = vi.fn(() => 'blob:comparison'); const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
+    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" />);
+    expect(createObjectURL).toHaveBeenCalledTimes(4);
+    expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.width === '2px')).toBe(true);
+    view.rerender(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" fit />);
+    expect(createObjectURL).toHaveBeenCalledTimes(4);
+    expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.aspectRatio === '2 / 1')).toBe(true);
+    view.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledTimes(4);
   });
 });
