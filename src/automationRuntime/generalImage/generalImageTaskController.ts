@@ -686,7 +686,8 @@ export function createGeneralImageTaskController(
       return true;
     },
     async resume() {
-      if (held === null || disposed || keeping || transition !== null) return;
+      if (disposed || keeping || transition !== null) return;
+      if (held === null) { if (view.holdRequested) set({ holdRequested: false }); return; }
       releaseHeld();
     },
     setPace(pace: GeneralImagePace) {
@@ -732,7 +733,10 @@ export function createGeneralImageTaskController(
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'The source changed before publication. Capture a new source before retrying.' }); }
-        else if (keepEpoch === epoch && !disposed && !signal.aborted) set({ phase: 'ready' });
+        else if (keepEpoch === epoch && !disposed && !signal.aborted) {
+          const waiter = held;
+          set(waiter !== null && waiter.epoch === keepEpoch ? { phase: 'held', holdPoint: waiter.point } : { phase: 'ready' });
+        }
         return result;
       } catch { if (keepEpoch === epoch && !disposed) { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication failed.' }); journal('failure', 'Publication failed.'); } return { status: 'failed' }; }
       finally { keeping = false; transition = null; set({ transitionPending: false }); }
