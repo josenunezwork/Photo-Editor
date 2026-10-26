@@ -171,15 +171,23 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('button', { name: 'New logo' })).toBeTruthy();
   });
 
-  it('does not steal focus for stale, timed, typed, or nested-layer question arrivals', async () => {
+  it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
     await pairTask(task.controller);
-    const typing = document.createElement('input'); document.body.append(typing); typing.focus();
+    const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
+    fireEvent.change(direction, { target: { value: 'Keep the warm lettering' } });
+    direction.focus(); direction.setSelectionRange(5, 9); fireEvent.compositionStart(direction);
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0));
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Use which logo?', options: [] } }); });
     await vi.advanceTimersByTimeAsync(0);
-    expect(document.activeElement).toBe(typing);
+    const answer = screen.getByLabelText(COPY.answer) as HTMLInputElement;
+    expect(answer).toBe(direction);
+    expect(document.activeElement).toBe(answer);
+    expect(answer.value).toBe('Keep the warm lettering');
+    expect(answer.selectionStart).toBe(5);
+    fireEvent.submit(answer.closest('form')!);
+    expect(task.controller.answer).not.toHaveBeenCalled();
     const layer = document.createElement('div');
     layer.dataset.gimpshopFocusLayer = 'true'; layer.dataset.state = 'open';
     const nested = document.createElement('button'); layer.append(nested); document.body.append(layer); nested.focus();
@@ -189,7 +197,7 @@ describe('GeneralImageTaskPanel', () => {
     await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'planning', question: null }); });
     await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement).toBe(nested);
-    layer.remove(); typing.remove();
+    layer.remove();
   });
 
   it('keeps stable candidate identities and selection separate from the working result', async () => {
