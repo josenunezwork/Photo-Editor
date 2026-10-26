@@ -365,6 +365,10 @@ export function createGeneralImageTaskController(
   const requirementShape = () => JSON.stringify(view.requirements.map(requirement => [requirement.id, requirement.text, requirement.status]));
   const samePixels = (left: GeneralImagePixels, right: GeneralImagePixels) => left.width === right.width
     && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;
+  const setAttempts = (attempts: GeneralImageTaskView['attempts'][number][]) => {
+    const trailingNoProgress = attempts.slice().reverse().findIndex(entry => entry.outcome === 'candidate' && entry.changedPixels !== null && entry.changedPixels > 0 && (entry.outsideMaskDelta === null || entry.outsideMaskDelta === 0));
+    set({ attempts: Object.freeze(attempts), noProgressStreak: trailingNoProgress < 0 ? attempts.length : trailingNoProgress });
+  };
   const recordAttempt = (
     kind: 'experiment' | 'image-edit', outcome: GeneralImageTaskView['attempts'][number]['outcome'],
     requirementIdsForAttempt: readonly string[], candidate: GeneralImageCandidate | null, note: string,
@@ -380,16 +384,14 @@ export function createGeneralImageTaskController(
       verdict: candidate?.review ?? null, note: boundedNote,
     });
     const attempts = [...view.attempts, attempt].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
-    const trailingNoProgress = attempts.slice().reverse().findIndex(entry => entry.outcome === 'candidate' && entry.changedPixels !== null && entry.changedPixels > 0 && (entry.outsideMaskDelta === null || entry.outsideMaskDelta === 0));
-    set({ attempts: Object.freeze(attempts), noProgressStreak: trailingNoProgress < 0 ? attempts.length : trailingNoProgress });
+    setAttempts(attempts);
   };
   const updateAttempt = (candidate: GeneralImageCandidate, outcome: GeneralImageTaskView['attempts'][number]['outcome'] = 'candidate', repeatOf: string | null = null) => {
     const index = view.attempts.map(attempt => attempt.candidateId).lastIndexOf(candidate.id);
     if (index < 0) return;
     const attempts = [...view.attempts];
     attempts[index] = Object.freeze({ ...attempts[index]!, outcome, repeatOf, verdict: candidate.review, note: candidate.reviewSummary.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters) });
-    const trailingNoProgress = attempts.slice().reverse().findIndex(entry => entry.outcome === 'candidate' && entry.changedPixels !== null && entry.changedPixels > 0 && (entry.outsideMaskDelta === null || entry.outsideMaskDelta === 0));
-    set({ attempts: Object.freeze(attempts), noProgressStreak: trailingNoProgress < 0 ? attempts.length : trailingNoProgress });
+    setAttempts(attempts);
   };
   const plannerAttemptFeedback = () => {
     if (!input?.sharePreviews) return '';
