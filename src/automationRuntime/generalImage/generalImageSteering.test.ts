@@ -1,0 +1,299 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImagePixels,
+  type GeneralImageProposal,
+  type GeneralImageWorkerPort,
+} from '@/lib/automation/generalImage/types';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
+  return { width, height, rgbaBase64: btoa(String.fromCharCode(...bytes)) };
+}
+
+function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30, 255]): GeneralImageAsset {
+  return { id, name: `${id}.png`, role, ...pixels(bytes) };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function fixture(options: { now?: () => number } = {}) {
+  const source = asset('source', 'source');
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+    propose: vi.fn(),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn().mockResolvedValue({ binding: { documentId: 'doc-1', revision: 2, generation: 3 }, asset: source, sourceKey: null }),
+    publish: vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null }),
+  };
+  let sequence = 0;
+  const controller = createGeneralImageTaskController(worker, canvas, {
+    now: options.now,
+    createTaskId: () => `task-${++sequence}`,
+    createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }),
+  });
+  return { controller, worker, canvas, source };
+}
+
+function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] = [], options: { sharePreviews?: boolean; maxImageCostMicros?: number } = {}) {
+  return {
+    goal: 'Make this photo look warmer.',
+    assets: [source, ...extras],
+    binding: { documentId: 'doc-1', revision: 2, generation: 3 },
+    sourceKey: null,
+    sharePreviews: options.sharePreviews ?? true,
+    maxImageCostMicros: options.maxImageCostMicros ?? 0,
+  } as const;
+}
+
+const statusWithImageService = {
+  version: GENERAL_IMAGE_PROTOCOL,
+  workerId: 'worker',
+  runtime: 'ready' as const,
+  provider: 'test',
+  model: 'test-model',
+  providerReady: true,
+  imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 },
+};
+
+const candidate = (bytes = [30, 20, 10, 255]) => ({ kind: 'candidate' as const, pixels: pixels(bytes), report: { summary: 'Candidate.', measurements: {} } });
+
+describe('general image steering runtime', () => {
+  it('holds at boundary A before the next planner call without consuming a call or cancelling work', async () => {
+    const { controller, worker, source } = fixture();
+    const status = deferred<Awaited<ReturnType<GeneralImageWorkerPort['status']>>>();
+    vi.mocked(worker.status).mockImplementationOnce(() => status.promise);
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Held task finished.', unmet: [] });
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    status.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-planner', modelCalls: 0, experiments: 0 }));
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(worker.cancel).not.toHaveBeenCalled();
+    await controller.resume();
+    await started;
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().phase).toBe('partial');
+  });
+
+  it('holds at boundary B for each-candidate pace, then delivers a held direction exactly once to the critic', async () => {
+    const { controller, worker, source } = fixture();
+    const critic = deferred<GeneralImageProposal>();
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockImplementationOnce(() => critic.promise);
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    controller.setPace('each-candidate');
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', modelCalls: 1, experiments: 1 }));
+    expect(worker.cancel).not.toHaveBeenCalled();
+    const before = controller.getSnapshot();
+    expect(controller.steer('Keep the highlights soft.')).toBe('queued');
+    expect(controller.getSnapshot().intentRevision).toBe(before.intentRevision + 1);
+    await controller.resume();
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', userDirections: ['Keep the highlights soft.'] });
+    critic.resolve({ kind: 'critique', verdict: 'accept', summary: 'Accepted with direction.', issues: [] });
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', holdPoint: null, pendingDirection: null, modelCalls: 2, experiments: 1 });
+  });
+
+  it('holds before an image-service dispatch without reserving allowance or cancelling the planner task', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
+    const proposal = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose).mockImplementationOnce(() => proposal.promise);
+    vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 30, 20, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
+    const started = controller.start(input(source, [], { maxImageCostMicros: 20 }));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    proposal.resolve({ kind: 'image-edit', prompt: 'Warm it.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the image service.' });
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-image-edit', imageCostMicros: 0, modelCalls: 1 }));
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    expect(worker.cancel).not.toHaveBeenCalled();
+    await controller.resume();
+    await started;
+    expect(worker.imageEdit).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().imageCostMicros).toBe(10);
+  });
+
+  it('reopens a model-accepted candidate when ready is corrected, so the old acceptance cannot be kept', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Needs another pass.', unmet: ['req-1'] });
+    vi.mocked(worker.experiment).mockResolvedValue(candidate());
+    await controller.start(input(source));
+    expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'met', basis: 'model' });
+    const oldRevision = controller.getSnapshot().intentRevision;
+    await controller.correct('Keep the background unchanged.');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', intentRevision: oldRevision + 1 });
+    expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'declined' });
+    await expect(controller.keep()).resolves.toEqual({ status: 'invalid' });
+  });
+
+  it('refuses human Keep while a held candidate has an undelivered direction', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
+    expect(controller.steer('Do not change the background.')).toBe('queued');
+    await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', pendingDirection: { text: 'Do not change the background.' } });
+    controller.withdrawDirection();
+    const kept = await controller.keep('human');
+    expect(kept.status).toBe('published');
+    await started;
+  });
+
+  it('blocks Resume during a held Keep publication and resumes the original waiter only after commit', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    const publication = deferred<Awaited<ReturnType<GeneralImageCanvasPort['publish']>>>();
+    vi.mocked(canvas.publish).mockImplementationOnce(() => publication.promise);
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
+    const keeping = controller.keep('human');
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'publishing', transitionPending: true }));
+    await controller.resume();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'publishing', transitionPending: true });
+    publication.resolve({ status: 'published', historyEntryId: 'history-keep', layerId: 'layer-keep', form: 'replacement', binding: input(source).binding, sourceKey: null });
+    await expect(keeping).resolves.toMatchObject({ status: 'published' });
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'published', holdPoint: null });
+  });
+
+  it.each(['stale', 'uncertain'] as const)('releases the held waiter on %s publication without starting more work', async status => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    vi.mocked(canvas.publish).mockResolvedValueOnce({ status });
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
+    await expect(controller.keep('human')).resolves.toMatchObject({ status });
+    await expect(Promise.race([started.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 100))])).resolves.toBe(true);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', holdPoint: null, modelCalls: 1, experiments: 1 });
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the held start promise on Stop and expiry without resuming planner work', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+    vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    experiment.resolve(candidate());
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
+    controller.stop();
+    await started;
+    expect(controller.getSnapshot().phase).toBe('stopped');
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      let clock = 0;
+      const expiring = fixture({ now: () => clock });
+      vi.mocked(expiring.worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+      const expiringExperiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
+      vi.mocked(expiring.worker.experiment).mockImplementationOnce(() => expiringExperiment.promise);
+      const expiringStart = expiring.controller.start(input(expiring.source));
+      await vi.waitFor(() => expect(expiring.worker.experiment).toHaveBeenCalledTimes(1));
+      expect(expiring.controller.hold()).toBe(true);
+      expiringExperiment.resolve(candidate());
+      await vi.waitFor(() => expect(expiring.controller.getSnapshot().phase).toBe('held'));
+      clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      vi.advanceTimersByTime(GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+      await expiringStart;
+      expect(expiring.controller.getSnapshot().phase).toBe('expired');
+      expect(expiring.worker.propose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not deliver a queued direction after the last model call is exhausted', async () => {
+    const { controller, worker, source } = fixture();
+    const lastProposal = deferred<GeneralImageProposal>();
+    const invalidImageEdit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Unavailable service.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Try service.' };
+    vi.mocked(worker.propose).mockImplementation((request) => worker.propose.mock.calls.length >= GENERAL_IMAGE_LIMITS.maxModelCalls
+      ? lastProposal.promise
+      : Promise.resolve(invalidImageEdit));
+    const started = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxModelCalls));
+    expect(controller.steer('Preserve the original background.')).toBe('queued');
+    lastProposal.resolve({ kind: 'finish', outcome: 'partial', summary: 'Budget exhausted.', unmet: ['direction'] });
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls, pendingDirection: { text: 'Preserve the original background.' } });
+    expect(worker.propose).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxModelCalls);
+  });
+
+  it('resets direction delivery state across a new assignment and carries only the new continuation direction once', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.experiment).mockResolvedValue(candidate());
+    const first = controller.start(input(source, [], { sharePreviews: false }));
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('ready'));
+    await controller.keep('human');
+    await controller.continueAssignment('Continue with the new direction.');
+    const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
+    expect(planner.userDirections).toEqual(['Continue with the new direction.']);
+    expect(controller.getSnapshot().pendingDirection).toBeNull();
+    await first;
+    expect(canvas.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an old operation from clearing the active request or summary of a new task', async () => {
+    const { controller, worker, source } = fixture();
+    const oldProposal = deferred<GeneralImageProposal>();
+    const newProposal = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(() => oldProposal.promise)
+      .mockImplementationOnce(() => newProposal.promise);
+    const oldStart = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    controller.stop();
+    const newStart = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.getSnapshot().activeRequest?.kind).toBe('planner');
+    oldProposal.resolve({ kind: 'finish', outcome: 'partial', summary: 'OLD SUMMARY', unmet: [] });
+    await oldStart;
+    expect(controller.getSnapshot().activeRequest?.kind).toBe('planner');
+    expect(controller.getSnapshot().summary).not.toBe('OLD SUMMARY');
+    newProposal.resolve({ kind: 'finish', outcome: 'partial', summary: 'NEW SUMMARY', unmet: [] });
+    await newStart;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', summary: 'NEW SUMMARY' });
+  });
+});
