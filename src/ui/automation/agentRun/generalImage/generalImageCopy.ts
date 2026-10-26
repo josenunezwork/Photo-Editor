@@ -14,6 +14,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   preparingTask: 'Preparing selected assets.',
   goalRequired: 'Describe the result you want before starting.',
   directionRefused: 'Direction cannot be queued at this boundary.',
+  directionStartedNotice: 'Direction accepted. Work is starting.',
   directionQueuedNotice: 'Direction queued for the next safe boundary.',
   directionReplacedNotice: 'New direction replaces the queued one at the next safe boundary.',
   held: 'Held at a safe boundary. The time limit continues.',

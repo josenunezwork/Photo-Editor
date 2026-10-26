@@ -127,14 +127,18 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getAllByText(COPY.directionRefused).length).toBeGreaterThan(0);
   });
 
-  it('announces a replacement direction distinctly from a newly queued direction', async () => {
+  it.each([
+    ['started', COPY.directionStartedNotice],
+    ['queued', COPY.directionQueuedNotice],
+    ['replaced', COPY.directionReplacedNotice],
+  ] as const)('announces a %s steering direction truthfully', async (outcome, notice) => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning' });
-    vi.mocked(task.controller.steer).mockReturnValue('replaced');
+    vi.mocked(task.controller.steer).mockReturnValue(outcome);
     await pairTask(task.controller);
     const direction = screen.getByLabelText(ACTION_COPY.direction);
     fireEvent.change(direction, { target: { value: 'Use the warmer revision' } });
     fireEvent.submit(direction.closest('form')!);
-    expect(liveStatus().textContent).toContain(COPY.directionReplacedNotice);
+    expect(liveStatus().textContent).toContain(notice);
   });
 
   it('forwards a terminal pending direction through Continue Assignment', async () => {
@@ -215,6 +219,19 @@ describe('GeneralImageTaskPanel', () => {
     expect(basis.compareDocumentPosition(candidates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(candidates.contains(basis)).toBe(false);
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
+  });
+
+  it('presents a current accepted summary once while keeping a stale summary in Review basis', async () => {
+    const current = 'Current model summary.';
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByText(COPY.reviewBasis));
+    expect(screen.getAllByText(current)).toHaveLength(1);
+    const stale = { ...accepted, reviewRevision: 1, reviewSummary: 'Stale model summary.' };
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [stale], selectedCandidateId: stale.id }); });
+    expect(screen.queryByRole('region', { name: COPY.outcome })).toBeNull();
+    expect(screen.getByText(stale.reviewSummary)).toBeTruthy();
   });
 
   it('keeps the live direction draft, caret, IME and focus through a question arrival', async () => {

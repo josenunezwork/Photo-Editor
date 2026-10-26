@@ -66,6 +66,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
+  const outcomeSummary = selected?.review === 'accepted' && selected.reviewRevision === state.view?.intentRevision ? selected.reviewSummary : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
   const stage = selected && state.view?.source ? 'candidate' : stageSource ? 'source' : 'empty';
   const locked = state.view !== null && state.view.taskId !== null && LOCKED.has(state.view.phase);
@@ -236,7 +237,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     } else {
       setState(previous => ({ ...previous, error: null }));
       setDirection('');
-      setLiveAnnouncement(outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
+      setLiveAnnouncement(outcome === 'started' ? COPY.directionStartedNotice : outcome === 'replaced' ? COPY.directionReplacedNotice : COPY.directionQueuedNotice);
     }
   }
   async function resume(text: string | null) {
@@ -376,7 +377,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2">
                   <p className="break-words text-[12px] leading-5 text-secondary">{review}</p>
-                  {selected.reviewSummary && selected.reviewSummary !== review ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
+                  {selected.reviewSummary && selected.reviewSummary !== review && selected.reviewSummary !== outcomeSummary ? <p className="break-words text-[12px] leading-5 text-secondary">{selected.reviewSummary}</p> : null}
                   <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
                   <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
                   <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id} mask={mask} />
