@@ -31,10 +31,10 @@ function useNativeUrls(source: GeneralImagePixels, candidate: GeneralImagePixels
   return urls;
 }
 
-/** Keeps every comparison layer in source coordinates so clipping never rescales candidate pixels. */
+/** Keeps every layer in source coordinates; a non-layout outline preserves exact native pixel dimensions. */
 function CoordinateFrame({ pixels, native, fit, children }: Readonly<{ pixels: GeneralImagePixels; native: boolean; fit: boolean; children: React.ReactNode }>) {
   const style = native && !fit ? { height: pixels.height, width: pixels.width } : { aspectRatio: `${String(pixels.width)} / ${String(pixels.height)}` };
-  return <div data-testid="comparison-frame" data-comparison-frame="true" className={`relative shrink-0 overflow-hidden checkerboard rounded border border-border ${native && !fit ? '' : 'w-full'}`} style={style}>{children}</div>;
+  return <div data-testid="comparison-frame" data-comparison-frame="true" className={`relative shrink-0 overflow-hidden checkerboard rounded outline outline-1 outline-border ${native && !fit ? '' : 'w-full'}`} style={style}>{children}</div>;
 }
 
 function FrameImage({ pixels, assetId, role, alt, native, url }: Readonly<{ pixels: GeneralImagePixels; assetId: string; role: 'source' | 'candidate'; alt: string; native: boolean; url: string | null }>) {
