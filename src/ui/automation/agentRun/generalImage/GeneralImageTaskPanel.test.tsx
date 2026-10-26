@@ -186,8 +186,12 @@ describe('GeneralImageTaskPanel', () => {
     expect(document.activeElement).toBe(answer);
     expect(answer.value).toBe('Keep the warm lettering');
     expect(answer.selectionStart).toBe(5);
+    expect(answer.selectionEnd).toBe(9);
     fireEvent.submit(answer.closest('form')!);
     expect(task.controller.answer).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(answer);
+    fireEvent.submit(answer.closest('form')!);
+    expect(task.controller.answer).toHaveBeenCalledWith('Keep the warm lettering');
     const layer = document.createElement('div');
     layer.dataset.gimpshopFocusLayer = 'true'; layer.dataset.state = 'open';
     const nested = document.createElement('button'); layer.append(nested); document.body.append(layer); nested.focus();
@@ -198,6 +202,24 @@ describe('GeneralImageTaskPanel', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement).toBe(nested);
     layer.remove();
+  });
+
+  it('focuses a current question from a neutral control and drops a stale frame', async () => {
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'planning', source });
+    await pairTask(task.controller);
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0));
+    const close = screen.getByRole('button', { name: COPY.close }); close.focus();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'needs-input', question: { text: 'Keep which logo?', options: [] } }); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('-1');
+    const body = document.querySelector<HTMLElement>('[data-general-image-body="true"]');
+    expect(body?.scrollTop).toBe(0);
+    close.focus();
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), intentRevision: 1, question: { text: 'Use which mark?', options: [] } }); });
+    await act(async () => { task.setView({ ...task.controller.getSnapshot(), phase: 'stopped', question: null }); });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.activeElement).toBe(close);
   });
 
   it('keeps stable candidate identities and selection separate from the working result', async () => {
