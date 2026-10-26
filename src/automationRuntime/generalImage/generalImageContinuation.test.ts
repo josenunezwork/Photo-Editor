@@ -259,6 +259,31 @@ describe('general image requirement continuation boundaries', () => {
     expect(JSON.stringify(request)).not.toContain('hidden');
   });
 
+  it('keeps the local no-change ledger out of the next planner request when sharing stays off', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce(experiment('privacy-noop'))
+      .mockResolvedValueOnce(finish('The corrected intent is ready for another bounded pass.'));
+    vi.mocked(worker.experiment).mockResolvedValueOnce({
+      kind: 'candidate',
+      pixels: source,
+      report: { summary: 'OFF_LEDGER_REPORT_7654321', measurements: { changedPixels: 7654321 } },
+    });
+
+    await controller.start(input(source, { sharePreviews: false }));
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', attempts: [expect.objectContaining({ outcome: 'no-change', changedPixels: 0 })] });
+    await controller.correct('Make the next pass precise.');
+
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    const nextPlanner = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(nextPlanner).toMatchObject({ role: 'planner', shareEvidence: false, previews: [], observations: [], previousProgram: 'privacy-noop' });
+    expect(nextPlanner.feedback).toBe('Correction: Make the next pass precise.');
+    expect(nextPlanner.feedback).not.toContain('0 changed pixels');
+    expect(nextPlanner.feedback).not.toContain('no-change');
+    expect(nextPlanner.feedback).not.toContain('OFF_LEDGER_REPORT_7654321');
+    expect(JSON.stringify(nextPlanner)).not.toContain('7654321');
+  });
+
   it('bounds shared attempt feedback and keeps attempt state out of critic and worker payloads', async () => {
     const { controller, worker, source } = fixture();
     const proposals: GeneralImageProposal[] = [];
