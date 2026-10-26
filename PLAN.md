@@ -630,3 +630,12 @@ The retained packet binds source, corrected first failures and desktop/phone/sho
 The ongoing hourly Fable-plan/Codex-implementation loop remains active; next UI refinements
 must recover bundle space and receive their own qualification. No live canary or remote
 publication is included. Local landing is recorded in the retained qualification receipt.
+
+
+### Stage caption (2026-10-26)
+
+🔵 The ongoing improvement loop starts from the qualified Fluid baseline. The
+[accepted plan](.codex/gia-stage-caption.md) brings the existing Outcome and review evidence
+next to the image, removes redundant framing, shortens the cost field accessible name and
+removes unused presentation plumbing. Authority, comparison/direction lifetimes and byte caps
+remain fixed. Fable planned read-only; implementation and qualification are pending.

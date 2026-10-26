@@ -59,6 +59,7 @@ organize related records and do not determine implementation status.
 | [`gia-repair-continuity.md`](gia-repair-continuity.md) | Fable-planned repair continuity, truthful working references and focused task review |
 | [`gia-adaptive-guidance.md`](gia-adaptive-guidance.md) | Fable-planned adaptive attempt feedback and accessible question decisions |
 | [`gia-fluid-workspace.md`](gia-fluid-workspace.md) | Fable-planned photo-led intake, truthful live status and fluid review workspace |
+| [`gia-stage-caption.md`](gia-stage-caption.md) | Fable-planned contextual image caption, review evidence and quieter task surface |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
