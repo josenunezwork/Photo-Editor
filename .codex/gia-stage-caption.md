@@ -14,8 +14,8 @@ clean, primary untracked .artifacts evidence is preserved. Root owns the integra
 checkout. Lanes each own a separate clean checkout and physical node_modules.
 No push, deployment, live app-provider canary or credential repair is included.
 
-The previous Fluid round is fully qualified and locally landed. Agentic Agent bytes are
-785,000 / 785,000; standalone Agent 718,515 / 735,000. Non-Agent caps remain 510,000 / 511,000.
+The previous Fluid round is fully qualified and locally landed. Its built artifact at
+`d55d382f6` measured Agentic Agent bytes 785,000 / 785,000; standalone Agent 718,515 / 735,000. Non-Agent caps remain 510,000 / 511,000.
 No cap, dependency, chunk route, authority, protocol, controller or worker change is allowed.
 The same explicit selected Keep, Stop/currentness, source/mask checks, native Undo, recipient/
 sharing/cost, fixed deadline and counters remain binding. Preserve ActionBar input/caret/IME,
@@ -102,6 +102,21 @@ during the frozen gate. Use Node 24.19.0; no symlinked dependency trees.
   defer the cost-description change only if necessary and explicitly record the deviation.
   Never hide evidence, alter guard tests or remove meaningful capability to fit.
 
+## Fresh baseline measurement
+
+The docs-only contract source `208526ee0` builds successfully with Node 24.19.0 and zlib
+1.3.2.1-motley-3246f1b, but the official Agentic budget check fails at **785,005 / 785,000**.
+The five-byte overage is recorded in `general-image-contextual-20261026/baseline-budget.json`;
+it is not waived and does not rewrite the prior artifact's 785,000-byte measurement.
+No application, build configuration, dependency or budget source changed from `d55d382f6`.
+Vite stamps the current Git identity into emitted JavaScript; changed imports/hashes can
+therefore affect compressed bytes even across documentation commits. Identity-induced hash
+churn is the supported explanation, not a byte-for-byte reconstruction of unretained old JS.
+This round must recover real space under the same limit before landing.
+
 ## Status
 
-Fable plan accepted with the deviations above. Implementation and qualification are pending.
+Lanes A, B and C are integrated. Root combined verification passes: verify:quick, six focused
+files / 66 tests, and docs:check. A reviewer caught a missed stage separator; the correction
+also keeps the review details inline with no extra component or non-null assertion. Frozen
+browser, byte, mutation, privacy, development and full-gate qualification remain pending.
