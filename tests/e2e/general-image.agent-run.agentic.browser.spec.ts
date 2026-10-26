@@ -83,6 +83,10 @@ function phaseStatus(panel: Locator, phase: keyof typeof GENERAL_IMAGE_STATUS_CO
 async function captureNativePixels(page: Page, expected: Buffer, tolerance = 0): Promise<Buffer> {
   const panel = page.locator('[data-general-image-task="true"]');
   const capture = panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true });
+  if (!await capture.isVisible()) {
+    const showSetup = panel.getByRole('button', { name: SETUP_COPY.showSetup, exact: true });
+    if (await showSetup.isVisible()) await showSetup.click();
+  }
   const before = await nativeStatus(page);
   await capture.click();
   await expect(capture).toBeEnabled();
@@ -338,6 +342,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
 
 test('repair feedback stays bounded through inspection and measurement while an accepted working frame remains exact', async ({ page }) => {
   const goal = 'Repair the marked color without changing protected pixels.';
+  const remaining = 'Keep the transparent edge unchanged.';
   const issue = 'repair-issue-sentinel';
   const turns: GeneralImageModelRequest[] = [];
   const experiments: GeneralImageExperimentRequest[] = [];
@@ -353,16 +358,18 @@ test('repair feedback stays bounded through inspection and measurement while an 
       turns.push(request);
       if (request.role === 'planner') {
         const step = planners++;
-        response = step === 2 || step === 3
+        response = step === 0
+          ? { kind: 'plan', requirements: [goal, remaining], summary: 'Keep the working color while checking the transparent edge.' }
+          : step === 3 || step === 4
           ? { kind: 'inspect', views: [{ assetId: 'source', rect: { x: step, y: 1, width: 3, height: 3 } }] }
-          : { kind: 'experiment', program: `def edit(images, context):\n    return {"pixels": images["source"].copy()}\n# browser-proof-${String(step)}`, explanation: step === 4 ? 'Measure the uncertain color before a new candidate.' : 'Return a bounded candidate.', requirementIds: ['req-1'] };
+          : { kind: 'experiment', program: `def edit(images, context):\n    return {"pixels": images["source"].copy()}\n# browser-proof-${String(step)}`, explanation: step === 5 ? 'Measure the uncertain color before a new candidate.' : 'Return a bounded candidate.', requirementIds: [step === 1 ? 'req-1' : 'req-2'] };
       } else {
         const step = critics++;
         response = step === 0
-          ? { kind: 'critique', verdict: 'accept', summary: 'The first frame is an accepted working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+          ? { kind: 'critique', verdict: 'accept', summary: 'The first frame is an accepted working result.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] }
           : step === 1
-            ? { kind: 'critique', verdict: 'revise', summary: 'Revise only the boundary.', issues: [issue], metRequirementIds: [], unmetRequirementIds: ['req-1'] }
-            : { kind: 'critique', verdict: 'accept', summary: 'The measured replacement is accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+            ? { kind: 'critique', verdict: 'revise', summary: 'Revise only the boundary.', issues: [issue], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] }
+            : { kind: 'critique', verdict: 'accept', summary: 'The measured replacement is accepted.', issues: [], metRequirementIds: ['req-1', 'req-2'], unmetRequirementIds: [] };
       }
     }
     if (path.endsWith('/experiment')) {
@@ -386,17 +393,17 @@ test('repair feedback stays bounded through inspection and measurement while an 
   await expect(panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true }).click();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
-  expect(planners).toBe(6);
+  expect(planners).toBe(7);
   expect(critics).toBe(3);
   expect(experiments).toHaveLength(4);
   const plannerTurns = turns.filter(turn => turn.role === 'planner');
   expect(new Set(plannerTurns.map(turn => turn.taskId)).size).toBe(1);
-  const repairTurns = plannerTurns.slice(2);
+  const repairTurns = plannerTurns.slice(3);
   expect(repairTurns).toHaveLength(4);
   for (const request of repairTurns) {
     expect(request.feedback).toContain('Revise only the boundary.');
     expect(request.feedback).toContain(issue);
-    expect(request.feedback).toContain(`req-1: ${goal}`);
+    expect(request.feedback).toContain(`req-2: ${remaining}`);
     expect(request.feedback.match(new RegExp(issue, 'g'))).toHaveLength(1);
     expect(request.feedback).toContain('“previous-candidate” is the accepted working result (candidate-1).');
     expect(request.feedback).toContain('Method differs from previousProgram.');
