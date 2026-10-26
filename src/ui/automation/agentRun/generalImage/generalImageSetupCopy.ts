@@ -1,5 +1,5 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { GeneralImageActiveRequest, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Task Setup',
@@ -22,7 +22,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes will leave this device until you start the task.',
-  modelSharing: 'The paired model receives your prompt, image names, dimensions, and local measurements. Generated code can return to that same provider for debugging when visual evidence is off.',
+  modelSharing: 'Start shares your prompt, image names, dimensions, and local measurements with the displayed model provider. Model charges may apply: up to 24 requests per task and 192 requests per assignment. Generated code may return to that same provider for debugging even when visual evidence sharing is off. Full image pixels go to the local worker for computation.',
   previews: 'Share visual evidence with the model provider',
   previewsMeaning: 'Approved previews, close-ups, and local findings go to the displayed provider after Start.',
   imageServices: 'Allow optional image services',
@@ -49,6 +49,10 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   taskTimeContinues: 'The task time limit continues while held.',
   noRequest: 'Waiting for the next safe step',
   pace: 'Task Pace',
+  paceMeaning: 'Choose when this bounded task pauses for you.',
+  paceUntilAcceptedMeaning: 'Pauses after the first accepted candidate.',
+  paceUntilCompleteMeaning: 'Continues only while requirements remain and capacity is available.',
+  paceEachCandidateMeaning: 'Pauses before each candidate review.',
   counts: 'Task usage',
   task: (step: number, maximum: number) => `Task ${String(step)} of ${String(maximum)}`,
   candidate: 'candidate',
@@ -56,7 +60,15 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   experiment: 'experiment',
   inspection: 'close-up',
   held: 'Held at a safe boundary',
+  attempts: (count: number) => `Local attempts (${String(count)})`,
+  attemptMeaning: (count: number, noProgressStreak: number) => `${countNoun(count, 'attempt')} recorded locally.${noProgressStreak > 0 ? ` ${countNoun(noProgressStreak, 'recent attempt')} made no progress.` : ''}`,
 });
+
+export function generalImagePaceMeaning(pace: GeneralImagePace): string {
+  if (pace === 'until-complete') return GENERAL_IMAGE_PROGRESS_COPY.paceUntilCompleteMeaning;
+  if (pace === 'each-candidate') return GENERAL_IMAGE_PROGRESS_COPY.paceEachCandidateMeaning;
+  return GENERAL_IMAGE_PROGRESS_COPY.paceUntilAcceptedMeaning;
+}
 
 export function generalImageWorkerSummary(worker: GeneralImageWorkerStatus | null): string {
   if (!worker) return GENERAL_IMAGE_SETUP_COPY.workerUnavailable;
