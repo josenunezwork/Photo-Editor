@@ -163,6 +163,40 @@ describe('general image steering runtime', () => {
     await started;
   });
 
+  it('re-plans a held image-service proposal when steering arrives before dispatch', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
+    const proposal = deferred<GeneralImageProposal>();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(() => proposal.promise)
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] });
+    vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 30, 20, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
+    const started = controller.start(input(source, [], { maxImageCostMicros: 20 }));
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
+    expect(controller.hold()).toBe(true);
+    proposal.resolve({ kind: 'image-edit', prompt: 'Warm it.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the image service.' });
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-image-edit' }));
+    expect(controller.steer('Preserve the original background.')).toBe('queued');
+    await controller.resume();
+    await started;
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ userDirections: ['Preserve the original background.'] });
+  });
+
+  it('publishes a sparse overlay payload with transparent unchanged pixels', async () => {
+    const { controller, worker, canvas } = fixture();
+    const source = { ...asset('source', 'source'), ...pixels([10, 20, 30, 255, 10, 20, 30, 255], 2, 1) };
+    const edited = pixels([30, 20, 10, 255, 10, 20, 30, 255], 2, 1);
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit one pixel.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: edited, report: { summary: 'Changed one pixel.', measurements: {} } });
+    await controller.start(input(source));
+    await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
+    expect(canvas.publish).toHaveBeenCalledWith(expect.objectContaining({ form: 'overlay', pixels: pixels([30, 20, 10, 255, 0, 0, 0, 0], 2, 1) }));
+  });
+
   it('reopens a model-accepted candidate when ready is corrected, so the old acceptance cannot be kept', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
