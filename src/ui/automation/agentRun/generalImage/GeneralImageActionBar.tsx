@@ -64,21 +64,21 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps) {
     </form> : null}
 
     {active || publishing || recovery || phase === 'held' || continuation || result ? <>
-      {!publishing && !recovery ? <form className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-1" onSubmit={event => {
+      {!publishing && !recovery ? <form className="flex flex-wrap gap-1" onSubmit={event => {
         if (phase === 'held') { event.preventDefault(); if (!fenced && !composing) props.onResume(direction || null); return; }
         if (continuation) { event.preventDefault(); if (!fenced && view?.canContinue && !composing) props.onContinue(false); return; }
         submitDirection(event);
       }}>
         <label className="sr-only" htmlFor="general-image-direction">{continuation ? COPY.continuationDirection : ACTION_COPY.direction}</label>
-        <input id="general-image-direction" className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
+        <input id="general-image-direction" className="focus-ring min-h-11 min-w-36 basis-36 flex-1 rounded border border-control bg-input px-2 text-[12px] text-primary" value={props.direction} maxLength={4000}
           placeholder={continuation ? COPY.continuationDirection : ACTION_COPY.directionPlaceholder}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onKeyDown={preventCompositionSubmit}
           onChange={event => props.onDirectionChange(event.target.value)} />
         {phase === 'held'
-          ? <button type="button" className={ASK_PRIMARY_CLASS} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
-          : <button type="submit" className={continuation ? ASK_PRIMARY_CLASS : directionActionClass} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
-        {showStop ? <button type="button" className={ASK_CONTROL_CLASS} onClick={props.onStop}>{COPY.stop}</button> : null}
-        {newTaskAvailable ? <button type="button" className={ASK_CONTROL_CLASS} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
+          ? <button type="button" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={fenced || composing} onClick={() => { if (!composing) props.onResume(direction || null); }}>{direction ? COPY.resumeWithDirection : COPY.resume}</button>
+          : <button type="submit" className={`${continuation ? ASK_PRIMARY_CLASS : directionActionClass} shrink-0`} disabled={continuation ? fenced || !view?.canContinue || composing : !canSendDirection}>{continuation ? COPY.continueAssignment : COPY.sendDirection}</button>}
+        {showStop ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} onClick={props.onStop}>{COPY.stop}</button> : null}
+        {newTaskAvailable ? <button type="button" className={`${ASK_CONTROL_CLASS} shrink-0`} disabled={fenced} onClick={props.onNewTask}>{COPY.newTask}</button> : null}
       </form> : null}
 
       <div className="flex flex-wrap gap-2">

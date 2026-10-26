@@ -100,6 +100,9 @@ describe('GeneralImageActionBar', () => {
       candidates: [candidate], selectedCandidateId: candidate.id,
     }) })} />);
     const directionForm = screen.getByLabelText(ACTION_COPY.direction).closest('form');
+    expect(directionForm?.className).toContain('flex-wrap');
+    expect(screen.getByLabelText(ACTION_COPY.direction).className).toContain('min-w-36');
+    expect(screen.getByLabelText(ACTION_COPY.direction).className).toContain('basis-36');
     expect(screen.getByRole('button', { name: COPY.stop }).closest('form')).toBe(directionForm);
     expect(screen.getByRole('button', { name: COPY.newTask }).closest('form')).toBe(directionForm);
   });
