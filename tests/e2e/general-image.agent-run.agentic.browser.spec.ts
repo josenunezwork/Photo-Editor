@@ -707,8 +707,12 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
   await expect(phaseStatus(panel, 'published')).toBeVisible();
-  expect(await captureNativePixels(page, candidateBytes[0]!)).toEqual(candidateBytes[0]);
   await captureSettledTaskViews(page, panel, testInfo.outputPath.bind(testInfo), 'all-requirements-published');
+  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  const newAssignment = page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true });
+  await expect(newAssignment).toBeVisible();
+  await newAssignment.getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  expect(await captureNativePixels(page, candidateBytes[0]!)).toEqual(candidateBytes[0]);
   await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
