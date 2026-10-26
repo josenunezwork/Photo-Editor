@@ -29,7 +29,7 @@ function proposalResponse(value: unknown): Response {
 }
 
 function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
-  return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: { proposal: { anyOf: Array<{ additionalProperties: boolean; required: string[] }> } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
+  return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: { proposal: { anyOf: Array<{ additionalProperties: boolean; required: string[] }> } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
 function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<string, unknown> {
@@ -117,6 +117,9 @@ describe('general image provider backend', () => {
     const experiment = schema.properties.proposal.anyOf.find(choice => choice.required.includes('program'));
     expect(plan?.required).toEqual(['kind', 'requirements', 'summary']);
     expect(experiment?.required).toContain('requirementIds');
+    expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
+    expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
+    expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
   });
 
   it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {
@@ -126,6 +129,9 @@ describe('general image provider backend', () => {
     expect(choices).toHaveLength(2);
     expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);
     expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['kind', 'verdict', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+    expect(outbound(fetcher).instructions).toContain('it may be partial progress');
+    expect(outbound(fetcher).instructions).toContain('every met and unmet requirement ID, including any regression');
+    expect(outbound(fetcher).instructions).toContain('Never call the whole assignment complete until every requirement is met');
   });
 
   it('carries the planner ledger status and task step in provider metadata', async () => {
