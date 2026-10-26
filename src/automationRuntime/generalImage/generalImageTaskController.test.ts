@@ -792,4 +792,63 @@ describe('general image task controller', () => {
     expect(after.journal).toEqual(journal);
   });
 
+  it('continues an all-requirements task from a strict-coverage incumbent without combining claims across candidates', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'preserve', explanation: 'Preserve the background.', requirementIds: ['req-1', 'req-2'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Both requirements are correct.', issues: [], metRequirementIds: ['req-1', 'req-2'] });
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warmer.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Warm and preserved.', measurements: {} } });
+
+    controller.setPace('until-complete');
+    const started = controller.start({ ...input(source), sharePreviews: true });
+    await started;
+
+    const view = controller.getSnapshot();
+    // keep the per-candidate attribution visible if this strict-superset gate regresses.
+    expect(view.candidates.map(candidate => candidate.metRequirementIds)).toEqual([['req-1'], ['req-1', 'req-2']]);
+    expect(view).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-2', selectedCandidateId: 'candidate-2' });
+    expect(view.requirements.map(requirement => requirement.status)).toEqual(['met', 'met']);
+    expect(view.candidates[0]?.metRequirementIds).toEqual(['req-1']);
+    expect(view.candidates[1]?.metRequirementIds).toEqual(['req-1', 'req-2']);
+    expect(vi.mocked(worker.experiment).mock.calls[1]![0].assets).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'previous-candidate' })]));
+  });
+
+  it('rejects a zero-change candidate locally without sending private evidence to a critic or planner', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'noop', explanation: 'Try an edit.' });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([10, 20, 30, 255]), report: { summary: 'No-op.', measurements: {} } });
+
+    await controller.start(input(source));
+
+    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [expect.objectContaining({ review: 'rejected' })] });
+    expect(controller.getSnapshot().attempts).toEqual([expect.objectContaining({ outcome: 'no-change', changedPixels: 0 })]);
+  });
+
+  it('claims Proceed synchronously and keeps its original deadline and counters', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The remaining requirement needs another pass.', unmet: ['req-2'] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warmer.', measurements: {} } });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    const before = controller.getSnapshot();
+    expect(before).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-1', requirements: [expect.objectContaining({ id: 'req-1', status: 'met' }), expect.objectContaining({ id: 'req-2', status: 'open' })] });
+    expect(before.canProceed).toBe(true);
+    await Promise.all([controller.proceed(), controller.proceed()]);
+
+    const after = controller.getSnapshot();
+    expect(worker.propose).toHaveBeenCalledTimes(4);
+    expect(after).toMatchObject({ phase: 'partial', experiments: before.experiments, modelCalls: before.modelCalls + 1, taskId: before.taskId, deadlineAt: before.deadlineAt });
+    expect(after.journal.filter(entry => entry.event === 'proceed')).toHaveLength(1);
+  });
+
 });

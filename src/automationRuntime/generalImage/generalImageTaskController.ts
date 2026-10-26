@@ -168,6 +168,9 @@ export function createGeneralImageTaskController(
   let candidateSequence = 0;
   let lastCandidate: GeneralImageCandidate | null = null;
   let lastProgram = '';
+  const candidatePrograms = new Map<string, string | null>();
+  const candidateLedgerShapes = new Map<string, string>();
+  const modelRejectedCandidates = new Set<string>();
   let lastQuestion = '';
   let planAdmitted = false;
   let placeholderRequirement = true;
@@ -194,7 +197,30 @@ export function createGeneralImageTaskController(
   const continuationAvailable = () => !disposed && input !== null && !publicationUncertain && !keeping && transition === null
     && ['published', 'stopped', 'expired'].includes(view.phase) && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
-  const set = (next: Partial<GeneralImageTaskView>) => { view = { ...view, ...next }; view = { ...view, canContinue: continuationAvailable() }; emit(); };
+  const hasWorkCapacity = () => view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments
+    || (status?.imageService !== null
+      && status?.imageService !== undefined
+      && assignmentAllowance - assignmentReserved >= status.imageService.maxCostMicrosPerCall
+      && input !== null
+      && input.maxImageCostMicros - taskImageCeilings >= status.imageService.maxCostMicrosPerCall);
+  const currentIncumbent = () => {
+    if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
+    const candidate = view.candidates.find(entry => entry.id === view.incumbentCandidateId) ?? null;
+    return candidate?.hardChecks === 'passed' && candidate.review === 'accepted' && candidate.reviewRevision === view.intentRevision
+      ? candidate
+      : null;
+  };
+  const canProceed = () => !disposed && !running && !keeping && transition === null && held === null
+    && input !== null && abort !== null && !abort.signal.aborted && now() < deadline
+    && ['ready', 'partial'].includes(view.phase) && currentIncumbent() !== null
+    && view.requirements.some(requirement => requirement.status === 'open')
+    && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls && hasWorkCapacity()
+    && !view.holdRequested && view.pendingDirection === null && !publicationUncertain;
+  const set = (next: Partial<GeneralImageTaskView>) => {
+    view = { ...view, ...next };
+    view = { ...view, canContinue: continuationAvailable(), canProceed: canProceed() };
+    emit();
+  };
   const live = (run: number): boolean => !disposed && run === epoch && abort !== null && !abort.signal.aborted && now() < deadline;
   const activeTaskId = () => view.taskId;
   const beginRequest = (kind: GeneralImageTaskView['activeRequest'] extends infer T ? T extends Readonly<{ kind: infer K }> ? K : never : never, extra: Readonly<{ candidateId?: string; reservedMicros?: number }> = {}) => {
@@ -255,7 +281,7 @@ export function createGeneralImageTaskController(
     const revision = view.intentRevision + 1;
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
-    set({ intentRevision: revision, requirements: reopened, notice: null });
+    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null });
     return revision;
   };
 
@@ -308,6 +334,33 @@ export function createGeneralImageTaskController(
   const browserChecks = (candidate: GeneralImageCandidate) => `Browser-created candidate measurements: ${explanationForMeasurement(candidate.measurement)}`;
 
   const plannerObservations = (): readonly GeneralImageObservation[] => Object.freeze(view.observations.filter(observation => 'diagnostic' in observation || input?.sharePreviews));
+
+  const referenceCandidate = () => currentIncumbent() ?? lastCandidate;
+  const requirementShape = () => JSON.stringify(view.requirements.map(requirement => [requirement.id, requirement.status]));
+  const samePixels = (left: GeneralImagePixels, right: GeneralImagePixels) => left.width === right.width
+    && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;
+  const recordAttempt = (
+    kind: 'experiment' | 'image-edit', outcome: GeneralImageTaskView['attempts'][number]['outcome'],
+    requirementIdsForAttempt: readonly string[], candidate: GeneralImageCandidate | null, note: string,
+    repeatOf: string | null = null,
+  ) => {
+    const boundedNote = note.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters);
+    const attempt = Object.freeze({
+      sequence: view.attempts.length === 0 ? 1 : view.attempts[view.attempts.length - 1]!.sequence + 1,
+      at: now(), kind, requirementIds: Object.freeze([...requirementIdsForAttempt]), outcome,
+      candidateId: candidate?.id ?? null, repeatOf,
+      changedPixels: candidate?.measurement.changedPixels ?? null,
+      outsideMaskDelta: candidate?.measurement.maxOutsideMaskDelta ?? null,
+      verdict: candidate?.review ?? null, note: boundedNote,
+    });
+    set({ attempts: Object.freeze([...view.attempts, attempt].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttempts)) });
+  };
+  const plannerAttemptFeedback = () => {
+    if (!input?.sharePreviews) return '';
+    const lines = view.attempts.slice(-GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackLines).map(attempt =>
+      `${attempt.kind} ${attempt.outcome}${attempt.changedPixels === null ? '' : ` (${attempt.changedPixels} changed pixels)`}: ${attempt.note}`.slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptNoteCharacters));
+    return lines.join('\n').slice(0, GENERAL_IMAGE_VIEW_LIMITS.maxAttemptFeedbackCharacters);
+  };
 
   const diagnosticText = (diagnostic: GeneralImageExperimentDiagnostic): string => `The local program was refused during ${diagnostic.stage}: ${diagnostic.code}.`;
 
@@ -401,17 +454,19 @@ export function createGeneralImageTaskController(
   };
 
   const experimentAssets = (): readonly GeneralImageAsset[] => {
-    if (input === null || lastCandidate === null) return input?.assets ?? [];
-    return Object.freeze([...input.assets, Object.freeze({ id: PREVIOUS_CANDIDATE_ID, name: 'Previous candidate', role: 'reference' as const, ...lastCandidate.pixels })]);
+    const reference = referenceCandidate();
+    if (input === null || reference === null) return input?.assets ?? [];
+    return Object.freeze([...input.assets, Object.freeze({ id: PREVIOUS_CANDIDATE_ID, name: 'Previous candidate', role: 'reference' as const, ...reference.pixels })]);
   };
 
   const plannerRequest = async (run: number, feedback: string, crops: readonly GeneralImagePreview[] = []): Promise<GeneralImageModelRequest | null> => {
     if (input === null) return null;
-    const shared = await previews(run, lastCandidate?.pixels ?? null, PREVIOUS_CANDIDATE_ID);
+    const reference = referenceCandidate();
+    const shared = await previews(run, reference?.pixels ?? null, PREVIOUS_CANDIDATE_ID);
     if (shared === null || !live(run)) return null;
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
-      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${lastCandidate === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${plannerDirectionFeedback()}${plannerFeedbackDirections.length === 0 ? '' : '\n'}${feedback.slice(0, 6000)}`.trim().slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
+      assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: `${reference === null ? '' : 'A full-resolution prior result is available to experiments as reference asset “previous-candidate”.\n'}${lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}\n`}${plannerDirectionFeedback()}${plannerFeedbackDirections.length === 0 ? '' : '\n'}${plannerAttemptFeedback()}${plannerAttemptFeedback().length === 0 ? '' : '\n'}${feedback.slice(0, 6000)}`.trim().slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: reference === null ? (lastProgram.length > 0 ? lastProgram : null) : candidatePrograms.get(reference.id) ?? null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: status?.runtime === 'ready' && status.imageService !== null
         && status.imageService.maxCostMicrosPerCall > 0
         && assignmentAllowance - assignmentReserved >= status.imageService.maxCostMicrosPerCall
@@ -515,7 +570,18 @@ export function createGeneralImageTaskController(
       reviewRevision: null,
       requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
     });
-    set({ candidates: Object.freeze([...view.candidates, candidate].slice(-GENERAL_IMAGE_LIMITS.maxCandidates)), selectedCandidateId: candidate.hardChecks === 'passed' ? candidate.id : view.selectedCandidateId, ...(candidate.hardChecks === 'passed' ? { requirements: candidateRequirements([]) } : {}) });
+    const retained = [...view.candidates, candidate];
+    if (retained.length > GENERAL_IMAGE_LIMITS.maxCandidates) {
+      const incumbentIndex = retained.findIndex(entry => entry.id === view.incumbentCandidateId);
+      const evictIndex = retained.findIndex((_, index) => index !== incumbentIndex);
+      const [evicted] = retained.splice(evictIndex < 0 ? 0 : evictIndex, 1);
+      if (evicted !== undefined) {
+        candidatePrograms.delete(evicted.id);
+        candidateLedgerShapes.delete(evicted.id);
+        modelRejectedCandidates.delete(evicted.id);
+      }
+    }
+    set({ candidates: Object.freeze(retained), selectedCandidateId: candidate.hardChecks === 'passed' ? candidate.id : view.selectedCandidateId, ...(candidate.hardChecks === 'passed' ? { requirements: candidateRequirements([]) } : {}) });
     journal('experiment', 'A candidate was returned and measured locally.', candidate.id, measurement);
     return candidate;
   };
@@ -529,6 +595,12 @@ export function createGeneralImageTaskController(
     const changed = Object.freeze({ ...candidate, review, reviewSummary, metRequirementIds: Object.freeze([...metRequirementIds]) });
     set({ candidates: Object.freeze(view.candidates.map((entry) => entry.id === candidate.id ? changed : entry)), selectedCandidateId: review === 'accepted' ? candidate.id : view.selectedCandidateId });
     return changed;
+  };
+
+  const restoreIncumbent = () => {
+    const incumbent = currentIncumbent();
+    if (incumbent === null) return;
+    set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds) });
   };
 
   const run = async (runEpoch: number, initialFeedback: string) => {
@@ -567,7 +639,7 @@ export function createGeneralImageTaskController(
         fail(runEpoch, invalid); return;
       }
       if (proposal.kind === 'inspect') {
-        const crops = await inspectionPreviews(runEpoch, proposal, lastCandidate, PREVIOUS_CANDIDATE_ID);
+        const crops = await inspectionPreviews(runEpoch, proposal, referenceCandidate(), PREVIOUS_CANDIDATE_ID);
         if (crops === null) { fail(runEpoch, 'The requested close-up evidence is outside the task limits.', 'partial'); return; }
         plannerCrops = crops;
         feedback = 'Requested close-up evidence is attached. Continue with an admitted task action.';
@@ -594,23 +666,31 @@ export function createGeneralImageTaskController(
         const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
         const accepted = selected?.review === 'accepted' && selected.reviewRevision === view.intentRevision && pendingDirection === null;
         const phase = proposal.outcome === 'complete' ? accepted ? 'ready' : 'partial' : proposal.outcome;
-        const requirements = Object.freeze(view.requirements.map(requirement => requirement.status === 'open' ? { ...requirement, status: 'declined' as const } : requirement));
+        const requirements = Object.freeze(view.requirements.map(requirement => (proposal.outcome === 'partial' && currentIncumbent() !== null) || requirement.status !== 'open'
+          ? requirement
+          : { ...requirement, status: 'declined' as const }));
+        running = false;
         set({ phase, requirements, summary: proposal.summary, unmet: Object.freeze([...proposal.unmet, ...(proposal.outcome === 'complete' && !accepted ? ['No reviewed candidate was accepted.'] : [])]), question: null });
-        recordTask(phase); journal('plan', proposal.summary); running = false; return;
+        recordTask(phase); journal('plan', proposal.summary); return;
       }
       const source = sourceAsset(input!.assets)!;
       const mask = maskAsset(input!.assets);
       let result: GeneralImageExperimentOutcome;
+      let candidateProgram: string | null = null;
+      let attemptKind: 'experiment' | 'image-edit';
       const claimed = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? requirementIds(proposal.requirementIds, view.requirements) : [];
       if (proposal.kind === 'experiment') {
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
+        candidateProgram = lastProgram;
+        attemptKind = 'experiment';
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const active = beginRequest('experiment');
         try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets() }, abort!.signal); }
         catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); journal('failure', 'The experiment failed.'); feedback = 'The local program did not return an admissible result. Propose a different bounded method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
+        attemptKind = 'image-edit';
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'The user supplied a newer direction. Re-plan before calling an image service.'; continue; }
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
@@ -637,6 +717,7 @@ export function createGeneralImageTaskController(
       set({ activeRequirementIds: [] });
       if (result.kind === 'observation') {
         retainObservation({ report: result.report });
+        recordAttempt(attemptKind, 'observation', claimed, null, 'The local operation returned findings without a candidate.');
         journal('experiment', 'The local program returned findings without a candidate.');
         feedback = input!.sharePreviews ? 'Local program findings are available for the next method.' : 'The local program completed an observation without a candidate.';
         continue;
@@ -644,16 +725,45 @@ export function createGeneralImageTaskController(
       if (result.kind === 'refused') {
         retainObservation({ diagnostic: result.diagnostic });
         const summary = diagnosticText(result.diagnostic);
+        recordAttempt(attemptKind, 'refused', claimed, null, summary);
         journal('failure', summary);
         feedback = summary;
         continue;
       }
       retainObservation({ report: result.report });
       const candidate = addCandidate(result, source, mask, claimed);
-      if (candidate === null) { journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'The candidate was rejected because its dimensions or bytes were invalid.'; continue; }
+      if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'The candidate was rejected because its dimensions or bytes were invalid.'; continue; }
+      candidatePrograms.set(candidate.id, candidateProgram);
+      candidateLedgerShapes.set(candidate.id, requirementShape());
       lastCandidate = candidate;
-      if (candidate.hardChecks === 'failed') { feedback = candidate.reviewSummary; continue; }
+      if (candidate.hardChecks === 'failed') { recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); feedback = candidate.reviewSummary; continue; }
+      if (candidate.measurement.changedPixels === 0) {
+        const rejected = updateCandidate(candidate, 'rejected', 'The candidate made no pixel changes.', []);
+        recordAttempt(attemptKind, 'no-change', claimed, rejected, 'The candidate made no pixel changes.');
+        journal('review', 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, 'no-change');
+        if (!input!.sharePreviews) {
+          set({ phase: 'ready', summary: rejected.reviewSummary, question: null, requirements: candidateRequirements([]) });
+          recordTask('ready'); running = false; return;
+        }
+        restoreIncumbent();
+        feedback = 'The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.';
+        continue;
+      }
+      const repeated = view.candidates.find(entry => entry.id !== candidate.id
+        && modelRejectedCandidates.has(entry.id)
+        && entry.reviewRevision === view.intentRevision
+        && candidateLedgerShapes.get(entry.id) === candidateLedgerShapes.get(candidate.id)
+        && samePixels(entry.pixels, candidate.pixels));
+      if (repeated !== undefined) {
+        const rejected = updateCandidate(candidate, repeated.review, 'The candidate exactly repeats an earlier rejected result.', []);
+        recordAttempt(attemptKind, 'repeat', claimed, rejected, rejected.reviewSummary, repeated.id);
+        journal('review', 'An exact rejected candidate was not sent to the critic again.', candidate.id, candidate.measurement, 'repeat');
+        restoreIncumbent();
+        feedback = 'The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.';
+        continue;
+      }
       if (!input!.sharePreviews) {
+        recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary);
         if (pendingDirection !== null) { feedback = 'The user supplied a newer direction. Re-plan before ending this task.'; continue; }
         set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); running = false; return;
       }
@@ -672,8 +782,29 @@ export function createGeneralImageTaskController(
       const reviewed = updateCandidate(candidate, critique.verdict === 'accept' ? 'accepted' : critique.verdict === 'revise' ? 'revise' : 'rejected', critique.summary, met);
       const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
       set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
+      if (critique.verdict === 'revise' || critique.verdict === 'reject') modelRejectedCandidates.add(candidate.id);
       set({ requirements: candidateRequirements(met) });
-      if (critique.verdict === 'accept') { set({ phase: 'ready', summary: critique.summary, question: null }); recordTask('ready'); running = false; return; }
+      recordAttempt(attemptKind, 'candidate', claimed, revisioned, critique.summary);
+      if (critique.verdict === 'accept') {
+        const incumbent = currentIncumbent();
+        const improvesIncumbent = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length
+          && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
+        if (improvesIncumbent) {
+          set({ incumbentCandidateId: revisioned.id });
+          journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
+        }
+        const acceptedIncumbent = improvesIncumbent ? revisioned : currentIncumbent();
+        const incomplete = acceptedIncumbent !== null && view.requirements.some(requirement => !acceptedIncumbent.metRequirementIds.includes(requirement.id));
+        if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
+          set({ phase: 'planning', summary: critique.summary, question: null });
+          feedback = 'An accepted result is retained, but open requirements remain. Continue with one bounded task action.';
+          continue;
+        }
+        running = false;
+        set({ phase: 'ready', summary: critique.summary, question: null }); recordTask('ready'); return;
+      }
+
+      restoreIncumbent();
 
       feedback = `${critique.summary} ${critique.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim();
     }
@@ -727,9 +858,9 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
-      view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
+      view = { ...createInitialView(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       set({ startedAt: now(), deadlineAt: deadline, notice: null });
       const scheduledTaskId = view.taskId!;
@@ -781,7 +912,15 @@ export function createGeneralImageTaskController(
       if (disposed) return;
       set({ pace });
     },
-    async proceed() {},
+    async proceed() {
+      if (!canProceed()) return;
+      // Claim the loop before awaiting worker status so duplicate clicks cannot spend another call.
+      running = true;
+      const incumbent = currentIncumbent();
+      if (incumbent === null) { running = false; return; }
+      journal('plan', 'The retained result will be used for the next bounded task action.', incumbent.id, incumbent.measurement, 'proceed');
+      await begin('Continue from the retained accepted result and address only the remaining open requirements.');
+    },
     selectCandidate(id) {
       if (running || keeping) return;
       const candidate = view.candidates.find((entry) => entry.id === id);
@@ -796,6 +935,8 @@ export function createGeneralImageTaskController(
       if (candidate === undefined || (!acceptedByModel && !acceptedByHuman) || input.binding === null) return { status: 'invalid' };
       const changedPixels = countGeneralImageChangedPixels(input.assets.find(asset => asset.role === 'source')!, candidate.pixels);
       if (changedPixels === null || changedPixels === 0) { set({ summary: 'This candidate has no changes to keep.' }); return { status: 'invalid' }; }
+      // A later failed experiment must never become the continuation method for this chosen image.
+      lastProgram = candidatePrograms.get(candidate.id) ?? '';
       const preview = Promise.resolve().then(() => makePreview(candidate.pixels, candidate.id, 'candidate')).then(result => result.dataUrl, () => null);
       keeping = true; const keepEpoch = epoch; const signal = abort.signal; const publicationTaskId = view.taskId!; const publicationStep = view.step; transition = { epoch: keepEpoch, abort, kind: 'publish' }; set({ phase: 'publishing', transitionPending: true });
       let digest: string;
@@ -860,7 +1001,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        candidateSequence = 0; lastCandidate = null; lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        candidateSequence = 0; lastCandidate = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
         view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
