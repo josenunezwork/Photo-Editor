@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCo
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
-import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -206,7 +206,7 @@ describe('GeneralImageTaskPanel', () => {
     await pairTask(task.controller);
     const stage = document.querySelector('[data-general-image-body] section[data-general-image-stage="candidate"]')!;
     const outcome = screen.getByRole('region', { name: COPY.outcome });
-    const progress = screen.getByRole('region', { name: 'Task Progress' });
+    const progress = screen.getByRole('region', { name: PROGRESS_COPY.progress });
     const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
     const candidates = screen.getByRole('region', { name: COPY.candidates });
     expect(stage.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
