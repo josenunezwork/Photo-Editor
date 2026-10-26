@@ -62,6 +62,34 @@ function withNodeOrigin<T>(run: () => Promise<T>): Promise<T> {
   return run().finally(() => { globalThis.fetch = original; });
 }
 function pythonCandidate(fixture: GeneralImageQualificationFixture): GeneralImageProposal { return { kind: 'experiment', program: expectedFixtureProgram(fixture), explanation: 'Run the fixed fixture method through the isolated worker.' }; }
+function revisedPythonCandidate(fixture: GeneralImageQualificationFixture): GeneralImageProposal {
+  const pixels = new Uint8Array(fixture.expected.rgba);
+  const pixel = fixture.artifactPixels.find(item => {
+    const offset = item * 4;
+    return [0, 1, 2, 3].some(channel => pixels[offset + channel] !== fixture.source.rgba[offset + channel]);
+  });
+  if (pixel === undefined) throw new Error(`Fixture ${fixture.id} has no editable changed pixel for the revision proof.`);
+  const offset = pixel * 4;
+  const channel = [0, 1, 2, 3].find(item => pixels[offset + item] !== fixture.source.rgba[offset + item]);
+  if (channel === undefined) throw new Error(`Fixture ${fixture.id} has no editable changed channel for the revision proof.`);
+  const expected = pixels[offset + channel]!;
+  const source = fixture.source.rgba[offset + channel]!;
+  const revised = [expected === 255 ? expected - 1 : expected + 1, expected === 0 ? expected + 1 : expected - 1]
+    .find(value => value !== source);
+  if (revised === undefined) throw new Error(`Fixture ${fixture.id} has no distinct editable revision value.`);
+  pixels[offset + channel] = revised;
+  const required = fixture.reference === null ? 'images["mask"]' : 'images["reference"]';
+  return {
+    kind: 'experiment',
+    program: [
+      'def edit(images, context):',
+      `    _admitted = ${required}.shape`,
+      `    out = np.array(${JSON.stringify(Array.from(pixels))}, dtype=np.uint8).reshape((${fixture.expected.height}, ${fixture.expected.width}, 4))`,
+      `    return {"pixels": out, "summary": "Revision candidate for ${fixture.id}", "measurements": {"fixture pixels": ${fixture.expected.width * fixture.expected.height}}}`,
+    ].join('\n'),
+    explanation: 'Provide a distinct mask-safe revision before the frozen exact candidate.',
+  };
+}
 async function docker(socket: string, args: readonly string[]): Promise<string> { return (await exec('docker', ['--host', `unix://${socket}`, ...args], { timeout: 10_000, maxBuffer: 1024 * 1024, env: { PATH: process.env.PATH, DOCKER_CONFIG: '/dev/null' } })).stdout.trim(); }
 async function workerContainers(socket: string, all = false): Promise<readonly string[]> { return (await docker(socket, ['ps', ...(all ? ['--all'] : []), '--quiet', '--no-trunc', '--filter', 'label=gimpshop.general-image-worker=1'])).split(/\s+/).filter(Boolean); }
 async function waitForWorkerContainer(socket: string): Promise<void> {
@@ -105,7 +133,7 @@ function mockFetcher(fixture: GeneralImageQualificationFixture, roles: string[],
     if (stage === 0) return outputProposal({ kind: 'experiment', program: syntaxFailureProgram(), explanation: 'Deliberately exercise normalized compile diagnostics.' });
     if (stage === 1) { assert.equal(observations.diagnostic, true, 'The repair planner must receive the normalized diagnostic.'); return outputProposal({ kind: 'experiment', program: observationProgram(), explanation: 'Return an observation without candidate pixels.' }); }
     if (stage === 2) { assert.equal(observations.report, true, 'The repair planner must receive the observation report.'); return outputProposal({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: Math.min(4, fixture.source.width), height: Math.min(4, fixture.source.height) } }] }); }
-    if (stage === 3) { assert.equal(observations.crop, true, 'The inspected crop must be attached to the next planner request.'); return outputProposal(pythonCandidate(fixture)); }
+    if (stage === 3) { assert.equal(observations.crop, true, 'The inspected crop must be attached to the next planner request.'); return outputProposal(revisedPythonCandidate(fixture)); }
     return outputProposal(pythonCandidate(fixture));
   }) as typeof fetch;
 }
