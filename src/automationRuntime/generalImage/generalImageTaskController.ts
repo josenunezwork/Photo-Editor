@@ -200,6 +200,11 @@ export function createGeneralImageTaskController(
     return token;
   };
   const endRequest = (token: number) => { if (token === requestSequence) set({ activeRequest: null }); };
+  const recordTask = (outcome: GeneralImageTaskPhase, keptStep: number | null = null) => {
+    if (view.taskId === null || view.startedAt === null) return;
+    const summary = Object.freeze({ taskId: view.taskId, step: view.step, outcome, startedAt: view.startedAt, endedAt: now(), modelCalls: view.modelCalls, experiments: view.experiments, inspections: view.inspections, candidates: view.candidates.length, keptStep, lateResultsIgnored: 0 });
+    set({ tasks: Object.freeze([...view.tasks.filter(task => task.taskId !== summary.taskId), summary].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxTaskSummaries)) });
+  };
 
   const releaseHeld = () => {
     const waiter = held;
@@ -298,6 +303,7 @@ export function createGeneralImageTaskController(
     if (disposed || view.taskId !== task || abort === null || abort.signal.aborted) return;
     releaseHeld(); abort?.abort(); abortWorker(); epoch += 1; running = false; endDeadline();
     set({ phase: 'expired', summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, canContinue: !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
+    recordTask('expired');
     journal('failure', 'The task time limit was reached.');
   };
 
@@ -305,6 +311,7 @@ export function createGeneralImageTaskController(
     if (run !== epoch || disposed) return;
     releaseHeld(); running = false; endDeadline();
     set({ phase, error: phase === 'failed' ? error : null, summary: phase === 'failed' ? '' : error, unmet: phase === 'failed' ? view.unmet : Object.freeze([...view.unmet, error]), question: null });
+    recordTask(phase);
     journal('failure', error);
   };
 
@@ -730,6 +737,7 @@ export function createGeneralImageTaskController(
           currentSourceKey = result.sourceKey;
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
           set({ phase: stoppedAfterCommit ? 'stopped' : 'published', summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', form === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
+          recordTask(stoppedAfterCommit ? 'stopped' : 'published', publicationStep);
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', error: 'The source changed before publication. Capture a new source before retrying.' }); }
@@ -770,6 +778,7 @@ export function createGeneralImageTaskController(
       if (disposed || (view.taskId === null && transition === null)) return;
       epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); running = false; endDeadline();
       set({ phase: 'stopped', question: null, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.');
+      recordTask('stopped');
     },
     dispose() { if (disposed) return; disposed = true; epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); endDeadline(); listeners.clear(); },
   };
