@@ -279,22 +279,30 @@ followed by independent lifecycle/privacy, UX and mutation review, delivered the
 clarifications. The final native comparison uses an outline so its frame preserves exact
 1:1 dimensions; timeline prose uses the admitted contrast tokens.
 
-**The owner approved the 785 kB agentic-only limit and local landing.** The implementation
-and functional checks below are complete. The policy constant and its exact-threshold and
-one-byte-over tests now use that approved limit; final acceptance checks are recorded below.
-No application source changes accompany this policy update. All other limits, routing
-categories, privacy boundaries and execution guards remain fixed. No push or deployment is
-included.
+**Qualified for the owner-approved local landing.** The agentic-only limit is **785 kB**;
+the policy constant and its exact-threshold and one-byte-over tests enforce that approved
+limit. The final combined gate at `a991540e6` and the separate agentic artifact check are
+green. No application source changes accompany the policy update or this documentation
+closeout. All other limits, routing categories, privacy boundaries and execution guards
+remain fixed. No push or deployment is included.
 
 ### Recorded checks
 
 All commands use Node **24.19.0**, zlib **1.3.2.1-motley-3246f1b**. Evidence is retained in
 the primary checkout under `.artifacts/retained/general-image-steering-20261025/`.
 
-- `npm install` succeeded without tracked dependency changes. `npm run gate` is **GREEN**
-  in **17m41s**: static verification/build; **1,622 unit files, 20,760 passed and 32 existing
-  skips**; **212** editor browser cases; **282** Agent Run browser cases; all **five** UI-census
-  contexts; and the standalone bundle, shape, precache and WASM checks.
+- `npm install` succeeded without tracked dependency changes. The final `npm run gate`
+  at `a991540e6` is **GREEN** in **17m42s**: static verification/build; **1,622 unit files,
+  20,760 passed and 32 existing skips**; **212** editor browser cases; **282** Agent Run browser
+  cases; all **five** UI-census contexts; and the standalone bundle, shape, precache and WASM
+  checks. `gia-steering-approved-gate.log` records this combined policy tree. The earlier
+  17m41s application-source qualification at `de1498e5e` remains retained separately.
+- The approved policy change passed `verify:quick` with **140 tests** across four files,
+  including exact-threshold admission and one-byte-over refusal. Independent review found
+  no issues in the six-file policy/test/documentation change. The official agentic checker
+  passes at **782.32 / 785.00 kB**; `gia-steering-budget-approved.log` retains all size,
+  source-shape, precache and WASM checks. It checks the retained `de1498e5e` artifact because
+  application source, dependencies and build routing are unchanged at `a991540e6`.
 - The final built-agentic image-task arm passes **9/9** in **39.4s**. It covers exact native
   pixels and Undo/Redo, compound Keeps, Stop and late responses, held directions and pacing,
   Ask takeover/focus, keyboard comparison, and persistent controls at **1280 × 800**,
@@ -320,11 +328,11 @@ the primary checkout under `.artifacts/retained/general-image-steering-20261025/
 
 ### Bundle finding and approved decision
 
-The official checker reports standalone Agent-family code at **718.41 / 735.00 kB**,
-entry **270.69 / 340.00 kB**, boot **632.27 / 700.00 kB**, install precache
-**1436.18 / 1460.00 kB**, and non-Agent on-demand **487.19 / 510.00 kB**.
+The final combined gate reports standalone Agent-family code at **718.44 / 735.00 kB**,
+entry **270.70 / 340.00 kB**, boot **632.28 / 700.00 kB**, install precache
+**1436.10 / 1460.00 kB**, and non-Agent on-demand **487.14 / 510.00 kB**.
 The original agentic result was **782.32 / 770.00 kB**, **12.32 kB over**. That red receipt
-is retained; the approved limit is now **785 kB**.
+is retained; the approved **785 kB** limit now passes the official artifact check.
 
 A fresh same-runtime agentic rebuild of baseline `40d6fdc76` measures **771.20 kB** under
 the same official checker. This round adds **11.12 kB**: the image-task chunk grows from
