@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 
+export function generalImagePreviewStyle(pixels: GeneralImagePixels) {
+  return { aspectRatio: `${pixels.width} / ${pixels.height}`, width: `min(100%, calc(clamp(96px, 34svh, 360px) * ${pixels.width / pixels.height}))` };
+}
+
 export interface GeneralImagePreviewImageProps {
   readonly pixels: GeneralImagePixels;
   readonly assetId: string;

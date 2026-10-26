@@ -12,10 +12,11 @@ import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './Ge
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
-import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
+import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress } from './GeneralImageProgress';
 import { GeneralImageSetup } from './GeneralImageSetup';
+import type { SetupProps } from './generalImageWorkspaceTypes';
 import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 
 export interface GeneralImageTaskPanelProps {
@@ -310,6 +311,14 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const view = state.view;
   const mask = assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
+  const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
+    goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
+    onPair: () => void pair(), pairing, worker: state.worker, assets,
+    onCapture: () => void capturePhoto(), onAddFile: (role, event) => void addFile(role, event),
+    onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
+    allowImageServices, onAllowImageServicesChange: setAllowImageServices, maxCostMicros,
+    onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
+  };
 
   return (
     <section className="flex h-full min-h-0 flex-col rounded border border-border bg-panel"
@@ -330,15 +339,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          {!view?.taskId ? <GeneralImageSetup mode="edit" goal={goal} onGoalChange={setGoal}
-            pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
-            onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
-            onCapture={() => void capturePhoto()} onAddFile={(role, event) => void addFile(role, event)}
-            onRemoveAsset={removeAsset} loadingAsset={loadingAsset} sharePreviews={sharePreviews}
-            onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
-            onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
-            onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
-            pace={pace} onPaceChange={changePace} locked={false} goalInputRef={goalInput} /> : null}
+          {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={false} /> : null}
           {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
@@ -366,27 +367,19 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               ) : null}
               {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={{ aspectRatio: `${String(stageSource.width)} / ${String(stageSource.height)}`, width: `min(100%, calc(clamp(96px, 34svh, 360px) * ${String(stageSource.width / stageSource.height)}))` }}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               <CandidateStrip view={view} selected={selected} mask={mask} sharePreviews={sharePreviews}
                 onSelect={candidateId => state.controller?.selectCandidate(candidateId)} />
-              <GeneralImageSetup mode="summary" goal={goal} onGoalChange={setGoal}
-                pairingAddress={pairingAddress} onPairingAddressChange={changePairingAddress}
-                onPair={() => void pair()} pairing={pairing} worker={state.worker} assets={assets}
-                onCapture={() => void capturePhoto()} onAddFile={(role, event) => void addFile(role, event)}
-                onRemoveAsset={removeAsset} loadingAsset={loadingAsset} sharePreviews={sharePreviews}
-                onSharePreviewsChange={setSharePreviews} allowImageServices={allowImageServices}
-                onAllowImageServicesChange={setAllowImageServices} maxCostMicros={maxCostMicros}
-                onMaxCostMicrosChange={setMaxCostMicros} costDisclosure={costDisclosure}
-                pace={view.pace} onPaceChange={changePace} locked={locked} goalInputRef={goalInput} />
+              <GeneralImageSetup {...setupProps} mode="summary" pace={view.pace} locked={locked} />
               {view.assignmentId ? <GeneralImageAssignmentLedger requirements={view.requirements}
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
                 pendingDirection={view.pendingDirection} /> : null}
               {view.observations.length ? (
-                <section aria-label={COPY.localFindings} className="grid gap-2 rounded border border-border p-3">
+                <section aria-label={COPY.localFindings} className="grid gap-2 border-t border-border py-2">
                   <h4 className="text-[12px] font-medium text-primary">{COPY.localFindings}</h4>
                   {view.observations.map((observation, index) => <p key={index} className="break-words text-[12px] leading-5 text-secondary">
                     {'report' in observation ? generalImageProgramFindingCopy(observation.report.summary, observation.report.measurements) : `${observation.diagnostic.stage}: ${observation.diagnostic.code}`}
