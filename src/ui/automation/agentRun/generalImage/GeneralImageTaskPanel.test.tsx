@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
@@ -63,7 +64,7 @@ describe('GeneralImageTaskPanel', () => {
   it('keeps task progress and activity hidden until a task has started', async () => {
     await pairTask(controller());
     expect(screen.queryByLabelText('Task Progress')).toBeNull();
-    expect(screen.queryByLabelText(COPY.activity)).toBeNull();
+    expect(screen.queryByLabelText(LEDGER_COPY.activity)).toBeNull();
   });
 
   it('captures only on selection and starts with the captured binding after explicit pairing', async () => {
@@ -146,7 +147,7 @@ describe('GeneralImageTaskPanel', () => {
   });
 
   it('renders recovery notice guidance and routes recovery through the confirmation dialog', async () => {
-    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', notice: { kind: 'publication-uncertain', text: COPY.uncertain } });
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', notice: { kind: 'publication-uncertain', text: 'Publication incomplete.' } });
     await pairTask(task.controller);
     expect(screen.getByText(COPY.checkHistory)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: COPY.newTask })[0]);

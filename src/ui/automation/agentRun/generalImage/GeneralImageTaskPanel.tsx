@@ -367,7 +367,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               ) : null}
               {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center border-y border-border py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
-                  candidateId={selected.id} mask={mask} measurement={selected.measurement} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+                  candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
@@ -448,7 +448,7 @@ function CandidateStrip({ view, selected, mask, sharePreviews, onSelect }: Reado
           <p className="break-words text-[12px] leading-5 text-secondary">{selected.hardChecks === 'passed' ? COPY.hardChecksPassed : COPY.hardChecksFailed}</p>
           <p className="break-words text-[12px] leading-5 text-secondary">{generalImageMeasurementCopy(selected.measurement)}</p>
           <LocalImageReview source={view.source} candidate={selected.pixels} candidateId={selected.id}
-            mask={mask} measurement={selected.measurement} />
+            mask={mask} />
           </div>
         </details>
       ) : null}

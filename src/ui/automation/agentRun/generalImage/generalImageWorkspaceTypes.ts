@@ -1,5 +1,5 @@
 import type { ChangeEvent, RefObject } from 'react';
-import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageMeasurement, GeneralImagePace, GeneralImagePixels, GeneralImageRequirement, GeneralImageTaskJournalEntry, GeneralImageTaskSummary, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImagePace, GeneralImagePixels, GeneralImageRequirement, GeneralImageTaskJournalEntry, GeneralImageTaskSummary, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export interface SetupProps {
   readonly mode: 'edit' | 'summary'; readonly goal: string; readonly onGoalChange: (text: string) => void;
@@ -10,7 +10,7 @@ export interface SetupProps {
 }
 export interface ProgressProps { readonly view: GeneralImageTaskView; readonly worker: GeneralImageWorkerStatus | null; readonly allowanceMicros: number | null; readonly onPaceChange: (pace: GeneralImagePace) => void; readonly now: () => number; }
 export interface ActionBarProps { readonly view: GeneralImageTaskView | null; readonly selected: GeneralImageCandidate | null; readonly direction: string; readonly onDirectionChange: (text: string) => void; readonly answerDescriptionId: string | null; readonly keepDescriptionId?: string | null; readonly startDisabledReason: string | null; readonly onStart: () => void; readonly onStop: () => void; readonly onHold: () => void; readonly onCancelHold: () => void; readonly onResume: (direction: string | null) => void; readonly onSendDirection: () => void; readonly onWithdrawDirection: () => void; readonly onKeep: (review?: 'human') => void; readonly onProceed: () => void; readonly onContinue: (remainingOnly: boolean) => void; readonly onNewTask: () => void; readonly onAnswer: (text: string) => void; readonly busy: boolean; }
-export interface CompareProps { readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly candidateId: string; readonly mask: GeneralImagePixels | null; readonly measurement: GeneralImageMeasurement; readonly size: 'preview' | 'native'; readonly fit?: boolean; }
+export interface CompareProps { readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly candidateId: string; readonly mask: GeneralImagePixels | null; readonly size: 'preview' | 'native'; readonly fit?: boolean; }
 export interface ActivityTimelineProps { readonly entries: readonly GeneralImageTaskJournalEntry[]; readonly tasks: readonly GeneralImageTaskSummary[]; readonly requirements: readonly GeneralImageRequirement[]; readonly now: () => number; }
 export interface LedgerProps { readonly requirements: readonly GeneralImageRequirement[]; readonly activeRequirementIds: readonly string[]; readonly candidates: readonly GeneralImageCandidate[]; readonly selectedCandidate: GeneralImageCandidate | null; readonly incumbentCandidateId: string | null; readonly steps: GeneralImageTaskView['steps']; readonly intentRevision: number; readonly pendingDirection: GeneralImageTaskView['pendingDirection']; }
 

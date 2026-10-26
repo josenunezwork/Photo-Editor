@@ -10,12 +10,11 @@ import { GENERAL_IMAGE_COMPARE_COPY as COPY } from './generalImageCompareCopy';
 const source = encodeGeneralImagePixels(2, 1, Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]))!;
 const candidate = encodeGeneralImagePixels(2, 1, Uint8Array.from([9, 2, 3, 255, 4, 5, 6, 255]))!;
 const mask = encodeGeneralImagePixels(2, 1, Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 255]))!;
-const measurement = { changedPixels: 1, totalPixels: 2, meanAbsoluteDelta: 1, maxOutsideMaskDelta: 0, opaquePixels: 2 };
 
 describe('GeneralImageCompareView', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
   it('defaults to a single shared Swipe frame with keyboard-operable controls and visible captions', () => {
-    render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-a" mask={mask} measurement={measurement} size="preview" />);
+    render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-a" mask={mask} size="preview" />);
     expect(screen.getByRole('region', { name: COPY.group })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: COPY.mode }).className).toContain('min-h-11');
     const slider = screen.getByRole('slider', { name: COPY.swipe });
@@ -40,14 +39,14 @@ describe('GeneralImageCompareView', () => {
   });
 
   it('retains Toggle selection when the candidate changes', () => {
-    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-b" mask={null} measurement={measurement} size="preview" />);
+    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-b" mask={null} size="preview" />);
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
     fireEvent.click(screen.getByRole('option', { name: 'Toggle' }));
     const toggle = screen.getByRole('button', { name: COPY.showingCandidate });
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
-    view.rerender(<GeneralImageCompareView source={source} candidate={source} candidateId="candidate-c" mask={null} measurement={measurement} size="preview" />);
+    view.rerender(<GeneralImageCompareView source={source} candidate={source} candidateId="candidate-c" mask={null} size="preview" />);
     expect(screen.getByRole('button', { name: COPY.showingSource }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByRole('combobox', { name: COPY.mode }));
     expect(screen.getByRole('option', { name: 'Protected Area' }).getAttribute('aria-disabled')).toBe('true');
@@ -56,13 +55,13 @@ describe('GeneralImageCompareView', () => {
   it('keeps full-size native layer URLs while Fit changes the shared coordinate frame', () => {
     const createObjectURL = vi.fn(() => 'blob:comparison'); const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
-    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" />);
+    const view = render(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} size="native" />);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.width === '2px' && frame.style.maxHeight === '')).toBe(true);
     const viewport = document.querySelector('[data-comparison-viewport="true"]') as HTMLElement;
     expect(viewport.contains(screen.getByTestId('comparison-frame'))).toBe(true);
     expect(viewport.contains(screen.getByRole('combobox', { name: COPY.mode }))).toBe(false);
-    view.rerender(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} measurement={measurement} size="native" fit />);
+    view.rerender(<GeneralImageCompareView source={source} candidate={candidate} candidateId="candidate-native" mask={mask} size="native" fit />);
     expect(createObjectURL).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('comparison-frame').every(frame => frame.style.aspectRatio === '2 / 1')).toBe(true);
     view.unmount();

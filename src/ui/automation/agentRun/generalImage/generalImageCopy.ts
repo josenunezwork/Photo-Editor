@@ -36,7 +36,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   continuationDirection: 'Direction for the next task',
   question: 'Your Input',
   answer: 'Answer',
-  activity: 'Activity',
   candidates: 'Candidates',
   candidate: 'Candidate',
   outcome: 'Outcome',
@@ -59,7 +58,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   maskDimensions: 'Mask dimensions must match the source.',
   maskCoverage: 'A mask needs transparent protected and nontransparent editable pixels.',
   decodeFailed: 'This image could not be decoded.',
-  uncertain: 'Publication uncertain. Check the document before retrying.',
 });
 
 export function generalImageMoney(value: number): string {
