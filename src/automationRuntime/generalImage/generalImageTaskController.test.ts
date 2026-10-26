@@ -886,4 +886,25 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().selectedCandidateId).toBe('candidate-1');
   });
 
+  it('restores the retained candidate after a Proceed critic transport failure', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] })
+      .mockRejectedValueOnce(new Error('critic unavailable'));
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warm.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Background.', measurements: {} } });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(controller.getSnapshot().canProceed).toBe(true);
+    await controller.proceed();
+
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-1', incumbentCandidateId: 'candidate-1', canProceed: true });
+    expect(controller.getSnapshot().requirements.map(requirement => requirement.status)).toEqual(['met', 'open']);
+    expect(controller.getSnapshot().candidates[1]).toMatchObject({ review: 'unreviewed', reviewSummary: 'The visual critic was unavailable.' });
+  });
+
 });

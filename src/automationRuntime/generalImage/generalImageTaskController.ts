@@ -537,11 +537,15 @@ export function createGeneralImageTaskController(
         crops = nextCrops;
       } catch {
         if (live(run)) {
-          updateCandidate(candidate, 'unreviewed', 'The visual critic was unavailable.');
+          const unavailable = updateCandidate(candidate, 'unreviewed', 'The visual critic was unavailable.');
+          updateAttempt(unavailable);
           if (pendingDirection !== null) {
             set({ phase: 'planning', summary: 'The visual critic was unavailable. Re-planning for the queued direction.', question: null });
           } else {
-            set({ phase: 'ready', summary: 'The visual critic was unavailable.', question: null }); recordTask('ready'); running = false;
+            running = false;
+            set({ phase: 'ready', summary: 'The visual critic was unavailable.', question: null });
+            restoreIncumbent();
+            recordTask('ready');
           }
         }
         return null;
