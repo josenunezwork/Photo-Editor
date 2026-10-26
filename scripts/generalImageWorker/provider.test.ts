@@ -122,7 +122,8 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
     expect(outbound(fetcher).instructions).toContain('newest task intent and takes priority over earlier plans, programs, and candidate assumptions');
-    expect(outbound(fetcher).instructions).toContain('accepted working reference for the next experiment only');
+    expect(outbound(fetcher).instructions).toContain('feedback identifies “previous-candidate” as an accepted working result');
+    expect(outbound(fetcher).instructions).toContain('otherwise it may be the latest candidate');
     expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
   });
 

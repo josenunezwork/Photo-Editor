@@ -2,9 +2,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun/generalImage/localImageReviewCopy';
-import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
@@ -48,9 +49,15 @@ async function start(page: Page, previews = false, goal = 'Remove the left backg
 }
 
 async function selectTaskPace(panel: Locator, pace: 'until-accepted' | 'until-complete' | 'each-candidate') {
-  const selector = panel.getByRole('combobox', { name: 'Task Pace', exact: true });
+  const selector = panel.getByRole('combobox', { name: PROGRESS_COPY.pace, exact: true });
   await expect(selector).toBeVisible();
   await selector.selectOption(pace);
+}
+
+async function selectComparisonMode(comparison: Locator, label: string) {
+  const selector = comparison.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true });
+  await selector.click();
+  await comparison.page().getByRole('option', { name: label, exact: true }).click();
 }
 
 function changedFixturePixels(source: GeneralImagePixels): GeneralImagePixels {
@@ -94,7 +101,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function expectHeldActionBarFullyUsable(page: Page, actionBar: Locator) {
+async function expectHeldActionBarFullyUsable(page: Page, panel: Locator, actionBar: Locator) {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   if (!viewport) return;
@@ -103,6 +110,7 @@ async function expectHeldActionBarFullyUsable(page: Page, actionBar: Locator) {
     actionBar.getByRole('textbox'),
     actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }),
     actionBar.getByRole('button', { name: COPY.withdraw, exact: true }),
+    actionBar.getByRole('button', { name: COPY.keepAfterReview, exact: true }),
     actionBar.getByRole('button', { name: COPY.stop, exact: true }),
   ];
   for (const control of essentials) {
@@ -114,6 +122,7 @@ async function expectHeldActionBarFullyUsable(page: Page, actionBar: Locator) {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
   }
   const input = actionBar.getByRole('textbox');
@@ -124,6 +133,19 @@ async function expectHeldActionBarFullyUsable(page: Page, actionBar: Locator) {
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return top === element || element.contains(top);
   })).toBe(true);
+  if (viewport.width === 720 && viewport.height === 400) {
+    const header = panel.locator(':scope > header');
+    const body = panel.locator('[data-general-image-body="true"]');
+    const [headerBox, bodyBox, actionBox] = await Promise.all([header.boundingBox(), body.boundingBox(), actionBar.boundingBox()]);
+    expect(headerBox).not.toBeNull();
+    expect(bodyBox).not.toBeNull();
+    expect(actionBox).not.toBeNull();
+    if (headerBox && bodyBox && actionBox) {
+      expect(bodyBox.height).toBeGreaterThanOrEqual(160);
+      expect(headerBox.y + headerBox.height).toBeLessThanOrEqual(bodyBox.y + 1);
+      expect(bodyBox.y + bodyBox.height).toBeLessThanOrEqual(actionBox.y + 1);
+    }
+  }
 }
 
 test('general task repairs a candidate and publishes exact transparent output with native Undo and Redo', async ({ page }, testInfo) => {
@@ -315,8 +337,7 @@ test('withheld visual evidence requires explicit human review before native publ
   const inspection = page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true });
   await expect(inspection).toBeVisible();
   const comparison = inspection.getByRole('group', { name: COMPARE_COPY.group, exact: true });
-  await expect(comparison.getByRole('button', { name: COPY.compareSideBySide, exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await comparison.getByRole('button', { name: COPY.compareSwipe, exact: true }).click();
+  await expect(comparison.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true })).toHaveText(COPY.compareSwipe);
   const swipe = inspection.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true });
   const swipeFrame = inspection.getByTestId('comparison-frame');
   const sourceImage = swipeFrame.getByRole('img', { name: COMPARE_COPY.source, exact: true });
@@ -331,10 +352,10 @@ test('withheld visual evidence requires explicit human review before native publ
   await page.keyboard.press('ArrowRight');
   await expect(swipe).toHaveAttribute('aria-valuetext', /Candidate/);
   await expect.poll(() => clip.evaluate(element => getComputedStyle(element).clipPath)).not.toBe(beforeClip);
-  await comparison.getByRole('button', { name: COPY.compareToggle, exact: true }).click();
+  await selectComparisonMode(comparison, COPY.compareToggle);
   await inspection.getByRole('button', { name: COMPARE_COPY.showingCandidate, exact: true }).click();
   await expect(inspection.getByRole('button', { name: COMPARE_COPY.showingSource, exact: true })).toBeVisible();
-  await comparison.getByRole('button', { name: COPY.compareChanges, exact: true }).click();
+  await selectComparisonMode(comparison, COPY.compareChanges);
   const changeFrame = inspection.getByTestId('comparison-frame');
   const changes = changeFrame.getByRole('img', { name: COMPARE_COPY.changes, exact: true });
   const changeCandidate = changeFrame.getByRole('img', { name: COMPARE_COPY.candidate, exact: true });
@@ -520,7 +541,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect(critics).toBe(1);
   expect(experiments).toHaveLength(1);
   expect(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId)).toHaveLength(3);
-  expect(new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))).toHaveSize(1);
+  expect([...new Set(turns.filter(turn => turn.role === 'planner').map(turn => turn.taskId))]).toHaveLength(1);
   const originalSource = Buffer.from(experiments[0]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
   const continuation = turns.filter(turn => turn.role === 'planner')[2]!;
   expect(continuation.requirements).toEqual([{ id: 'req-1', text: requirements[0], status: 'open' }, { id: 'req-2', text: requirements[1], status: 'open' }]);
@@ -541,6 +562,92 @@ test('all requirements completes one task from an incumbent reference and keeps 
   expect(Buffer.from(experiments[1]!.assets.find(asset => asset.id === 'previous-candidate')!.rgbaBase64, 'base64')).toEqual(candidateBytes[0]);
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+});
+
+test('Keep Going continues from an accepted result without resetting the bounded task', async ({ page }) => {
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  let planners = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'planner') {
+        planners += 1;
+        response = planners === 1
+          ? { kind: 'plan', requirements: ['Tint the left half green.', 'Make the upper-right quarter transparent.'], summary: 'Keep one working result while finishing the task.' }
+          : planners === 2
+            ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Tint the left half.', requirementIds: ['req-1'] }
+            : { kind: 'finish', outcome: 'partial', summary: 'Stop after proving the same-task continuation.', unmet: ['transparency'] };
+      } else response = { kind: 'critique', verdict: 'accept', summary: 'The tint is useful progress.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      const bytes = Buffer.from(request.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
+      for (let offset = 0; offset < bytes.length; offset += 4) if ((offset / 4) % request.assets.find(asset => asset.role === 'source')!.width < request.assets.find(asset => asset.role === 'source')!.width / 2) bytes.set([40, 180, 80, 255], offset);
+      response = { kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Retained candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = await start(page, true, 'Tint the left half green and make the upper-right quarter transparent.');
+  await expect(panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true })).toBeEnabled();
+  const before = turns.filter(turn => turn.role === 'planner');
+  expect(before).toHaveLength(2);
+  await panel.getByRole('button', { name: ACTION_COPY.keepGoing, exact: true }).click();
+  await expect(phaseStatus(panel, 'partial')).toBeVisible();
+  const after = turns.filter(turn => turn.role === 'planner');
+  expect(after).toHaveLength(3);
+  expect(after[2]!.taskId).toBe(before[1]!.taskId);
+  expect(after[2]!.step).toBe(before[1]!.step);
+  expect(after[2]!.previews.some(preview => preview.assetId === 'previous-candidate')).toBe(true);
+  expect(experiments).toHaveLength(1);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+});
+
+test('zero-change and repeated rejected candidates skip critic calls and share only factual retry feedback', async ({ page }) => {
+  const turns: GeneralImageModelRequest[] = [];
+  let planners = 0;
+  let critics = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'planner') {
+        planners += 1;
+        response = planners <= 3
+          ? { kind: 'experiment', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy()}', explanation: 'Try a bounded result.' }
+          : { kind: 'finish', outcome: 'partial', summary: 'The bounded retry proof is complete.', unmet: ['new edit'] };
+      } else { critics += 1; response = { kind: 'critique', verdict: 'revise', summary: 'Revise the changed candidate.', issues: ['Try another edit.'], metRequirementIds: [], unmetRequirementIds: ['req-1'] }; }
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const bytes = Buffer.from(source.rgbaBase64, 'base64');
+      if (planners > 1) bytes.set([40, 180, 80, 255], 0);
+      response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Private worker report.', measurements: { changed: planners > 1 ? 1 : 0 } } };
+    }
+    await route.fulfill({ json: response });
+  });
+  await prepare(page);
+  const panel = await start(page, true, 'Make a bounded color adjustment.');
+  await expect(phaseStatus(panel, 'partial')).toBeVisible();
+  expect(planners).toBe(4);
+  expect(critics).toBe(1);
+  const plannerTurns = turns.filter(turn => turn.role === 'planner');
+  expect(plannerTurns[1]!.feedback).toContain('made no pixel changes');
+  expect(plannerTurns[1]!.feedback).not.toContain('Private worker report');
+  expect(plannerTurns[3]!.feedback).toContain('exactly repeats an earlier rejected result');
+  expect(turns.filter(turn => turn.role === 'critic')).toHaveLength(1);
+  expect(await nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 0 });
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toHaveCount(0);
 });
 
 test('a stopped continuation retains its kept step and rejects a late planner before a fresh third task', async ({ page }) => {
@@ -649,7 +756,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
   expect(criticCalls).toBe(0);
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
     await page.setViewportSize(viewport);
-    await expectHeldActionBarFullyUsable(page, actionBar);
+    await expectHeldActionBarFullyUsable(page, panel, actionBar);
     await page.screenshot({ path: testInfo.outputPath(`held-action-bar-${String(viewport.width)}x${String(viewport.height)}.png`) });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
