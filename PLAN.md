@@ -99,6 +99,12 @@ only to its accepted scope. Recheck a dated candidate before scheduling it.
   browser cases across separate suites, five UI-census contexts, both privacy inspections
   and unchanged bundle limits. The owner deferred the live canary after a rejected key;
   no candidate or model-quality result was produced. Mocked responses do not establish model quality.
+  The [Fable-planned assignment milestone](.codex/gia-multitask-assignments.md#qualified-assignment-milestone--2026-10-25)
+  adds requirement attribution, up to eight explicitly continued tasks on the current photo,
+  retained context/methods, one shared image-service allowance, and separate reversible Keeps.
+  It passed a fresh 17m38s full gate at `04a94d5ca`: 20,695 unit tests, 500 browser cases across
+  the separate suites, five census contexts, both artifact privacy checks and actual OCI
+  compound-task qualification. The live canary remains deferred; assignments are memory-only.
   Cross-platform worker isolation, live provider quality/cost evidence, native layered composition, and GIA4
   collection/reuse/delivery work remain open. Existing default-build and hosted authority
   remain unchanged.

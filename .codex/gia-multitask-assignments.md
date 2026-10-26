@@ -259,3 +259,47 @@ Each continuation gets a fresh deadline, model-call, experiment, candidate and i
 **Complete means.** All lanes integrated serially with `npm run verify:quick` green per commit; the focused suites above green; the agentic browser spec green on the built artifact; the mock full-chain run green with the compound receipt and an empty container namespace; standalone and agentic privacy inspections green; `npm install` then one `npm run gate` on the frozen tree green with unchanged bundle limits; dev boot clean; the spec receipt recording the new compound fixture digest beside the unchanged six-fixture manifest. Local integration is authorized by the owner's instruction; push, deploy and any live call are not.
 
 **Smallest source checks before coding.** Confirm `hiddenLayerCount` is exposed to the page through the status API used by the spec, as it is in `src/lib/automation/recipe/status.ts:219`. Confirm `Parameters<GeneralImageCanvasPort['publish']>` is the only type the CanvasView wrapper uses, so no edit lands in that large file. Confirm the agentic Playwright config collects the existing spec name so the new cases need no new file. Run the chunk inventory test once after adding the satellite to learn its exact chunk pair.
+
+
+## Qualified assignment milestone — 2026-10-25
+
+The Fable-planned assignment milestone is implemented and qualified locally. Product
+implementation is frozen at `fe4c8b45e`; the final full gate is at `04a94d5ca`, whose only
+additional change corrects an HTTP test expectation for normalized `browserMeasurement: null`.
+The qualification record and retained screenshots live in the primary checkout under
+`.artifacts/test-results/general-image-assignments-20261025/`.
+
+- Node 24.19.0 dependency install and quick verification passed. No dependency or lockfile change.
+- Full landing gate: **GREEN, 17m38s**. All 1,616 unit files passed: **20,695 passing tests,
+  32 existing skips**. All **212 default browser cases** and **282 Agent Run browser cases**
+  passed, followed by all five UI-census contexts and unchanged bundle/WASM/precache limits.
+- Six built-agentic general-image browser cases passed on the final frozen source. They exercise
+  repair, explicit human review, late-result Stop, independent evidence, successive overlay and
+  alpha-replacement Keeps, actual current-source recapture, two native Undo/Redo entries, and
+  stopped-task continuation with fresh task identity. Desktop and narrow viewport images retained.
+- Both final standalone and agentic artifact privacy inspections passed. Development startup
+  returned HTTP 200, exposed the New Document control, and reported no page errors.
+- Actual local OCI qualification passed all six original fixtures, the new compound fixture,
+  explicit-Keep and active-Stop controls. Every pixel oracle passed with zero RGB, alpha,
+  protected-pixel and artifact errors. The original six-fixture digest remains
+  `9461464f08efc0bd44c285920d6794b33e27cf8b209f97c1f3a7f82acbc6b332`; compound digest is
+  `5f075d22d2d172a2f83692f9f725430f9dfd0b9b12c5de2e9c249822507be23a`. The unchanged OCI image is
+  `sha256:56e44c811de72bcd77a1c1d726f2aa3e907ff0f1e3301638cd4c42e931bc0e4e`.
+  Worker containers were empty afterward, the dedicated Colima profile stopped, and Docker
+  context remained `default`.
+- Mutation controls detected removal of Start's post-retirement cancellation fence, critic
+  status rejection, opaque-only overlay derivation, and the typed-direction UI guard. Source
+  restoration was verified. Provider metadata isolation was additionally checked in an offline,
+  source-extracted pure harness. The final controller has 39 passing focused cases, including
+  late digest rejection after Stop, failed retirement, stale cost responses and requirement
+  regression. Independent controller, canvas and visual reviews have no remaining findings.
+- The first full gate caught one stale HTTP expectation for the new null normalization. It
+  reproduced in isolation, did not reproduce on clean baseline `75555d7adf2`, and passed after
+  the test-only correction. The complete gate was then rerun without skips or weakened limits.
+
+This proves bounded mechanics and native integration. Model responses in qualification are
+controlled; live model reasoning, aesthetic quality and observed provider cost remain unqualified.
+The owner-deferred live canary stays deferred. Assignments are memory-only, cover at most eight
+successive tasks on the same photo, retain existing source-size/geometry limits, and require Keep
+for each publication. Fable's later library, native composition, geometry, review-pause and
+collection milestones remain roadmap items. No remote push or deployment is part of this closeout.
