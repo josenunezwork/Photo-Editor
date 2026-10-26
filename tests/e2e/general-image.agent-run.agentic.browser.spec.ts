@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { LOCAL_IMAGE_REVIEW_COPY as REVIEW_COPY } from '@/ui/automation/agentRun/generalImage/localImageReviewCopy';
+import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCompareCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -272,7 +273,19 @@ test('withheld visual evidence requires explicit human review before native publ
   await panel.getByRole('button', { name: REVIEW_COPY.open, exact: true }).click();
   const inspection = page.getByRole('dialog', { name: REVIEW_COPY.title, exact: true });
   await expect(inspection).toBeVisible();
-  const nativeImage = inspection.getByRole('img', { name: REVIEW_COPY.candidate, exact: true });
+  const comparison = inspection.getByRole('group', { name: COMPARE_COPY.group, exact: true });
+  await expect(comparison.getByRole('button', { name: COPY.compareSideBySide, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await comparison.getByRole('button', { name: COPY.compareSwipe, exact: true }).click();
+  const swipe = inspection.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true });
+  await swipe.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(swipe).toHaveAttribute('aria-valuetext', /Candidate/);
+  await comparison.getByRole('button', { name: COPY.compareToggle, exact: true }).click();
+  await inspection.getByRole('button', { name: COMPARE_COPY.showingCandidate, exact: true }).click();
+  await expect(inspection.getByRole('button', { name: COMPARE_COPY.showingSource, exact: true })).toBeVisible();
+  await comparison.getByRole('button', { name: COPY.compareChanges, exact: true }).click();
+  await expect(inspection.getByRole('img', { name: COMPARE_COPY.changes, exact: true })).toBeVisible();
+  const nativeImage = inspection.getByRole('img', { name: COMPARE_COPY.candidate, exact: true });
   await expect.poll(() => nativeImage.evaluate(image => ({ width: (image as HTMLImageElement).naturalWidth, shown: image.getBoundingClientRect().width }))).toEqual({ width: 1024, shown: 1024 });
   await inspection.screenshot({ path: testInfo.outputPath('native-review-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -453,7 +466,7 @@ test('a stopped continuation retains its kept step and rejects a late planner be
   expect(await nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
 });
 
-test('a held candidate queues only the latest direction and delivers it when review resumes', async ({ page }) => {
+test('a held candidate queues only the latest direction and delivers it when review resumes', async ({ page }, testInfo) => {
   const turns: GeneralImageModelRequest[] = [];
   const experiments: GeneralImageExperimentRequest[] = [];
   const experiment = deferred<void>();
@@ -492,6 +505,14 @@ test('a held candidate queues only the latest direction and delivers it when rev
   await expect(panel).toHaveAttribute('data-general-image-phase', 'held');
   await expect(panel).toHaveAttribute('data-general-image-hold', 'held');
   expect(criticCalls).toBe(0);
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 720, height: 400 }]) {
+    await page.setViewportSize(viewport);
+    await expect(actionBar).toBeInViewport();
+    await actionBar.getByRole('textbox').focus();
+    await expect(actionBar.getByRole('textbox')).toBeFocused();
+    if (viewport.width !== 720) await page.screenshot({ path: testInfo.outputPath(`held-action-bar-${String(viewport.width)}x${String(viewport.height)}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   await actionBar.getByRole('button', { name: COPY.resumeWithDirection, exact: true }).click();
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(criticCalls).toBe(1);
@@ -533,4 +554,20 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 1, visible: 1, hidden: 0, undo: 0, redo: 1 });
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect.poll(() => nativeStatus(page)).toEqual({ layers: 2, visible: 2, hidden: 0, undo: 1, redo: 0 });
+});
+
+test('the task takes over Ask with one task surface and restores parent navigation and focus when closed', async ({ page }) => {
+  await prepare(page);
+  const host = page.locator('[data-creative-partner-host="true"]');
+  const panel = await openTask(page);
+  await expect(panel).toHaveCount(1);
+  await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(0);
+  await expect(host.getByRole('navigation', { name: ASK_COPY.bodyNavigation, exact: true })).toHaveCount(0);
+  await expect(host.getByRole('button', { name: COPY.launch, exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: COPY.close, exact: true }).click();
+  const launch = host.getByRole('button', { name: COPY.launch, exact: true });
+  await expect(launch).toBeVisible();
+  await expect(launch).toBeFocused();
+  await expect(host.locator('[data-ask-composer-band="true"]')).toHaveCount(1);
+  await expect(host.getByRole('navigation', { name: ASK_COPY.bodyNavigation, exact: true })).toBeVisible();
 });
