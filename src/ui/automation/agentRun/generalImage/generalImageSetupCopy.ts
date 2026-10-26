@@ -1,3 +1,4 @@
+import { generalImageMoney } from './generalImageCopy';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -122,5 +123,5 @@ export function formatSeconds(value: number): string {
 }
 
 function formatMoney(value: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(Math.max(0, value) / 1_000_000);
+  return generalImageMoney(Math.max(0, value));
 }

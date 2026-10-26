@@ -62,16 +62,18 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   uncertain: 'The publication result is uncertain. Check the document before trying again.',
 });
 
+export function generalImageMoney(value: number): string {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
+}
+
 export function generalImageCostDisclosure(micros: number, service: GeneralImageWorkerStatus['imageService']): string {
-  const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
-  return `${money(micros)} total image-service allowance.${service ? ` ${service.provider} / ${service.model}: up to ${money(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+  return `${generalImageMoney(micros)} total image-service allowance.${service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
 }
 
 export function generalImageAssignmentCostDisclosure(reservedMicros: number, allowanceMicros: number, service: GeneralImageWorkerStatus['imageService']): string {
-  const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 1_000_000);
   const remaining = Math.max(0, allowanceMicros - reservedMicros);
-  const reservation = `${money(reservedMicros)} reserved or used from the shared assignment allowance; ${money(remaining)} remains.`;
-  return `${reservation}${service ? ` ${service.provider} / ${service.model}: up to ${money(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
+  const reservation = `${generalImageMoney(reservedMicros)} reserved or used from the shared assignment allowance; ${generalImageMoney(remaining)} remains.`;
+  return `${reservation}${service ? ` ${service.provider} / ${service.model}: up to ${generalImageMoney(service.maxCostMicrosPerCall)} reserved per call.` : ''}`;
 }
 export function generalImageMeasurementCopy(measurement: GeneralImageMeasurement): string {
   const preservation = measurement.maxOutsideMaskDelta === null ? 'No mask was supplied.' : measurement.maxOutsideMaskDelta === 0 ? 'Protected mask pixels remained unchanged.' : `Protected mask pixels changed by up to ${measurement.maxOutsideMaskDelta}.`;
