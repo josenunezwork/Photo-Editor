@@ -96,9 +96,16 @@ describe('general image protocol', () => {
   it('keeps derived provenance distinct from model confidence and bounds region resources', () => {
     const alpha = btoa(String.fromCharCode(255));
     const base = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['source-region'], overlayPreviewId: null };
-    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null }, alpha8Base64: alpha })?.provenance).toBe('derived');
-    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'derived', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' }, alpha8Base64: alpha })).toBeNull();
-    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' }, alpha8Base64: alpha })).toMatchObject({ modelId: 'sam2.1-hiera-small', scoreKind: 'predicted-iou' });
+    const derived = { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null, alpha8Base64: alpha };
+    const model = { ...base, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou', alpha8Base64: alpha };
+    expect(parseGeneralImageRegionResource(derived)?.provenance).toBe('derived');
+    expect(parseGeneralImageRegionResource({ ...derived, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' })).toBeNull();
+    expect(parseGeneralImageRegionResource(model)).toMatchObject({ modelId: 'sam2.1-hiera-small', scoreKind: 'predicted-iou' });
+    expect(parseGeneralImageRegionResource({ ...model, unexpected: true })).toBeNull();
+    expect(parseGeneralImageRegionResource({ ...model, sourceSha256: 'not-a-sha' })).toBeNull();
+    expect(parseGeneralImageRegionResource({ ...model, maskSha256: 'not-a-sha' })).toBeNull();
+    expect(parseGeneralImageRegionResource({ ...model, alpha8Base64: 'AAAA' })).toBeNull();
+    expect(parseGeneralImageRegionResource({ region: model, alpha8Base64: alpha })).toBeNull();
   });
   it('accepts per-prompt score semantics and refuses duplicate or malformed modes', () => {
     const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
@@ -117,8 +124,8 @@ describe('general image protocol', () => {
   it('keeps region transport source-bound and leaves overlay rendering local', () => {
     const alpha = btoa(String.fromCharCode(255));
     const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'source' };
-    expect(parseGeneralImageRegionResult({ regions: [{ region, alpha8Base64: alpha }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })).toMatchObject({ regions: [{ id: 'region-1' }] });
-    expect(parseGeneralImageRegionResult({ regions: [{ region, alpha8Base64: alpha }], outcome: { kind: 'instances', matchedCount: 3, returnedCount: 1, hasMore: false } })).toBeNull();
+    expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })).toMatchObject({ regions: [{ id: 'region-1' }] });
+    expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'instances', matchedCount: 3, returnedCount: 1, hasMore: false } })).toBeNull();
   });
   it('treats a text no-match as a valid result while retaining truncation facts', () => {
     expect(parseGeneralImageRegionResult({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } })).toEqual({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } });

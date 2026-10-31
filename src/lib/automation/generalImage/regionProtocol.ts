@@ -5,6 +5,7 @@ const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
 const SHA = /^[a-f0-9]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const REFERENCE_KEYS = ['id', 'taskId', 'intentEpoch', 'sourceAssetId', 'sourceSha256', 'maskSha256', 'width', 'height', 'provenance', 'modelId', 'checkpointSha256', 'version', 'bounds', 'coverage', 'score', 'scoreKind', 'parentIds', 'overlayPreviewId'] as const;
 const point = (value: unknown): readonly [number, number] | null => Array.isArray(value) && value.length === 2 && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0 && item <= 1) ? [value[0] as number, value[1] as number] : null;
 const box = (value: unknown): readonly [readonly [number, number], readonly [number, number]] | null => {
   if (!Array.isArray(value) || value.length !== 2) return null;
@@ -57,7 +58,7 @@ function byteLength(value: string): number | null {
   return value.length / 4 * 3 - padding;
 }
 function reference(value: unknown): GeneralImageRegionReference | null {
-  const raw = readExactDataRecord(value, { required: ['id', 'taskId', 'intentEpoch', 'sourceAssetId', 'sourceSha256', 'maskSha256', 'width', 'height', 'provenance', 'modelId', 'checkpointSha256', 'version', 'bounds', 'coverage', 'score', 'scoreKind', 'parentIds', 'overlayPreviewId'] });
+  const raw = readExactDataRecord(value, { required: REFERENCE_KEYS });
   const bounds = raw ? readExactDataRecord(raw.bounds, { required: ['x', 'y', 'width', 'height'] }) : null;
   const parents = raw ? readDenseDataArray(raw.parentIds, 12) : null;
   const width = raw?.width; const height = raw?.height; const version = raw?.version; const intentEpoch = raw?.intentEpoch; const x = bounds?.x; const y = bounds?.y; const boundsWidth = bounds?.width; const boundsHeight = bounds?.height;
@@ -71,7 +72,10 @@ function reference(value: unknown): GeneralImageRegionReference | null {
   return raw.provenance === 'model' && typeof raw.modelId === 'string' && MODEL_ID.test(raw.modelId) && typeof raw.checkpointSha256 === 'string' && SHA.test(raw.checkpointSha256) && typeof raw.score === 'number' && Number.isFinite(raw.score) && raw.score >= 0 && raw.score <= 1 && (raw.scoreKind === 'predicted-iou' || raw.scoreKind === 'detector-confidence') ? { ...base, provenance: 'model', modelId: raw.modelId, checkpointSha256: raw.checkpointSha256, score: raw.score, scoreKind: raw.scoreKind } : null;
 }
 export function parseGeneralImageRegionResource(value: unknown): GeneralImageRegionResource | null {
-  const raw = readExactDataRecord(value, { required: ['region', 'alpha8Base64'] }); const parsed = raw ? reference(raw.region) : null;
-  return raw && parsed && typeof raw.alpha8Base64 === 'string' && byteLength(raw.alpha8Base64) === parsed.width * parsed.height ? { ...parsed, alpha8Base64: raw.alpha8Base64 } : null;
+  const raw = readExactDataRecord(value, { required: [...REFERENCE_KEYS, 'alpha8Base64'] });
+  if (!raw) return null;
+  const { alpha8Base64, ...metadata } = raw;
+  const parsed = reference(metadata);
+  return parsed && typeof alpha8Base64 === 'string' && byteLength(alpha8Base64) === parsed.width * parsed.height ? { ...parsed, alpha8Base64 } : null;
 }
 export function parseGeneralImageRegionReference(value: unknown): GeneralImageRegionReference | null { return reference(value); }

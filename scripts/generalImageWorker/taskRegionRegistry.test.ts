@@ -20,6 +20,7 @@ describe('task-local SAM region registry', () => {
       id: 'region_one', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from([10, 20, 30, 255, 40, 50, 60, 255])), maskSha256: digest(regionAlpha), width: 2, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 2, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(regionAlpha).toString('base64'),
     }]);
     expect(Buffer.from(admitted[0]!.alpha8Base64, 'base64')).toEqual(Buffer.from([255, 255]));
+    expect(registry.reference('region_one')).not.toHaveProperty('alpha8Base64');
     expect(Buffer.from(registry.effectiveMaskAsset('region_one')!.rgbaBase64, 'base64')).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 0]));
   });
 
@@ -56,6 +57,8 @@ describe('task-local SAM region registry', () => {
     expect(() => registry.admitNative([resource('first', Uint8Array.from([255])), resource('empty', Uint8Array.from([0]))])).toThrow(GeneralImageRegionAdmissionError);
     expect(registry.getRawMask('first')).toBeNull();
     expect(() => registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['first'] })).toThrow(GeneralImageRegionAdmissionError);
+    expect(() => registry.admitNative([resource('first', Uint8Array.from([255])), { ...resource('wrong_digest', Uint8Array.from([255])), maskSha256: 'f'.repeat(64) }])).toThrow(GeneralImageRegionAdmissionError);
+    expect(registry.reference('first')).toBeNull();
   });
 
   it('caps repeated refinement reservations on one root before native dispatch', () => {

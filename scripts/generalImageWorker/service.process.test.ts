@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { Sam2CleanupUncertainError } from './sam2Runner';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService } from './service';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -20,7 +21,7 @@ async function fixture() {
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam2, port };
 }
-afterEach(async () => { await service?.close(); service = null; });
+afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
  it('closes further admission when native process cleanup is uncertain', async () => {
   const { call, sam2, backend } = await fixture();
@@ -68,6 +69,32 @@ describe('paired worker HTTP boundary', () => {
    expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM2_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
    expect((await call('region', { ...request, assets: [{ ...source, rgbaBase64: Buffer.from([1, 2, 3, 255]).toString('base64') }] })).status).toBe(409);
   });
+ it('round-trips native and derived regions through the HTTP service and actual worker client', async () => {
+  const { sam2, port } = await fixture();
+  const nativeFetch = globalThis.fetch;
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+   const url = new URL(String(input));
+   if (url.origin !== 'http://127.0.0.1:48732') throw new Error('unexpected worker origin');
+   url.port = String(port);
+   const headers = new Headers(init?.headers);
+   headers.set('Origin', origin);
+   return nativeFetch(url, { ...init, headers });
+  });
+  const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
+  const signal = new AbortController().signal;
+  await client.propose(payload, signal);
+  const bytes = Buffer.from([10, 20, 30, 255]);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
+  const request = { version: 'general-image-v4' as const, taskId: 'task', intentEpoch: 1, assets: [source] };
+  const result = await client.region!({ ...request, operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } }, signal);
+  expect(result).toMatchObject({ outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ taskId: 'task', sourceSha256: sha256, provenance: 'model', modelId: SAM2_MODEL_ID, alpha8Base64: '/w==' }] });
+  expect(result.regions[0]?.maskSha256).toBe(createHash('sha256').update(Buffer.from([255])).digest('hex'));
+  const derived = await client.region!({ ...request, operation: { kind: 'derive', operation: 'dilate', regionIds: [result.regions[0]!.id], radiusPx: 1 } }, signal);
+  expect(derived).toMatchObject({ outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ provenance: 'derived', modelId: 'derived', parentIds: [result.regions[0]!.id], alpha8Base64: '/w==' }] });
+ });
  it('refuses a wholly protected target region before local or billed dispatch', async () => {
   const { call, sam2, backend, runner } = await fixture();
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };

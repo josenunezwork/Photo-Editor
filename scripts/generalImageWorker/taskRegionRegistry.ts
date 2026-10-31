@@ -177,8 +177,9 @@ export class GeneralImageTaskRegionRegistry {
       for (const value of raw) if (value > 0) covered += 1;
       const measuredBounds = bounds(raw, this.source.width, this.source.height);
       if (!measuredBounds) throw new GeneralImageRegionAdmissionError('empty-region');
+      const { alpha8Base64: _alpha8Base64, ...metadata } = resource;
       const reference: GeneralImageRegionReference = {
-        ...resource,
+        ...metadata,
         maskSha256: hash(raw),
         bounds: measuredBounds,
         coverage: covered / raw.length,
