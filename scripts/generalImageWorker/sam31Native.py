@@ -84,12 +84,10 @@ def main():
             indices = torch.argsort(flat_scores, descending=True).tolist()
             accepted = [index for index in indices if float(flat_scores[index]) >= MIN_DETECTION_SCORE]
             selected = accepted[:MAX_MASKS]
-            if not selected and indices: selected = indices[:1]
             candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, float(flat_scores[index]))), 'scoreKind': 'detector-confidence'} for index in selected]
-            # A below-threshold top candidate is still returned for inspection, so the
-            # count describes the detector candidates exposed by this response.
-            detected_count = max(len(accepted), len(selected))
-        if not candidates: raise ValueError('no-candidates')
+            # Text may produce no above-threshold instances. That is a valid no-match,
+            # unlike an interactive prompt, which is required to produce candidates.
+            detected_count = len(accepted)
         print(json.dumps({'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'detectedCount': detected_count, 'hasMore': detected_count > len(candidates), 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}, separators=(',', ':')), flush=True)
 
 if __name__ == '__main__':
