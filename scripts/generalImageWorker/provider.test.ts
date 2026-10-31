@@ -129,6 +129,12 @@ describe('general image provider backend', () => {
     expect(composition).toBeDefined();
     expect(composition!.every(choice => choice.additionalProperties === false && (choice.properties?.values === undefined || choice.properties.values.additionalProperties === false))).toBe(true);
     expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
+    expect(outbound(fetcher).instructions).toContain('exemplarBox null');
+    expect(outbound(fetcher).instructions).toContain('Coordinates are source pixels, rotation is degrees, and scale is a multiplier');
+    const region = schema.properties.proposal.anyOf.find(choice => choice.properties?.operation?.anyOf);
+    const segment = region?.properties?.operation?.anyOf?.[0];
+    const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
+    expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
