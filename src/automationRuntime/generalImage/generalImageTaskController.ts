@@ -42,6 +42,7 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, type GeneralImageTaskRegionState } from './generalImageRegionState';
 
 export interface GeneralImageTaskControllerOptions {
@@ -165,9 +166,9 @@ function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegi
 function regionOutcomeSummary(outcome: GeneralImageRegionOutcome): string {
   const noun = outcome.kind === 'alternatives' ? 'alternative' : outcome.kind === 'instances' ? 'instance' : 'derived region';
   if (outcome.returnedCount === 0) return `No object ${noun}${noun === 'derived region' ? '' : 's'} matched the requested prompt.`;
-  const returned = `${outcome.returnedCount} ${noun}${outcome.returnedCount === 1 ? '' : 's'}`;
+  const returned = countNoun(outcome.returnedCount, noun);
   return outcome.hasMore
-    ? `Object segmentation retained ${returned} from ${outcome.matchedCount} matches; additional matches were not retained.`
+    ? `Object segmentation retained ${returned} from ${countNoun(outcome.matchedCount, 'match', 'matches')}; additional matches were not retained.`
     : `Object segmentation retained ${returned}.`;
 }
 
