@@ -805,6 +805,7 @@ export function createGeneralImageTaskController(
         try {
           const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation }, abort!.signal);
           if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before using the returned object region.'; continue; }
           if (result.regions.length === 0 || result.regions.length > GENERAL_IMAGE_REGION_LIMITS.maxRegions || result.regions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null)) {
             feedback = 'The segmentation result did not bind to this task source.';
             continue;
@@ -835,6 +836,7 @@ export function createGeneralImageTaskController(
           if (stagingBinding === null) { feedback = 'The editable composition lost its source binding.'; continue; }
           const staged = await canvas.stageComposition({ binding: stagingBinding, source, plan: proposal.plan, regions: [region], protectionMask: mask, signal: abort!.signal });
           if (!live(runEpoch)) { if (staged !== null) void canvas.releaseComposition?.(staged.stagedId); return; }
+          if (requestRevision !== view.intentRevision) { if (staged !== null) void canvas.releaseComposition?.(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
           if (staged === null || !pixelsEqualShape(source, staged.pixels)) { feedback = 'The editable composition could not be staged against the current source.'; continue; }
           const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, effectiveMask, claimed, { stagedId: staged.stagedId, plan: proposal.plan });
           if (candidate === null) { void canvas.releaseComposition?.(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
@@ -872,6 +874,10 @@ export function createGeneralImageTaskController(
       let candidateProgram: string | null = null;
       let attemptKind: 'experiment' | 'image-edit';
       const claimed = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? requirementIds(proposal.requirementIds, view.requirements) : [];
+      if ((proposal.kind === 'experiment' || proposal.kind === 'image-edit') && proposal.targetRegionId !== undefined && !regionState.resources.has(proposal.targetRegionId)) {
+        feedback = 'The proposed object region is unavailable for this task. Segment or refine it again, ask a question, or finish.';
+        continue;
+      }
       if (proposal.kind === 'experiment') {
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);

@@ -82,6 +82,45 @@ describe('general image task controller', () => {
     expect(canvas.publish).not.toHaveBeenCalled();
   });
 
+  it('uses the derived effective region for local candidate preservation checks', async () => {
+    const { controller, worker, source } = fixture();
+    const wideSource = asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]);
+    const wide = { ...wideSource, width: 2, height: 1 };
+    const region = {
+      id: 'left-object', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 2, height: 1,
+      modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
+      score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit target', targetRegionId: 'left-object', explanation: 'Edit only the selected object.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The region check refused the candidate.', unmet: ['Preservation'] });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([80, 20, 30, 255, 99, 20, 30, 255], 2, 1), report: { summary: 'Changed both pixels.', measurements: {} } });
+
+    await controller.start({ ...input(wide), sharePreviews: false });
+    expect(vi.mocked(worker.experiment).mock.calls[0]![0]).toMatchObject({ targetRegionId: 'left-object' });
+    expect(controller.getSnapshot().candidates[0]).toMatchObject({ hardChecks: 'failed', measurement: { maxOutsideMaskDelta: 89 } });
+    expect(worker.propose).not.toHaveBeenCalledWith(expect.objectContaining({ role: 'critic' }), expect.anything());
+  });
+
+  it('discards a late object region after a queued direction changes task intent', async () => {
+    const { controller, worker, source } = fixture();
+    let resolveRegion: (value: { regions: readonly never[] }) => void = () => { throw new Error('Region request was not created.'); };
+    worker.region = vi.fn().mockImplementation(() => new Promise(resolve => { resolveRegion = resolve; }));
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find an object.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] });
+    const pending = controller.start(input(source));
+    await vi.waitFor(() => expect(worker.region).toHaveBeenCalledTimes(1));
+    expect(controller.steer('Do a different edit.')).toBe('queued');
+    resolveRegion({ regions: [] });
+    await pending;
+    expect(controller.getSnapshot()).toMatchObject({ regions: [], phase: 'partial', intentRevision: 1 });
+  });
+
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
