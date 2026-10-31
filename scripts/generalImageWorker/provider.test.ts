@@ -115,8 +115,11 @@ describe('general image provider backend', () => {
     }
     const plan = schema.properties.proposal.anyOf.find(choice => choice.required.includes('requirements'));
     const experiment = schema.properties.proposal.anyOf.find(choice => choice.required.includes('program'));
+    const compose = schema.properties.proposal.anyOf.find(choice => choice.properties?.plan?.anyOf);
     expect(plan?.required).toEqual(['kind', 'requirements', 'summary']);
     expect(experiment?.required).toContain('requirementIds');
+    expect(experiment?.required).toContain('targetRegionId');
+    expect(compose.properties.plan.anyOf.every(choice => choice.additionalProperties === false && (choice.properties.values === undefined || choice.properties.values.additionalProperties === false))).toBe(true);
     expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
