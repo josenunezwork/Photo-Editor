@@ -140,6 +140,8 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
     expect(outbound(fetcher).instructions).toContain('exemplarBox null');
     expect(outbound(fetcher).instructions).toContain('Coordinates are source pixels, rotation is degrees, and scale is a multiplier');
+    expect(JSON.stringify(schema)).toContain('[master, red, yellow, green, cyan, blue, magenta]');
+    expect(JSON.stringify(schema)).toContain('Gaussian standard deviation in source pixels');
     const region = schema.properties.proposal.anyOf.find(choice => choice.properties?.operation?.anyOf);
     const segment = region?.properties?.operation?.anyOf?.[0];
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
