@@ -355,6 +355,55 @@ describe('general image canvas host', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('reports a release gate rejection and retains the stage for retry', async () => {
+    const source = createDocument({ id: 'release-gate', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 26 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition || !port.releaseComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
+    const gate = vi.spyOn(automationExecutionGate, 'runExclusive').mockRejectedValueOnce(new Error('gate unavailable'));
+    try {
+      await expect(port.releaseComposition(staged.stagedId)).rejects.toThrow('gate unavailable');
+      expect(dispose).not.toHaveBeenCalled();
+      await expect(port.releaseComposition(staged.stagedId)).resolves.toBeUndefined();
+      expect(dispose).toHaveBeenCalledOnce();
+      await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
+    } finally { gate.mockRestore(); }
+  });
+
+  it('attempts every staged layer release and retains failed resources without permitting publication', async () => {
+    const source = createDocument({ id: 'release-dispose', name: 'Source', width: 2, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn().mockImplementationOnce(() => { throw new Error('dispose failed'); });
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 1, new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]));
+    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]));
+    try {
+      const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 27 });
+      const signal = new AbortController().signal;
+      const capture = await port.capture(signal);
+      if (!capture || !port.stageComposition || !port.releaseComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+      const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Text' }, regions: [await sourceBoundRegion(capture.asset, [255, 0])], protectionMask: null, signal });
+      if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
+      await expect(port.releaseComposition(staged.stagedId)).rejects.toThrow('could not be released');
+      expect(dispose).toHaveBeenCalledTimes(2);
+      const failedId = dispose.mock.calls[0]?.[0];
+      const releasedId = dispose.mock.calls[1]?.[0];
+      expect(failedId).not.toBe(releasedId);
+      await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
+      await expect(port.releaseComposition(staged.stagedId)).resolves.toBeUndefined();
+      expect(dispose).toHaveBeenCalledTimes(3);
+      expect(dispose.mock.calls[2]?.[0]).toBe(failedId);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally { render.mockRestore(); }
+  });
+
   it('cancels a queued Keep after Stop and releases its staged resources without history publication', async () => {
     const source = createDocument({ id: 'native-queued-stop', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
     useEditorStore.getState().setDocument(source);

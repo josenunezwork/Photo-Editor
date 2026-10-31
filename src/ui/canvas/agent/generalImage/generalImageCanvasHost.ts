@@ -186,10 +186,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   let stagedCompositionBytes = 0;
   const captures = new WeakMap<object, SourceRecord>();
   const stagedCompositions = new Map<string, StagedComposition>();
+  const pendingReleases = new Map<string, Set<string>>();
   const forgetStagedComposition = (stagedId: string): StagedComposition | null => {
     const staged = stagedCompositions.get(stagedId) ?? null;
     if (!staged) return null;
     stagedCompositions.delete(stagedId);
+    pendingReleases.delete(stagedId);
     stagedCompositionBytes = Math.max(0, stagedCompositionBytes - staged.allocationBytes);
     return staged;
   };
@@ -330,9 +332,17 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   };
   const releaseStagedComposition = async (stagedId: string): Promise<void> => {
     await automationExecutionGate.runExclusive(async () => {
-      const staged = forgetStagedComposition(stagedId);
-      if (staged) releaseCompositionResources(staged.bridge, staged.layers);
-    }).catch(() => undefined);
+      const staged = stagedCompositions.get(stagedId);
+      if (!staged) return;
+      const pending = pendingReleases.get(stagedId) ?? new Set(staged.layers.map(item => item.layer.id));
+      pendingReleases.set(stagedId, pending);
+      for (const item of [...staged.layers].reverse()) {
+        if (!pending.has(item.layer.id)) continue;
+        try { staged.bridge.disposeLayer(item.layer.id); pending.delete(item.layer.id); } catch { /* Retain failed resources for a later release attempt. */ }
+      }
+      if (pending.size > 0) throw new Error('Native composition resources could not be released.');
+      forgetStagedComposition(stagedId);
+    });
   };
   return Object.freeze({
     capture: async (signal: AbortSignal, options?: Readonly<{ selection: 'ignore' | 'editable' | 'protected' }>) => {
@@ -586,6 +596,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       return automationExecutionGate.runExclusive(async () => {
         const staged = stagedCompositions.get(stagedId);
         if (!staged) return Object.freeze({ status: 'stale' as const });
+        if (pendingReleases.has(stagedId)) return Object.freeze({ status: 'stale' as const });
         if (!generalImageSignalIsLive(signal)) {
           forgetStagedComposition(stagedId);
           releaseCompositionResources(staged.bridge, staged.layers);
@@ -646,7 +657,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (signal.aborted) {
           // Waiting cancellation never enters the gate. Queue resource release
           // after its inert slot so it cannot race the current owner.
-          void releaseStagedComposition(stagedId);
+          void releaseStagedComposition(stagedId).catch(() => undefined);
           return Object.freeze({ status: 'cancelled' as const });
         }
         return Object.freeze({ status: 'unavailable' as const });
