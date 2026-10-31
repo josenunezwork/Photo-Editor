@@ -354,8 +354,9 @@ export function createGeneralImageTaskController(
   };
 
   const pendingCompositionReleases = new Set<Promise<boolean>>();
+  let compositionCleanupUncertain = false;
   const queueCompositionRelease = (stagedId: string) => {
-    const pending = Promise.resolve().then(() => canvas.releaseComposition?.(stagedId)).then(() => true, () => false);
+    const pending = Promise.resolve().then(() => canvas.releaseComposition?.(stagedId)).then(() => true, () => { compositionCleanupUncertain = true; return false; });
     pendingCompositionReleases.add(pending);
     return pending;
   };
@@ -764,7 +765,7 @@ export function createGeneralImageTaskController(
         candidateLedgerShapes.delete(evicted.id);
         modelRejectedCandidates.delete(evicted.id);
         const staged = candidateCompositions.get(evicted.id);
-        if (staged !== undefined) { candidateCompositions.delete(evicted.id); void canvas.releaseComposition?.(staged.stagedId); }
+        if (staged !== undefined) { candidateCompositions.delete(evicted.id); void queueCompositionRelease(staged.stagedId); }
         candidateRegions.delete(evicted.id);
       }
     }
@@ -974,23 +975,23 @@ export function createGeneralImageTaskController(
           for (const pending of pendingReleases) pendingCompositionReleases.delete(pending);
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-          if (priorResults.some(result => !result)) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
+          if (compositionCleanupUncertain || priorResults.some(result => !result)) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
           const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
           if (previousStages.length > 0) {
             const retiredIds = new Set(previousStages.map(([id]) => id));
             for (const [id] of previousStages) candidateCompositions.delete(id);
             clearStageAvailability(retiredIds);
             if (retiredIds.has(view.selectedCandidateId ?? '')) set({ selectedCandidateId: view.incumbentCandidateId });
-            const retired = await Promise.allSettled(previousStages.map(([, previous]) => canvas.releaseComposition?.(previous.stagedId)));
+            const retired = await Promise.all(previousStages.map(([, previous]) => queueCompositionRelease(previous.stagedId)));
             if (!live(runEpoch)) return;
             if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-            if (retired.some(result => result.status === 'rejected')) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
+            if (retired.some(result => !result)) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
           }
           const stagingBinding = input?.binding ?? null;
           if (stagingBinding === null) { feedback = 'The editable composition lost its source binding.'; continue; }
           const staged = await canvas.stageComposition({ binding: stagingBinding, source, plan: proposal.plan, regions: [region], protectionMask: mask, signal: abort!.signal });
-          if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void canvas.releaseComposition?.(staged.stagedId); return; }
-          if (requestRevision !== view.intentRevision) { if (staged !== null && !('kind' in staged)) void canvas.releaseComposition?.(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
+          if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); return; }
+          if (requestRevision !== view.intentRevision) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
           if (staged !== null && 'kind' in staged) {
             const summary = 'No text is visible in the staged composition. Adjust the text placement or size using the subject region geometry.';
             recordAttempt('experiment', 'refused', claimed, null, summary);
@@ -999,7 +1000,7 @@ export function createGeneralImageTaskController(
             continue;
           }
           if (staged === null || !pixelsEqualShape(source, staged.pixels)) {
-            if (staged !== null) void canvas.releaseComposition?.(staged.stagedId);
+            if (staged !== null) void queueCompositionRelease(staged.stagedId);
             feedback = 'The editable composition could not be staged against the current source.';
             continue;
           }
@@ -1008,7 +1009,7 @@ export function createGeneralImageTaskController(
             && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
             && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
           const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: proposal.plan });
-          if (candidate === null) { void canvas.releaseComposition?.(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
+          if (candidate === null) { void queueCompositionRelease(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           candidateRegions.set(candidate.id, region);
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: proposal.plan });
           candidateLedgerShapes.set(candidate.id, shape);
@@ -1274,6 +1275,7 @@ export function createGeneralImageTaskController(
     subscribe(listener) { if (disposed) return () => undefined; listeners.add(listener); return () => { listeners.delete(listener); }; },
     async start(nextInput) {
       if (disposed || keeping || transition !== null || ACTIVE_PHASES.has(view.phase) || running) return;
+      if (compositionCleanupUncertain) { set({ phase: 'failed', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       const source = sourceAsset(nextInput.assets); const mask = maskAsset(nextInput.assets);
       const maskCount = nextInput.assets.filter((asset) => asset.role === 'mask').length;
       const totalPixels = nextInput.assets.reduce((total, asset) => total + asset.width * asset.height, 0);
@@ -1294,6 +1296,10 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
+      releaseStagedCompositions();
+      await Promise.all([...pendingCompositionReleases]);
+      if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
+      if (compositionCleanupUncertain) { set({ phase: 'failed', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();

@@ -147,6 +147,27 @@ describe('native composition review settlement', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-3' });
     expect(liveStages).toEqual(new Set(['bounded-3']));
   });
+  it.each(['same intent', 'steer', 'stop'] as const)('fails closed when a deferred stage release rejects across %s', async mode => {
+    const { controller, worker, canvas } = fixture();
+    controller.setPace('until-complete');
+    let rejectRelease!: (reason: Error) => void;
+    vi.mocked(canvas.releaseComposition!).mockImplementation(id => id === 'stage-2'
+      ? new Promise<void>((_resolve, reject) => { rejectRelease = reject; }) : Promise.resolve());
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'plan', requirements: ['Light', 'Details'], summary: 'Two goals.' }).mockResolvedValueOnce(segment)
+      .mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1'], ['req-2']))
+      .mockResolvedValueOnce(compose(0.2)).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(compose(0.3));
+    await controller.start(input);
+    const proceeding = controller.proceed();
+    await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2'));
+    if (mode === 'steer') expect(controller.steer('Keep details.')).toBe('queued');
+    if (mode === 'stop') controller.stop();
+    rejectRelease(new Error('release failed'));
+    await proceeding;
+    await controller.start(input);
+    expect(controller.getSnapshot().phase).toBe('failed');
+    expect(canvas.stageComposition).toHaveBeenCalledTimes(2);
+  });
   it('rejects unchanged native edits before critic while retaining bounded repair', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(canvas.stageComposition!).mockImplementationOnce(async ({ plan }) => ({ stagedId: 'unchanged', pixels: source, plan }));
