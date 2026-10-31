@@ -618,6 +618,28 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 
 type FilePickerMode = 'open' | 'place';
 
+/** The lazy facade forwards the same task grant and refuses captures superseded during import. */
+export function createLazyGeneralImageCanvasPort(
+  load: () => Promise<GeneralImageCanvasPort>,
+  captureWitness: () => () => boolean,
+): Required<GeneralImageCanvasPort> {
+  let port: Promise<GeneralImageCanvasPort> | null = null;
+  const resolvePort = () => port ??= load();
+  return Object.freeze({
+    capture: async (signal, options) => {
+      if (signal.aborted) return null;
+      const isCurrent = captureWitness();
+      const resolved = await resolvePort();
+      if (signal.aborted || !isCurrent()) return null;
+      return resolved.capture(signal, options);
+    },
+    publish: async (input) => (await resolvePort()).publish(input),
+    stageComposition: async (input) => (await resolvePort()).stageComposition?.(input) ?? null,
+    publishComposition: async (input) => (await resolvePort()).publishComposition?.(input) ?? { status: 'unavailable' as const },
+    releaseComposition: async (stagedId) => { if (port) await (await port).releaseComposition?.(stagedId); },
+  });
+}
+
 interface InlineTextVisibilityTarget {
   readonly documentId: string;
   readonly layerId: string;
@@ -5520,22 +5542,20 @@ export function CanvasView() {
     }).catch(() => Object.freeze({ status: 'unavailable' as const }));
   }, [documentTabsRef]);
 
-  const generalImage = useMemo(() => {
-    let port: Promise<GeneralImageCanvasPort> | null = null;
-    const resolvePort = () => {
-      port ??= import('./agent/generalImage/generalImageCanvasHost')
-        .then(({ createGeneralImageCanvasPort }) => createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current }));
-      return port;
-    };
-    return Object.freeze({
-    capture: async (signal: AbortSignal) => {
-      return (await resolvePort()).capture(signal);
+  const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(
+    () => import('./agent/generalImage/generalImageCanvasHost')
+      .then(({ createGeneralImageCanvasPort }) => createGeneralImageCanvasPort({ compositor: () => compositorRef.current, generation: () => canvasGenerationRef.current })),
+    () => {
+      const document = useEditorStore.getState().document;
+      const revision = document?.revision;
+      const selection = document?.selection;
+      const compositor = compositorRef.current;
+      const generation = canvasGenerationRef.current;
+      return () => document !== null && useEditorStore.getState().document === document
+        && document.revision === revision && document.selection === selection
+        && compositorRef.current === compositor && canvasGenerationRef.current === generation;
     },
-    publish: async (input: Parameters<GeneralImageCanvasPort['publish']>[0]) => {
-      return (await resolvePort()).publish(input);
-    },
-    });
-  }, []);
+  ), []);
 
   const snapshotComposite = useCallback(
     async (

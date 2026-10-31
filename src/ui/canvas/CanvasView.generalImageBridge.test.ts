@@ -1,0 +1,61 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { GeneralImageCanvasPort, GeneralImageCapture } from '@/lib/automation/generalImage/types';
+import type { GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
+import { createLazyGeneralImageCanvasPort } from './CanvasView';
+
+const binding = { documentId: 'doc', revision: 1, generation: 3 };
+const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
+const capture: GeneralImageCapture = { binding, sourceKey: 'source-key', asset: source };
+const staged: GeneralImageStagedComposition = { stagedId: 'stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'region', name: 'Cutout' } };
+
+describe('CanvasView lazy General Image facade', () => {
+  it('is the production facade and forwards selection and composition through one lazy host', async () => {
+    const host: Required<GeneralImageCanvasPort> = {
+      capture: vi.fn(async () => capture),
+      publish: vi.fn(async () => ({ status: 'stale' as const })),
+      stageComposition: vi.fn(async () => staged),
+      publishComposition: vi.fn(async () => ({ status: 'cancelled' as const })),
+      releaseComposition: vi.fn(async () => undefined),
+    };
+    const load = vi.fn(async () => host);
+    const facade = createLazyGeneralImageCanvasPort(load, () => () => true);
+    const sourceText = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    expect(sourceText).toContain('const generalImage = useMemo(() => createLazyGeneralImageCanvasPort(');
+    expect(sourceText).toContain("import('./agent/generalImage/generalImageCanvasHost')");
+    await facade.releaseComposition('not-loaded');
+    expect(load).not.toHaveBeenCalled();
+    const signal = new AbortController().signal;
+    expect(await facade.capture(signal, { selection: 'protected' })).toBe(capture);
+    expect(host.capture).toHaveBeenCalledWith(signal, { selection: 'protected' });
+    const plan = staged.plan;
+    const stageInput = { binding, source, plan, regions: [], protectionMask: null, signal };
+    expect(await facade.stageComposition(stageInput)).toBe(staged);
+    expect(host.stageComposition).toHaveBeenCalledWith(stageInput);
+    expect(await facade.publishComposition({ stagedId: 'stage', signal })).toEqual({ status: 'cancelled' });
+    expect(host.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage', signal });
+    await facade.releaseComposition('stage');
+    expect(host.releaseComposition).toHaveBeenCalledWith('stage');
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it('refuses an aborted or superseded capture while its host is loading', async () => {
+    let finish!: (host: GeneralImageCanvasPort) => void;
+    const host: GeneralImageCanvasPort = { capture: vi.fn(async () => capture), publish: vi.fn(async () => ({ status: 'stale' as const })) };
+    let revision = 1;
+    const facade = createLazyGeneralImageCanvasPort(() => new Promise(resolveHost => { finish = resolveHost; }), () => {
+      const expected = revision;
+      return () => revision === expected;
+    });
+    const stopped = new AbortController();
+    const first = facade.capture(stopped.signal, { selection: 'editable' });
+    const second = facade.capture(new AbortController().signal, { selection: 'protected' });
+    stopped.abort();
+    revision += 1;
+    finish(host);
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toBeNull();
+    expect(host.capture).not.toHaveBeenCalled();
+  });
+});

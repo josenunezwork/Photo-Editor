@@ -69,6 +69,8 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   noPairing: 'Enter a pairing address before starting.',
   maskDimensions: 'Mask dimensions must match the source.',
   maskCoverage: 'A mask needs transparent protected and nontransparent editable pixels.',
+  selectionCaptureInvalid: 'The captured selection could not be used. Capture the current photo again.',
+  taskAssetLimit: 'The photo, mask and task assets exceed the supported size or count.',
   decodeFailed: 'This image could not be decoded.',
 });
 

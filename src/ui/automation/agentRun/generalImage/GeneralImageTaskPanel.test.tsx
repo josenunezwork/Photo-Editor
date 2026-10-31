@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
@@ -74,7 +75,7 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable'));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable', expect.any(AbortSignal)));
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
@@ -89,13 +90,129 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable'));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable', expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('radio', { name: SETUP_COPY.selectionProtected }));
     expect(screen.getByText(SETUP_COPY.selectionRecapture)).toBeTruthy();
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledOnce());
     expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it.each([
+    ['editable', SETUP_COPY.selectionEditable, [255, 0, 128], [128, 0, 0]],
+    ['protected', SETUP_COPY.selectionProtected, [0, 255, 127], [0, 255, 0]],
+  ] as const)('admits the captured %s selection intersected with an earlier imported mask', async (selectionMode, label, selectionAlpha, expectedAlpha) => {
+    const image: GeneralImageAsset = { ...source, width: 3, rgbaBase64: btoa(String.fromCharCode(...[0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])) };
+    const maskBytes = (alpha: readonly number[]) => btoa(String.fromCharCode(...alpha.flatMap(value => [255, 255, 255, value])));
+    const imported: GeneralImageAsset = { id: 'uploaded-mask', name: 'Imported.png', role: 'mask', width: 3, height: 1, rgbaBase64: maskBytes([128, 255, 0]) };
+    const selection: GeneralImageAsset = { id: 'selection', name: 'Selection', role: 'mask', width: 3, height: 1, rgbaBase64: maskBytes(selectionAlpha) };
+    const task = controller();
+    const captureCurrentPhoto = vi.fn(async (mode: 'ignore' | 'editable' | 'protected') => ({ binding: { documentId: 'doc', revision: 2, generation: 4 }, sourceKey: 'key', asset: image, ...(mode === 'ignore' ? {} : { selectionMask: selection }) }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit the subject" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => imported)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.addMask), { target: { files: [new File(['mask'], 'Imported.png', { type: 'image/png' })] } });
+    await screen.findByText(/Imported\.png/);
+    fireEvent.click(screen.getByRole('radio', { name: label }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith(selectionMode, expect.any(AbortSignal)));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledOnce());
+    const admitted = vi.mocked(task.start).mock.calls[0]![0].assets;
+    expect(admitted.map(asset => asset.role)).toEqual(['source', 'mask']);
+    expect(admitted[1]!.id).toBe(imported.id);
+    const pixels = decodeGeneralImagePixels(admitted[1]!)!;
+    expect([pixels[3], pixels[7], pixels[11]]).toEqual(expectedAlpha);
+    expect(decodeGeneralImagePixels(imported)![3]).toBe(128);
+    fireEvent.click(screen.getByRole('radio', { name: SETUP_COPY.selectionIgnore }));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('ignore', expect.any(AbortSignal)));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(task.start).mock.calls[1]![0].assets).toEqual([image, imported]);
+    fireEvent.click(screen.getAllByRole('button', { name: SETUP_COPY.remove })[0]!);
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    const replacement = { ...image, name: 'New photo.png' };
+    captureCurrentPhoto.mockResolvedValueOnce({ binding: { documentId: 'other-doc', revision: 1, generation: 5 }, sourceKey: 'other-key', asset: replacement });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/New photo\.png/)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(task.start).mock.calls[2]![0].assets).toEqual([replacement, imported]);
+  });
+
+  it('retains captured protection when an uploaded mask is removed and drops it after a whole-image recapture', async () => {
+    const image: GeneralImageAsset = { ...source, width: 2, rgbaBase64: btoa(String.fromCharCode(...[0, 0, 0, 255, 0, 0, 0, 255])) };
+    const selection: GeneralImageAsset = { id: 'selection', name: 'Selection', role: 'mask', width: 2, height: 1, rgbaBase64: btoa(String.fromCharCode(...[255, 255, 255, 0, 255, 255, 255, 255])) };
+    const imported: GeneralImageAsset = { ...selection, id: 'uploaded-mask', name: 'Imported.png' };
+    const task = controller();
+    const captureCurrentPhoto = vi.fn(async (mode: 'ignore' | 'editable' | 'protected') => ({ binding: { documentId: 'doc', revision: 2, generation: 4 }, sourceKey: 'key', asset: image, ...(mode === 'ignore' ? {} : { selectionMask: selection }) }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit the subject" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => imported)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.addMask), { target: { files: [new File(['mask'], 'Imported.png', { type: 'image/png' })] } });
+    await screen.findByText(/Imported\.png/);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.click(screen.getAllByRole('button', { name: SETUP_COPY.remove })[1]!);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(task.start).mock.calls[0]![0].assets).toEqual([image, selection]);
+    fireEvent.click(screen.getByRole('radio', { name: SETUP_COPY.selectionIgnore }));
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('ignore', expect.any(AbortSignal)));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(task.start).mock.calls[1]![0].assets).toEqual([image]);
+  });
+
+  it('aborts a pending capture when the panel closes', async () => {
+    let capturedSignal: AbortSignal | null = null;
+    const captureCurrentPhoto = vi.fn((_selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal) => { capturedSignal = signal; return new Promise<null>(() => {}); });
+    const rendered = render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    rendered.unmount();
+    expect((capturedSignal as AbortSignal | null)?.aborted).toBe(true);
+  });
+
+  it('invalidates the previous source when a requested recapture fails', async () => {
+    const task = controller();
+    const captureCurrentPhoto = vi.fn()
+      .mockResolvedValueOnce({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', asset: source })
+      .mockResolvedValueOnce(null);
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true));
+    expect(task.start).not.toHaveBeenCalled();
+  });
+
+  it('keeps an imported mask and refuses a source capture with different dimensions', async () => {
+    const task = controller();
+    const imported: GeneralImageAsset = { id: 'uploaded-mask', name: 'Imported.png', role: 'mask', width: 2, height: 1, rgbaBase64: btoa(String.fromCharCode(...[255, 255, 255, 0, 255, 255, 255, 255])) };
+    const captureCurrentPhoto = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', asset: source }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => imported)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.addMask), { target: { files: [new File(['mask'], 'Imported.png', { type: 'image/png' })] } });
+    await screen.findByText(/Imported\.png/);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getAllByText(COPY.maskDimensions).length).toBeGreaterThan(0));
+    expect(screen.getByText(/Imported\.png/)).toBeTruthy();
+    expect(task.start).not.toHaveBeenCalled();
   });
 
   it('shows the fixed worker-update error for an incompatible paired worker', async () => {

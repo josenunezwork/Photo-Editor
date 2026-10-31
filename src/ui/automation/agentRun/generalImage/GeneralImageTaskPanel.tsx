@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, GeneralImageCapture, GeneralImagePace, GeneralImageTaskController, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
@@ -25,7 +25,7 @@ export interface GeneralImageTaskPanelProps {
   readonly onClose: () => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
-  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected') => Promise<GeneralImageCapture | null>;
+  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected', signal: AbortSignal) => Promise<GeneralImageCapture | null>;
 }
 interface PanelState {
   readonly controller: GeneralImageTaskController | null;
@@ -38,9 +38,36 @@ const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimentin
 const LOCKED = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'held', 'publishing', 'published', 'stopped', 'expired', 'failed']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
 
+/** The captured selection and an imported mask independently narrow one task edit area. */
+function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: GeneralImageCapture): readonly GeneralImageAsset[] | null {
+  const source = assets.find(asset => asset.role === 'source');
+  const imported = assets.find(asset => asset.role === 'mask');
+  const selection = capture.selectionMask;
+  if (!source) return null;
+  const importedPixels = imported ? decodeGeneralImagePixels(imported) : null;
+  if (imported && (imported.width !== source.width || imported.height !== source.height || !importedPixels)) return null;
+  let mask = imported;
+  if (selection) {
+    if (selection.role !== 'mask' || selection.width !== source.width || selection.height !== source.height) return null;
+    const selectedPixels = decodeGeneralImagePixels(selection);
+    if (!selectedPixels) return null;
+    if (imported) {
+      if (!importedPixels || importedPixels.length !== selectedPixels.length) return null;
+      for (let offset = 3; offset < selectedPixels.length; offset += 4) {
+        selectedPixels[offset] = Math.round(selectedPixels[offset]! * importedPixels[offset]! / 255);
+      }
+      const combined = encodeGeneralImagePixels(source.width, source.height, selectedPixels);
+      if (!combined) return null;
+      mask = { ...imported, ...combined };
+    } else mask = selection;
+  }
+  return [source, ...(mask ? [mask] : []), ...assets.filter(asset => asset.role === 'reference')];
+}
+
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
 export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
+  const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
   const announcedMinuteTask = useRef<string | null>(null);
@@ -67,6 +94,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
   const source = assets.find(asset => asset.role === 'source') ?? null;
+  const preparedTaskAssets = useMemo(() => sourceCapture ? taskAssetsForCapture(assets, sourceCapture) : null, [assets, sourceCapture]);
   const selected = selectedCandidate(state.view);
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const stageSource = state.view?.taskId ? state.view.source : source;
@@ -84,7 +112,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; pairingRequest.current?.abort(); };
+    return () => { mounted.current = false; pairingRequest.current?.abort(); captureRequest.current?.abort(); };
   }, []);
   useEffect(() => {
     const controller = state.controller;
@@ -136,6 +164,11 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }, [phase, queuedDirection]);
 
   function setError(error: string | null) { setState(previous => ({ ...previous, error })); }
+  function revokeCapture() {
+    const request = captureRequest.current;
+    captureRequest.current = null;
+    if (request) { request.abort(); setLoadingAsset(false); }
+  }
 
   async function addFile(role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0] ?? null;
@@ -171,22 +204,29 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     }
   }
   async function capturePhoto(selection: 'ignore' | 'editable' | 'protected') {
-    if (loadingAsset || assets.length >= MAX_ASSETS) return;
+    if (loadingAsset || (assets.length >= MAX_ASSETS && !assets.some(asset => asset.role === 'source'))) return;
+    const request = new AbortController();
+    captureRequest.current = request;
+    if (sourceCapture) { setSourceCapture(null); setSelectionNeedsRecapture(true); }
     setLoadingAsset(true);
     try {
-      const capture = await captureCurrentPhoto(selection);
-      if (!mounted.current) return;
+      const capture = await captureCurrentPhoto(selection, request.signal);
+      if (!mounted.current || request.signal.aborted || captureRequest.current !== request) return;
       if (!capture) { setError(COPY.noSource); return; }
-      setAssets(previous => [...previous.filter(asset => asset.role !== 'source'
-        && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
+      const importedMask = assets.find(asset => asset.role === 'mask');
+      if (importedMask && (importedMask.width !== capture.asset.width || importedMask.height !== capture.asset.height)) { setError(COPY.maskDimensions); return; }
+      setAssets(previous => [...previous.filter(asset => asset.role !== 'source'), capture.asset]);
       setSourceCapture(capture);
       setSelectionNeedsRecapture(false);
       if (selection !== 'ignore' && !capture.selectionMask) setSelectionChoice('ignore');
       setError(null);
     } catch {
-      if (mounted.current) setError(COPY.decodeFailed);
+      if (mounted.current && !request.signal.aborted) setError(COPY.decodeFailed);
     } finally {
-      if (mounted.current) setLoadingAsset(false);
+      if (captureRequest.current === request) {
+        captureRequest.current = null;
+        if (mounted.current) setLoadingAsset(false);
+      }
     }
   }
   async function pair(replace = false) {
@@ -217,14 +257,17 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }
   async function start() {
     const controller = state.controller;
-    if (!controller || startDisabledReason !== null || !source) return;
+    if (!controller || startDisabledReason !== null || !source || !sourceCapture) return;
+    const taskAssets = preparedTaskAssets;
+    if (!taskAssets) { setError(COPY.selectionCaptureInvalid); return; }
+    if (taskAssets.length > MAX_ASSETS || taskAssets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) { setError(COPY.taskAssetLimit); return; }
     try {
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
       setError(null);
-      await controller.start({ goal, assets, binding: sourceCapture?.binding ?? null,
-        sourceKey: sourceCapture?.sourceKey ?? null, sharePreviews, maxImageCostMicros: nextAllowance });
+      await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance });
     } catch {
       if (mounted.current) setError(COPY.unavailable);
     }
@@ -284,6 +327,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }
   async function replaceAssignment() {
     if (!pairingAddress.trim() || state.view?.transitionPending) return;
+    revokeCapture();
     focusNewGoal.current = true;
     setConfirmNew(false);
     setGoal('');
@@ -303,6 +347,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }
   function changePairingAddress(text: string) {
     pairingRequest.current?.abort();
+    revokeCapture();
     setPairing(false);
     state.controller?.dispose();
     setPairingAddress(text);
@@ -310,11 +355,13 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }
   function removeAsset(assetId: string) {
     const removed = assets.find(asset => asset.id === assetId);
+    if (removed?.role === 'source') revokeCapture();
     setAssets(previous => previous.filter(asset => asset.id !== assetId));
     if (removed?.role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
   }
   function changeSelectionChoice(selection: 'ignore' | 'editable' | 'protected') {
     if (selection === selectionChoice) return;
+    revokeCapture();
     setSelectionChoice(selection);
     if (sourceCapture) {
       setSourceCapture(null);
@@ -326,7 +373,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     state.controller?.setPace(nextPace);
   }
   const view = state.view;
-  const mask = assets.find(asset => asset.role === 'mask') ?? null;
+  const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const taskError = state.error ?? view?.error ?? null;
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
@@ -352,7 +399,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           <span className="shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-          aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={onClose}>{COPY.backToAsk}</button>
+          aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
