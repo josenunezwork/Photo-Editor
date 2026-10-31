@@ -820,3 +820,25 @@ The approved allowance pays for the retained feature set and is not a performanc
 
 The [steering qualification record](../../.codex/gia-steerable-assignment.md#implementation-and-qualification-checkpoint--2026-10-25)
 retains the original red measurements, functional evidence and final acceptance checks.
+
+
+## 8. SAM 2.1 manual selection command — 2026-10-31
+
+The owner selected SAM 2.1 for local use. Its native runtime and checkpoint remain
+outside the browser, and its prompt/preview UI belongs to the existing non-Agent
+segmentation root. Adding the manual-only editor command also adds its required
+Agent parity record and changes shared chunk references.
+
+Matched Node 24.20 builds measured baseline `e687b1c50` at **784.99 kB** Agent-family
+gzip and the integrated SAM candidate at **785.15 kB**. The unchanged 785 kB gate
+correctly refused the latter. Root assigns **786 kB** to the Agentic Agent-family
+ceiling for this bounded feature addition, leaving less than 1 kB for content-hash
+churn. The original red and baseline measurements are retained in the SAM integration
+artifacts. The change is a root implementation decision within the requested feature;
+it does not represent a separate owner approval of a numeric budget.
+
+Entry, boot, install-precache, non-Agent, standalone/hosted Agent-family, privacy,
+source-shape and WASM gates are unchanged. SAM remains a charged first-use module,
+not a feature-category exemption. The boundary tests retain the exact new ceiling
+and refuse a one-byte overage. Broader optimization would change unrelated qualified
+code to recover a sub-kilobyte addition and is outside this selection slice.

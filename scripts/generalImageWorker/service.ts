@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Sam2CleanupUncertainError } from './sam2Runner';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
@@ -180,7 +181,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => { granted.revoked = true; controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, Math.min(90_000, granted.expires - Date.now())));
       }
-    } catch { send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin); }
+    } catch (error) {
+      if (error instanceof Sam2CleanupUncertainError) closing = true;
+      send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
+    }
     finally {
       if (controller.signal.aborted) send(response, 409, { code: 'task-cancelled' }, origin);
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);

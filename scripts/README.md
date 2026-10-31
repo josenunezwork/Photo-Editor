@@ -154,6 +154,8 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
+| `generalImageWorker/sam2Runner.ts` | *(worker module)* | Supervises fixed native SAM 2.1 inference, bounded pixel/prompt data and exact process cleanup; see [setup](../docs/SAM_LOCAL_SETUP.md). |
+| `generalImageWorker/sam2Native.py` | *(fixed inference child)* | Loads the pinned SAM model on MPS and handles data-only point/box requests over bounded stdio. |
 | `generalImageWorker/qualifyDocker.ts` | `automation:image-worker:qualify` | Runs actual container confinement, diagnostics, observation and execution probes against the installed runtime. |
 | `generalImageWorker/qualifyTask.ts` | `automation:image-worker:qualify-task` | Runs frozen task fixtures through the real HTTP/OCI chain with mock or explicitly budgeted live model transport; dry-run spends nothing. |
 | `generalImageWorker/qualification/fixtures.ts`, `generalImageWorker/qualification/oracles.ts` | *(qualification modules)* | Freeze six task assets and independently measure exact target and protected pixels. |

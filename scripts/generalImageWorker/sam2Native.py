@@ -23,6 +23,7 @@ def main():
         prompts = request['prompts']; boxes = None if prompts['box'] is None else [[prompts['box']]]
         prompt = model.encode_prompts(boxes, prompts['foreground'], prompts['background'])
         torch.mps.synchronize(); start = time.perf_counter(); masks, scores = model.generate_masks(encoded, prompt, mask_hint=None); torch.mps.synchronize(); decode = (time.perf_counter() - start) * 1000
+        if not bool(torch.isfinite(masks).all()) or not bool(torch.isfinite(scores).all()): raise ValueError('nonfinite-result')
         output = []
         for mask, score in zip(masks[0], scores[0]):
             full = torch.nn.functional.interpolate(mask[None, None], size=(height, width), mode='bilinear', align_corners=False)[0, 0] > 0

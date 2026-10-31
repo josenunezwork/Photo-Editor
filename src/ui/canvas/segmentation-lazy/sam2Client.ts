@@ -37,9 +37,28 @@ export function createSam2Client(pairingUri: string): Sam2Client {
       headers: { Authorization: `Bearer ${admitted.token}`, ...(payload === null ? {} : { 'Content-Type': 'application/json' }) },
       body: payload, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
     });
-    const text = await response.text();
-    if (new TextEncoder().encode(text).length > SAM2_MAX_WIRE_BYTES || !response.ok) throw new Error('The local SAM worker refused the request.');
-    return JSON.parse(text) as unknown;
+    const limit = body === null ? 4096 : SAM2_MAX_WIRE_BYTES;
+    const length = response.headers.get('Content-Length');
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
+      await response.body?.cancel();
+      throw new Error('The local SAM worker response exceeds the limit.');
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('The local SAM worker returned an empty response.');
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let size = 0; let content = '';
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.byteLength;
+        if (size > limit) throw new Error('The local SAM worker response exceeds the limit.');
+        content += decoder.decode(part.value, { stream: true });
+      }
+      content += decoder.decode();
+      if (!response.ok) throw new Error('The local SAM worker refused the request.');
+      return JSON.parse(content) as unknown;
+    } finally { await reader.cancel().catch(() => undefined); }
   }
   return {
     async status(signal) { const value = parseSam2Status(await request('status', null, signal)); if (!value) throw new Error('The local SAM worker returned invalid status.'); return value; },

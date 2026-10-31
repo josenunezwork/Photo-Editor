@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Added
+- The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
+
 ### Changed
 - Image-task steering distinguishes work started immediately from a queued direction, labels queued replacements clearly, and shows the selected review verdict and summary once beside the image. Pending reviews no longer imply that stopped work is still running.
 - Image tasks place the selected result’s outcome and review evidence beside the image, with quieter framing and a shorter, clearly described image-service cost field.

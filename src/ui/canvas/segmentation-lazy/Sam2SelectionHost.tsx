@@ -1,65 +1,173 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
-import { SAM2_VERSION, type Sam2Point } from '@/lib/segmentation/sam2Protocol';
+import { SAM2_MAX_DIMENSION, SAM2_MAX_PIXELS, SAM2_MAX_PROMPTS, SAM2_VERSION, type Sam2Box, type Sam2Point } from '@/lib/segmentation/sam2Protocol';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
-import { createSam2Client } from './sam2Client';
+import { createSam2Client, type Sam2Client } from './sam2Client';
+import { sam2Copy as copy } from './sam2SelectionCopy';
 
 export interface Sam2SelectionHostProps {
   readonly onClose: () => void;
   readonly captureSource: () => LocalSegmentationSourceCapture | null;
   readonly publishAcceptedSelection: (binding: LocalSegmentationSourceBinding, coverage: Float32Array, label: string, next: 'selection' | 'remove-background') => boolean;
   readonly onPreparationFailure: () => void;
+  readonly sourceVersion?: string;
+}
+interface Source { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly client: Sam2Client }
+interface Result { readonly source: Source; readonly masks: readonly { readonly alpha: Uint8Array; readonly confidence: number }[] }
+type Mode = 'foreground' | 'background' | 'box';
+const button = 'focus-ring min-h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45';
+const input = 'focus-ring min-h-10 w-full rounded border border-border bg-input px-2 text-[12px] text-primary disabled:opacity-45';
+
+function bytesBase64(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 32_768) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32_768)));
+  return btoa(chunks.join(''));
+}
+function point(x: string, y: string): Sam2Point | null {
+  if (!x.trim() || !y.trim()) return null;
+  const px = Number(x); const py = Number(y);
+  return Number.isFinite(px) && Number.isFinite(py) && px >= 0 && px <= 1 && py >= 0 && py <= 1 ? [px, py] : null;
 }
 
-function bytesBase64(bytes: Uint8Array): string { let value = ''; for (const byte of bytes) value += String.fromCharCode(byte); return btoa(value); }
-function decoded(value: string): Uint8Array { const text = atob(value); return Uint8Array.from(text, char => char.charCodeAt(0)); }
-function point(x: string, y: string): Sam2Point | null { const px = Number(x); const py = Number(y); return Number.isFinite(px) && Number.isFinite(py) && px >= 0 && px <= 1 && py >= 0 && py <= 1 ? [px, py] : null; }
-
-/** A paired, human-reviewed native SAM result becomes only an ordinary selection. */
-export function Sam2SelectionHost({ onClose, captureSource, publishAcceptedSelection, onPreparationFailure }: Sam2SelectionHostProps) {
-  const [pairing, setPairing] = useState(''); const [ready, setReady] = useState(false); const [message, setMessage] = useState<string | null>(null);
-  const [foregroundX, setForegroundX] = useState('0.5'); const [foregroundY, setForegroundY] = useState('0.5'); const [candidate, setCandidate] = useState<Uint8Array | null>(null);
-  const [background, setBackground] = useState<readonly Sam2Point[]>([]); const [mode, setMode] = useState<'foreground' | 'background' | 'box'>('foreground'); const [boxStart, setBoxStart] = useState<Sam2Point | null>(null); const [box, setBox] = useState<readonly [Sam2Point, Sam2Point] | null>(null); const [alternatives, setAlternatives] = useState<readonly Uint8Array[]>([]); const [selected, setSelected] = useState(0);
-  const [boxFields, setBoxFields] = useState<readonly [string, string, string, string]>(['0.2', '0.2', '0.8', '0.8']);
-  const prepared = useRef<{ binding: LocalSegmentationSourceBinding; rgba: Uint8Array } | null>(null);
-  const controller = useRef<AbortController | null>(null);
+/** A candidate retains its captured source; newer requests cannot rebind an earlier mask. */
+export function Sam2SelectionHost({ onClose, captureSource, publishAcceptedSelection, onPreparationFailure, sourceVersion }: Sam2SelectionHostProps) {
+  const [pairing, setPairing] = useState('');
+  const [source, setSource] = useState<Source | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const [selected, setSelected] = useState(0);
+  const [busy, setBusy] = useState<'check' | 'generate' | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>('foreground');
+  const [foreground, setForeground] = useState<readonly Sam2Point[]>([]);
+  const [background, setBackground] = useState<readonly Sam2Point[]>([]);
+  const [coordinates, setCoordinates] = useState<readonly [string, string]>(['0.5', '0.5']);
+  const [boxStart, setBoxStart] = useState<Sam2Point | null>(null);
+  const [box, setBox] = useState<Sam2Box | null>(null);
+  const [boxFields, setBoxFields] = useState<readonly string[]>(['0.2', '0.2', '0.8', '0.8']);
+  const operation = useRef<AbortController | null>(null);
+  const alive = useRef(true);
   const preview = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { const source = prepared.current; const canvas = preview.current; if (!source || !canvas) return; const scale = Math.min(640 / source.binding.width, 420 / source.binding.height, 1); canvas.width = Math.max(1, Math.round(source.binding.width * scale)); canvas.height = Math.max(1, Math.round(source.binding.height * scale)); const context = canvas.getContext('2d'); if (!context) return; const image = context.createImageData(canvas.width, canvas.height); for (let y = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1) { const sourceIndex = (Math.floor(y * source.binding.height / canvas.height) * source.binding.width + Math.floor(x * source.binding.width / canvas.width)); const from = sourceIndex * 4; const to = (y * canvas.width + x) * 4; image.data.set(source.rgba.subarray(from, from + 4), to); if (candidate?.[sourceIndex] === 255) { image.data[to] = 59; image.data[to + 1] = 130; image.data[to + 2] = 246; } } context.putImageData(image, 0, 0); }, [candidate]);
-  const check = async () => { try { const status = await createSam2Client(pairing).status(AbortSignal.timeout(5_000)); if (status.state !== 'ready') throw new Error(); const source = captureSource(); if (!source) { onPreparationFailure(); close(); return; } const digest = await sha256Bytes(source.rgba); prepared.current = { binding: Object.freeze({ source: Object.freeze({}), document: source.document, documentId: source.documentId, revision: source.revision, generation: source.generation, sourceDigest: digest, width: source.width, height: source.height }), rgba: new Uint8Array(source.rgba) }; setReady(true); setCandidate(null); setAlternatives([]); setMessage('Click the source preview to add a prompt, then generate candidates.'); } catch { setMessage('SAM 2.1 is unavailable. Start the paired local worker and use its current pairing address.'); } };
-  const generate = async () => {
-    const foreground = point(foregroundX, foregroundY); if (!foreground) { setMessage('Enter foreground coordinates from 0 to 1.'); return; }
-    controller.current?.abort(); const signal = new AbortController(); controller.current = signal;
+  const version = useRef(sourceVersion);
+
+  const revoke = () => { operation.current?.abort(); operation.current = null; };
+  const invalidate = () => { revoke(); setBusy(null); setResult(null); };
+  const current = (controller: AbortController) => alive.current && operation.current === controller && !controller.signal.aborted;
+  useEffect(() => { alive.current = true; return () => { alive.current = false; operation.current?.abort(); operation.current = null; }; }, []);
+  useEffect(() => {
+    if (version.current === sourceVersion) return;
+    version.current = sourceVersion; revoke(); setBusy(null); setResult(null); setSource(null); setMessage(copy.changed);
+  }, [sourceVersion]);
+
+  useEffect(() => {
+    const canvas = preview.current;
+    if (!source || !canvas) return;
+    const { width, height } = source.binding;
+    const scale = Math.min(640 / width, 360 / height, 1);
+    canvas.width = Math.max(1, Math.round(width * scale)); canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d'); if (!context) return;
+    const image = context.createImageData(canvas.width, canvas.height);
+    const alpha = result?.source === source ? result.masks[selected]?.alpha : undefined;
+    for (let y = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1) {
+      const index = Math.floor(y * height / canvas.height) * width + Math.floor(x * width / canvas.width);
+      const to = (y * canvas.width + x) * 4;
+      image.data.set(source.rgba.subarray(index * 4, index * 4 + 4), to);
+      if (alpha?.[index] === 255) { image.data[to] = image.data[to]! * .55 + 59 * .45; image.data[to + 1] = image.data[to + 1]! * .55 + 130 * .45; image.data[to + 2] = image.data[to + 2]! * .55 + 246 * .45; }
+    }
+    context.putImageData(image, 0, 0);
+    for (const [points, color] of [[foreground, '#34d399'], [background, '#ef4444']] as const) for (const [x, y] of points) {
+      context.beginPath(); context.arc(x * canvas.width, y * canvas.height, 5, 0, Math.PI * 2); context.fillStyle = color; context.fill(); context.strokeStyle = '#181818'; context.lineWidth = 2; context.stroke();
+    }
+    if (box) { context.strokeStyle = '#fbbf24'; context.lineWidth = 2; context.strokeRect(box[0][0] * canvas.width, box[0][1] * canvas.height, (box[1][0] - box[0][0]) * canvas.width, (box[1][1] - box[0][1]) * canvas.height); }
+    if (boxStart) { context.fillStyle = '#fbbf24'; context.fillRect(boxStart[0] * canvas.width - 4, boxStart[1] * canvas.height - 4, 8, 8); }
+  }, [source, result, selected, foreground, background, box, boxStart]);
+
+  const check = async () => {
+    invalidate(); setSource(null); setMessage(copy.checking);
+    const controller = new AbortController(); operation.current = controller; setBusy('check');
     try {
-      const source = prepared.current; if (!source) { setMessage('Check Local SAM before generating a candidate.'); return; }
-      const digest = source.binding.sourceDigest;
-      const binding = source.binding;
-      setCandidate(null);
-      const result = await createSam2Client(pairing).segment({ version: SAM2_VERSION, requestId: crypto.randomUUID().replaceAll('-', ''), source: { width: binding.width, height: binding.height, rgbaBase64: bytesBase64(source.rgba), sha256: digest }, prompts: { foreground: [foreground], background, box } }, signal.signal);
-      if (signal.signal.aborted) return; const choices = result.masks.map(mask => decoded(mask.alpha8Base64)); if (choices.some(alpha => alpha.length !== binding.width * binding.height)) throw new Error(); setAlternatives(choices); setSelected(0); setCandidate(choices[0]!); setMessage('Choose a candidate and inspect the blue overlay before using it. Model confidence is not measured accuracy.');
-    } catch { if (!signal.signal.aborted) setMessage('SAM could not generate a candidate. The source may have changed or the local worker stopped.'); }
+      const client = createSam2Client(pairing);
+      const status = await client.status(controller.signal);
+      if (!current(controller)) return;
+      if (status.state !== 'ready') throw new Error('unavailable');
+      const captured = captureSource();
+      if (!captured) { onPreparationFailure(); throw new Error('source'); }
+      if (captured.width * captured.height > SAM2_MAX_PIXELS || captured.width > SAM2_MAX_DIMENSION || captured.height > SAM2_MAX_DIMENSION) { setMessage(copy.tooLarge); return; }
+      const rgba = new Uint8Array(captured.rgba);
+      const digest = await sha256Bytes(rgba);
+      if (!current(controller)) return;
+      const binding: LocalSegmentationSourceBinding = Object.freeze({ source: Object.freeze({}), document: captured.document, documentId: captured.documentId, revision: captured.revision, generation: captured.generation, sourceDigest: digest, width: captured.width, height: captured.height });
+      setSource(Object.freeze({ binding, rgba, client })); setForeground([]); setBackground([]); setBox(null); setBoxStart(null); setMessage(copy.promptHelp);
+    } catch { if (current(controller)) setMessage(copy.unavailable); }
+    finally { if (current(controller)) { operation.current = null; setBusy(null); } }
   };
-  const mark = (event: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const next: Sam2Point = [Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))];
-    if (mode === 'background') setBackground(values => [...values, next].slice(-16));
-    else if (mode === 'box') {
-      if (!boxStart) setBoxStart(next);
-      else { const first: Sam2Point = [Math.min(boxStart[0], next[0]), Math.min(boxStart[1], next[1])]; const second: Sam2Point = [Math.max(boxStart[0], next[0]), Math.max(boxStart[1], next[1])]; setBox(first[0] === second[0] || first[1] === second[1] ? null : [first, second]); setBoxStart(null); }
-    } else { setForegroundX(next[0].toFixed(3)); setForegroundY(next[1].toFixed(3)); }
-    setCandidate(null); setAlternatives([]);
+  const generate = async () => {
+    if (!source) return;
+    if (!foreground.length && !box) { setMessage(copy.promptRequired); return; }
+    invalidate(); const controller = new AbortController(); operation.current = controller; setBusy('generate'); setMessage(copy.generating);
+    const captured = source;
+    try {
+      const response = await captured.client.segment({ version: SAM2_VERSION, requestId: crypto.randomUUID().replaceAll('-', ''), source: { width: captured.binding.width, height: captured.binding.height, rgbaBase64: bytesBase64(captured.rgba), sha256: captured.binding.sourceDigest }, prompts: { foreground, background, box } }, controller.signal);
+      if (!current(controller)) return;
+      const masks = response.masks.map(mask => ({ confidence: mask.confidence, alpha: Uint8Array.from(atob(mask.alpha8Base64), char => char.charCodeAt(0)) }));
+      setResult(Object.freeze({ source: captured, masks })); setSelected(0); setMessage(copy.review);
+    } catch { if (current(controller)) setMessage(copy.failed); }
+    finally { if (current(controller)) { operation.current = null; setBusy(null); } }
   };
-  const setNumericBox = () => { const first = point(boxFields[0], boxFields[1]); const second = point(boxFields[2], boxFields[3]); if (!first || !second || first[0] >= second[0] || first[1] >= second[1]) { setMessage('Enter ordered box corners from 0 to 1.'); return; } setBox([first, second]); setBoxStart(null); setCandidate(null); setAlternatives([]); };
-  const close = () => { controller.current?.abort(); controller.current = null; setCandidate(null); prepared.current = null; onClose(); };
-  const accept = () => { const current = prepared.current; if (!current || !candidate) return; if (publishAcceptedSelection(current.binding, Float32Array.from(candidate, value => value / 255), 'Select SAM 2.1 Object', 'selection')) close(); else { setCandidate(null); prepared.current = null; setMessage('The document changed. Generate a fresh candidate.'); } };
-  return <Dialog description="Uses a paired local SAM 2.1 service on this Mac. Pixels are never uploaded; review is required before an ordinary selection is applied." onOpenChange={(open) => { if (!open) close(); }} open title="Select Object with SAM 2.1">
-    <div className="grid gap-3"><label className="grid gap-1 text-[11px] text-muted">Local worker pairing address<input className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" onChange={event => { setPairing(event.target.value); setReady(false); setCandidate(null); prepared.current = null; }} value={pairing} /></label>
-      <div className="grid grid-cols-2 gap-2"><label className="grid gap-1 text-[11px] text-muted">Foreground X (0–1)<input className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" onChange={event => setForegroundX(event.target.value)} value={foregroundX} /></label><label className="grid gap-1 text-[11px] text-muted">Foreground Y (0–1)<input className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" onChange={event => setForegroundY(event.target.value)} value={foregroundY} /></label></div>
-      {prepared.current ? <><div className="flex gap-2" role="group" aria-label="SAM prompt mode">{(['foreground', 'background', 'box'] as const).map(value => <button aria-pressed={mode === value} className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" key={value} onClick={() => setMode(value)} type="button">{value === 'box' ? 'Draw Box' : `Add ${value}`}</button>)}</div>{mode === 'box' ? <div className="grid grid-cols-4 gap-1"><input aria-label="Box left" className="focus-ring rounded border border-border bg-input px-2" onChange={event => setBoxFields(values => [event.target.value, values[1], values[2], values[3]])} value={boxFields[0]} /><input aria-label="Box top" className="focus-ring rounded border border-border bg-input px-2" onChange={event => setBoxFields(values => [values[0], event.target.value, values[2], values[3]])} value={boxFields[1]} /><input aria-label="Box right" className="focus-ring rounded border border-border bg-input px-2" onChange={event => setBoxFields(values => [values[0], values[1], event.target.value, values[3]])} value={boxFields[2]} /><input aria-label="Box bottom" className="focus-ring rounded border border-border bg-input px-2" onChange={event => setBoxFields(values => [values[0], values[1], values[2], event.target.value])} value={boxFields[3]} /><button className="focus-ring rounded border border-border px-2 hover:bg-hover" onClick={setNumericBox} type="button">Set Box</button></div> : null}<canvas aria-label="SAM source and candidate preview" className="max-h-[55vh] w-full rounded border border-border bg-canvas object-contain" onClick={mark} ref={preview} role="img" /><p className="text-[11px] text-muted">Background points: {background.length}. Box: {box ? 'set' : boxStart ? 'choose the opposite corner' : 'none'}.</p>{alternatives.length ? <div role="group" aria-label="SAM mask alternatives">{alternatives.map((_, index) => <button aria-pressed={selected === index} className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" key={index} onClick={() => { setSelected(index); setCandidate(alternatives[index]!); }} type="button">Candidate {index + 1}</button>)}</div> : null}</> : null}<p className="text-[12px] leading-5 text-secondary">Click the source preview or enter normalized X and Y to mark foreground. This first release keeps the full-resolution mask private until you choose Use Selection.</p>{message ? <p aria-live="polite" className="text-[12px] text-secondary" role="status">{message}</p> : null}
-    </div><div className={DIALOG_FOOTER_CLASS}><button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={close} type="button">Cancel</button><button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong" onClick={() => void check()} type="button">Check Local SAM</button><button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!ready} onClick={() => void generate()} type="button">Generate Preview</button><button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate} onClick={accept} type="button">Use Selection</button></div>
+  const addPoint = (next: Sam2Point) => {
+    invalidate();
+    if (mode === 'box') {
+      if (!boxStart) { setBoxStart(next); setMessage(copy.boxNext); return; }
+      const first: Sam2Point = [Math.min(boxStart[0], next[0]), Math.min(boxStart[1], next[1])];
+      const second: Sam2Point = [Math.max(boxStart[0], next[0]), Math.max(boxStart[1], next[1])];
+      if (first[0] === second[0] || first[1] === second[1]) { setMessage(copy.invalidBox); return; }
+      setBox([first, second]); setBoxStart(null); setBoxFields([...first, ...second].map(String)); return;
+    }
+    if (foreground.length + background.length >= SAM2_MAX_PROMPTS) { setMessage(copy.promptLimit); return; }
+    if (mode === 'foreground') setForeground(values => [...values, next]); else setBackground(values => [...values, next]);
+  };
+  const mark = (event: MouseEvent<HTMLCanvasElement>) => {
+    if (busy) return;
+    const rect = event.currentTarget.getBoundingClientRect(); if (!rect.width || !rect.height) return;
+    addPoint([Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))]);
+  };
+  const setNumericBox = () => {
+    const first = point(boxFields[0]!, boxFields[1]!); const second = point(boxFields[2]!, boxFields[3]!);
+    if (!first || !second || first[0] >= second[0] || first[1] >= second[1]) { setMessage(copy.invalidBox); return; }
+    invalidate(); setBox([first, second]); setBoxStart(null);
+  };
+  const close = () => { alive.current = false; revoke(); setResult(null); setSource(null); onClose(); };
+  const accept = () => {
+    if (!result || result.source !== source || busy) return;
+    const mask = result.masks[selected]; if (!mask) return;
+    setResult(null);
+    if (publishAcceptedSelection(result.source.binding, Float32Array.from(mask.alpha, value => value / 255), copy.selectionLabel, 'selection')) close();
+    else { setSource(null); setMessage(copy.changed); }
+  };
+
+  return <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
+    <div className="grid gap-3">
+      <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label>
+      {source ? <>
+        <div aria-label={copy.modes} className="flex flex-wrap gap-2" role="group">{(['foreground', 'background', 'box'] as const).map(value => <button aria-pressed={mode === value} className={button} disabled={busy !== null} key={value} onClick={() => { setMode(value); setBoxStart(null); setMessage(value === 'box' ? copy.boxHelp : copy.promptHelp); }} type="button">{copy[value]}</button>)}<button className={button} disabled={busy !== null} onClick={() => { invalidate(); setForeground([]); setBackground([]); setBox(null); setBoxStart(null); }} type="button">{copy.clear}</button></div>
+        <canvas aria-label={copy.source} className="mx-auto h-auto max-w-full rounded border border-border bg-canvas" onClick={mark} ref={preview} role="img" />
+        <details><summary className="focus-ring cursor-pointer text-[12px] text-secondary">{copy.coordinates}</summary>
+          {mode === 'box' ? <div className="mt-2 grid grid-cols-2 gap-2">{copy.boxFields.map((label, index) => <label className="text-[11px] text-secondary" key={label}>{label}<input className={input} disabled={busy !== null} inputMode="decimal" onChange={event => { invalidate(); setBoxFields(values => values.map((value, offset) => offset === index ? event.target.value : value)); }} value={boxFields[index]} /></label>)}<button className={button} disabled={busy !== null} onClick={setNumericBox} type="button">{copy.setBox}</button></div>
+            : <div className="mt-2 grid grid-cols-2 gap-2">{([copy.pointX, copy.pointY] as const).map((label, index) => <label className="text-[11px] text-secondary" key={label}>{label}<input className={input} disabled={busy !== null} inputMode="decimal" onChange={event => { invalidate(); setCoordinates(values => index === 0 ? [event.target.value, values[1]] : [values[0], event.target.value]); }} value={coordinates[index]} /></label>)}<button className={button} disabled={busy !== null} onClick={() => { const next = point(...coordinates); if (next) addPoint(next); else setMessage(copy.invalidPoint); }} type="button">{copy.addPoint}</button></div>}
+        </details>
+      </> : null}
+      {result ? <div aria-label={copy.alternatives} className="flex flex-wrap gap-2" role="group">{result.masks.map((mask, index) => <button aria-pressed={selected === index} className={button} key={index} onClick={() => setSelected(index)} title={copy.confidence(mask.confidence)} type="button">{copy.candidate(index)}</button>)}</div> : null}
+      {message ? <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
+    </div>
+    <div className={DIALOG_FOOTER_CLASS}>
+      <button className={button} onClick={close} type="button">{copy.cancel}</button>
+      <button className={button} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>
+      <button className={button} disabled={!source || busy !== null} onClick={() => void generate()} type="button">{copy.generate}</button>
+      <button className="focus-ring min-h-10 rounded bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-45" disabled={!result || busy !== null} onClick={accept} type="button">{copy.use}</button>
+    </div>
   </Dialog>;
 }

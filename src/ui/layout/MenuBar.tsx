@@ -1,3 +1,4 @@
+import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
@@ -3194,15 +3195,15 @@ export function MenuBar() {
             disabledReason: 'Open or create a document before selecting a sky',
             onSelect: () => actions?.openLocalSegmentationSelection('sky-estimate'),
           },
-          {
+          ...(__AGENTIC_PROVIDERS__ ? [{
             commandId: 'editor.select.sam2',
-            label: 'SAM 2.1 Object…',
-            sideEffect: 'reversible-edit',
+            label: sam2EntryCopy.menu,
+            sideEffect: 'reversible-edit' as const,
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before selecting an object with SAM 2.1',
+            disabledReason: sam2EntryCopy.unavailable,
             onSelect: () => actions?.openSam2Selection(),
-          },
+          }] : []),
           { label: '-' },
           { label: 'Feather…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
           { label: 'Grow…', opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },

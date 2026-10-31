@@ -1,19 +1,87 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 import { TooltipProvider } from '@/ui/primitives';
-import { Sam2SelectionHost } from './Sam2SelectionHost';
+import { Sam2SelectionHost, type Sam2SelectionHostProps } from './Sam2SelectionHost';
+import type { Sam2Client } from './sam2Client';
 import { sam2Copy as copy } from './sam2SelectionCopy';
 
-const status = vi.fn(async () => ({ state: 'ready', version: 'sam2-selection-v1', modelId: 'sam2.1-hiera-small', checkpointSha256: '6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38', backend: 'mps' as const }));
-const segment = vi.fn(async () => ({ version: 'sam2-selection-v1', requestId: 'request', sourceSha256: 'a'.repeat(64), width: 2, height: 2, modelId: 'sam2.1-hiera-small', checkpointSha256: '6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38', backend: 'mps' as const, masks: [{ alpha8Base64: btoa(String.fromCharCode(255, 0, 0, 0)), confidence: .9 }, { alpha8Base64: btoa(String.fromCharCode(0, 255, 0, 0)), confidence: .6 }], elapsedMs: { encode: 1, decode: 1 } }));
+const status = vi.fn<Sam2Client['status']>();
+const segment = vi.fn<Sam2Client['segment']>();
 vi.mock('./sam2Client', () => ({ createSam2Client: () => ({ status, segment }) }));
-beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
-afterEach(() => { cleanup(); status.mockClear(); segment.mockClear(); vi.restoreAllMocks(); });
-function renderHost(overrides: Partial<React.ComponentProps<typeof Sam2SelectionHost>> = {}) { const captureSource = vi.fn(() => ({ document: {}, documentId: 'd', revision: 1, generation: 1, width: 2, height: 2, rgba: new Uint8Array(16).fill(255) })); const publishAcceptedSelection = (overrides.publishAcceptedSelection ?? vi.fn(() => true)); render(<TooltipProvider><Sam2SelectionHost captureSource={captureSource} onClose={vi.fn()} onPreparationFailure={vi.fn()} publishAcceptedSelection={publishAcceptedSelection} {...overrides} /></TooltipProvider>); return { captureSource, publishAcceptedSelection }; }
-describe('Sam2SelectionHost', () => {
-  it('checks readiness before capture, draws the source, and requires an explicit foreground point', async () => { const context = { createImageData: vi.fn(() => ({ data: new Uint8ClampedArray(16) })), putImageData: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn() }; vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D); const { captureSource } = renderHost(); const user = userEvent.setup(); expect(captureSource).not.toHaveBeenCalled(); await user.type(screen.getByLabelText(copy.pairing), 'pair'); await user.click(screen.getByRole('button', { name: copy.check })); await waitFor(() => expect(captureSource).toHaveBeenCalledTimes(1)); expect(screen.getByRole('img', { name: copy.source })).toBeTruthy(); expect(context.putImageData).toHaveBeenCalled(); await user.click(screen.getByRole('button', { name: copy.generate })); expect((await screen.findByRole('status')).textContent).toContain(copy.promptRequired); await user.click(screen.getByText(copy.coordinates)); await user.click(screen.getByRole('button', { name: copy.addPoint })); });
-  it('keeps alternatives inert until explicit use and preserves captured binding', async () => { const accepted = vi.fn(() => true); renderHost({ publishAcceptedSelection: accepted }); const user = userEvent.setup(); await user.type(screen.getByLabelText(copy.pairing), 'pair'); await user.click(screen.getByRole('button', { name: copy.check })); await user.click(screen.getByText(copy.coordinates)); await user.click(screen.getByRole('button', { name: copy.addPoint })); await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('button', { name: copy.candidate(1) }); await user.click(screen.getByRole('button', { name: copy.candidate(1) })); expect(accepted).not.toHaveBeenCalled(); await user.click(screen.getByRole('button', { name: copy.use })); expect(accepted).toHaveBeenCalledTimes(1); expect((accepted.mock.calls as unknown as readonly [readonly [{ readonly documentId: string }]])[0]![0].documentId).toBe('d'); });
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+const ready = { state: 'ready', version: SAM2_VERSION, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' } as const;
+function response(request: Sam2Request): Sam2Response {
+  return { version: SAM2_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: 2, height: 2, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/wAAAA==', confidence: .9 }, { alpha8Base64: 'AP8AAA==', confidence: .6 }], elapsedMs: { encode: 1, decode: 1 } };
+}
+beforeEach(() => {
+  status.mockReset().mockResolvedValue(ready); segment.mockReset().mockImplementation(async request => response(request));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+function renderHost(overrides: Partial<Sam2SelectionHostProps> = {}) {
+  const captureSource = vi.fn(() => ({ document: {}, documentId: 'd', revision: 1, generation: 1, width: 2, height: 2, rgba: new Uint8Array(16).fill(255) }));
+  const publishAcceptedSelection = vi.fn<Sam2SelectionHostProps['publishAcceptedSelection']>(() => true);
+  const props = { captureSource, onClose: vi.fn(), onPreparationFailure: vi.fn(), publishAcceptedSelection, sourceVersion: '1', ...overrides };
+  const tree = (next: Partial<Sam2SelectionHostProps> = {}) => <TooltipProvider><Sam2SelectionHost {...props} {...next} /></TooltipProvider>;
+  const view = render(tree());
+  return { ...view, props, captureSource, publishAcceptedSelection, update: (next: Partial<Sam2SelectionHostProps>) => view.rerender(tree(next)) };
+}
+async function connect() {
+  const user = userEvent.setup(); await user.type(screen.getByLabelText(copy.pairing), 'pair'); await user.click(screen.getByRole('button', { name: copy.check })); return user;
+}
+async function markPoint() {
+  const user = userEvent.setup(); await screen.findByRole('img', { name: copy.source }); await user.click(screen.getByText(copy.coordinates)); await user.click(screen.getByRole('button', { name: copy.addPoint }));
+}
+
+describe('SAM selection source and publication lifecycle', () => {
+  it('waits for readiness, draws the source, and requires a deliberate prompt', async () => {
+    const context = { createImageData: vi.fn(() => ({ data: new Uint8ClampedArray(16) })), putImageData: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn() };
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const check = deferred<Awaited<ReturnType<Sam2Client['status']>>>(); status.mockReturnValueOnce(check.promise);
+    const { captureSource } = renderHost(); const user = await connect(); expect(captureSource).not.toHaveBeenCalled();
+    await act(async () => check.resolve(ready));
+    await screen.findByRole('img', { name: copy.source }); expect(context.putImageData).toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: copy.generate })); expect(segment).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe(copy.promptRequired);
+  });
+  it.each(['cancel', 'unmount', 'pairing'] as const)('revokes a pending readiness check on %s before any pixel capture', async action => {
+    const check = deferred<Awaited<ReturnType<Sam2Client['status']>>>(); status.mockReturnValueOnce(check.promise);
+    const host = renderHost(); const user = await connect();
+    const signal = status.mock.calls[0]![0];
+    if (action === 'cancel') await user.click(screen.getByRole('button', { name: copy.cancel }));
+    else if (action === 'unmount') host.unmount();
+    else fireEvent.change(screen.getByLabelText(copy.pairing), { target: { value: 'replacement' } });
+    expect(signal.aborted).toBe(true); await act(async () => check.resolve(ready));
+    expect(host.captureSource).not.toHaveBeenCalled();
+  });
+  it('keeps alternatives inert and accepts the selected mask with its captured source', async () => {
+    const host = renderHost(); const user = await connect(); await markPoint();
+    await user.click(screen.getByRole('button', { name: copy.generate })); await screen.findByRole('button', { name: copy.candidate(1) });
+    await user.click(screen.getByRole('button', { name: copy.candidate(1) })); expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: copy.use }));
+    expect(host.publishAcceptedSelection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ document: host.captureSource.mock.results[0]!.value.document, documentId: 'd', revision: 1 }), new Float32Array([0, 1, 0, 0]), copy.selectionLabel, 'selection');
+  });
+  it.each(['source', 'pairing', 'cancel'] as const)('rejects late inference after %s changes', async action => {
+    const inference = deferred<Sam2Response>(); segment.mockReturnValueOnce(inference.promise);
+    const host = renderHost(); const user = await connect(); await markPoint();
+    await user.click(screen.getByRole('button', { name: copy.generate })); await waitFor(() => expect(segment).toHaveBeenCalledOnce());
+    const [request, signal] = segment.mock.calls[0]!;
+    if (action === 'source') host.update({ sourceVersion: '2' });
+    else if (action === 'pairing') fireEvent.change(screen.getByLabelText(copy.pairing), { target: { value: 'replacement' } });
+    else await user.click(screen.getByRole('button', { name: copy.cancel }));
+    expect(signal.aborted).toBe(true); await act(async () => inference.resolve(response(request)));
+    expect(host.publishAcceptedSelection).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: copy.candidate(0) })).toBeNull();
+  });
+  it('discards a result when the publication currentness check refuses it', async () => {
+    const publish = vi.fn(() => false); renderHost({ publishAcceptedSelection: publish });
+    const user = await connect(); await markPoint(); await user.click(screen.getByRole('button', { name: copy.generate }));
+    await screen.findByRole('button', { name: copy.candidate(0) }); await user.click(screen.getByRole('button', { name: copy.use }));
+    expect(publish).toHaveBeenCalledOnce(); expect(screen.getByRole('status').textContent).toBe(copy.changed);
+    expect(screen.getByRole('button', { name: copy.use }).hasAttribute('disabled')).toBe(true);
+  });
 });

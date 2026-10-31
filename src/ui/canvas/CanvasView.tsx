@@ -1,3 +1,4 @@
+import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
 import { installTransientResources, releaseTransientResources, type InstalledTransientResource } from './transientResourceLifecycle';
@@ -500,6 +501,7 @@ interface LocalSegmentationFirstUseProps {
 }
 
 interface Sam2SelectionFirstUseProps {
+  readonly sourceVersion: string;
   readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
   readonly onClose: () => void;
   readonly onPreparationFailure: () => void;
@@ -507,7 +509,7 @@ interface Sam2SelectionFirstUseProps {
 }
 
 function Sam2SelectionFirstUse(props: Sam2SelectionFirstUseProps): ReactNode {
-  const Host = useMemo(() => lazy(() => import('./segmentation-lazy/Sam2SelectionHost').then((module) => ({ default: module.Sam2SelectionHost }))), []);
+  const Host = useMemo(() => lazy<ComponentType<Sam2SelectionFirstUseProps>>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/Sam2SelectionHost').then((module) => ({ default: module.Sam2SelectionHost })) : Promise.resolve({ default: () => null })), []);
   return <Suspense fallback={null}><Host {...props} /></Suspense>;
 }
 
@@ -8325,13 +8327,14 @@ export function CanvasView() {
   }, [showToast]);
 
   const openSam2Selection = useCallback(() => {
+    if (!__AGENTIC_PROVIDERS__) return;
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) {
-      showToast('Open or create a document before selecting an object with SAM 2.1.', 'info');
+      showToast(sam2EntryCopy.noDocument, 'info');
       return;
     }
-    if (currentDocument.width * currentDocument.height > 4_194_304) {
-      showToast('This document is too large for SAM 2.1 local selection. Use manual selection tools instead.', 'info');
+    if (currentDocument.width * currentDocument.height > 4_194_304 || currentDocument.width > 8192 || currentDocument.height > 8192) {
+      showToast(sam2EntryCopy.tooLarge, 'info');
       return;
     }
     setSam2SelectionOpen(true);
@@ -10327,19 +10330,20 @@ export function CanvasView() {
             }}
         />
       ) : null}
-      {sam2SelectionOpen ? (
+      {__AGENTIC_PROVIDERS__ && sam2SelectionOpen ? (
         <Sam2SelectionFirstUse
           captureSource={captureLocalSegmentationSource}
+          sourceVersion={`${document?.id}:${document?.revision}:${canvasGeneration}`}
           onClose={() => setSam2SelectionOpen(false)}
-          onPreparationFailure={() => showToast('The SAM selection source is unavailable for this document.', 'error')}
+          onPreparationFailure={() => showToast(sam2EntryCopy.sourceUnavailable, 'error')}
           publishAcceptedSelection={(expected, coverage, label) => {
             const live = useEditorStore.getState().document;
             if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
-              showToast('The document changed. Generate and review a fresh SAM candidate.', 'info'); return false;
+              showToast(sam2EntryCopy.changed, 'info'); return false;
             }
-            try { useEditorStore.getState().setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast('The selection could not be applied because the editor is busy. Wait and try again.', 'info'); return false; }
-            showToast(`${label} applied as an editable selection.`, 'success'); return true;
+            try { const state = useEditorStore.getState(); state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
+            catch { showToast(sam2EntryCopy.busy, 'info'); return false; }
+            showToast(sam2EntryCopy.applied, 'success'); return true;
           }}
         />
       ) : null}

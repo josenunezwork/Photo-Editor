@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const dist = resolve(process.cwd(), 'dist');
 
@@ -26,6 +27,13 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/circleItCopy.ts',
 ] as const;
 
+const SAM_SELECTION_SOURCES = [
+  'src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx',
+  'src/ui/canvas/segmentation-lazy/sam2Client.ts',
+  'src/ui/canvas/segmentation-lazy/sam2SelectionCopy.ts',
+  'src/lib/segmentation/sam2Protocol.ts',
+] as const;
+
 const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
   '/localSegmentationAcceptedStore.ts',
   '/localSegmentationRemoveBackground.ts',
@@ -34,6 +42,7 @@ const REVIEWED_EAGER_SEGMENTATION_SOURCES = [
 function isUnreviewedSegmentationImplementationSource(source: string): boolean {
   const implementationFamily = source.includes('/localSegmentation')
     || source.includes('/LocalSegmentation')
+    || source.includes('/segmentation/sam2')
     || source.includes('/segmentation-lazy/');
   return implementationFamily
     && !REVIEWED_EAGER_SEGMENTATION_SOURCES.some((suffix) => source.endsWith(suffix));
@@ -47,6 +56,12 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   if (!existsSync(root) || !existsSync(assets)) {
     return ['Segmentation lazy boundary: missing emitted segmentation-lazy/assets directories; run npm run build first'];
   }
+  const index = readFileSync(resolve(distPath, 'index.html'), 'utf8');
+  const agenticMarker = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`;
+  const agentic = index.split(agenticMarker).length === 2
+    && index.split('http-equiv="Content-Security-Policy"').length === 2
+    && !index.includes('<meta name="gimpshop-hosted-build" content="true">');
+  const reviewedSources: readonly string[] = agentic ? [...LOCAL_SEGMENTATION_SOURCES, ...SAM_SELECTION_SOURCES] : LOCAL_SEGMENTATION_SOURCES;
   const files = readdirSync(root).filter((file) => file.endsWith('.js'));
   const local = files.find((file) => /^local-segmentation-[^/]+\.js$/.test(file));
   const litert = files.find((file) => /^litert-runtime-[^/]+\.js$/.test(file));
@@ -57,13 +72,13 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
   if (localSources === null || litertSources === null) {
     return ['Segmentation lazy boundary: missing local-segmentation or litert-runtime sourcemap'];
   }
-  for (const source of LOCAL_SEGMENTATION_SOURCES) {
+  for (const source of reviewedSources) {
     if (!localSources.some((candidate) => candidate.endsWith(source))) {
       errors.push(`Segmentation lazy boundary: ${local} is missing ${source}`);
     }
   }
   for (const source of localSources) {
-    if (!LOCAL_SEGMENTATION_SOURCES.some((allowed) => source.endsWith(allowed))) {
+    if (!reviewedSources.some((allowed) => source.endsWith(allowed))) {
       errors.push(`Segmentation lazy boundary: ${local} contains unreviewed source ${source}`);
     }
   }
@@ -89,7 +104,6 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
     }
   }
 
-  const index = readFileSync(resolve(distPath, 'index.html'), 'utf8');
   if (index.includes('segmentation-lazy/')) {
     errors.push('Segmentation lazy boundary: index.html modulepreloads a first-use segmentation chunk');
   }

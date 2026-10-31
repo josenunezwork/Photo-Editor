@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { evaluateSegmentationLazyArtifact } from './check-segmentation-lazy-boundary';
+import { buildCspMetaValue } from '@/lib/security/cspPolicy';
 
 const fixtures: string[] = [];
 
@@ -84,5 +85,23 @@ describe('segmentation built artifact evaluator', () => {
       'Segmentation lazy boundary: local-segmentation-test.js contains unreviewed source ../../src/ui/panels/UnrelatedPanel.tsx',
       'Segmentation lazy boundary: normal asset sourcemap reaches local segmentation implementation: ordinary-test.js.map',
     ]);
+  });
+});
+
+describe('native SAM artifact scope', () => {
+  const sam = [
+    '../../src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx',
+    '../../src/ui/canvas/segmentation-lazy/sam2Client.ts',
+    '../../src/ui/canvas/segmentation-lazy/sam2SelectionCopy.ts',
+    '../../src/lib/segmentation/sam2Protocol.ts',
+  ];
+  it('admits the complete SAM family only with the emitted agentic policy', () => {
+    const dist = artifact();
+    writeFileSync(resolve(dist, 'segmentation-lazy/local-segmentation-test.js.map'), JSON.stringify({ sources: [...REVIEWED_LOCAL_SEGMENTATION_SOURCES, ...sam] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toHaveLength(4);
+    writeFileSync(resolve(dist, 'index.html'), `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue('agentic')}" />`);
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([]);
+    writeFileSync(resolve(dist, 'assets/sam-leak.js.map'), JSON.stringify({ sources: [sam[3]] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toEqual([expect.stringContaining('normal asset sourcemap reaches')]);
   });
 });

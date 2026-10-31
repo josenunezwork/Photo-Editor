@@ -24,3 +24,14 @@ describe('SAM 2 selection protocol', () => {
     expect(parseSam2Response({ version: SAM2_VERSION, requestId: 'request_1', sourceSha256: digest, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: 'AAAA', confidence: 0.5 }], elapsedMs: { encode: 1, decode: 1 } })).toBeNull();
   });
 });
+
+it('parses a maximum-pixel source without a recursive regular expression', () => {
+  const source = { width: 2048, height: 2048, rgbaBase64: Buffer.alloc(2048 * 2048 * 4).toString('base64'), sha256: digest };
+  expect(parseSam2Request({ version: SAM2_VERSION, requestId: 'maximum', source, prompts: { foreground: [[.5, .5]], background: [], box: null } })).not.toBeNull();
+  expect(parseSam2Request({ version: SAM2_VERSION, requestId: 'thin', source: { ...source, width: 16_384, height: 256 }, prompts: { foreground: [[.5, .5]], background: [], box: null } })).toBeNull();
+});
+it('refuses nonbinary mask bytes and nonfinite confidence', () => {
+  const base = { version: SAM2_VERSION, requestId: 'mask', sourceSha256: digest, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', elapsedMs: { encode: 1, decode: 1 } };
+  expect(parseSam2Response({ ...base, masks: [{ alpha8Base64: 'fw==', confidence: .5 }] })).toBeNull();
+  expect(parseSam2Response({ ...base, masks: [{ alpha8Base64: '/w==', confidence: NaN }] })).toBeNull();
+});

@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Request } from '@/lib/segmentation/sam2Protocol';
 
-import { Sam2Runner, type Sam2Spawn } from './sam2Runner';
+import { Sam2CleanupUncertainError, Sam2Runner, type Sam2Spawn } from './sam2Runner';
+afterEach(() => vi.useRealTimers());
 
 interface FakeChild extends EventEmitter {
   stdin: PassThrough;
@@ -42,6 +43,15 @@ function response(input: Sam2Request, overrides: Record<string, unknown> = {}) {
 async function settled(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 
 describe('SAM 2 native runner lifecycle', () => {
+  it('retains a typed cleanup failure when a killed child never confirms exit', async () => {
+    const { runner, child } = fixture(); const status = runner.status(); ready(child); await status;
+    vi.useFakeTimers();
+    const closing = runner.close(); const rejected = expect(closing).rejects.toBeInstanceOf(Sam2CleanupUncertainError);
+    await vi.advanceTimersByTimeAsync(5000); await rejected;
+    expect(child.killed).toBe(true);
+    await expect(runner.status()).rejects.toBeInstanceOf(Sam2CleanupUncertainError);
+    child.emit('close', null);
+  });
   it('does not report ready before the fixed child model handshake', async () => {
     const { runner, child, verifyRuntime } = fixture();
     const status = runner.status(); await settled();
@@ -49,7 +59,7 @@ describe('SAM 2 native runner lifecycle', () => {
     let done = false; void status.then(() => { done = true; }); await settled(); expect(done).toBe(false);
     ready(child);
     await expect(status).resolves.toMatchObject({ state: 'ready', backend: 'mps' });
-    const close = runner.close(); expect(child.killed).toBe(true); child.emit('close', null); await close;
+    const close = runner.close(); await settled(); expect(child.killed).toBe(true); child.emit('close', null); await close;
   });
 
   it('waits for child exit after startup abort and never starts after a late verification', async () => {
@@ -65,7 +75,9 @@ describe('SAM 2 native runner lifecycle', () => {
   it('kills one owned child for cancellation and close waits for its close event', async () => {
     const { runner, child } = fixture(); const status = runner.status(); ready(child); await status;
     const controller = new AbortController(); const active = runner.segment(request(), controller.signal); await settled(); controller.abort();
-    expect(child.killed).toBe(true); child.emit('close', null); await expect(active).rejects.toThrow('sam-cancelled');
+    let completed = false; const closing = runner.close().then(() => { completed = true; });
+    await settled(); expect(child.killed).toBe(true); expect(completed).toBe(false);
+    child.emit('close', null); await expect(active).rejects.toThrow('sam-cancelled'); await closing;
     await runner.close();
   });
 
@@ -73,7 +85,7 @@ describe('SAM 2 native runner lifecycle', () => {
     const { runner, child } = fixture(); const status = runner.status(); ready(child); await status;
     const first = request('first'); const pending = runner.segment(first, new AbortController().signal); await settled();
     child.stdout.write(JSON.stringify(response(first, { requestId: 'other' })) + '\n');
-    expect(child.killed).toBe(true); child.emit('close', null); await expect(pending).rejects.toThrow('sam-invalid-output');
+    await settled(); expect(child.killed).toBe(true); child.emit('close', null); await expect(pending).rejects.toThrow('sam-invalid-output');
 
     const next = fixture(); const readyStatus = next.runner.status(); ready(next.child); await readyStatus;
     const one = request('one'); const firstSuccess = next.runner.segment(one, new AbortController().signal); await settled(); next.child.stdout.write(JSON.stringify(response(one)) + '\n'); await expect(firstSuccess).resolves.toMatchObject({ requestId: 'one' });
@@ -82,7 +94,14 @@ describe('SAM 2 native runner lifecycle', () => {
     const close = next.runner.close(); next.child.emit('close', null); await close;
   });
 
-  it('admits a binary alpha8 response with zero and 255 values', () => {
-    expect(response(request()).masks[0]?.alpha8Base64).toBe('/w==');
+  it('cancels a spawned child before readiness and cannot revive it with late output', async () => {
+    const { runner, child, spawn } = fixture(); const controller = new AbortController();
+    let completed = false;
+    const status = runner.status(controller.signal).catch(error => { completed = true; throw error; });
+    await settled(); expect(spawn).toHaveBeenCalledOnce(); controller.abort(); await settled();
+    expect(child.killed).toBe(true); expect(completed).toBe(false);
+    ready(child); child.emit('close', null);
+    await expect(status).rejects.toThrow('sam-cancelled');
+    await expect(runner.status()).resolves.toMatchObject({ state: 'unavailable' });
   });
 });

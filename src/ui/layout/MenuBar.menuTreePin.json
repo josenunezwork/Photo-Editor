@@ -1679,6 +1679,14 @@
             "opensDialog": true
           },
           {
+            "label": "SAM 2.1 Object…",
+            "disabled": true,
+            "disabledReason": "Open or create a document to select an object with SAM 2.1",
+            "commandId": "editor.select.sam2",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -4003,6 +4011,14 @@
             "opensDialog": true
           },
           {
+            "label": "SAM 2.1 Object…",
+            "disabled": true,
+            "disabledReason": "Open or create a document to select an object with SAM 2.1",
+            "commandId": "editor.select.sam2",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -6282,6 +6298,14 @@
             "disabled": false,
             "disabledReason": "Open or create a document before selecting a sky",
             "commandId": "editor.select.sky",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
+            "label": "SAM 2.1 Object…",
+            "disabled": false,
+            "disabledReason": "Open or create a document to select an object with SAM 2.1",
+            "commandId": "editor.select.sam2",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },

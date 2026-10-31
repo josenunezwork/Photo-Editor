@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { Sam2CleanupUncertainError } from './sam2Runner';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService } from './service';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
@@ -20,6 +21,15 @@ async function fixture() {
 }
 afterEach(async () => { await service?.close(); service = null; });
 describe('paired worker HTTP boundary', () => {
+ it('closes further admission when native process cleanup is uncertain', async () => {
+  const { call, sam2, backend } = await fixture();
+  sam2.segment.mockRejectedValueOnce(new Sam2CleanupUncertainError());
+  const request = { version: SAM2_VERSION, requestId: 'sam_1', source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) }, prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
+  expect((await call('sam/segment', request)).status).toBe(502);
+  expect((await call('turn', payload)).status).toBe(503);
+  expect((await call('status')).status).toBe(503);
+  expect(backend.propose).not.toHaveBeenCalled();
+ });
  it.each(['general-image-v1', 'general-image-v2'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();
   const response = await call('turn', { ...payload, version });

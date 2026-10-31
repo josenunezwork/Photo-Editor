@@ -131,6 +131,11 @@ export function parseSam2Response(value: unknown): Sam2Response | null {
   for (const raw of record.masks) {
     const mask = exact(raw, ['alpha8Base64', 'confidence']);
     if (!mask || typeof mask.alpha8Base64 !== 'string' || byteLength(mask.alpha8Base64) !== record.width * record.height || typeof mask.confidence !== 'number' || !Number.isFinite(mask.confidence) || mask.confidence < 0 || mask.confidence > 1) return null;
+    const alpha = atob(mask.alpha8Base64);
+    for (let index = 0; index < alpha.length; index += 1) {
+      const value = alpha.charCodeAt(index);
+      if (value !== 0 && value !== 255) return null;
+    }
     masks.push({ alpha8Base64: mask.alpha8Base64, confidence: mask.confidence });
   }
   const elapsed = exact(record.elapsedMs, ['encode', 'decode']);

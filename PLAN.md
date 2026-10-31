@@ -663,3 +663,12 @@ The loop remains active. A future bounded runtime round should reproduce the exi
 sharing-off/no-change transition that retains an older queued direction before an immediate
 correction, then define explicit replacement semantics without widening authority or budgets.
 Local landing and final artifact measurements are recorded in the retained qualification receipt.
+
+### SAM 2.1 Local Selection — 2026-10-31
+
+🔵 Implementing the owner's choice of SAM 2.1 on this Mac. The bounded
+[implementation spec](.codex/gia-sam21-selection.md) and ADR 0095 permit fixed native
+MPS inference behind the paired broker, with reviewed ordinary selections and Undo.
+Argon's prior three-image diagnostic is evidence of local inference only; app
+integration and qualification are pending. Autonomous planner access is a separate
+follow-up, and the existing offline LiteRT path remains available.
