@@ -158,8 +158,8 @@ function preview(value: unknown): GeneralImagePreview | null {
   return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height, ...(crop ? { crop } : {}) };
 }
 export function parseGeneralImageModelRequest(value: unknown): GeneralImageModelRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'requirements', 'step'], optional: ['browserMeasurement', 'regions', 'regionCapabilities'] });
-  if (!v || v.version !== VERSION || !id(v.taskId) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'requirements', 'step'], optional: ['browserMeasurement', 'regions', 'regionCapabilities'] });
+  if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch, LIMIT.maxHistory) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
   const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const rawRegions = v.regions === undefined ? [] : readDenseDataArray(v.regions, 12); const capabilities = v.regionCapabilities === undefined ? [] : regionCapabilities(v.regionCapabilities); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64); const requestRequirements = requirements(v.requirements, v.role); const browserMeasurement = v.browserMeasurement === undefined || v.browserMeasurement === null ? null : measurement(v.browserMeasurement);
   if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !rawRegions || !capabilities || !userDirections || !requestRequirements || browserMeasurement === null && v.browserMeasurement !== undefined && v.browserMeasurement !== null || v.role === 'planner' && browserMeasurement !== null || !count(v.step, LIMIT.maxAssignmentTasks) || v.step < 1) return null;
   const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(preview);
@@ -169,12 +169,12 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
   if (!v.shareEvidence && (regions.length > 0 || previews.some(item => item?.role === 'region'))) return null;
   if (previews.some(item => item?.role === 'region' && !regions.some(region => region?.id === item.assetId && region.overlayPreviewId === item.assetId))) return null;
-  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}) };
+  return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}) };
 }
 export function parseGeneralImageExperimentRequest(value: unknown): GeneralImageExperimentRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'program', 'assets'], optional: ['targetRegionId'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'program', 'assets'], optional: ['targetRegionId'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
-  return v && v.version === VERSION && id(v.taskId) && text(v.program, LIMIT.maxProgramCharacters) && assets && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { version: VERSION, taskId: v.taskId, program: v.program, assets, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }) } : null;
+  return v && v.version === VERSION && id(v.taskId) && count(v.intentEpoch, LIMIT.maxHistory) && text(v.program, LIMIT.maxProgramCharacters) && assets && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, program: v.program, assets, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}) } : null;
 }
 export function parseGeneralImageRegionRequest(value: unknown): import('./regionTypes').GeneralImageRegionRequest<GeneralImageAsset> | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'assets', 'operation'] });
@@ -183,12 +183,16 @@ export function parseGeneralImageRegionRequest(value: unknown): import('./region
   return v && v.version === VERSION && id(v.taskId) && typeof v.intentEpoch === 'number' && Number.isSafeInteger(v.intentEpoch) && v.intentEpoch >= 0 && assets && operation ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, assets, operation } : null;
 }
 export function parseGeneralImageRegionResult(value: unknown): import('./regionTypes').GeneralImageRegionResult | null {
-  const v = readExactDataRecord(value, { required: ['regions'] });
+  const v = readExactDataRecord(value, { required: ['regions', 'outcome'] });
   const regions = v ? readDenseDataArray(v.regions, 4)?.map(parseGeneralImageRegionResource) : null;
-  if (!v || !regions || regions.length < 1 || regions.some(region => region === null)) return null;
-  const result = regions as NonNullable<typeof regions[number]>[]; const first = result[0]!;
-  if (result.some(region => region.taskId !== first.taskId || region.sourceAssetId !== first.sourceAssetId || region.sourceSha256 !== first.sourceSha256 || region.width !== first.width || region.height !== first.height)) return null;
-  return { regions: result };
+  const outcome = v ? readExactDataRecord(v.outcome, { required: ['kind', 'matchedCount', 'returnedCount', 'hasMore'] }) : null;
+  if (!v || !regions || regions.some(region => region === null) || !outcome || !['alternatives', 'instances', 'derived'].includes(String(outcome.kind)) || !count(outcome.matchedCount, 4_194_304) || !count(outcome.returnedCount, 4) || typeof outcome.hasMore !== 'boolean' || outcome.returnedCount !== regions.length || outcome.matchedCount < outcome.returnedCount || outcome.hasMore !== (outcome.matchedCount > outcome.returnedCount)) return null;
+  const result = regions as NonNullable<typeof regions[number]>[];
+  const first = result[0];
+  if (first && result.some(region => region.taskId !== first.taskId || region.sourceAssetId !== first.sourceAssetId || region.sourceSha256 !== first.sourceSha256 || region.width !== first.width || region.height !== first.height)) return null;
+  if (outcome.kind === 'derived' && (outcome.matchedCount !== 1 || outcome.returnedCount !== 1 || outcome.hasMore || result[0]?.provenance !== 'derived')) return null;
+  if (outcome.kind !== 'derived' && result.some(region => region.provenance !== 'model')) return null;
+  return { regions: result, outcome: { kind: outcome.kind as 'alternatives' | 'instances' | 'derived', matchedCount: outcome.matchedCount, returnedCount: outcome.returnedCount, hasMore: outcome.hasMore } };
 }
 function numericMeasurements(value: unknown): Readonly<Record<string, number>> | null {
   if (!isExactDataRecord(value)) return null;
@@ -238,11 +242,11 @@ export function parseGeneralImageExperimentResult(value: unknown): GeneralImageE
   return pixels && report ? { pixels, ...report } : null;
 }
 export function parseGeneralImageServiceRequest(value: unknown): GeneralImageServiceRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['targetRegionId'] });
-  if (!v || v.version !== VERSION || !id(v.taskId) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['targetRegionId'] });
+  if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch, LIMIT.maxHistory) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
   const source = parseGeneralImageAsset(v.source); const mask = v.mask === null ? null : parseGeneralImageAsset(v.mask);
   if (!source || source.role !== 'source' || (v.mask !== null && (!mask || mask.role !== 'mask' || mask.width !== source.width || mask.height !== source.height))) return null;
-  return v.targetRegionId === undefined || id(v.targetRegionId) ? { version: VERSION, taskId: v.taskId, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }) } : null;
+  return v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId) ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}) } : null;
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'] });

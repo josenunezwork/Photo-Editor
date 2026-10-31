@@ -46,4 +46,10 @@ export type GeneralImageRegionReference =
 export type GeneralImageRegionResource = GeneralImageRegionReference & Readonly<{ alpha8Base64: string }>;
 export interface GeneralImageRegionRequest<Asset> { readonly version: 'general-image-v4'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
 /** Returned masks describe source regions. Dispatch computes effective edit support separately. */
-export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[] }
+export interface GeneralImageRegionOutcome {
+  readonly kind: 'alternatives' | 'instances' | 'derived';
+  readonly matchedCount: number;
+  readonly returnedCount: number;
+  readonly hasMore: boolean;
+}
+export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[]; readonly outcome: GeneralImageRegionOutcome }
