@@ -520,7 +520,7 @@ export function createGeneralImageTaskController(
 
   const stopForDeadline = (task: string) => {
     if (disposed || view.taskId !== task || abort === null || abort.signal.aborted) return;
-    releaseHeld(); abort?.abort(); abortWorker(); epoch += 1; running = false; endDeadline();
+    releaseHeld(); abort?.abort(); abortWorker(); releaseStagedCompositions(); epoch += 1; running = false; endDeadline();
     set({ phase: 'expired', summary: 'The task time limit was reached.', unmet: Object.freeze([...view.unmet, 'Task time limit reached.']), question: null, activeRequirementIds: [], canContinue: !publicationUncertain && transition === null && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks });
     recordTask('expired');
     journal('failure', 'The task time limit was reached.', undefined, undefined, 'expired');
@@ -947,33 +947,82 @@ export function createGeneralImageTaskController(
             feedback = 'The editable composition could not be staged against the current source.';
             continue;
           }
+          const shape = requirementShape();
+          const repeated = view.candidates.find(entry => modelRejectedCandidates.has(entry.id)
+            && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
+            && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
           const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: proposal.plan });
           if (candidate === null) { void canvas.releaseComposition?.(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           candidateRegions.set(candidate.id, region);
           candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: proposal.plan });
+          candidateLedgerShapes.set(candidate.id, shape);
           lastCandidate = candidate;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary);
           setBrief(proposal.explanation, 'result', requestRevision);
-          if (candidate.hardChecks === 'failed') { feedback = ''; continue; }
+          const releaseCandidateStage = () => {
+            const retained = candidateCompositions.get(candidate.id);
+            if (retained !== undefined) { candidateCompositions.delete(candidate.id); void canvas.releaseComposition?.(retained.stagedId); }
+          };
+          if (candidate.hardChecks === 'failed') { releaseCandidateStage(); restoreIncumbent(); feedback = ''; continue; }
+          if (candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout') {
+            const rejected = updateCandidate(candidate, 'rejected', 'The candidate made no pixel changes.', []);
+            updateAttempt(rejected, 'no-change');
+            releaseCandidateStage(); restoreIncumbent();
+            journal('review', 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, 'no-change');
+            if (!input!.sharePreviews) { running = false; set({ phase: 'ready', summary: rejected.reviewSummary, question: null }); recordTask('ready'); return; }
+            setBrief('The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result', requestRevision);
+            feedback = ''; continue;
+          }
+          if (repeated !== undefined) {
+            const rejected = updateCandidate(candidate, repeated.review, 'The candidate exactly repeats an earlier rejected result.', []);
+            set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? Object.freeze({ ...rejected, reviewRevision: view.intentRevision }) : entry)) });
+            modelRejectedCandidates.add(candidate.id);
+            updateAttempt(rejected, 'repeat', repeated.id);
+            releaseCandidateStage(); restoreIncumbent();
+            journal('review', 'An exact rejected candidate was not sent to the critic again.', candidate.id, candidate.measurement, 'repeat');
+            setBrief('The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.', 'result', requestRevision);
+            feedback = ''; continue;
+          }
+          if (!input!.sharePreviews) {
+            if (pendingDirection !== null) { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before finishing.'; continue; }
+            running = false; set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
+          }
           const critique = await criticCandidate(runEpoch, candidate);
-          if (critique === 'stale') { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-          if (critique === null) { running = false; set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return; }
-          if (critique.proposal.kind !== 'critique') { feedback = 'The composition review returned an invalid response.'; continue; }
+          if (!live(runEpoch)) return;
+          if (critique === 'stale') { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+          if (critique === null) return;
+          if (critique.revision !== view.intentRevision) { releaseCandidateStage(); feedback = 'Review predates the current direction. Re-plan before dispatching work.'; continue; }
+          const critiqueInvalid = criticError(critique.proposal);
+          if (critiqueInvalid !== null) { releaseCandidateStage(); fail(runEpoch, critiqueInvalid); return; }
+          if (critique.proposal.kind !== 'critique') { releaseCandidateStage(); fail(runEpoch, 'The critic returned a planner response.'); return; }
           const verdict = critique.proposal;
-          const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements) : [];
+          journal('review', verdict.summary, candidate.id, candidate.measurement);
+          const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
+          const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
           const reviewed = updateCandidate(candidate, verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : 'rejected', verdict.summary, met);
           const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
-          set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)), requirements: candidateRequirements(met) });
+          set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
+          if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
+          set({ requirements: candidateRequirements(met) });
           updateAttempt(revisioned);
-          if (verdict.verdict === 'accept') set({ incumbentCandidateId: revisioned.id, selectedCandidateId: revisioned.id });
-          else {
-            const stagedRecord = candidateCompositions.get(candidate.id);
-            if (stagedRecord !== undefined) { candidateCompositions.delete(candidate.id); void canvas.releaseComposition?.(stagedRecord.stagedId); }
+          setBrief(`${verdict.summary} ${verdict.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result', critique.revision);
+          if (verdict.verdict === 'accept') {
+            const incumbent = currentIncumbent();
+            const improves = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
+            if (improves) {
+              set({ incumbentCandidateId: revisioned.id, selectedCandidateId: revisioned.id });
+              if (incumbent !== null) { const previous = candidateCompositions.get(incumbent.id); if (previous) { candidateCompositions.delete(incumbent.id); void canvas.releaseComposition?.(previous.stagedId); } }
+              journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
+            } else { releaseCandidateStage(); restoreIncumbent(); }
+            const accepted = improves ? revisioned : currentIncumbent();
+            const incomplete = accepted !== null && view.requirements.some(requirement => !accepted.metRequirementIds.includes(requirement.id));
+            if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
+              set({ phase: 'planning', summary: verdict.summary, question: null });
+              feedback = 'Accepted result retained; open requirements remain. Take one task action.'; continue;
+            }
+            running = false; set({ phase: 'ready', summary: verdict.summary, question: null }); recordTask('ready'); return;
           }
-          running = false;
-          set({ phase: 'ready', summary: verdict.summary, question: null });
-          recordTask('ready');
-          return;
+          releaseCandidateStage(); restoreIncumbent(); feedback = ''; continue;
         } catch {
           if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'The editable composition could not be staged.'; continue; }
           return;
@@ -1118,6 +1167,7 @@ export function createGeneralImageTaskController(
           && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
         if (improvesIncumbent) {
           set({ incumbentCandidateId: revisioned.id });
+          if (incumbent !== null) { const previous = candidateCompositions.get(incumbent.id); if (previous) { candidateCompositions.delete(incumbent.id); void canvas.releaseComposition?.(previous.stagedId); } }
           journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
         } else {
           restoreIncumbent();

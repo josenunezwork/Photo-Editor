@@ -1,0 +1,104 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+const pixel = (value: number) => ({ width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(value, 20, 30, 255)) });
+const source: GeneralImageAsset = { id: 'source', name: 'source', role: 'source', ...pixel(10) };
+const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: '/w==' };
+const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find subject.' };
+const compose = (brightness: number): GeneralImageProposal => ({ kind: 'compose', plan: { kind: 'masked-adjustment', regionId: region.id, adjustment: 'brightness-contrast', values: { brightness, contrast: 0 }, name: 'Light' }, explanation: 'Light subject.' });
+const review = (verdict: 'accept' | 'revise' | 'reject', metRequirementIds: string[] = [], unmetRequirementIds: string[] = []): GeneralImageProposal => ({ kind: 'critique', verdict, summary: `${verdict} result`, issues: verdict === 'accept' ? [] : ['Repair the mask edge.'], metRequirementIds, unmetRequirementIds });
+const input = { goal: 'Light the subject.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: true, maxImageCostMicros: 0 };
+function fixture(now?: () => number) {
+  const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] }), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), region: vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } }), cancel: vi.fn().mockResolvedValue(undefined) };
+  let index = 0;
+  const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(), stageComposition: vi.fn(async ({ plan }) => ({ stagedId: `stage-${++index}`, pixels: pixel(10 + index * 10), plan })), publishComposition: vi.fn(), releaseComposition: vi.fn(async () => {}) };
+  const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => 'task-1', createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }), ...(now ? { now } : {}) });
+  return { controller, worker, canvas };
+}
+afterEach(() => vi.useRealTimers());
+
+describe('native composition review settlement', () => {
+  it('repairs a revised native candidate and releases the rejected stage', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('revise')).mockResolvedValueOnce(compose(0.2)).mockResolvedValueOnce(review('accept', ['req-1']));
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-2', incumbentCandidateId: 'candidate-2' });
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-2');
+    expect(vi.mocked(worker.propose).mock.calls[3]![0].feedback).toContain('Repair the mask edge.');
+  });
+  it.each(['stop', 'deadline'] as const)('keeps %s terminal when the pending critic settles late', async mode => {
+    if (mode === 'deadline') vi.useFakeTimers();
+    let clock = 0;
+    const { controller, worker, canvas } = fixture(() => clock);
+    let resolveCritic!: (value: GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockImplementationOnce(() => new Promise(resolve => { resolveCritic = resolve; }));
+    const started = controller.start(input);
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(3));
+    if (mode === 'stop') controller.stop();
+    else { clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs; await vi.advanceTimersByTimeAsync(GENERAL_IMAGE_LIMITS.taskTimeoutMs); }
+    resolveCritic(review('accept', ['req-1']));
+    await started;
+    expect(controller.getSnapshot().phase).toBe(mode === 'stop' ? 'stopped' : 'expired');
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
+  });
+  it('retains the better incumbent and keeps unmet requirements open in until-complete pace', async () => {
+    const { controller, worker, canvas } = fixture();
+    controller.setPace('until-complete');
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'plan', requirements: ['Light subject', 'Keep details'], summary: 'Two goals.' }).mockResolvedValueOnce(segment)
+      .mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1'], ['req-2']))
+      .mockResolvedValueOnce(compose(0.2)).mockResolvedValueOnce(review('accept', ['req-1', 'req-2'], ['req-2']))
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Details remain.', unmet: ['req-2'] });
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', incumbentCandidateId: 'candidate-1', selectedCandidateId: 'candidate-1', requirements: [{ id: 'req-1', status: 'met' }, { id: 'req-2', status: 'open' }] });
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2');
+    expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-1');
+  });
+  it('does not review repeated rejected native candidates and releases every rejected stage', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(canvas.stageComposition!).mockImplementation(async ({ plan }) => ({ stagedId: `stage-${vi.mocked(canvas.stageComposition!).mock.calls.length}`, pixels: pixel(30), plan }));
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('reject')).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No further improvement.', unmet: ['Light'] });
+    await controller.start(input);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(1);
+    expect(controller.getSnapshot().attempts.map(attempt => attempt.outcome)).toContain('repeat');
+    expect(canvas.releaseComposition).toHaveBeenCalledTimes(2);
+  });
+  it('holds each native candidate before critic and resumes its review once', async () => {
+    const { controller, worker } = fixture();
+    controller.setPace('each-candidate');
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1']));
+    const started = controller.start(input);
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    await controller.resume();
+    await started;
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-1' });
+    expect(worker.propose).toHaveBeenCalledTimes(3);
+  });
+  it('keeps a native candidate unreviewed when the critic transport fails', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockRejectedValueOnce(new Error('offline'));
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'unreviewed' }], summary: 'The visual critic was unavailable.' });
+    expect(canvas.releaseComposition).not.toHaveBeenCalled();
+  });
+  it('rejects unchanged native edits before critic while retaining bounded repair', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(canvas.stageComposition!).mockImplementationOnce(async ({ plan }) => ({ stagedId: 'unchanged', pixels: source, plan }));
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No change.', unmet: ['Light'] });
+    await controller.start(input);
+    expect(controller.getSnapshot().attempts.map(attempt => attempt.outcome)).toContain('no-change');
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('unchanged');
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(0);
+  });
+  it('stops repeated no-progress work at the existing task limits and releases all stages', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(canvas.stageComposition!).mockImplementation(async ({ plan }) => ({ stagedId: `stage-${vi.mocked(canvas.stageComposition!).mock.calls.length}`, pixels: pixel(30), plan }));
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('reject')).mockResolvedValue(compose(0.1));
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls, experiments: GENERAL_IMAGE_LIMITS.maxExperiments });
+    expect(canvas.releaseComposition).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments - 1);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(1);
+  });
+});
