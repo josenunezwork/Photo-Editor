@@ -101,8 +101,9 @@ until those respective boundaries have evidence.
 
 ## Status
 
-Implemented and locally qualified on product commit `c23a373a8`. The subsequent
-closeout changes only this record and PLAN.md. Local landing and final artifact
+Implemented and locally qualified on product commit `c23a373a8`. Subsequent
+closeout changes are documentation and a lint boundary for retained evidence;
+runtime and UI code remain identical. Local landing and final artifact
 measurements are recorded in `.artifacts/retained/sam21-integration/qualification.json`.
 
 ## Qualification — 2026-10-31
@@ -137,6 +138,14 @@ measurements are recorded in `.artifacts/retained/sam21-integration/qualificatio
 - No OpenAI key or paid provider call was used. This remains a manual, paired
   point/box selection flow with the documented pixel limit, not an autonomous
   language-to-SAM tool or a SAM3 qualification.
+- Main's post-landing quick check found 474 pre-existing lint errors across 196
+  untracked files under `.artifacts/retained/`, including deliberately mutated and
+  prepared source copies. These files are preserved. ESLint excludes only that
+  retained-evidence subtree, alongside its existing report/output exclusions.
+  A regression proves authored src/scripts/tests/config files and other artifact
+  paths still reject violations; the existing hook, layering and guard-vocabulary
+  suites are rerun. This lint-only closeout does not alter the runtime/browser tree
+  covered by the complete gate, and its validation is recorded separately.
 
 ## Integration deviations — 2026-10-31
 
