@@ -63,7 +63,7 @@ describe('general image task controller', () => {
       id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
       bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
-      parentIds: [], overlayPreviewId: 'region-1', alpha8Base64: btoa(String.fromCharCode(255)),
+      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
@@ -169,6 +169,28 @@ describe('general image task controller', () => {
       expect(request.previews).toEqual([]);
       expect(request.regions).toBeUndefined();
     }
+  });
+
+  it('mints a local overlay reference for a derived region returned without one', async () => {
+    const { controller, worker, source } = fixture();
+    const initial = {
+      id: 'initial', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
+      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+    };
+    const derived = { ...initial, id: 'derived', provenance: 'derived' as const, modelId: 'derived' as const, checkpointSha256: null, score: null, scoreKind: null, parentIds: ['initial'] };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn()
+      .mockResolvedValueOnce({ regions: [initial], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })
+      .mockResolvedValueOnce({ regions: [derived], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: ['initial'] }, explanation: 'Derive the background.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The derived region is ready.', unmet: [] });
+
+    await controller.start(input(source));
+
+    expect(controller.getSnapshot().regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'derived', overlayPreviewId: 'derived' })]));
+    expect(controller.getSnapshot().regionPreviews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'derived', role: 'region' })]));
   });
 
   it('treats a valid no-match segmentation result as planner feedback instead of a worker failure', async () => {

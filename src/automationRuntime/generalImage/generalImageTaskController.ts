@@ -679,9 +679,9 @@ export function createGeneralImageTaskController(
     input.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').forEach(asset => admitted.set(asset.id, { pixels: asset, role: asset.role as 'source' | 'reference' }));
     if (candidate !== null && candidateAssetId !== undefined) admitted.set(candidateAssetId, { pixels: candidate.pixels, role: 'candidate' });
     for (const region of regionState.resources.values()) {
-      if (region.overlayPreviewId !== region.id || !regionPreviews.some(preview => preview.assetId === region.id)) continue;
+      if (region.overlayPreviewId === null || !regionPreviews.some(preview => preview.assetId === region.overlayPreviewId)) continue;
       const overlay = regionOverlayPixels(sourceAsset(input.assets)!, region);
-      if (overlay !== null) admitted.set(region.id, { pixels: overlay, role: 'region' });
+      if (overlay !== null) admitted.set(region.overlayPreviewId, { pixels: overlay, role: 'region' });
     }
     try {
       const crops = await Promise.all(proposal.views.map(({ assetId, rect }) => {
@@ -885,27 +885,29 @@ export function createGeneralImageTaskController(
           }
           const validRegions = validOutcome && result.regions.length <= GENERAL_IMAGE_REGION_LIMITS.maxRegions
             && (await Promise.all(result.regions.map(region => validateGeneralImageRegion(region, source)))).every(Boolean);
+          const rendered = result.regions
+            .slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews)
+            .map(region => {
+              const pixels = regionOverlayPixels(source, region);
+              return pixels === null ? null : { region: Object.freeze({ ...region, overlayPreviewId: region.id }) as GeneralImageRegionResource, pixels };
+            })
+            .filter((entry): entry is Readonly<{ region: GeneralImageRegionResource; pixels: GeneralImagePixels }> => entry !== null);
+          const renderedById = new Map(rendered.map(entry => [entry.region.id, entry.region]));
+          const admittedRegions = result.regions.map(region => renderedById.get(region.id) ?? region);
           const stored = new Map(regionState.resources);
-          for (const region of result.regions) stored.set(region.id, region);
+          for (const region of admittedRegions) stored.set(region.id, region);
           const retainedAlphaBytes = [...stored.values()].reduce((total, region) => total + region.width * region.height, 0);
-          if (!validRegions || retainedAlphaBytes > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes || result.regions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null || (proposal.operation.kind === 'refine' && !region.parentIds.includes(proposal.operation.regionId)))) {
+          if (!validRegions || rendered.length !== Math.min(result.regions.length, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews) || retainedAlphaBytes > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes || admittedRegions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null || (proposal.operation.kind === 'refine' && !region.parentIds.includes(proposal.operation.regionId)))) {
             feedback = 'The segmentation result did not bind to this task source.';
             continue;
           }
-          const fresh = result.regions
-              .filter(region => region.overlayPreviewId === region.id)
-              .slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews)
-              .map(region => {
-                const pixels = regionOverlayPixels(source, region);
-                return pixels === null ? null : { region, pixels };
-              })
-              .filter((entry): entry is Readonly<{ region: GeneralImageRegionResource; pixels: GeneralImagePixels }> => entry !== null);
-          regionPreviews = Object.freeze(await Promise.all(fresh.map(({ region, pixels }) => makePreview(pixels, region.id, 'region'))));
+          const preparedPreviews = Object.freeze(await Promise.all(rendered.map(({ region, pixels }) => makePreview(pixels, region.overlayPreviewId!, 'region'))));
           if (!live(runEpoch) || requestRevision !== view.intentRevision) {
             feedback = 'Direction changed. Re-plan before using the returned object region.';
             continue;
           }
-          regionState = addGeneralImageTaskRegions(regionState, result.regions);
+          regionPreviews = preparedPreviews;
+          regionState = addGeneralImageTaskRegions(regionState, admittedRegions);
           if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
