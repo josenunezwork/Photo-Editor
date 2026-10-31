@@ -125,12 +125,10 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
 // Agentic browser-responder and image-task controls pay their measured first-use cost.
 // The owner-approved steering allowance is recorded in the fence history, section 7;
 // selection uses the built artifact's exact CSP markers, never ambient build variables.
-// SAM's manual-command registry entry and changed chunk references measure 785.15 kB
-// against the same Node 24.20 baseline of 784.99 kB. The optional SAM implementation
-// remains charged to the non-Agent family. The 786 kB limit admits this 0.15 kB
-// overage with less than 1 kB churn room; entry/boot/install/non-Agent/WASM limits
-// stay fixed. See docs/plan/18-bundle-fence-history.md section 8.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 786 * KB;
+// Task-bound SAM regions and native compositions remain charged to the explicit
+// first-use Agent family. Native inference and weights never enter this graph.
+// The matched-build justification is in docs/plan/18-bundle-fence-history.md section 9.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 796 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

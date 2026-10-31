@@ -22,7 +22,7 @@ import {
 
 const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
 const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
-const DEFAULT_MODEL = 'gpt-5-mini';
+const DEFAULT_MODEL = 'gpt-6-luna';
 const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;

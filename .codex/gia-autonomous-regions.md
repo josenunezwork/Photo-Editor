@@ -89,3 +89,15 @@ No implementation or quality result is implied by this initial entry.
 > inference passed on MPS. Visual-exemplar execution ran but produced a fragmented
 > mask during image review, so production capabilities exclude it. This is separate
 > from the unchanged deferred video scope and does not justify a Mac speed claim.
+
+
+> **DEVIATION (owner steering, 2026-10-31):** The owner requests a newer
+> planner/critic model at similar cost to the prior default. Current official model
+> documentation resolves Luna — latest to `gpt-6-luna`, with standard short-context
+> text rates of $0.10 input and $0.50 output per million tokens, versus $0.25/$2.00
+> for the previous default. Image input and Structured Outputs are supported.
+> The explicit model override remains available; no automatic escalation or paid
+> qualification call is added. Sunburst — latest remains the image-service default.
+> Sources: [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna),
+> [previous model](https://developers.openai.com/api/docs/models/gpt-5-mini), and
+> [Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst).

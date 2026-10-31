@@ -96,6 +96,13 @@ for generated local experiments; native SAM readiness alone does not configure a
 LLM or a container runtime. See the [image-task manual](manual/automation-recipes.md)
 for provider sharing, allowances and runtime setup.
 
+The planner and critic default to **Luna — latest**, resolved to the current API
+model ID in the worker configuration. An explicit model setting overrides that
+default. Optional image editing uses **Sunburst — latest**; the current precision
+editing model is already configured. Neither choice enables provider calls without
+the existing task sharing and allowance controls. Current model IDs are executable
+settings rather than permanent version preferences.
+
 Choose how the current selection should apply: **Edit inside it**, **Protect it**,
 or **Use whole image**, then capture the current photo. The source and selection
 are captured together. Changing that choice requires a new capture. With no active

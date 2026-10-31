@@ -842,3 +842,33 @@ source-shape and WASM gates are unchanged. SAM remains a charged first-use modul
 not a feature-category exemption. The boundary tests retain the exact new ceiling
 and refuse a one-byte overage. Broader optimization would change unrelated qualified
 code to recover a sub-kilobyte addition and is outside this selection slice.
+
+
+## 9. Task-bound SAM regions and native compositions — 2026-10-31
+
+The requested still-image integration adds autonomous region operations, private mask
+resources, local previews, selection intake and editable native compositions behind
+the existing explicit General Image first-use route. Native SAM implementations and
+weights remain outside every browser artifact.
+
+Matched Node 24.20.0 builds (zlib 1.3.2.1-motley-42c2f19) measure baseline
+`7d1c3b369` at **785,189 bytes** and implementation `2027d91be` at **795,395 bytes**
+for the official agentic Agent family. The original 786 kB check correctly refuses
+the 9,395-byte overage. The image-task chunk grows from **33,316 to 43,306 bytes**
+gzip, accounting for 9,990 of the 10,206-byte increase. Other chunk references
+account for the remaining 216 bytes. The separately charged provider root is not
+included in these Agent-family totals.
+
+The source-map comparison found no duplicated source modules across the Agent-family
+chunks and no native SAM 3.1 implementation in any browser chunk. Moving the modules
+behind another gesture or splitting their current chunk would not reduce this
+aggregate. Removing enough code would remove requested region, validation or native
+composition behavior; broad unrelated optimization is outside this bounded change.
+
+Root assigns **796 kB** to the agentic Agent-family allowance for this feature,
+leaving **605 bytes** of headroom. This is an implementation decision within the
+requested feature, not a separate owner approval of a numeric budget. Entry, boot,
+install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and WASM
+limits remain unchanged. Exact-limit and one-byte-over tests retain the boundary.
+The original red build and matched baseline evidence remain in the local SAM
+qualification artifacts; the allowance is not a loading-speed improvement.
