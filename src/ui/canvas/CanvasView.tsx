@@ -499,6 +499,18 @@ interface LocalSegmentationFirstUseProps {
   readonly publishAcceptedSelection: import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSelectionHostProps['publishAcceptedSelection'];
 }
 
+interface Sam2SelectionFirstUseProps {
+  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly onClose: () => void;
+  readonly onPreparationFailure: () => void;
+  readonly publishAcceptedSelection: import('./segmentation-lazy/Sam2SelectionHost').Sam2SelectionHostProps['publishAcceptedSelection'];
+}
+
+function Sam2SelectionFirstUse(props: Sam2SelectionFirstUseProps): ReactNode {
+  const Host = useMemo(() => lazy(() => import('./segmentation-lazy/Sam2SelectionHost').then((module) => ({ default: module.Sam2SelectionHost }))), []);
+  return <Suspense fallback={null}><Host {...props} /></Suspense>;
+}
+
 function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
   const [attempt, setAttempt] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` must create a fresh lazy payload so Try Again can retry a rejected dynamic import.
@@ -1393,6 +1405,7 @@ export function CanvasView() {
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const selectionRefinement = useSelectionRefinementWorkflow();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
+  const [sam2SelectionOpen, setSam2SelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
   // armed, and the region currently under review. Both are transient; neither
   // is persisted, serialized, or readable by any automation surface.
@@ -1773,6 +1786,7 @@ export function CanvasView() {
     canvasGenerationRef.current = canvasGeneration;
     localSegmentationCaptureSequenceRef.current += 1;
     setLocalSegmentationSelection(null);
+    setSam2SelectionOpen(false);
     const review = removeBackgroundReview;
     if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
   }, [canvasGeneration, document, removeBackgroundReview]);
@@ -8310,6 +8324,19 @@ export function CanvasView() {
     setLocalSegmentationSelection(initialKind);
   }, [showToast]);
 
+  const openSam2Selection = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositorRef.current || !currentDocument) {
+      showToast('Open or create a document before selecting an object with SAM 2.1.', 'info');
+      return;
+    }
+    if (currentDocument.width * currentDocument.height > 4_194_304) {
+      showToast('This document is too large for SAM 2.1 local selection. Use manual selection tools instead.', 'info');
+      return;
+    }
+    setSam2SelectionOpen(true);
+  }, [showToast]);
+
   const captureLocalSegmentationSource = useCallback(() => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -9044,6 +9071,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       openLocalSegmentationSelection,
+      openSam2Selection,
       requestLocalSelectionCandidatePreview,
       previewSelectionOverlay,
       cropToSelection,
@@ -10297,6 +10325,22 @@ export function CanvasView() {
               }
               return true;
             }}
+        />
+      ) : null}
+      {sam2SelectionOpen ? (
+        <Sam2SelectionFirstUse
+          captureSource={captureLocalSegmentationSource}
+          onClose={() => setSam2SelectionOpen(false)}
+          onPreparationFailure={() => showToast('The SAM selection source is unavailable for this document.', 'error')}
+          publishAcceptedSelection={(expected, coverage, label) => {
+            const live = useEditorStore.getState().document;
+            if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
+              showToast('The document changed. Generate and review a fresh SAM candidate.', 'info'); return false;
+            }
+            try { useEditorStore.getState().setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
+            catch { showToast('The selection could not be applied because the editor is busy. Wait and try again.', 'info'); return false; }
+            showToast(`${label} applied as an editable selection.`, 'success'); return true;
+          }}
         />
       ) : null}
       <Dialog

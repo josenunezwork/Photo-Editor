@@ -605,6 +605,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   sampleMergedPixels: () => PixelBuffer | null;
   /** Opens the human-reviewed, local-only segmentation selection workflow. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate') => void;
+  /** Opens the paired, human-reviewed SAM 2.1 selection workflow. */
+  openSam2Selection: () => void;
   /*
    * CR7 Cut 2 / Cut 3 — the single entry point into the local candidate
    * review, and the ONLY thing that crosses into the canvas for Circle It. It
