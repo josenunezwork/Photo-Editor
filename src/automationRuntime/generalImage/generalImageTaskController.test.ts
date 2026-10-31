@@ -54,6 +54,34 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().phase).toBe('published');
   });
 
+  it('keeps derived object regions task-local and publishes the exact staged editable composition', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const region = {
+      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
+      width: 1, height: 1, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
+      bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
+      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
+      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'text-behind-subject', regionId: 'region-1', text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0.1, y: 0.1, name: 'Headline' }, explanation: 'Stage the editable headline.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The layered headline is ready.', issues: [] });
+    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255]), plan: { kind: 'text-behind-subject', regionId: 'region-1', text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0.1, y: 0.1, name: 'Headline' } });
+    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+    canvas.releaseComposition = vi.fn().mockResolvedValue(undefined);
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    expect(worker.region).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'task-1', operation: expect.objectContaining({ kind: 'segment' }) }), expect.any(AbortSignal));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1' })]));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].regions?.[0]).not.toHaveProperty('alpha8Base64');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', regions: [expect.objectContaining({ id: 'region-1' })], candidates: [expect.objectContaining({ stagedCompositionId: 'stage-1' })] });
+    await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
+    expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage-1', signal: expect.any(AbortSignal) });
+    expect(canvas.publish).not.toHaveBeenCalled();
+  });
+
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)

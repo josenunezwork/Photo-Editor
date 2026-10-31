@@ -29,6 +29,8 @@ import {
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
+import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
@@ -40,6 +42,7 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, type GeneralImageTaskRegionState } from './generalImageRegionState';
 
 export interface GeneralImageTaskControllerOptions {
   readonly now?: () => number;
@@ -96,12 +99,25 @@ function maskAsset(assets: readonly GeneralImageAsset[]): GeneralImageAsset | nu
   return masks.length === 0 ? null : masks.length === 1 ? masks[0]! : null;
 }
 
+function regionMaskAsset(region: GeneralImageRegionResource): GeneralImageAsset | null {
+  try {
+    const alpha = Uint8Array.from(atob(region.alpha8Base64), byte => byte.charCodeAt(0));
+    if (alpha.length !== region.width * region.height) return null;
+    const rgba = new Uint8Array(alpha.length * 4);
+    for (let index = 0; index < alpha.length; index += 1) rgba[index * 4 + 3] = alpha[index]!;
+    const pixels = encodeGeneralImagePixels(region.width, region.height, rgba);
+    if (pixels === null) return null;
+    return Object.freeze({ id: `derived-region-${region.id}`, name: 'Derived object region', role: 'mask', width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 });
+  } catch { return null; }
+}
+
 function proposalError(proposal: GeneralImageProposal, assets: readonly GeneralImageAsset[], imageServicesAllowed: boolean): string | null {
   if (proposal.kind === 'critique') return 'The planner returned a critic response.';
   if (proposal.kind === 'inspect') return null;
   if (proposal.kind === 'experiment') {
     return proposal.program.length === 0 || proposal.program.length > GENERAL_IMAGE_LIMITS.maxProgramCharacters ? 'The proposed experiment is outside the program limit.' : null;
   }
+  if (proposal.kind === 'region' || proposal.kind === 'compose') return null;
   if (proposal.kind === 'image-edit') {
     if (!imageServicesAllowed) return 'Image editing is not enabled for this task.';
     const source = assets.find((asset) => asset.id === proposal.sourceAssetId && asset.role === 'source');
@@ -186,6 +202,9 @@ export function createGeneralImageTaskController(
   let assignmentTasks = 0;
   let publicationUncertain = false;
   let currentSourceKey: string | null = null;
+  let regionState: GeneralImageTaskRegionState = createGeneralImageTaskRegionState();
+  const candidateRegions = new Map<string, GeneralImageRegionResource>();
+  const candidateCompositions = new Map<string, Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>>();
   let transition: Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }> | null = null;
   const retirements = new Map<string, Readonly<{ promise: Promise<boolean>; settled: { result: boolean | null } }>>();
   let disposed = false;
@@ -263,6 +282,11 @@ export function createGeneralImageTaskController(
     set({ tasks: Object.freeze([...view.tasks.filter(task => task.taskId !== summary.taskId), summary].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxTaskSummaries)) });
   };
 
+  const releaseStagedCompositions = () => {
+    for (const composition of candidateCompositions.values()) void canvas.releaseComposition?.(composition.stagedId);
+    candidateCompositions.clear();
+  };
+
   const releaseHeld = () => {
     const waiter = held;
     held = null;
@@ -291,7 +315,10 @@ export function createGeneralImageTaskController(
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
     repairBrief = null; transientNote = null;
-    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null });
+    releaseStagedCompositions();
+    candidateRegions.clear();
+    regionState = releaseGeneralImageTaskRegions();
+    set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null, regions: Object.freeze([]) });
     return revision;
   };
 
@@ -518,6 +545,7 @@ export function createGeneralImageTaskController(
       userDirections: directionsFor('planner'),
       requirements: Object.freeze(view.requirements.map(({ id, text, status }) => ({ id, text, status }))),
       step: view.step,
+      ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
     };
   };
 
@@ -535,6 +563,7 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.map(({ id, text }) => ({ id, text }))),
       step: view.step,
       browserMeasurement: candidate.measurement,
+      ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
     };
   };
 
@@ -603,7 +632,7 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const addCandidate = (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = []): GeneralImageCandidate | null => {
+  const addCandidate = (result: Extract<GeneralImageExperimentOutcome, { kind: 'candidate' }>, source: GeneralImageAsset, mask: GeneralImageAsset | null, claimed: readonly string[] = [], composition?: Readonly<{ stagedId: string; plan: GeneralImageCompositionPlan }>): GeneralImageCandidate | null => {
     if (!pixelsEqualShape(source, result.pixels)) return null;
     const detached = detachPixels(result.pixels);
     if (detached === null) return null;
@@ -617,6 +646,7 @@ export function createGeneralImageTaskController(
       reviewSummary: measurement.maxOutsideMaskDelta !== null && measurement.maxOutsideMaskDelta > 0 ? explanationForMeasurement(measurement) : input?.sharePreviews ? 'The model is reviewing the shared evidence.' : 'No visual evidence was shared with the model.',
       reviewRevision: null,
       requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
+      ...(composition === undefined ? {} : { composition: composition.plan, stagedCompositionId: composition.stagedId }),
     });
     const retained = [...view.candidates, candidate];
     if (retained.length > GENERAL_IMAGE_LIMITS.maxCandidates) {
@@ -627,6 +657,9 @@ export function createGeneralImageTaskController(
         candidatePrograms.delete(evicted.id);
         candidateLedgerShapes.delete(evicted.id);
         modelRejectedCandidates.delete(evicted.id);
+        const staged = candidateCompositions.get(evicted.id);
+        if (staged !== undefined) { candidateCompositions.delete(evicted.id); void canvas.releaseComposition?.(staged.stagedId); }
+        candidateRegions.delete(evicted.id);
       }
     }
     const selected = candidate.hardChecks === 'passed'
@@ -742,6 +775,99 @@ export function createGeneralImageTaskController(
       }
       const source = sourceAsset(input!.assets)!;
       const mask = maskAsset(input!.assets);
+      if (proposal.kind === 'region') {
+        if (worker.region === undefined || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.operations >= GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations) {
+          feedback = 'Object segmentation is unavailable or its bounded allowance is exhausted. Use an admitted local method, ask a question, or finish.';
+          continue;
+        }
+        if (proposal.operation.kind === 'segment') {
+          const operation = proposal.operation;
+          if (operation.sourceAssetId !== source.id || !status?.regionCapabilities?.some(capability => capability.modelId === operation.modelId && capability.promptKinds.includes(operation.prompt.kind))) {
+            feedback = 'The requested segmentation model or source is not available for this task.';
+            continue;
+          }
+        }
+        if (proposal.operation.kind === 'refine') {
+          const refinements = regionState.refinements.get(proposal.operation.regionId) ?? 0;
+          if (!regionState.resources.has(proposal.operation.regionId) || refinements >= GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion) {
+            feedback = 'That object region is stale, unavailable, or has exhausted its refinement allowance.';
+            continue;
+          }
+        }
+        if (proposal.operation.kind === 'derive' && proposal.operation.regionIds.some(id => !regionState.resources.has(id))) {
+          feedback = 'The proposed region combination references an unavailable task-local region.';
+          continue;
+        }
+        const claimed = requirementIds(proposal.requirementIds, view.requirements);
+        set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed });
+        journal('plan', proposal.explanation, undefined, undefined, 'region');
+        const active = beginRequest('region');
+        try {
+          const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation }, abort!.signal);
+          if (!live(runEpoch)) return;
+          if (result.regions.length === 0 || result.regions.length > GENERAL_IMAGE_REGION_LIMITS.maxRegions || result.regions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null)) {
+            feedback = 'The segmentation result did not bind to this task source.';
+            continue;
+          }
+          regionState = addGeneralImageTaskRegions(regionState, result.regions);
+          if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
+          set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], activeRequirementIds: [] });
+          journal('experiment', 'Object regions were prepared locally for a later bounded edit.', undefined, undefined, 'region');
+          setNote('Object regions are available for inspection or a bounded edit.', 'result', requestRevision);
+          feedback = '';
+          continue;
+        } catch {
+          if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
+          return;
+        } finally { endRequest(active); }
+      }
+      if (proposal.kind === 'compose') {
+        const region = regionState.resources.get(proposal.plan.regionId);
+        if (region === undefined || canvas.stageComposition === undefined) { feedback = 'The requested editable composition cannot be staged for this task.'; continue; }
+        const effectiveMask = regionMaskAsset(region);
+        if (effectiveMask === null || input!.binding === null) { feedback = 'The selected object region is no longer valid.'; continue; }
+        const claimed = requirementIds(proposal.requirementIds, view.requirements);
+        set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed });
+        journal('plan', proposal.explanation, undefined, undefined, 'compose');
+        const active = beginRequest('compose');
+        try {
+          const stagingBinding = input?.binding ?? null;
+          if (stagingBinding === null) { feedback = 'The editable composition lost its source binding.'; continue; }
+          const staged = await canvas.stageComposition({ binding: stagingBinding, source, plan: proposal.plan, regions: [region], protectionMask: mask, signal: abort!.signal });
+          if (!live(runEpoch)) { if (staged !== null) void canvas.releaseComposition?.(staged.stagedId); return; }
+          if (staged === null || !pixelsEqualShape(source, staged.pixels)) { feedback = 'The editable composition could not be staged against the current source.'; continue; }
+          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, effectiveMask, claimed, { stagedId: staged.stagedId, plan: proposal.plan });
+          if (candidate === null) { void canvas.releaseComposition?.(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
+          candidateRegions.set(candidate.id, region);
+          candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: proposal.plan });
+          lastCandidate = candidate;
+          recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary);
+          setBrief(proposal.explanation, 'result', requestRevision);
+          if (candidate.hardChecks === 'failed') { feedback = ''; continue; }
+          const critique = await criticCandidate(runEpoch, candidate);
+          if (critique === 'stale') { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+          if (critique === null) { running = false; set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return; }
+          if (critique.proposal.kind !== 'critique') { feedback = 'The composition review returned an invalid response.'; continue; }
+          const verdict = critique.proposal;
+          const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements) : [];
+          const reviewed = updateCandidate(candidate, verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : 'rejected', verdict.summary, met);
+          const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
+          set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)), requirements: candidateRequirements(met) });
+          updateAttempt(revisioned);
+          if (verdict.verdict === 'accept') set({ incumbentCandidateId: revisioned.id, selectedCandidateId: revisioned.id });
+          else {
+            const stagedRecord = candidateCompositions.get(candidate.id);
+            if (stagedRecord !== undefined) { candidateCompositions.delete(candidate.id); void canvas.releaseComposition?.(stagedRecord.stagedId); }
+          }
+          running = false;
+          set({ phase: 'ready', summary: verdict.summary, question: null });
+          recordTask('ready');
+          return;
+        } catch {
+          if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'The editable composition could not be staged.'; continue; }
+          return;
+        } finally { endRequest(active); }
+      }
       let result: GeneralImageExperimentOutcome;
       let candidateProgram: string | null = null;
       let attemptKind: 'experiment' | 'image-edit';
@@ -753,7 +879,7 @@ export function createGeneralImageTaskController(
         attemptKind = 'experiment';
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const active = beginRequest('experiment');
-        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets() }, abort!.signal); }
+        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets(), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal); }
         catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.'); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
@@ -770,7 +896,7 @@ export function createGeneralImageTaskController(
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         try {
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved }, abort!.signal);
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
@@ -799,7 +925,8 @@ export function createGeneralImageTaskController(
       }
       retainObservation({ report: result.report }, requestRevision);
       const candidateShape = requirementShape();
-      const candidate = addCandidate(result, source, mask, claimed);
+      const targetRegion = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? proposal.targetRegionId === undefined ? null : candidateRegions.get(proposal.targetRegionId) ?? regionState.resources.get(proposal.targetRegionId) : null;
+      const candidate = addCandidate(result, source, targetRegion === null ? mask : regionMaskAsset(targetRegion!), claimed);
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
       candidatePrograms.set(candidate.id, candidateProgram);
       candidateLedgerShapes.set(candidate.id, candidateShape);
@@ -931,7 +1058,7 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(nextInput.assets.map(detachAsset)),
         binding: nextInput.binding,
       });
-      candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
+      candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
       assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0 }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
@@ -1026,7 +1153,12 @@ export function createGeneralImageTaskController(
         const active = beginRequest('publish', { candidateId: candidate.id });
         let result: GeneralImagePublication;
         try {
-          result = await canvas.publish({ binding: input.binding, pixels: overlay ?? candidate.pixels, name: `General image step ${view.step}`, form, signal });
+          const composition = candidateCompositions.get(candidate.id);
+          result = composition === undefined
+            ? await canvas.publish({ binding: input.binding, pixels: overlay ?? candidate.pixels, name: `General image step ${view.step}`, form, signal })
+            : canvas.publishComposition === undefined
+              ? { status: 'unavailable' }
+              : await canvas.publishComposition({ stagedId: composition.stagedId, signal });
         } finally {
           endRequest(active);
         }
@@ -1041,6 +1173,7 @@ export function createGeneralImageTaskController(
           set({ phase: stoppedAfterCommit ? 'stopped' : 'published', holdPoint: null, summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', form === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           recordTask(stoppedAfterCommit ? 'stopped' : 'published', publicationStep);
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
+          candidateCompositions.delete(candidate.id);
         } else if (result.status === 'uncertain') { publicationUncertain = true; epoch += 1; releaseHeld(); set({ phase: 'failed', holdPoint: null, error: 'Publication is uncertain and cannot be retried automatically.', notice: { kind: 'publication-uncertain', text: 'Publication is uncertain and cannot be retried automatically.' } }); journal('failure', 'Publication is uncertain.'); }
         else if (result.status === 'stale') { epoch += 1; releaseHeld(); set({ phase: 'failed', holdPoint: null, error: 'The source changed before publication. Capture a new source before retrying.' }); }
         else if (keepEpoch === epoch && !disposed && !signal.aborted) {
@@ -1075,7 +1208,7 @@ export function createGeneralImageTaskController(
         assignmentTasks += 1; input = Object.freeze({ ...input, assets: Object.freeze(input.assets.map(asset => asset.role === 'source' ? detachAsset(capture.asset) : asset)), binding: capture.binding, sourceKey: capture.sourceKey, maxImageCostMicros: remainder });
         currentSourceKey = capture.sourceKey;
         if (direction !== null && direction.trim().length > 0) userDirections = Object.freeze([...userDirections, direction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
-        candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+        candidateSequence = 0; lastCandidate = null; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); lastQuestion = ''; planAdmitted = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; taskImageCeilings = 0; taskImageCalls = 0; status = null; deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
         const reopen = Object.freeze(view.requirements.map(requirement => requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
         transition = null;
         view = { ...createInitialView(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, imageCostMicros: assignmentReserved, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
@@ -1084,10 +1217,10 @@ export function createGeneralImageTaskController(
     },
     stop() {
       if (disposed || (view.taskId === null && transition === null)) return;
-      epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); running = false; endDeadline();
+      epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); running = false; endDeadline();
       set({ phase: 'stopped', question: null, activeRequirementIds: [], canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('failure', 'The task was stopped.', undefined, undefined, 'stop');
       recordTask('stopped');
     },
-    dispose() { if (disposed) return; disposed = true; epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); endDeadline(); listeners.clear(); },
+    dispose() { if (disposed) return; disposed = true; epoch += 1; releaseHeld(); abort?.abort(); transition?.abort.abort(); abortWorker(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); endDeadline(); listeners.clear(); },
   };
 }
