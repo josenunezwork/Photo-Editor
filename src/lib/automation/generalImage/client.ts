@@ -1,6 +1,6 @@
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageProposal, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageProposal, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
 import type { GeneralImageWorkerPort } from './types';
 
 export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
@@ -57,12 +57,13 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-        if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2')) throw new GeneralImageWorkerUpdateRequiredError();
+        if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
     async propose(input, signal) { return admitted(parseGeneralImageProposal(await request('turn', input, signal))); },
     async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
+    async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };
 }

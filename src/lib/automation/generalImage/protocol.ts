@@ -1,6 +1,8 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { decodeGeneralImagePixels, generalImageByteLength } from './pixels';
+import { parseGeneralImageCompositionPlan } from './compositionProtocol';
+import { parseGeneralImageRegionOperation, parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 import { GENERAL_IMAGE_LIMITS as LIMIT, GENERAL_IMAGE_PROTOCOL as VERSION, type GeneralImageAsset, type GeneralImageAssetInfo, type GeneralImageExperimentDiagnostic, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageExperimentResult, type GeneralImageJournalEntry, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageObservation, type GeneralImagePixels, type GeneralImagePreview, type GeneralImagePreviewCrop, type GeneralImageProgramReport, type GeneralImageProposal, type GeneralImageRequirementInfo, type GeneralImageRequirementStatus, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from './types';
 
 export const GENERAL_IMAGE_MAX_WIRE_BYTES = 48 * 1024 * 1024;
@@ -13,6 +15,15 @@ const strings = (v: unknown, max = 12, maxCharacters = 2000): readonly string[] 
 };
 const requirementIds = (value: unknown): readonly string[] | null => value === undefined || value === null ? [] : strings(value, LIMIT.maxRequirements, 80)?.every(id) ? strings(value, LIMIT.maxRequirements, 80) : null;
 const requirementStatuses: readonly GeneralImageRequirementStatus[] = ['open', 'met', 'kept', 'declined'];
+function regionCapabilities(value: unknown): readonly import('./regionTypes').GeneralImageRegionCapability[] | null {
+  const values = readDenseDataArray(value, 4);
+  if (!values) return null;
+  const parsed = values.map((raw) => {
+    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'promptKinds', 'scoreKind'] }); const kinds = capability ? readDenseDataArray(capability.promptKinds, 2) : null;
+    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && kinds && kinds.length > 0 && kinds.every(kind => kind === 'geometric' || kind === 'text') && new Set(kinds).size === kinds.length && (capability.scoreKind === 'predicted-iou' || capability.scoreKind === 'detector-confidence') ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, promptKinds: kinds as ('geometric' | 'text')[], scoreKind: capability.scoreKind as 'predicted-iou' | 'detector-confidence' } : null;
+  });
+  return parsed.some(capability => capability === null) || new Set(parsed.map(capability => capability?.modelId)).size !== parsed.length ? null : parsed as NonNullable<typeof parsed[number]>[];
+}
 function requirements(value: unknown, role: GeneralImageModelRequest['role']): readonly GeneralImageRequirementInfo[] | null {
   const values = readDenseDataArray(value, LIMIT.maxRequirements);
   if (!values || values.length === 0) return null;
@@ -63,14 +74,22 @@ export function parseGeneralImageProposal(value: unknown): GeneralImageProposal 
       return v && proposed && proposed.length > 0 && text(v.summary) ? { kind: 'plan', requirements: proposed, summary: v.summary } : null;
     }
     case 'experiment': {
-      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds', 'targetRegionId'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
-      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) ? { kind: 'experiment', program: v.program, explanation: v.explanation, requirementIds: ids } : null;
+      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { kind: 'experiment', program: v.program, explanation: v.explanation, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }), requirementIds: ids } : null;
     }
     case 'image-edit': {
-      const v = readExactDataRecord(value, { required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'], optional: ['requirementIds'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'], optional: ['requirementIds', 'targetRegionId'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
-      return v && ids && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation, requirementIds: ids } : null;
+      return v && ids && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }), requirementIds: ids } : null;
+    }
+    case 'region': {
+      const v = readExactDataRecord(value, { required: ['kind', 'operation', 'explanation'], optional: ['requirementIds'] }); const operation = v ? parseGeneralImageRegionOperation(v.operation) : null; const ids = v ? requirementIds(v.requirementIds) : null;
+      return v && operation && ids && text(v.explanation) ? { kind: 'region', operation, explanation: v.explanation, requirementIds: ids } : null;
+    }
+    case 'compose': {
+      const v = readExactDataRecord(value, { required: ['kind', 'plan', 'explanation'], optional: ['requirementIds'] }); const plan = v ? parseGeneralImageCompositionPlan(v.plan) : null; const ids = v ? requirementIds(v.requirementIds) : null;
+      return v && plan && ids && text(v.explanation) ? { kind: 'compose', plan, explanation: v.explanation, requirementIds: ids } : null;
     }
     case 'question': {
       const v = readExactDataRecord(value, { required: ['kind', 'question', 'options'] });
@@ -138,21 +157,36 @@ function preview(value: unknown): GeneralImagePreview | null {
   return { assetId: v.assetId, role: v.role as GeneralImagePreview['role'], dataUrl: v.dataUrl, width: v.width, height: v.height, ...(crop ? { crop } : {}) };
 }
 export function parseGeneralImageModelRequest(value: unknown): GeneralImageModelRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'requirements', 'step'], optional: ['browserMeasurement'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'role', 'goal', 'assets', 'journal', 'previews', 'feedback', 'previousProgram', 'shareEvidence', 'remainingExperiments', 'remainingInspections', 'observations', 'userDirections', 'imageServicesAllowed', 'maxImageCostMicros', 'requirements', 'step'], optional: ['browserMeasurement', 'regions', 'regionCapabilities'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || (v.role !== 'planner' && v.role !== 'critic') || !text(v.goal, LIMIT.maxGoalCharacters) || !text(v.feedback, 16000, true) || !(v.previousProgram === null || text(v.previousProgram, LIMIT.maxProgramCharacters)) || (v.role === 'critic' && v.previousProgram !== null) || typeof v.shareEvidence !== 'boolean' || !count(v.remainingExperiments, LIMIT.maxExperiments) || !count(v.remainingInspections, LIMIT.maxInspections) || typeof v.imageServicesAllowed !== 'boolean' || !count(v.maxImageCostMicros, 100_000_000)) return null;
-  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64); const requestRequirements = requirements(v.requirements, v.role); const browserMeasurement = v.browserMeasurement === undefined || v.browserMeasurement === null ? null : measurement(v.browserMeasurement);
-  if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !userDirections || !requestRequirements || browserMeasurement === null && v.browserMeasurement !== undefined && v.browserMeasurement !== null || v.role === 'planner' && browserMeasurement !== null || !count(v.step, LIMIT.maxAssignmentTasks) || v.step < 1) return null;
+  const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const rawRegions = v.regions === undefined ? [] : readDenseDataArray(v.regions, 12); const capabilities = v.regionCapabilities === undefined ? [] : regionCapabilities(v.regionCapabilities); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64); const requestRequirements = requirements(v.requirements, v.role); const browserMeasurement = v.browserMeasurement === undefined || v.browserMeasurement === null ? null : measurement(v.browserMeasurement);
+  if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !rawRegions || !capabilities || !userDirections || !requestRequirements || browserMeasurement === null && v.browserMeasurement !== undefined && v.browserMeasurement !== null || v.role === 'planner' && browserMeasurement !== null || !count(v.step, LIMIT.maxAssignmentTasks) || v.step < 1) return null;
   const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(preview);
-  const observations = rawObservations.map(observation);
-  if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item)) return null;
+  const observations = rawObservations.map(observation); const regions = rawRegions.map(parseGeneralImageRegionReference);
+  if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item) || regions.some(region => region === null)) return null;
   if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
-  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement };
+  if (!v.shareEvidence && regions.length > 0) return null;
+  return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}) };
 }
 export function parseGeneralImageExperimentRequest(value: unknown): GeneralImageExperimentRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'program', 'assets'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'program', 'assets'], optional: ['targetRegionId'] });
   const assets = v ? parseGeneralImageAssets(v.assets) : null;
-  return v && v.version === VERSION && id(v.taskId) && text(v.program, LIMIT.maxProgramCharacters) && assets ? { version: VERSION, taskId: v.taskId, program: v.program, assets } : null;
+  return v && v.version === VERSION && id(v.taskId) && text(v.program, LIMIT.maxProgramCharacters) && assets && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { version: VERSION, taskId: v.taskId, program: v.program, assets, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }) } : null;
+}
+export function parseGeneralImageRegionRequest(value: unknown): import('./regionTypes').GeneralImageRegionRequest<GeneralImageAsset> | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'assets', 'operation'] });
+  const assets = v ? parseGeneralImageAssets(v.assets) : null;
+  const operation = v ? parseGeneralImageRegionOperation(v.operation) : null;
+  return v && v.version === VERSION && id(v.taskId) && typeof v.intentEpoch === 'number' && Number.isSafeInteger(v.intentEpoch) && v.intentEpoch >= 0 && assets && operation ? { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, assets, operation } : null;
+}
+export function parseGeneralImageRegionResult(value: unknown): import('./regionTypes').GeneralImageRegionResult | null {
+  const v = readExactDataRecord(value, { required: ['regions'] });
+  const regions = v ? readDenseDataArray(v.regions, 4)?.map(parseGeneralImageRegionResource) : null;
+  if (!v || !regions || regions.length < 1 || regions.some(region => region === null)) return null;
+  const result = regions as NonNullable<typeof regions[number]>[]; const first = result[0]!;
+  if (result.some(region => region.taskId !== first.taskId || region.sourceAssetId !== first.sourceAssetId || region.sourceSha256 !== first.sourceSha256 || region.width !== first.width || region.height !== first.height)) return null;
+  return { regions: result };
 }
 function numericMeasurements(value: unknown): Readonly<Record<string, number>> | null {
   if (!isExactDataRecord(value)) return null;
@@ -202,11 +236,11 @@ export function parseGeneralImageExperimentResult(value: unknown): GeneralImageE
   return pixels && report ? { pixels, ...report } : null;
 }
 export function parseGeneralImageServiceRequest(value: unknown): GeneralImageServiceRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'prompt', 'source', 'mask', 'maxCostMicros'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['targetRegionId'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
   const source = parseGeneralImageAsset(v.source); const mask = v.mask === null ? null : parseGeneralImageAsset(v.mask);
   if (!source || source.role !== 'source' || (v.mask !== null && (!mask || mask.role !== 'mask' || mask.width !== source.width || mask.height !== source.height))) return null;
-  return { version: VERSION, taskId: v.taskId, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros };
+  return v.targetRegionId === undefined || id(v.targetRegionId) ? { version: VERSION, taskId: v.taskId, prompt: v.prompt, source, mask, maxCostMicros: v.maxCostMicros, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }) } : null;
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'] });
@@ -215,7 +249,7 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
   return result ? { ...result, chargedMicros: v.chargedMicros, costStatus: v.costStatus } : null;
 }
 export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorkerStatus | null {
-  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'imageService'] });
+  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'imageService'], optional: ['regionCapabilities'] });
   if (!v || v.version !== VERSION || !id(v.workerId) || (v.runtime !== 'ready' && v.runtime !== 'unavailable') || !text(v.provider, 100) || !text(v.model, 100) || typeof v.providerReady !== 'boolean') return null;
   let imageService: GeneralImageWorkerStatus['imageService'] = null;
   if (v.imageService !== null) {
@@ -223,5 +257,12 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
     if (!s || !text(s.provider, 100) || !text(s.model, 100) || !count(s.maxCostMicrosPerCall, 100_000_000) || s.maxCostMicrosPerCall === 0) return null;
     imageService = { provider: s.provider, model: s.model, maxCostMicrosPerCall: s.maxCostMicrosPerCall };
   }
-  return { version: VERSION, workerId: v.workerId, runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, imageService };
+  const rawCapabilities = v.regionCapabilities === undefined ? [] : readDenseDataArray(v.regionCapabilities, 4);
+  if (!rawCapabilities) return null;
+  const regionCapabilities = rawCapabilities.map((raw) => {
+    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'promptKinds', 'scoreKind'] }); const kinds = capability ? readDenseDataArray(capability.promptKinds, 2) : null;
+    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && kinds && kinds.length > 0 && kinds.every(kind => kind === 'geometric' || kind === 'text') && new Set(kinds).size === kinds.length && (capability.scoreKind === 'predicted-iou' || capability.scoreKind === 'detector-confidence') ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, promptKinds: kinds as ('geometric' | 'text')[], scoreKind: capability.scoreKind as 'predicted-iou' | 'detector-confidence' } : null;
+  });
+  if (regionCapabilities.some(capability => capability === null) || new Set(regionCapabilities.map(capability => capability?.modelId)).size !== regionCapabilities.length) return null;
+  return { version: VERSION, workerId: v.workerId, runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, imageService, ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
 }
