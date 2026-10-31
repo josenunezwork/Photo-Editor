@@ -989,6 +989,8 @@ export interface Layer {
   clipToBelow: boolean;
   /** Meaningful for adjustment layers; normalized to backdrop for every other layer type. */
   adjustmentScope: AdjustmentScope;
+  /** A self-contained adjustment mask may replace the live document selection. */
+  adjustmentSelection?: 'ignore';
   collapsed: boolean;
   colorLabel: LayerColorLabel;
 }
@@ -1070,6 +1072,7 @@ export interface AdjustmentLayerOptions {
   clipToBelow?: boolean;
   blendIf?: BlendIf;
   adjustmentScope?: AdjustmentScope;
+  adjustmentSelection?: 'ignore';
   sourceSize?: Size;
 }
 
@@ -1210,6 +1213,7 @@ export function createAdjustmentLayer({
   clipToBelow = false,
   blendIf,
   adjustmentScope = clipToBelow ? 'clipping-base' : 'backdrop',
+  adjustmentSelection,
   sourceSize = { w: width, h: height },
 }: AdjustmentLayerOptions): Layer {
   return {
@@ -1233,6 +1237,7 @@ export function createAdjustmentLayer({
     clipToBelow,
     ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),
     adjustmentScope,
+    ...(adjustmentSelection ? { adjustmentSelection } : {}),
     collapsed: false,
     colorLabel,
   };

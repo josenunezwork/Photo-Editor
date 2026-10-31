@@ -28,7 +28,6 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
         <p className="text-[12px] font-medium text-primary">{COPY.regionName(index + 1)}</p>
         <p className="text-[11px] leading-4 text-secondary">{COPY.regionBounds(region.bounds.x, region.bounds.y, region.bounds.width, region.bounds.height)}</p>
         <p className="text-[11px] leading-4 text-secondary">{region.provenance === 'derived' ? COPY.derivedRegion : COPY.modelRegion}</p>
-        {region.version > 1 ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionRefined(region.version - 1)}</p> : null}
         {preview ? <img className="max-h-40 w-full rounded border border-border object-contain" src={preview.dataUrl} alt={COPY.regionOverlay(region.id)} /> : null}
         {region.overlayPreviewId && !preview ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionOverlayUnavailable}</p> : null}
       </li>;

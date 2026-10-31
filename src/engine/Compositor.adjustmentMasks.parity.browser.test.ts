@@ -3,7 +3,7 @@ import { type Browser, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const cases = ['whole-stack', 'endpoints', 'overlapping-order', 'global-changes', 'transparent-alpha',
-  'absent-versus-zero', 'mask-state', 'asymmetric-mask-grid', 'selection', 'clipping', 'blend-if', 'existing-group'] as const;
+  'absent-versus-zero', 'mask-state', 'asymmetric-mask-grid', 'selection', 'selection-independent', 'clipping', 'blend-if', 'existing-group'] as const;
 type Case = typeof cases[number];
 
 /** Native final-stack mixing qualification, not Creative Partner admission or spatial protection proof. */
@@ -181,6 +181,25 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
         const unmaskedSelected = read([raster, { ...layer, hasMask: false }], selected);
         const selectedOnlyAtEnd = adjustment('incorrect-final-selection', stack, patterns[1]);
         different(unmaskedSelected, read([raster, selectedOnlyAtEnd]), 'Selection remains per-effect');
+      } else if (input.scenario === 'selection-independent') {
+        const selected = selections.createSelectionFromMask(width, height, Float32Array.from(patterns[1], value => value >= 0.5 ? 1 : 0));
+        const alternate = selections.createSelectionFromMask(width, height, Float32Array.from(selected.data, value => 1 - value));
+        const before = Array.from(selected.data);
+        const covers = [
+          Array.from(selected.data, value => 1 - value),
+          Array.from(selected.data, (value, index) => value * patterns[0][index]),
+          new Array<number>(count).fill(1),
+        ];
+        for (const [index, coverage] of covers.entries()) {
+          const layer = adjustment(`independent-${index}`, stack, coverage);
+          layer.adjustmentSelection = 'ignore';
+          const withoutSelection = read([raster, layer]);
+          equal(read([raster, layer], selected), withoutSelection, 'Independent masked adjustment ignores current selection');
+          equal(read([raster, layer], alternate), withoutSelection, 'Independent masked adjustment survives selection change');
+          different(withoutSelection, read([raster]), 'Independent mask retains visible effect');
+          if (index === 0) different(read([raster, { ...layer, adjustmentSelection: undefined }], selected), withoutSelection, 'Opposite selection would wrongly clip the protected-region edit');
+        }
+        equal(Array.from(selected.data), before, 'Source document selection is unchanged');
       } else if (input.scenario === 'clipping') {
         const upper = layers.createRasterLayer({ id: 'clip-base', name: 'Clipping base', width, height, opacity: 0.67 });
         renderer.uploadPixelsToLayer(upper.id, width, height, Uint8Array.from(pixels, (value, index) => index % 4 === 3 ? [0, 64, 192, 255][Math.floor(index / 4) % 4] : value));
@@ -225,7 +244,7 @@ describe('Compositor native adjustment layer masks', () => {
     host = await startModuleBrowser({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] });
     browser = host.browser;
   }, 60_000);
-  afterAll(async () => { await host?.close(); });
+  afterAll(async () => { await host?.close(); }, 60_000);
   for (const fallback of [false, true]) for (const scenario of cases) {
     it(`${scenario} in actual ${fallback ? 'RGBA8' : 'RGBA16F'} storage`, async () => {
       const page = await browser.newPage();

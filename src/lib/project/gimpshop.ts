@@ -106,12 +106,15 @@ const PARAGRAPH_TEXT_PROJECT_VERSION = 4;
  * every older document already means.
  */
 const BLEND_IF_PROJECT_VERSION = 5;
+/** V6 preserves adjustment selection independence that older readers would silently discard. */
+const ADJUSTMENT_SELECTION_PROJECT_VERSION = 6;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION,
   PROJECT_VERSION,
   RICH_TEXT_PROJECT_VERSION,
   PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION,
+  ADJUSTMENT_SELECTION_PROJECT_VERSION,
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
@@ -162,7 +165,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -263,6 +266,9 @@ export async function createGimpshopArchive({
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
 
   for (const layer of document.layers) {
+    if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
+      throw new Error('Invalid adjustment selection behavior in document.');
+    }
     const rasterAsset = layer.type === 'raster' ? `layers/${layer.id}.png` : null;
     const maskAsset = layer.hasMask ? `masks/${layer.id}.png` : null;
 
@@ -397,14 +403,17 @@ export async function createGimpshopArchive({
   const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
   const carriesParagraphTypography = document.layers.some((layer) => Boolean(layer.text)
     && (textCarriesParagraphTypography(layer.text!) || textCarriesRunDecoration(layer.text!)));
+  const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore');
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
-    version: carriesBlendIf
-      ? BLEND_IF_PROJECT_VERSION
-      : carriesParagraphTypography
-        ? PARAGRAPH_TEXT_PROJECT_VERSION
-        : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: carriesAdjustmentSelection
+      ? ADJUSTMENT_SELECTION_PROJECT_VERSION
+      : carriesBlendIf
+        ? BLEND_IF_PROJECT_VERSION
+        : carriesParagraphTypography
+          ? PARAGRAPH_TEXT_PROJECT_VERSION
+          : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     document: {
       id: document.id,
@@ -622,7 +631,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > BLEND_IF_PROJECT_VERSION;
+      && manifest.version > ADJUSTMENT_SELECTION_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -650,11 +659,13 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === BLEND_IF_PROJECT_VERSION
-      ? BLEND_IF_PROJECT_VERSION
-      : manifest.version === PARAGRAPH_TEXT_PROJECT_VERSION
-        ? PARAGRAPH_TEXT_PROJECT_VERSION
-        : manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: manifest.version === ADJUSTMENT_SELECTION_PROJECT_VERSION
+      ? ADJUSTMENT_SELECTION_PROJECT_VERSION
+      : manifest.version === BLEND_IF_PROJECT_VERSION
+        ? BLEND_IF_PROJECT_VERSION
+        : manifest.version === PARAGRAPH_TEXT_PROJECT_VERSION
+          ? PARAGRAPH_TEXT_PROJECT_VERSION
+          : manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
@@ -816,6 +827,9 @@ export function parseAnnotations(value: unknown, width: number, height: number):
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
   const type = parseLayerType(record.type);
+  if (record.adjustmentSelection !== undefined && (type !== 'adjustment' || record.adjustmentSelection !== 'ignore')) {
+    throw new Error('Invalid adjustment selection behavior in project.');
+  }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
   const size = parseSize(record.size);
@@ -868,6 +882,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     // archive or a foreign PSD is the expected source of disorder, not corruption.
     ...(blendIf ? { blendIf } : {}),
     adjustmentScope: parseAdjustmentScope(record.adjustmentScope),
+    ...(record.adjustmentSelection === 'ignore' ? { adjustmentSelection: 'ignore' as const } : {}),
     collapsed: booleanValue(record.collapsed, false),
     colorLabel: parseLayerColorLabel(record.colorLabel),
     rasterAsset: nullableString(record.rasterAsset),

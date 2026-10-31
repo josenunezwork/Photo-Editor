@@ -142,6 +142,19 @@ describe('Compositor GPU checked-copy guards', () => {
 });
 
 describe('Compositor group-effect cache identity', () => {
+  it('changes when a descendant adjustment changes its selection behavior', () => {
+    const outer = groupLayer('outer', null);
+    const adjustment = { ...groupLayer('adjustment', 'outer'), type: 'adjustment' };
+    const compositor = Object.create(Compositor.prototype) as {
+      sourceRevisions: Map<string, number>;
+      groupEffectSourceKey: (document: { id: string; revision: number; layers: unknown[] }, group: typeof outer) => string;
+    };
+    compositor.sourceRevisions = new Map();
+    const document = { id: 'doc', revision: 7, layers: [outer, adjustment] };
+    const before = compositor.groupEffectSourceKey(document, outer);
+    expect(compositor.groupEffectSourceKey({ ...document, layers: [outer, { ...adjustment, adjustmentSelection: 'ignore' }] }, outer)).not.toBe(before);
+  });
+
   it('changes when a nested group mask generation changes without a document revision', () => {
     const outer = groupLayer('outer', null);
     const nestedMaskedGroup = groupLayer('nested', 'outer', true);

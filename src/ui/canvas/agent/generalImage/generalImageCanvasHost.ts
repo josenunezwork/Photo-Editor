@@ -79,9 +79,15 @@ function maskCoverage(resource: GeneralImageRegionResource, source: GeneralImage
   const support = protectionMask ? decodeGeneralImagePixels(protectionMask) : null;
   if (protectionMask && (!support || protectionMask.width !== source.width || protectionMask.height !== source.height)) return null;
   const coverage = new Float32Array(raw.length);
-  for (let index = 0; index < raw.length; index += 1) {
-    const permitted = restrictToProtection && support ? (support[index * 4 + 3] ?? 0) / 255 : 1;
-    coverage[index] = raw[index]! / 255 * permitted;
+  // Native mask upload uses the opposite row origin from task alpha and source pixels.
+  for (let y = 0; y < source.height; y += 1) {
+    const inputRow = y * source.width;
+    const outputRow = (source.height - 1 - y) * source.width;
+    for (let x = 0; x < source.width; x += 1) {
+      const index = inputRow + x;
+      const permitted = restrictToProtection && support ? (support[index * 4 + 3] ?? 0) / 255 : 1;
+      coverage[outputRow + x] = raw[index]! / 255 * permitted;
+    }
   }
   return coverage;
 }
@@ -253,6 +259,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           : { stdDevX: plan.values.stdDevX, stdDevY: plan.values.stdDevY };
       const layer = createAdjustmentLayer({
         name: sanitizeFileName(plan.name.trim() || 'Masked adjustment'), width: source.width, height: source.height,
+        adjustmentSelection: 'ignore',
         effects: [{ ...node, params: { ...node.params, ...values } }],
       });
       return Object.freeze([Object.freeze({ layer: { ...layer, hasMask: true }, pixels: null, mask: coverage })]);

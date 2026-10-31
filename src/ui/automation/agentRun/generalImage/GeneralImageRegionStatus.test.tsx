@@ -17,7 +17,7 @@ describe('GeneralImageRegionStatus', () => {
     render(<GeneralImageRegionStatus regions={[region]} capabilities={capabilities} activeRequest={{ kind: 'region', startedAt: 1 }} previews={[preview]} />);
     expect(screen.getByRole('region', { name: COPY.regions })).toBeTruthy();
     expect(screen.getByText(COPY.regionName(1))).toBeTruthy();
-    expect(screen.getByText(COPY.regionRefined(1))).toBeTruthy();
+    expect(screen.queryByText(/refinement/i)).toBeNull();
     expect(screen.getByText(COPY.modelRegion)).toBeTruthy();
     expect(screen.getByRole('img', { name: COPY.regionOverlay(region.id) })).toBeTruthy();
     expect(screen.queryByText('0.9')).toBeNull();
@@ -26,6 +26,12 @@ describe('GeneralImageRegionStatus', () => {
   it('keeps an admitted region preview visible locally without an external sharing grant', () => {
     render(<GeneralImageRegionStatus regions={[region]} capabilities={capabilities} activeRequest={null} previews={[preview]} />);
     expect(screen.getByRole('img', { name: COPY.regionOverlay(region.id) })).toBeTruthy();
+  });
+
+  it('does not describe sibling result versions as refinement counts', () => {
+    render(<GeneralImageRegionStatus regions={[region, { ...region, id: 'region-2', version: 3, overlayPreviewId: null }, { ...region, id: 'region-3', version: 4, overlayPreviewId: null }]} capabilities={capabilities} activeRequest={null} previews={[preview]} />);
+    expect(screen.getByText(COPY.regionName(3))).toBeTruthy();
+    expect(screen.queryByText(/refinement/i)).toBeNull();
   });
 
   it('does not render an invalidated preview handle as though it still describes the region', () => {

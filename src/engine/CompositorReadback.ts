@@ -25,10 +25,14 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uSource;
 uniform int uMaskOnly;
+uniform int uExact;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
-  vec4 source = texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
+  // Exact-size reads must not inherit the viewport's texture filtering.
+  ivec2 texel = ivec2(gl_FragCoord.xy);
+  texel.y = textureSize(uSource, 0).y - 1 - texel.y;
+  vec4 source = uExact == 1 ? texelFetch(uSource, texel, 0) : texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
   outColor = uMaskOnly == 1
     ? vec4(vec3(source.r), 1.0)
     : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
@@ -49,8 +53,9 @@ uniform int uMaskOnly;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
-  vec2 sourceUv = (uPoint + vec2(0.5)) / uSourceSize;
-  vec4 source = texture(uSource, vec2(sourceUv.x, 1.0 - sourceUv.y));
+  ivec2 texel = ivec2(uPoint);
+  texel.y = int(uSourceSize.y) - 1 - texel.y;
+  vec4 source = texelFetch(uSource, texel, 0);
   outColor = uMaskOnly == 1
     ? vec4(vec3(source.r), 1.0)
     : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
@@ -73,11 +78,9 @@ uniform int uMaskOnly;
 out vec4 outColor;
 ${colorManagementGLSL}
 void main() {
-  vec2 sourceUv = vec2(
-    (uOrigin.x + vUv.x * uRegionSize.x) / uSourceSize.x,
-    1.0 - (uOrigin.y + vUv.y * uRegionSize.y) / uSourceSize.y
-  );
-  vec4 source = texture(uSource, sourceUv);
+  ivec2 texel = ivec2(uOrigin) + ivec2(gl_FragCoord.xy);
+  texel.y = int(uSourceSize.y) - 1 - texel.y;
+  vec4 source = texelFetch(uSource, texel, 0);
   outColor = uMaskOnly == 1
     ? vec4(vec3(source.r), 1.0)
     : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
@@ -116,7 +119,7 @@ export class CompositorReadback {
       });
       try {
         target.bind();
-        this.renderThumbnail(texture, maskOnly);
+        this.renderThumbnail(texture, maskOnly, width === texture.width && height === texture.height);
         this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during texture readback');
       } finally {
@@ -226,7 +229,7 @@ export class CompositorReadback {
       }
       try {
         target.bind();
-        this.renderThumbnail(texture, false);
+        this.renderThumbnail(texture, false, width === texture.width && height === texture.height);
         for (let y = 0; y < height; y += bandRows) {
           const bandHeight = Math.min(bandRows, height - y);
           this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
@@ -299,11 +302,12 @@ export class CompositorReadback {
     return canvas.toDataURL('image/png');
   }
 
-  private renderThumbnail(texture: Texture, maskOnly: boolean): void {
+  private renderThumbnail(texture: Texture, maskOnly: boolean, exact = false): void {
     this.thumbnailProgram.use();
     texture.bind(0);
     this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.thumbnailProgram.setUniform('uExact', { kind: 'int', value: exact ? 1 : 0 });
     this.quad.drawFullscreen(this.thumbnailProgram);
   }
 

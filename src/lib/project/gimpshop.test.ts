@@ -140,6 +140,37 @@ describe('.gimpshop Blend If', () => {
   });
 });
 
+describe('.gimpshop adjustment selection behavior', () => {
+  async function archive(independent: boolean): Promise<Uint8Array> {
+    const layer = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 10, height: 10, effects: [], ...(independent ? { adjustmentSelection: 'ignore' as const } : {}) });
+    return createGimpshopArchive({ document: createDocument({ name: 'Adjustment project', width: 10, height: 10, layers: [layer] }), readLayerPixels: () => null, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+  }
+
+  it('writes V6 only for selection-independent adjustments and preserves the marker', async () => {
+    const independent = await archive(true);
+    const parsed = await parseGimpshopProject(projectFile(independent));
+    expect(manifestVersion(independent)).toBe(6);
+    expect(parsed.manifest.version).toBe(6);
+    expect(parsed.document.layers[0]?.adjustmentSelection).toBe('ignore');
+    expect(manifestVersion(await archive(false))).toBe(2);
+    expect((await parseGimpshopProject(projectFile(await archive(false)))).document.layers[0]).not.toHaveProperty('adjustmentSelection');
+  });
+
+  it('preserves the marker in older manifests and refuses malformed or misplaced markers', async () => {
+    const independent = await archive(true);
+    const legacyVersion = rewriteProjectArchive(independent, manifest => { manifest.version = 2; });
+    expect((await parseGimpshopProject(projectFile(legacyVersion))).document.layers[0]?.adjustmentSelection).toBe('ignore');
+    for (const marker of ['unknown', null, true]) {
+      const invalid = rewriteProjectArchive(independent, manifest => { manifest.layers[0]!.adjustmentSelection = marker; });
+      await expect(parseGimpshopProject(projectFile(invalid))).rejects.toThrow(/invalid adjustment selection/i);
+    }
+    const misplaced = rewriteProjectArchive(await simpleProjectArchive(), manifest => { manifest.layers[0]!.adjustmentSelection = 'ignore'; });
+    await expect(parseGimpshopProject(projectFile(misplaced))).rejects.toThrow(/invalid adjustment selection/i);
+    const group = { ...createGroupLayer({ name: 'Group', width: 10, height: 10 }), adjustmentSelection: 'ignore' as const };
+    await expect(createGimpshopArchive({ document: createDocument({ name: 'Invalid', width: 10, height: 10, layers: [group] }), readLayerPixels: () => null, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } })).rejects.toThrow(/invalid adjustment selection/i);
+  });
+});
+
 describe('.gimpshop archive safety', () => {
   it('round-trips multiple layout frames and a bounded text layer through a real archive', async () => {
     const text = createRasterLayer({ id: 'text', name: 'Headline', width: 100, height: 50 });
@@ -244,7 +275,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 6; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 7; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1705,9 +1736,9 @@ describe('rich text runs in .gimpshop archives', () => {
   });
 
   it('refuses a version past the newest bump with a message naming the cause and the remedy', async () => {
-    // Tracks the highest shipped version, which IMP48's Blend If moved from 4 to 5.
+    // A newer version must produce the forward-compatibility message.
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 6;
+      manifest.version = 7;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))

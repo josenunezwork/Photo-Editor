@@ -46,7 +46,6 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   regionCapabilities: (capabilities: readonly { modelId: string; scoreModes: readonly { promptKind: string }[] }[]) => capabilities.map(capability => `${capability.modelId}: ${capability.scoreModes.map(mode => mode.promptKind).join(' and ')} prompts`).join(' · '),
   regionName: (index: number) => `Region ${String(index)}`,
   regionBounds: (x: number, y: number, width: number, height: number) => `Source area ${String(x)}, ${String(y)} · ${String(width)} × ${String(height)} px.`,
-  regionRefined: (count: number) => `${countNoun(count, 'refinement')} applied.`,
   modelRegion: 'Model-created region.',
   derivedRegion: 'Derived from other regions; no model confidence applies.',
   regionOverlay: (id: string) => `Source-bound overlay for region ${id}`,

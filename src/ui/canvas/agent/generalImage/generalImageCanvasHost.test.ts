@@ -83,6 +83,33 @@ describe('general image canvas host', () => {
     expect(decodeGeneralImagePixels(capture!.selectionMask!)).toEqual(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
   });
 
+  it.each<readonly [GeneralImageCompositionPlan, boolean]>([
+    [{ kind: 'source-cutout', regionId: 'subject', name: 'Cutout' }, true],
+    [{ kind: 'masked-adjustment', regionId: 'subject', adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: 0 }, name: 'Tone' }, true],
+    [{ kind: 'text-behind-subject', regionId: 'subject', text: 'A', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Text' }, false],
+    [{ kind: 'layer-transform', regionId: 'subject', x: 0, y: 0, scale: 1, rotation: 0, name: 'Frame' }, false],
+  ])('maps source alpha into native mask rows for $kind', async (plan, restrictToProtection) => {
+    const source = createDocument({ id: 'mask-orientation', name: 'Source', width: 2, height: 3, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 3 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const uploadMask = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 3, new Uint8Array(24).fill(255));
+    const text = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array(24));
+    try {
+      const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 5 });
+      const signal = new AbortController().signal;
+      const capture = await port.capture(signal);
+      if (!capture || !port.stageComposition || !port.releaseComposition) throw new Error('Expected composition-capable capture.');
+      const protection = encodeGeneralImagePixels(2, 3, Uint8Array.from([0, 255, 255, 255, 255, 128].flatMap(alpha => [255, 255, 255, alpha])));
+      if (!protection) throw new Error('Expected protection pixels.');
+      const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255, 0, 0, 255, 0, 255])], protectionMask: { id: 'protection', name: 'Protected', role: 'mask', ...protection }, signal });
+      expect(staged).not.toBeNull();
+      expect(uploadMask).toHaveBeenCalledOnce();
+      expect(uploadMask.mock.calls[0]?.[3]).toEqual(new Float32Array(restrictToProtection ? [0, 128 / 255, 0, 1, 0, 0] : [0, 1, 0, 1, 1, 0]));
+      await port.releaseComposition(staged!.stagedId);
+    } finally { text.mockRestore(); }
+  });
+
   it('stages and keeps an editable cutout as one native history command', async () => {
     const source = createDocument({
       id: 'native-composition', name: 'Source', width: 2, height: 1,
@@ -160,6 +187,7 @@ describe('general image canvas host', () => {
     if (!staged) throw new Error('Expected staged adjustment.');
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(plan.values);
+    expect(useEditorStore.getState().document?.layers[1]?.adjustmentSelection).toBe('ignore');
   });
 
   it('publishes an isolated transformed subject while preserving hidden source layers for Undo', async () => {

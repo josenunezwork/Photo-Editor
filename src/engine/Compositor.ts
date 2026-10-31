@@ -2922,6 +2922,7 @@ export class Compositor {
         return [
           layer.id, layer.parentId ?? '', layer.type, layer.visible ? 1 : 0,
           layer.opacity, layer.blendMode, layer.clipToBelow ? 1 : 0,
+          layer.adjustmentSelection ?? '',
           layer.offset.x, layer.offset.y, layer.size.w, layer.size.h, layer.rotation,
           corners ? corners.flatMap((corner) => [corner.x, corner.y]).join(',') : '',
           // Masks are independently mutable GPU resources, including masks on
@@ -2991,7 +2992,8 @@ export class Compositor {
       return false;
     }
 
-    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, this.selectionClip(document, layer, true));
+    const selection = layer.adjustmentSelection === 'ignore' ? null : this.selectionClip(document, layer, true);
+    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, selection);
     const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
     // Document-aligned coverage uses nearest sampling. Finish filter changes before sampler
     // bindings: Texture.setFilter may bind unit 0 when a previous draw changed the filter.
