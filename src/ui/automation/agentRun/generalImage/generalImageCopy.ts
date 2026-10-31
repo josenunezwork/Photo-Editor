@@ -40,7 +40,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   candidates: 'Candidates',
   candidate: 'Candidate',
   editableComposition: 'Editable layer composition staged',
-  editableCompositionProposed: 'Editable layer composition proposed',
+  editableCompositionProposed: 'Editable composition preview only',
   rasterCandidate: 'Raster candidate',
   regions: 'Object regions',
   regionDetails: (count: number) => `Inspect ${countNoun(count, 'object region')}`,

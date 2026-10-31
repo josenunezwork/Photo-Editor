@@ -12,7 +12,8 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 
 function canKeepSelected(props: GeneralImageActionBarProps): boolean {
   const { selected, view } = props;
-  if (!selected || !view || selected.hardChecks !== 'passed' || view.pendingDirection !== null) return false;
+  if (!selected || !view || selected.hardChecks !== 'passed' || view.pendingDirection !== null
+    || (selected.composition !== undefined && !selected.stagedCompositionId)) return false;
   const changed = selected.measurement.changedPixels;
   const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
   return changed !== null && (changed > 0 || (changed === 0 && structuralCutout));

@@ -1928,7 +1928,7 @@ and the generated-code OCI runner retain their existing contracts. Setup is desc
 in [SAM Local Setup](SAM_LOCAL_SETUP.md).
 
 ADR 0096 adds task-bound region operations and closed native compositions to
-`general-image-v4`. Original assets and the permitted-area mask remain immutable;
+`general-image-v5`. Original assets and the permitted-area mask remain immutable;
 derived alpha8 regions bind task, source, intent, model and lineage separately.
 Only compact metadata and explicitly shared overlay previews enter model requests.
 The worker and controller enforce operation/memory limits and effective-mask
@@ -1937,6 +1937,15 @@ all browser artifacts; its qualified text and geometric capabilities complement
 the existing SAM 2.1 path. Native composition staging renders a candidate without
 changing the document, and Keep publishes the exact staged resources in one checked
 history command. Stop and stale-source/intent transitions retire staged resources.
+
+The v5 request carries browser-controlled planning availability and a separate,
+share-gated regional pixel aggregate for the independent critic. Native candidates
+use bounded repair and incumbent retention; released resources leave comparison
+previews rather than Keep authority. Text staging refuses zero visible glyph
+coverage before installing resources. Background blur that must exclude subject
+sampling uses the existing isolated raster route; native Gaussian and project
+format semantics stay unchanged. The follow-up design and evidence are recorded
+in [the SAM quality spec](../.codex/gia-sam-quality.md).
 
 The assignment coordinator retains a bounded requirement ledger and kept-step receipts in memory
 across explicit continuation tasks. Each task has its own deadline and worker grant; image-service

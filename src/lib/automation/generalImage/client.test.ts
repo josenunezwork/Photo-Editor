@@ -27,7 +27,7 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"kind":"shell","command":"bad"}')));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toThrow('invalid response');
   });
-  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
+  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version, workerId: 'worker' }))));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);

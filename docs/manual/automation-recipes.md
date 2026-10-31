@@ -208,7 +208,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v4`; a V1, V2 or V3 worker
+are never automatically retried. Browser and worker must both use `general-image-v5`; a V1, V2, V3 or V4 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:

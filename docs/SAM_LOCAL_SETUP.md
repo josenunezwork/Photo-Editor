@@ -149,6 +149,25 @@ mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
 so capturing an explicit selection as an input mask currently lowers that route to
 about 2.8 MP. Derived masks and staged compositions have separate finite resource
 limits; a large or exhausted task refuses rather than silently weakening protection.
-The task protocol is `general-image-v4`; rebuild older paired workers before use.
+The task protocol is `general-image-v5`; rebuild older paired workers before use.
+
+Native compositions use the same bounded repair loop as raster candidates. A
+revision request can produce a new candidate while the best accepted result is
+retained. Released native candidates remain comparison previews and cannot be
+kept. The planner's one-time plan is removed from its available response grammar
+after admission; repair does not renew the task's call, experiment or time limits.
+
+For masked adjustments and region-targeted raster edits, the independent critic
+can receive browser-measured changes inside and outside the effective region,
+plus signed, alpha-weighted sRGB luminance change against black. Sharing follows the existing evidence choice.
+These numbers verify where pixels changed, not whether SAM chose the right object.
+Text that has no visible glyph coverage is refused before native staging so the
+planner can revise its layout. Visible coverage alone does not prove legibility.
+
+For a background blur that must exclude a foreground subject from sampling, the
+planner can use a region-targeted isolated experiment with normalized,
+alpha-weighted convolution in linear light. This yields an editable raster result.
+The ordinary native Gaussian remains available as a live adjustment and samples
+across mask boundaries; its output mask alone does not prevent foreground halos.
 
 The autonomous region and composition contract is [ADR 0096](adr/0096-task-bound-sam-regions.md).

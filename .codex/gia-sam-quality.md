@@ -48,6 +48,33 @@ A canvas builder owns native staging evidence, text visibility and image-level
 regressions. Shared interfaces are agreed before consumers merge. Verification,
 security/correctness review and UX review are independent and read-only.
 
+## Agreed implementation
+
+The strict task protocol advances to `general-image-v5`. `planAllowed` is a
+browser-controlled request field; after admission the provider grammar omits the
+plan variant. An older paired worker requires an update instead of silently
+dropping phase or evidence fields. The controller still refuses repeated plans.
+
+A separate critic-only regional aggregate binds canonical source, candidate and
+region bytes with digests. It counts changes inside and outside effective support
+and records signed alpha-weighted encoded-sRGB luminance change against black. The original five-field browser
+measurement retains its meaning. These observations establish locality, never
+semantic mask accuracy or artistic success. Text, transforms and structural
+cutouts do not receive a misleading preservation-style regional aggregate.
+
+Text staging measures actual rasterized glyph alpha after source-alpha-aware
+foreground occlusion and original protection. Zero visible support returns an
+inert `text-not-visible` refusal before GPU resources are installed. The planner
+can change its layout within the existing bounds; positive visibility still
+requires visual review and does not prove legibility or contrast.
+
+Object-excluding background blur uses the existing region-targeted isolated
+experiment route. Normalized masked convolution avoids sampling foreground
+colors; empty denominators retain the source, and original alpha/protection
+remain enforced. The result is an editable raster layer, without a native blur
+parameter. Ordinary native Gaussian retains its GEGL cross-boundary sampling;
+neither renderer math nor native project format changes in this round.
+
 ## Completion evidence
 
 Focused tests must cover repaired compositions, exhausted/no-progress work,

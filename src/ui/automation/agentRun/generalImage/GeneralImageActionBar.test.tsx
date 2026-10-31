@@ -37,6 +37,14 @@ describe('GeneralImageActionBar', () => {
     expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   });
 
+  it.each(['accepted', 'revise', 'unreviewed'] as const)('does not offer Keep for a released native %s preview', review => {
+    const selected: GeneralImageCandidate = { ...candidate, review, reviewRevision: 0,
+      composition: { kind: 'masked-adjustment', regionId: 'region-1', adjustment: 'brightness-contrast', values: { brightness: 0.2, contrast: 0 }, name: 'Brighter' } };
+    render(<GeneralImageActionBar {...props({ selected, view: view('ready') })} />);
+    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+  });
+
   it('describes a freeform answer with the question text', () => {
     render(<GeneralImageActionBar {...props({ answerDescriptionId: 'question-text', view: view('needs-input') })} />);
     expect(screen.getByLabelText(COPY.answer).getAttribute('aria-describedby')).toBe('question-text');
