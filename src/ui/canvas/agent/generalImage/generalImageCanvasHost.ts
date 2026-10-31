@@ -269,6 +269,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       try { bridge.disposeLayer(item.layer.id); } catch { /* Release cannot repair a lost canvas host. */ }
     }
   };
+  const releaseStagedComposition = async (stagedId: string): Promise<void> => {
+    await automationExecutionGate.runExclusive(async () => {
+      const staged = forgetStagedComposition(stagedId);
+      if (staged) releaseCompositionResources(staged.bridge, staged.layers);
+    }).catch(() => undefined);
+  };
   return Object.freeze({
     capture: async (signal: AbortSignal, options?: Readonly<{ selection: 'ignore' | 'editable' | 'protected' }>) => {
       if (!generalImageSignalIsLive(signal)) return null;
@@ -325,6 +331,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
       }
       return automationExecutionGate.runExclusive(async () => {
+        if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         const initial = useEditorStore.getState();
         const target = initial.document;
         const initialBridge = initial.resourceBridge;
@@ -419,12 +426,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
         dispose();
         return Object.freeze({ status: 'failed' as const });
-      }).catch(() => Object.freeze({ status: 'unavailable' as const }));
+      }, { signal }).catch(() => Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'unavailable' as const }));
     },
     stageComposition: async ({ binding, source, plan, regions, protectionMask, signal }: Parameters<NonNullable<GeneralImageCanvasPort['stageComposition']>>[0]): Promise<GeneralImageStagedComposition | null> => {
       if (!generalImageSignalIsLive(signal)
         || (protectionMask !== null && (source.width !== protectionMask.width || source.height !== protectionMask.height))) return null;
       return automationExecutionGate.runExclusive(async () => {
+        if (!generalImageSignalIsLive(signal)) return null;
         const current = useEditorStore.getState();
         const target = current.document;
         const bridge = current.resourceBridge;
@@ -507,13 +515,18 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           releaseCompositionResources(bridge, layers);
           return null;
         }
-      }).catch(() => null);
+      }, { signal }).catch(() => null);
     },
     publishComposition: async ({ stagedId, signal }: Parameters<NonNullable<GeneralImageCanvasPort['publishComposition']>>[0]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
       return automationExecutionGate.runExclusive(async () => {
         const staged = stagedCompositions.get(stagedId);
         if (!staged) return Object.freeze({ status: 'stale' as const });
+        if (!generalImageSignalIsLive(signal)) {
+          forgetStagedComposition(stagedId);
+          releaseCompositionResources(staged.bridge, staged.layers);
+          return Object.freeze({ status: 'cancelled' as const });
+        }
         const current = useEditorStore.getState();
         const target = current.document;
         if (!target || current.resourceBridge !== staged.bridge || environment.compositor() !== staged.compositor
@@ -565,14 +578,18 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         forgetStagedComposition(stagedId);
         releaseCompositionResources(staged.bridge, staged.layers);
         return Object.freeze({ status: 'failed' as const });
-      }).catch(() => Object.freeze({ status: 'unavailable' as const }));
+      }, { signal }).catch(() => {
+        if (signal.aborted) {
+          // Waiting cancellation never enters the gate. Queue resource release
+          // after its inert slot so it cannot race the current owner.
+          void releaseStagedComposition(stagedId);
+          return Object.freeze({ status: 'cancelled' as const });
+        }
+        return Object.freeze({ status: 'unavailable' as const });
+      });
     },
     releaseComposition: async (stagedId: string): Promise<void> => {
-      await automationExecutionGate.runExclusive(async () => {
-        const staged = forgetStagedComposition(stagedId);
-        if (!staged) return;
-        releaseCompositionResources(staged.bridge, staged.layers);
-      }).catch(() => undefined);
+      await releaseStagedComposition(stagedId);
     },
   });
 }

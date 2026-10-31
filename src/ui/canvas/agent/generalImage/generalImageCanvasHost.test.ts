@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -228,6 +229,35 @@ describe('general image canvas host', () => {
     await expect(port.publishComposition({ stagedId: restaged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
     expect(dispose).toHaveBeenCalledTimes(2);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('cancels a queued Keep after Stop and releases its staged resources without history publication', async () => {
+    const source = createDocument({ id: 'native-queued-stop', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 19 });
+    const captureSignal = new AbortController();
+    const capture = await port.capture(captureSignal.signal);
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal: captureSignal.signal });
+    if (!staged) throw new Error('Expected staged composition.');
+    let release!: () => void;
+    let acquired!: () => void;
+    const acquiredLock = new Promise<void>(resolve => { acquired = resolve; });
+    const held = automationExecutionGate.runExclusive(() => new Promise<void>(resolve => { release = resolve; acquired(); }));
+    await acquiredLock;
+    const stop = new AbortController();
+    const pending = port.publishComposition({ stagedId: staged.stagedId, signal: stop.signal });
+    stop.abort();
+    await expect(pending).resolves.toEqual({ status: 'cancelled' });
+    release();
+    await held;
+    await automationExecutionGate.runExclusive(() => undefined);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
   });
 
   it.each([false, true])('keeps native Undo and Redo after task disposal with history trimming %s', async (trimHistory) => {
