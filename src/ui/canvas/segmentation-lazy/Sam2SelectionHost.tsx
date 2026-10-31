@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
@@ -20,7 +20,7 @@ export interface Sam2SelectionHostProps {
 interface Source { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly client: Sam2Client }
 interface Result { readonly source: Source; readonly masks: readonly { readonly alpha: Uint8Array; readonly confidence: number }[] }
 type Mode = 'foreground' | 'background' | 'box';
-const button = 'focus-ring min-h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45';
+const button = 'focus-ring min-h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-accent-surface';
 const input = 'focus-ring min-h-10 w-full rounded border border-border bg-input px-2 text-[12px] text-primary disabled:opacity-45';
 
 function bytesBase64(bytes: Uint8Array): string {
@@ -32,6 +32,9 @@ function point(x: string, y: string): Sam2Point | null {
   if (!x.trim() || !y.trim()) return null;
   const px = Number(x); const py = Number(y);
   return Number.isFinite(px) && Number.isFinite(py) && px >= 0 && px <= 1 && py >= 0 && py <= 1 ? [px, py] : null;
+}
+function containDialogGesture(event: SyntheticEvent): void {
+  if (event.target instanceof Element && event.target.closest('[role="dialog"]')) event.stopPropagation();
 }
 
 /** A candidate retains its captured source; newer requests cannot rebind an earlier mask. */
@@ -149,7 +152,11 @@ export function Sam2SelectionHost({ onClose, captureSource, publishAcceptedSelec
     else { setSource(null); setMessage(copy.changed); }
   };
 
-  return <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
+  // Portaled events retain CanvasView's React ancestry; dialog gestures must not reach its tools.
+  return <div onPointerDown={containDialogGesture} onPointerMove={containDialogGesture}
+    onPointerUp={containDialogGesture} onDoubleClick={containDialogGesture}
+    onWheel={containDialogGesture} onContextMenu={containDialogGesture}>
+    <Dialog description={copy.description} onOpenChange={open => { if (!open) close(); }} open title={copy.title}>
     <div className="grid gap-3">
       <label className="grid gap-1 text-[12px] text-secondary">{copy.pairing}<input autoComplete="off" className={input} onChange={event => { invalidate(); setSource(null); setPairing(event.target.value); }} spellCheck={false} type="password" value={pairing} /></label>
       {source ? <>
@@ -163,11 +170,11 @@ export function Sam2SelectionHost({ onClose, captureSource, publishAcceptedSelec
       {result ? <div aria-label={copy.alternatives} className="flex flex-wrap gap-2" role="group">{result.masks.map((mask, index) => <button aria-pressed={selected === index} className={button} key={index} onClick={() => setSelected(index)} title={copy.confidence(mask.confidence)} type="button">{copy.candidate(index)}</button>)}</div> : null}
       {message ? <p aria-live="polite" className="text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
     </div>
-    <div className={DIALOG_FOOTER_CLASS}>
+    <div className={`${DIALOG_FOOTER_CLASS} flex-wrap`}>
       <button className={button} onClick={close} type="button">{copy.cancel}</button>
       <button className={button} disabled={busy !== null || !pairing.trim()} onClick={() => void check()} type="button">{copy.check}</button>
       <button className={button} disabled={!source || busy !== null} onClick={() => void generate()} type="button">{copy.generate}</button>
       <button className="focus-ring min-h-10 rounded bg-action px-3 text-[12px] text-white hover:bg-action-hover disabled:opacity-45" disabled={!result || busy !== null} onClick={accept} type="button">{copy.use}</button>
     </div>
-  </Dialog>;
+  </Dialog></div>;
 }

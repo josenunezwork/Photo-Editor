@@ -38,6 +38,21 @@ async function markPoint() {
 }
 
 describe('SAM selection source and publication lifecycle', () => {
+  it('keeps portaled dialog gestures out of the enclosing canvas tools', async () => {
+    const canvasGesture = vi.fn();
+    render(<TooltipProvider><div onPointerDown={canvasGesture} onPointerMove={canvasGesture}
+      onPointerUp={canvasGesture} onDoubleClick={canvasGesture} onWheel={canvasGesture} onContextMenu={canvasGesture}>
+      <Sam2SelectionHost captureSource={() => null} onClose={() => undefined} onPreparationFailure={() => undefined} publishAcceptedSelection={() => false} />
+    </div></TooltipProvider>);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(copy.pairing), 'pair');
+    const check = screen.getByRole('button', { name: copy.check });
+    await user.click(check);
+    await waitFor(() => expect(status).toHaveBeenCalledOnce());
+    fireEvent.pointerMove(check); fireEvent.pointerUp(check); fireEvent.doubleClick(check); fireEvent.wheel(check); fireEvent.contextMenu(check);
+    fireEvent.pointerDown(screen.getByRole('heading', { name: copy.title }));
+    expect(canvasGesture).not.toHaveBeenCalled();
+  });
   it('waits for readiness, draws the source, and requires a deliberate prompt', async () => {
     const context = { createImageData: vi.fn(() => ({ data: new Uint8ClampedArray(16) })), putImageData: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn() };
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as unknown as CanvasRenderingContext2D);

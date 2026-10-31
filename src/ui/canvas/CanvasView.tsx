@@ -9163,6 +9163,8 @@ export function CanvasView() {
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    // Portaled surfaces bubble through React, but only this DOM surface starts canvas gestures.
+    if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return;
     if (document && shouldEvaluatePixelProvenance(pixelProvenancePlacementActive, 'down', event.button)) {
       const bounds = event.currentTarget.getBoundingClientRect();
       const x = (event.clientX - bounds.left - viewport.panX) / viewport.zoom;
