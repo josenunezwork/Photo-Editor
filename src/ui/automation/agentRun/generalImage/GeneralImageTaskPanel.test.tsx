@@ -74,12 +74,28 @@ describe('GeneralImageTaskPanel', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledOnce());
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable'));
     fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0 })));
+  });
+
+  it('requires a fresh capture when the current selection treatment changes', async () => {
+    const task = controller();
+    const captureCurrentPhoto = vi.fn(async () => ({ binding: { documentId: 'doc', revision: 2, generation: 4 }, sourceKey: null, asset: source, selectionMask: { ...source, id: 'selection', role: 'mask' as const } }));
+    const pairWorker = vi.fn(async () => ({ controller: task, status: worker }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Replace the sign" onClose={vi.fn()} pairWorker={pairWorker}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={captureCurrentPhoto} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(captureCurrentPhoto).toHaveBeenCalledWith('editable'));
+    fireEvent.click(screen.getByRole('radio', { name: SETUP_COPY.selectionProtected }));
+    expect(screen.getByText(SETUP_COPY.selectionRecapture)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(pairWorker).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
   });
 
   it('shows the fixed worker-update error for an incompatible paired worker', async () => {
@@ -359,6 +375,17 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByText('Candidate 8').closest('button')!);
     expect(task.controller.selectCandidate).toHaveBeenCalledWith('candidate-8');
     expect(task.controller.keep).not.toHaveBeenCalled();
+  });
+
+  it('labels proposed and staged editable compositions separately from raster candidates', async () => {
+    const raster = { ...candidate, id: 'candidate-2' };
+    const proposed = { ...candidate, id: 'candidate-3', composition: { kind: 'source-cutout' as const, regionId: 'region-1', name: 'Subject cutout' } };
+    const staged = { ...candidate, id: 'candidate-4', composition: { kind: 'source-cutout' as const, regionId: 'region-1', name: 'Subject cutout' }, stagedCompositionId: 'stage-1' };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [raster, proposed, staged], selectedCandidateId: raster.id });
+    await pairTask(task.controller);
+    expect(screen.getByText(COPY.rasterCandidate)).toBeTruthy();
+    expect(screen.getByText(COPY.editableCompositionProposed)).toBeTruthy();
+    expect(screen.getByText(COPY.editableComposition)).toBeTruthy();
   });
 
   it('announces the final-minute warning once and does not append it to later status changes', async () => {

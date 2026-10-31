@@ -1,0 +1,34 @@
+import type { GeneralImageActiveRequest } from '@/lib/automation/generalImage/types';
+import type { GeneralImageRegionCapability, GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
+import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_REQUEST_COPY } from './generalImageCopy';
+
+export interface GeneralImageRegionStatusProps {
+  readonly regions: readonly GeneralImageRegionReference[] | undefined;
+  readonly capabilities: readonly GeneralImageRegionCapability[] | undefined;
+  readonly activeRequest: GeneralImageActiveRequest | null;
+  readonly sharePreviews: boolean;
+}
+
+/** Shows source-bound region facts without turning detector scores into an editing verdict. */
+export function GeneralImageRegionStatus({ regions, capabilities, activeRequest, sharePreviews }: Readonly<GeneralImageRegionStatusProps>) {
+  const available = capabilities ?? [];
+  const current = regions ?? [];
+  const preparing = activeRequest?.kind === 'region';
+  if (!preparing && available.length === 0 && current.length === 0) return null;
+  return <section aria-label={COPY.regions} className="grid gap-2 border-t border-border pt-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <h4 className="text-[12px] font-medium text-primary">{COPY.regions}</h4>
+      {preparing ? <span className="text-[11px] leading-4 text-secondary">{GENERAL_IMAGE_REQUEST_COPY.region}</span> : null}
+    </div>
+    {available.length > 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionCapabilities(available)}</p> : null}
+    {current.length > 0 ? <ol className="grid gap-2" aria-label={COPY.regions}>
+      {current.map((region, index) => <li key={region.id} className="grid gap-1 rounded border border-border bg-panel-raised p-2">
+        <p className="text-[12px] font-medium text-primary">{COPY.regionName(index + 1)}</p>
+        <p className="text-[11px] leading-4 text-secondary">{COPY.regionBounds(region.bounds.x, region.bounds.y, region.bounds.width, region.bounds.height)}</p>
+        {region.version > 1 ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionRefined(region.version - 1)}</p> : null}
+        {region.overlayPreview && sharePreviews ? <img className="max-h-40 w-full rounded border border-border object-contain" src={region.overlayPreview} alt={COPY.regionOverlay(region.id)} /> : null}
+        {region.overlayPreview && !sharePreviews ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionOverlayHidden}</p> : null}
+      </li>)}
+    </ol> : null}
+  </section>;
+}

@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageActiveRequest, GeneralImageMeasurement, GeneralImageTaskPhase, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_STATUS_COPY: Readonly<Record<GeneralImageTaskPhase, string>> = Object.freeze({ idle: 'Setup', planning: 'Planning', experimenting: 'Testing local method', reviewing: 'Reviewing candidate', 'needs-input': 'Needs clarification', ready: 'Candidate ready', partial: 'Partial result', unsupported: 'Unsupported request', expired: 'Task expired', stopped: 'Task stopped', held: 'Held at a safe boundary', failed: 'Task failed', publishing: 'Publishing candidate', published: 'Candidate kept' });
-export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking paired worker', retire: 'Retiring prior task', planner: 'Planning next step', critic: 'Reviewing candidate', experiment: 'Running local experiment', 'image-edit': 'Requesting image edit', capture: 'Capturing current photo', publish: 'Publishing candidate' });
+export const GENERAL_IMAGE_REQUEST_COPY: Readonly<Record<GeneralImageActiveRequest['kind'], string>> = Object.freeze({ 'worker-status': 'Checking paired worker', retire: 'Retiring prior task', planner: 'Planning next step', critic: 'Reviewing candidate', experiment: 'Running local experiment', 'image-edit': 'Requesting image edit', region: 'Preparing object region', compose: 'Staging editable composition', capture: 'Capturing current photo', publish: 'Publishing candidate' });
 
 export const GENERAL_IMAGE_COPY = Object.freeze({
   launch: 'General Image Task',
@@ -39,6 +39,16 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   answer: 'Answer',
   candidates: 'Candidates',
   candidate: 'Candidate',
+  editableComposition: 'Editable layer composition staged',
+  editableCompositionProposed: 'Editable layer composition proposed',
+  rasterCandidate: 'Raster candidate',
+  regions: 'Object regions',
+  regionCapabilities: (capabilities: readonly { modelId: string; promptKinds: readonly string[] }[]) => capabilities.map(capability => `${capability.modelId}: ${capability.promptKinds.join(' and ')} prompts`).join(' · '),
+  regionName: (index: number) => `Region ${String(index)}`,
+  regionBounds: (x: number, y: number, width: number, height: number) => `Source area ${String(x)}, ${String(y)} · ${String(width)} × ${String(height)} px.`,
+  regionRefined: (count: number) => `${countNoun(count, 'refinement')} applied.`,
+  regionOverlay: (id: string) => `Source-bound overlay for region ${id}`,
+  regionOverlayHidden: 'Visual region overlays are unavailable while visual evidence sharing is off.',
   outcome: 'Outcome',
   currentRequirements: (count: number) => `${countNoun(count, 'requirement')} currently met in this candidate.`,
   historicalKeeps: (count: number) => `${countNoun(count, 'historical kept step')}.`,

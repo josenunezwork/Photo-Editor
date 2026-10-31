@@ -22,6 +22,13 @@ describe('GeneralImageSetup', () => {
     expect(screen.getByText(COPY.maskMeaning, { exact: false })).toBeTruthy();
   });
   it('captures the configured selection boundary with the current photo', () => { const input = props(); render(<GeneralImageSetup {...input} selectionChoice="protected" />); expect(screen.getByRole('radio', { name: COPY.selectionProtected }).hasAttribute('checked')).toBe(true); fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto })); expect(input.onCapture).toHaveBeenCalledWith('protected'); });
+  it('offers practical region starters only when the paired worker reports region support', () => {
+    const input = props(); const capability = { modelId: 'SAM 2.1', checkpointSha256: 'a'.repeat(64), promptKinds: ['geometric', 'text'] as const, scoreKind: 'predicted-iou' as const };
+    render(<GeneralImageSetup {...input} regionCapabilities={[capability]} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.selectiveLight }));
+    expect(input.onGoalChange).toHaveBeenCalledWith(COPY.selectiveLight);
+    expect(screen.getByRole('button', { name: COPY.allMatchingObjects })).toBeTruthy();
+  });
   it('forwards disclosure and cost changes through owned callbacks', () => { const input = props(); render(<GeneralImageSetup {...input} />); fireEvent.click(screen.getByLabelText(COPY.previews)); expect(input.onSharePreviewsChange).toHaveBeenCalledWith(true); fireEvent.click(screen.getByLabelText(COPY.imageServices)); expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true); });
   it('gives the image-service cost its exact label and visible description in editable setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices />); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); });
   it('retains the exact image-service cost label and description in expanded locked setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices mode="summary" locked />); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); expect(cost.hasAttribute('disabled')).toBe(true); });

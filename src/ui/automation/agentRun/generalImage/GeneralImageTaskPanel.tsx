@@ -15,6 +15,7 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompar
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
 import { GeneralImageProgress } from './GeneralImageProgress';
+import { GeneralImageRegionStatus } from './GeneralImageRegionStatus';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageProgramFindingCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -54,6 +55,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(null);
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>('editable');
+  const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(false);
   const [allowImageServices, setAllowImageServices] = useState(false);
   const [pace, setPace] = useState<GeneralImagePace>('until-accepted');
@@ -160,7 +162,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         }
       }
       setAssets(previous => [...previous.filter(item => item.role !== role || role === 'reference'), asset]);
-      if (role === 'source') setSourceCapture(null);
+      if (role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
       setError(null);
     } catch {
       if (mounted.current) setError(COPY.decodeFailed);
@@ -178,6 +180,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'
         && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
       setSourceCapture(capture);
+      setSelectionNeedsRecapture(false);
       if (selection !== 'ignore' && !capture.selectionMask) setSelectionChoice('ignore');
       setError(null);
     } catch {
@@ -286,6 +289,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setGoal('');
     setAssets([]);
     setSourceCapture(null);
+    setSelectionNeedsRecapture(false);
     setSharePreviews(false);
     setAllowImageServices(false);
     setMaxCostMicros(0);
@@ -307,7 +311,15 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   function removeAsset(assetId: string) {
     const removed = assets.find(asset => asset.id === assetId);
     setAssets(previous => previous.filter(asset => asset.id !== assetId));
-    if (removed?.role === 'source') setSourceCapture(null);
+    if (removed?.role === 'source') { setSourceCapture(null); setSelectionNeedsRecapture(false); }
+  }
+  function changeSelectionChoice(selection: 'ignore' | 'editable' | 'protected') {
+    if (selection === selectionChoice) return;
+    setSelectionChoice(selection);
+    if (sourceCapture) {
+      setSourceCapture(null);
+      setSelectionNeedsRecapture(true);
+    }
   }
   function changePace(nextPace: GeneralImagePace) {
     setPace(nextPace);
@@ -319,7 +331,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
     onPair: () => void pair(), pairing, worker: state.worker, assets,
-    onCapture: selection => void capturePhoto(selection), selectionChoice, onSelectionChoiceChange: setSelectionChoice, capturedSelection: sourceCapture ? sourceCapture.selectionMask !== undefined : null, onAddFile: (role, event) => void addFile(role, event),
+    onCapture: selection => void capturePhoto(selection), selectionChoice, onSelectionChoiceChange: changeSelectionChoice, capturedSelection: sourceCapture ? sourceCapture.selectionMask !== undefined : null, selectionNeedsRecapture, regionCapabilities: state.worker?.regionCapabilities ?? [], onAddFile: (role, event) => void addFile(role, event),
     onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
     allowImageServices, onAllowImageServicesChange: setAllowImageServices, maxCostMicros,
     onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
@@ -376,6 +388,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               <Outcome view={view} selected={selected} review={review} />
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
+              <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
+                activeRequest={view.activeRequest} sharePreviews={sharePreviews} />
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
@@ -448,12 +462,18 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
             onClick={() => onSelect(candidate.id)}>
             <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
               <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(candidate.id)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
+            <span className="break-words text-[11px] leading-4 text-secondary">{candidateCompositionLabel(candidate)}</span>
             <span className="break-words text-[11px] leading-4 text-secondary">{candidateLabel(candidate, view, selected)}</span>
           </button>
         ))}
       </div>
     </section>
   );
+}
+
+function candidateCompositionLabel(candidate: GeneralImageCandidate): string {
+  if (candidate.stagedCompositionId) return COPY.editableComposition;
+  return candidate.composition ? COPY.editableCompositionProposed : COPY.rasterCandidate;
 }
 
 function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
