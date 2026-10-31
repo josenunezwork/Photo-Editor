@@ -740,7 +740,7 @@ test('forgets a stored key, withdrawing the source from the selector', async ({ 
   errors.assertClean();
 });
 
-test('serves a CSP naming exactly the two ADR 0046 provider origins, with no wildcard', async () => {
+test('serves a CSP naming exactly two provider origins and the fixed paired worker, with no wildcard', async () => {
   const outDir = join(process.cwd(), 'dist-agentic');
   const html = await readFile(join(outDir, 'index.html'), 'utf8');
   const headers = await readFile(join(outDir, '_headers'), 'utf8');
@@ -757,10 +757,11 @@ test('serves a CSP naming exactly the two ADR 0046 provider origins, with no wil
     ['_headers', headerPolicy],
   ] as const) {
     const connect = cspDirective(policy, 'connect-src');
-    expect(connect, `${label} connect-src is not exactly the two ADR 0046 origins.`).toEqual([
+    expect(connect, `${label} connect-src must name only the two ADR 0046 providers and fixed ADR 0090 worker.`).toEqual([
       "'self'",
       OPENAI_ORIGIN,
       GEMINI_ORIGIN,
+      'http://127.0.0.1:48732',
     ]);
     // The wildcard this ADR deliberately did not take: `https:` would authorize
     // every host on the web, and agent web fetch is a separate, later decision.
