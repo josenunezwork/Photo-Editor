@@ -24,7 +24,7 @@ export interface GeneralImageTaskPanelProps {
   readonly onClose: () => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
-  readonly captureCurrentPhoto: () => Promise<GeneralImageCapture | null>;
+  readonly captureCurrentPhoto: (selection: 'ignore' | 'editable' | 'protected') => Promise<GeneralImageCapture | null>;
 }
 interface PanelState {
   readonly controller: GeneralImageTaskController | null;
@@ -53,6 +53,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [pairingAddress, setPairingAddress] = useState('');
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(null);
+  const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>('editable');
   const [sharePreviews, setSharePreviews] = useState(false);
   const [allowImageServices, setAllowImageServices] = useState(false);
   const [pace, setPace] = useState<GeneralImagePace>('until-accepted');
@@ -167,16 +168,17 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       if (mounted.current) setLoadingAsset(false);
     }
   }
-  async function capturePhoto() {
+  async function capturePhoto(selection: 'ignore' | 'editable' | 'protected') {
     if (loadingAsset || assets.length >= MAX_ASSETS) return;
     setLoadingAsset(true);
     try {
-      const capture = await captureCurrentPhoto();
+      const capture = await captureCurrentPhoto(selection);
       if (!mounted.current) return;
       if (!capture) { setError(COPY.noSource); return; }
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'
         && (asset.role !== 'mask' || (asset.width === capture.asset.width && asset.height === capture.asset.height))), capture.asset]);
       setSourceCapture(capture);
+      if (selection !== 'ignore' && !capture.selectionMask) setSelectionChoice('ignore');
       setError(null);
     } catch {
       if (mounted.current) setError(COPY.decodeFailed);
@@ -317,7 +319,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const setupProps: Omit<SetupProps, 'mode' | 'pace' | 'locked'> = {
     goal, onGoalChange: setGoal, pairingAddress, onPairingAddressChange: changePairingAddress,
     onPair: () => void pair(), pairing, worker: state.worker, assets,
-    onCapture: () => void capturePhoto(), onAddFile: (role, event) => void addFile(role, event),
+    onCapture: selection => void capturePhoto(selection), selectionChoice, onSelectionChoiceChange: setSelectionChoice, capturedSelection: sourceCapture ? sourceCapture.selectionMask !== undefined : null, onAddFile: (role, event) => void addFile(role, event),
     onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
     allowImageServices, onAllowImageServicesChange: setAllowImageServices, maxCostMicros,
     onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,

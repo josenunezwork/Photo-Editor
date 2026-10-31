@@ -4,7 +4,7 @@ import type { GeneralImageAsset, GeneralImageAssetRole, GeneralImageCandidate, G
 export interface SetupProps {
   readonly mode: 'edit' | 'summary'; readonly goal: string; readonly onGoalChange: (text: string) => void;
   readonly pairingAddress: string; readonly onPairingAddressChange: (text: string) => void; readonly onPair: () => void; readonly pairing: boolean; readonly worker: GeneralImageWorkerStatus | null;
-  readonly assets: readonly GeneralImageAsset[]; readonly onCapture: () => void; readonly onAddFile: (role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) => void; readonly onRemoveAsset: (id: string) => void; readonly loadingAsset: boolean;
+  readonly assets: readonly GeneralImageAsset[]; readonly onCapture: (selection: 'ignore' | 'editable' | 'protected') => void; readonly selectionChoice: 'ignore' | 'editable' | 'protected'; readonly onSelectionChoiceChange: (selection: 'ignore' | 'editable' | 'protected') => void; readonly capturedSelection: boolean | null; readonly onAddFile: (role: GeneralImageAssetRole, event: ChangeEvent<HTMLInputElement>) => void; readonly onRemoveAsset: (id: string) => void; readonly loadingAsset: boolean;
   readonly sharePreviews: boolean; readonly onSharePreviewsChange: (value: boolean) => void; readonly allowImageServices: boolean; readonly onAllowImageServicesChange: (value: boolean) => void;
   readonly maxCostMicros: number; readonly onMaxCostMicrosChange: (micros: number) => void; readonly costDisclosure: string; readonly pace: GeneralImagePace; readonly onPaceChange: (pace: GeneralImagePace) => void; readonly locked: boolean; readonly goalInputRef: RefObject<HTMLTextAreaElement>;
 }
