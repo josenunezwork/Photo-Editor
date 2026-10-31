@@ -43,6 +43,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   editableCompositionProposed: 'Editable layer composition proposed',
   rasterCandidate: 'Raster candidate',
   regions: 'Object regions',
+  regionDetails: (count: number) => `Inspect ${countNoun(count, 'object region')}`,
   regionCapabilities: (capabilities: readonly { modelId: string; scoreModes: readonly { promptKind: string }[] }[]) => capabilities.map(capability => `${capability.modelId}: ${capability.scoreModes.map(mode => mode.promptKind).join(' and ')} prompts`).join(' · '),
   regionName: (index: number) => `Region ${String(index)}`,
   regionBounds: (x: number, y: number, width: number, height: number) => `Source area ${String(x)}, ${String(y)} · ${String(width)} × ${String(height)} px.`,

@@ -130,6 +130,13 @@ composition uses the subject as an occluder, then checks the rendered result aga
 the original protection. Isolated framing puts a transformed cutout on transparency;
 it does not invent the background hidden behind the original object.
 
+Task-created masked adjustments use their captured mask independently of the live
+editor selection. This setting survives Undo/Redo and saving a native project;
+projects containing it use format version 6 so older readers cannot silently apply
+different selection behavior. Other adjustments retain their existing behavior.
+When a result is ready, the task panel reveals its comparison and folds the
+intermediate region previews into an **Inspect** disclosure showing the region count.
+
 Mask previews remain visible locally when external visual sharing is off. Only
 the existing sharing choice permits overlays, crops or findings to reach the model
 provider. Optional image editing still requires its disclosed allowance. Keep

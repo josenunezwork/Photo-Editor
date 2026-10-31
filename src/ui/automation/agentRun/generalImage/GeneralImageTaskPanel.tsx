@@ -74,6 +74,8 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const focusNewGoal = useRef(false);
   const mounted = useRef(true);
   const goalInput = useRef<HTMLTextAreaElement>(null);
+  const candidateStage = useRef<HTMLElement>(null);
+  const revealedCandidate = useRef<string | null>(null);
   const id = useId();
   const focus = useFocusHandoffs<'question'>();
   const [pairing, setPairing] = useState(false);
@@ -103,6 +105,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
+  const selectedCandidateId = selected?.id ?? null;
   const question = state.view?.question ?? null;
   const focusIntentRevision = state.view?.intentRevision ?? -1;
   const focusQuestionText = question?.text ?? null;
@@ -156,6 +159,19 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       goalInput.current?.focus();
     }
   }, [confirmNew, locked]);
+  useEffect(() => {
+    if (!liveTaskId || !selectedCandidateId || !['ready', 'partial', 'held', 'published'].includes(livePhase)) return;
+    const key = `${liveTaskId}:${selectedCandidateId}`;
+    if (revealedCandidate.current === key) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = candidateStage.current;
+      const body = target?.closest<HTMLElement>('[data-general-image-body="true"]');
+      if (!target || !body) return;
+      body.scrollTop = Math.max(0, body.scrollTop + target.getBoundingClientRect().top - body.getBoundingClientRect().top - 8);
+      revealedCandidate.current = key;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [livePhase, liveTaskId, selectedCandidateId]);
   const phase = state.view?.phase;
   const queuedDirection = state.view?.pendingDirection;
   useEffect(() => {
@@ -428,7 +444,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                   </div>
                 </section>
               ) : null}
-              {stageSource ? <section data-general-image-stage={stage} className="grid place-items-center py-2">
+              {stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
@@ -436,7 +452,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} previews={view.regionPreviews} />
+                activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={selected !== null} />
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">

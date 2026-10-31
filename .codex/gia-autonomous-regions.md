@@ -101,3 +101,27 @@ No implementation or quality result is implied by this initial entry.
 > Sources: [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna),
 > [previous model](https://developers.openai.com/api/docs/models/gpt-5-mini), and
 > [Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst).
+
+> **DEVIATION (browser qualification, 2026-10-31):** Real native publication exposed
+> three integration defects that isolated tests did not cover: the lazy canvas
+> facade omitted composition methods and capture options; captured selections were
+> not admitted into task assets; and semantic top-left masks needed the established
+> native bottom-up upload adapter. The facade now preserves capture currentness,
+> selection/imported-mask intersections are admitted source-first, and row conversion
+> occurs only at native mask upload. Raw masks and protection calculations retain
+> source-grid coordinates.
+
+> **DEVIATION (native rendering, 2026-10-31):** Task masked adjustments carry the
+> persistent `adjustmentSelection: 'ignore'` appearance setting so their captured
+> effective mask is not clipped again by the live editor selection. Existing
+> adjustments keep their behavior. Native archives use version 6 only when this
+> setting is present; older-version output is unchanged for other documents.
+> Exact-size, regional and point readback uses integer texels rather than inheriting
+> viewport filtering; scaled samples retain filtering. The retained pre-fix
+> stage/publication discrepancy is not waived by a one-byte tolerance. Real browser
+> equality and protection checks remain mandatory after these repairs.
+
+> **DEVIATION (review presentation, 2026-10-31):** Ready results are revealed inside
+> the task scroller without moving typing focus, and intermediate region previews
+> collapse behind an inspectable disclosure. Region sequence numbers are no longer
+> described as refinement counts.

@@ -7,10 +7,11 @@ export interface GeneralImageRegionStatusProps {
   readonly capabilities: readonly GeneralImageRegionCapability[] | undefined;
   readonly activeRequest: GeneralImageActiveRequest | null;
   readonly previews?: readonly GeneralImagePreview[];
+  readonly collapsed?: boolean;
 }
 
 /** Shows source-bound region facts without turning detector scores into an editing verdict. */
-export function GeneralImageRegionStatus({ regions, capabilities, activeRequest, previews = [] }: Readonly<GeneralImageRegionStatusProps>) {
+export function GeneralImageRegionStatus({ regions, capabilities, activeRequest, previews = [], collapsed = false }: Readonly<GeneralImageRegionStatusProps>) {
   const available = capabilities ?? [];
   const current = regions ?? [];
   const preparing = activeRequest?.kind === 'region';
@@ -21,7 +22,9 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
       {preparing ? <span className="text-[11px] leading-4 text-secondary">{GENERAL_IMAGE_REQUEST_COPY.region}</span> : null}
     </div>
     {available.length > 0 ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionCapabilities(available)}</p> : null}
-    {current.length > 0 ? <ol className="grid gap-2" aria-label={COPY.regions}>
+    {current.length > 0 ? <details key={collapsed ? 'review' : 'working'} open={!collapsed}>
+      <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.regionDetails(current.length)}</summary>
+      <ol className="grid gap-2" aria-label={COPY.regions}>
       {current.map((region, index) => {
         const preview = region.overlayPreviewId ? previews.find(item => item.role === 'region' && item.assetId === region.overlayPreviewId) ?? null : null;
         return <li key={region.id} className="grid gap-1 rounded border border-border bg-panel-raised p-2">
@@ -32,6 +35,7 @@ export function GeneralImageRegionStatus({ regions, capabilities, activeRequest,
         {region.overlayPreviewId && !preview ? <p className="text-[11px] leading-4 text-secondary">{COPY.regionOverlayUnavailable}</p> : null}
       </li>;
       })}
-    </ol> : null}
+      </ol>
+    </details> : null}
   </section>;
 }

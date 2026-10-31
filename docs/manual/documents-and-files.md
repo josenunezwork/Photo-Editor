@@ -377,7 +377,10 @@ A `.gimpshop` is a ZIP archive with `format: "gimpshop-web"` and a numeric `vers
 claims the lowest version that can carry the document honestly, so a plain document is written as
 version 2 and a reader of any age can open it; a document that carries rich text runs is written as
 version 3, paragraph typography or run decoration as version 4, and a layer with a non-default
-**Blend If** as version 5. Version 2 makes exact Gradient Map ramp semantics explicit; the loader
+**Blend If** as version 5. An image-task adjustment that uses its captured mask independently of
+the current selection requires version 6. Older readers refuse that version instead of silently
+changing the adjustment's appearance. Documents without that setting retain their previous
+version choice. Version 2 makes exact Gradient Map ramp semantics explicit; the loader
 still migrates version 1 archives locally, and an archive claiming a version above what this build
 understands fails with a clear message rather than opening with silently dropped fields:
 
