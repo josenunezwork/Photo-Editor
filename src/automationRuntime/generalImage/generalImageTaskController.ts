@@ -356,7 +356,7 @@ export function createGeneralImageTaskController(
   const pendingCompositionReleases = new Set<Promise<boolean>>();
   let compositionCleanupUncertain = false;
   const queueCompositionRelease = (stagedId: string) => {
-    const pending = Promise.resolve().then(() => canvas.releaseComposition?.(stagedId)).then(() => true, () => { compositionCleanupUncertain = true; return false; });
+    const pending = Promise.resolve().then(() => canvas.releaseComposition?.(stagedId)).then(() => true, () => { compositionCleanupUncertain = true; return false; }).finally(() => pendingCompositionReleases.delete(pending));
     pendingCompositionReleases.add(pending);
     return pending;
   };
@@ -800,6 +800,42 @@ export function createGeneralImageTaskController(
     set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds) });
   };
 
+  const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean): 'ready' | 'continue' | 'repair' => {
+    journal('review', verdict.summary, candidate.id, candidate.measurement);
+    const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
+    const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
+    const reviewed = updateCandidate(candidate, verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : 'rejected', verdict.summary, met);
+    const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
+    set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
+    if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
+    set({ requirements: candidateRequirements(met) });
+    updateAttempt(revisioned);
+    setBrief(`${verdict.summary} ${verdict.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result', revision);
+    if (verdict.verdict !== 'accept') {
+      if (native) releaseCandidateComposition(candidate.id);
+      restoreIncumbent();
+      return 'repair';
+    }
+    const incumbent = currentIncumbent();
+    const improves = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
+    if (improves) {
+      set({ incumbentCandidateId: revisioned.id, ...(native ? { selectedCandidateId: revisioned.id } : {}) });
+      if (incumbent !== null) releaseCandidateComposition(incumbent.id);
+      journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
+    } else {
+      if (native) releaseCandidateComposition(candidate.id);
+      restoreIncumbent();
+    }
+    const accepted = improves ? revisioned : currentIncumbent();
+    const incomplete = accepted !== null && view.requirements.some(requirement => !accepted.metRequirementIds.includes(requirement.id));
+    if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
+      set({ phase: 'planning', summary: verdict.summary, question: null });
+      return 'continue';
+    }
+    running = false; set({ phase: 'ready', summary: verdict.summary, question: null }); recordTask('ready');
+    return 'ready';
+  };
+
   const run = async (runEpoch: number) => {
     let feedback = '';
     let plannerCrops: readonly GeneralImagePreview[] = [];
@@ -1051,34 +1087,10 @@ export function createGeneralImageTaskController(
           const critiqueInvalid = criticError(critique.proposal);
           if (critiqueInvalid !== null) { releaseCandidateStage(); fail(runEpoch, critiqueInvalid); return; }
           if (critique.proposal.kind !== 'critique') { releaseCandidateStage(); fail(runEpoch, 'The critic returned a planner response.'); return; }
-          const verdict = critique.proposal;
-          journal('review', verdict.summary, candidate.id, candidate.measurement);
-          const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
-          const met = verdict.verdict === 'accept' ? requirementIds(verdict.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
-          const reviewed = updateCandidate(candidate, verdict.verdict === 'accept' ? 'accepted' : verdict.verdict === 'revise' ? 'revise' : 'rejected', verdict.summary, met);
-          const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
-          set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
-          if (verdict.verdict !== 'accept') modelRejectedCandidates.add(candidate.id);
-          set({ requirements: candidateRequirements(met) });
-          updateAttempt(revisioned);
-          setBrief(`${verdict.summary} ${verdict.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result', critique.revision);
-          if (verdict.verdict === 'accept') {
-            const incumbent = currentIncumbent();
-            const improves = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
-            if (improves) {
-              set({ incumbentCandidateId: revisioned.id, selectedCandidateId: revisioned.id });
-              if (incumbent !== null) releaseCandidateComposition(incumbent.id);
-              journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
-            } else { releaseCandidateStage(); restoreIncumbent(); }
-            const accepted = improves ? revisioned : currentIncumbent();
-            const incomplete = accepted !== null && view.requirements.some(requirement => !accepted.metRequirementIds.includes(requirement.id));
-            if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
-              set({ phase: 'planning', summary: verdict.summary, question: null });
-              feedback = 'Accepted result retained; open requirements remain. Take one task action.'; continue;
-            }
-            running = false; set({ phase: 'ready', summary: verdict.summary, question: null }); recordTask('ready'); return;
-          }
-          releaseCandidateStage(); restoreIncumbent(); feedback = ''; continue;
+          const settlement = settleCritique(candidate, critique.proposal, critique.revision, true);
+          if (settlement === 'ready') return;
+          feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
+          continue;
         } catch {
           if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'The editable composition could not be staged.'; continue; }
           return;
@@ -1208,41 +1220,9 @@ export function createGeneralImageTaskController(
       const critiqueInvalid = criticError(critique);
       if (critiqueInvalid !== null) { fail(runEpoch, critiqueInvalid); return; }
       if (critique.kind !== 'critique') { fail(runEpoch, 'The critic returned a planner response.'); return; }
-      journal('review', critique.summary, candidate.id, candidate.measurement);
-      const unmet = requirementIds(critique.unmetRequirementIds, view.requirements);
-      const met = critique.verdict === 'accept' ? requirementIds(critique.metRequirementIds, view.requirements).filter(id => !unmet.includes(id)) : [];
-      const reviewed = updateCandidate(candidate, critique.verdict === 'accept' ? 'accepted' : critique.verdict === 'revise' ? 'revise' : 'rejected', critique.summary, met);
-      const revisioned = Object.freeze({ ...reviewed, reviewRevision: view.intentRevision });
-      set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? revisioned : entry)) });
-      if (critique.verdict === 'revise' || critique.verdict === 'reject') modelRejectedCandidates.add(candidate.id);
-      set({ requirements: candidateRequirements(met) });
-      updateAttempt(revisioned);
-      setBrief(`${critique.summary} ${critique.issues.join(' ')} ${view.requirements.filter(requirement => unmet.includes(requirement.id)).map(requirement => `${requirement.id}: ${requirement.text}`).join(' ')}`.trim(), 'result', critiqueResult.revision);
-      if (critique.verdict === 'accept') {
-        const incumbent = currentIncumbent();
-        const improvesIncumbent = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length
-          && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
-        if (improvesIncumbent) {
-          set({ incumbentCandidateId: revisioned.id });
-          if (incumbent !== null) releaseCandidateComposition(incumbent.id);
-          journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
-        } else {
-          restoreIncumbent();
-        }
-        const acceptedIncumbent = improvesIncumbent ? revisioned : currentIncumbent();
-        const incomplete = acceptedIncumbent !== null && view.requirements.some(requirement => !acceptedIncumbent.metRequirementIds.includes(requirement.id));
-        if (view.pace === 'until-complete' && incomplete && pendingDirection === null && hasWorkCapacity() && view.modelCalls < GENERAL_IMAGE_LIMITS.maxModelCalls) {
-          set({ phase: 'planning', summary: critique.summary, question: null });
-          feedback = 'Accepted result retained; open requirements remain. Take one task action.';
-          continue;
-        }
-        running = false;
-        set({ phase: 'ready', summary: critique.summary, question: null }); recordTask('ready'); return;
-      }
-
-      restoreIncumbent();
-
-      feedback = '';
+      const settlement = settleCritique(candidate, critique, critiqueResult.revision, false);
+      if (settlement === 'ready') return;
+      feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
     }
   };
 
