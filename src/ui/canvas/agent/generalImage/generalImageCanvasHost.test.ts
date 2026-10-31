@@ -6,11 +6,21 @@ import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import * as textRenderer from '@/lib/text/text';
 
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
 
 function encodeAlpha8(values: readonly number[]): string {
   return btoa(String.fromCharCode(...values));
+}
+
+function regionResource(width: number, height: number, alpha: readonly number[], overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: 'subject', taskId: 'task-1', intentEpoch: 4, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
+    width, height, provenance: 'model' as const, modelId: 'sam2.1', checkpointSha256: 'c'.repeat(64), version: 1,
+    bounds: { x: 0, y: 0, width, height }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null,
+    alpha8Base64: encodeAlpha8(alpha), ...overrides,
+  };
 }
 
 function compositorWithPixels(width: number, height: number, data = new Uint8Array(width * height * 4)): {
@@ -85,12 +95,7 @@ describe('general image canvas host', () => {
       binding: capture.binding,
       source: capture.asset,
       plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject cutout' },
-      regions: [{
-        id: 'subject', taskId: 'task-1', intentEpoch: 4, sourceAssetId: 'source', sourceSha256: 'source-digest', maskSha256: 'mask-digest',
-        width: 2, height: 1, modelId: 'sam2.1', checkpointSha256: 'checkpoint', version: 1,
-        bounds: { x: 0, y: 0, width: 2, height: 1 }, coverage: 1, score: null, scoreKind: null, parentIds: [], overlayPreviewId: null,
-        alpha8Base64: encodeAlpha8([255, 255]),
-      }],
+      regions: [regionResource(2, 1, [255, 255])],
       protectionMask: null,
       signal: controller.signal,
     });
@@ -107,6 +112,79 @@ describe('general image canvas host', () => {
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(install).toHaveBeenCalledTimes(2);
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stages editable text beneath its native foreground subject layer', async () => {
+    const source = createDocument({ id: 'native-text', name: 'Source', width: 2, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 1, new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]));
+    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array(8));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 13 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Behind subject' }, regions: [regionResource(2, 1, [255, 255])], protectionMask: null, signal });
+    expect(staged).not.toBeNull();
+    const published = await port.publishComposition({ stagedId: staged!.stagedId, signal });
+    expect(published.status).toBe('published');
+    const layers = useEditorStore.getState().document?.layers ?? [];
+    expect(layers).toHaveLength(3);
+    expect(layers[1]?.text?.content).toBe('SAM');
+    expect(layers[2]?.hasMask).toBe(true);
+    render.mockRestore();
+  });
+
+  it('refuses relocation because adding a transformed cutout would duplicate the original subject', async () => {
+    const source = createDocument({ id: 'native-transform', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const bridge = { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge;
+    useEditorStore.setState({ resourceBridge: bridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 14 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal })).resolves.toBeNull();
+    expect((bridge.installLayerPixelsChecked as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+  });
+
+  it('releases a partial native allocation when mask upload cannot complete', async () => {
+    const source = createDocument({ id: 'native-partial', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(() => { throw new Error('mask-allocation-failed'); }), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 15 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal })).resolves.toBeNull();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('never publishes a released or source-stale staged composition', async () => {
+    const source = createDocument({ id: 'native-release', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 16 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition || !port.releaseComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal });
+    if (!staged) throw new Error('Expected staged composition.');
+    await port.releaseComposition(staged.stagedId);
+    await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const restaged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal });
+    if (!restaged) throw new Error('Expected second staged composition.');
+    useEditorStore.setState({ document: { ...source } });
+    await expect(port.publishComposition({ stagedId: restaged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
+    expect(dispose).toHaveBeenCalledTimes(2);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it.each([false, true])('keeps native Undo and Redo after task disposal with history trimming %s', async (trimHistory) => {
