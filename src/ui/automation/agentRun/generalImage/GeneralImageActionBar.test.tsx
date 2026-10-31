@@ -17,6 +17,26 @@ function props(overrides: Partial<GeneralImageActionBarProps> = {}): GeneralImag
 }
 
 describe('GeneralImageActionBar', () => {
+  it('offers Keep for an admitted structural cutout with unchanged composite pixels', () => {
+    const onKeep = vi.fn();
+    const selected: GeneralImageCandidate = { ...candidate, measurement: { ...candidate.measurement, changedPixels: 0 },
+      composition: { kind: 'source-cutout', regionId: 'region-1', name: 'Cutout' }, stagedCompositionId: 'stage-1' };
+    render(<GeneralImageActionBar {...props({ selected, onKeep, view: view('ready') })} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.keepAfterReview }));
+    expect(onKeep).toHaveBeenCalledWith('human');
+  });
+
+  it.each([
+    { name: 'ordinary unchanged raster', overrides: {} },
+    { name: 'unstaged cutout', overrides: { composition: { kind: 'source-cutout', regionId: 'region-1', name: 'Cutout' } } },
+    { name: 'failed cutout checks', overrides: { composition: { kind: 'source-cutout', regionId: 'region-1', name: 'Cutout' }, stagedCompositionId: 'stage-1', hardChecks: 'failed' } },
+  ] satisfies readonly { name: string; overrides: Partial<GeneralImageCandidate> }[])('refuses Keep for $name', ({ overrides }) => {
+    const selected: GeneralImageCandidate = { ...candidate, measurement: { ...candidate.measurement, changedPixels: 0 }, ...overrides };
+    render(<GeneralImageActionBar {...props({ selected, view: view('ready') })} />);
+    expect(screen.queryByRole('button', { name: COPY.keepAfterReview })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
+  });
+
   it('describes a freeform answer with the question text', () => {
     render(<GeneralImageActionBar {...props({ answerDescriptionId: 'question-text', view: view('needs-input') })} />);
     expect(screen.getByLabelText(COPY.answer).getAttribute('aria-describedby')).toBe('question-text');

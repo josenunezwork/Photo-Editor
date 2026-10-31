@@ -12,8 +12,10 @@ const RESULT_PHASES = new Set<GeneralImageTaskPhase>(['ready', 'partial', 'unsup
 
 function canKeepSelected(props: GeneralImageActionBarProps): boolean {
   const { selected, view } = props;
-  return selected !== null && view !== null && selected.measurement.changedPixels !== 0
-    && selected.hardChecks === 'passed' && view.pendingDirection === null;
+  if (!selected || !view || selected.hardChecks !== 'passed' || view.pendingDirection !== null) return false;
+  const changed = selected.measurement.changedPixels;
+  const structuralCutout = selected.composition?.kind === 'source-cutout' && !!selected.stagedCompositionId;
+  return changed !== null && (changed > 0 || (changed === 0 && structuralCutout));
 }
 
 /** Persistent, phase-aware controls for the locally bounded General Image task. */
