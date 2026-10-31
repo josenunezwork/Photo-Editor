@@ -30,7 +30,7 @@ import {
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
-import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOutcome, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import {
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
@@ -153,6 +153,15 @@ function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegi
     }
     return encodeGeneralImagePixels(source.width, source.height, output);
   } catch { return null; }
+}
+
+function regionOutcomeSummary(outcome: GeneralImageRegionOutcome): string {
+  const noun = outcome.kind === 'alternatives' ? 'alternative' : outcome.kind === 'instances' ? 'instance' : 'derived region';
+  if (outcome.returnedCount === 0) return `No object ${noun}${noun === 'derived region' ? '' : 's'} matched the requested prompt.`;
+  const returned = `${outcome.returnedCount} ${noun}${outcome.returnedCount === 1 ? '' : 's'}`;
+  return outcome.hasMore
+    ? `Object segmentation retained ${returned} from ${outcome.matchedCount} matches; additional matches were not retained.`
+    : `Object segmentation retained ${returned}.`;
 }
 
 function proposalError(proposal: GeneralImageProposal, assets: readonly GeneralImageAsset[], imageServicesAllowed: boolean): string | null {
@@ -587,7 +596,7 @@ export function createGeneralImageTaskController(
     })();
     const parts = [referenceText, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'planner', goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: imageServiceCapacity(),
       maxImageCostMicros: input.maxImageCostMicros,
@@ -606,7 +615,7 @@ export function createGeneralImageTaskController(
     const shared = await previews(run, revision, candidate.pixels, candidate.id);
     if (shared === null || !live(run)) return null;
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, role: 'critic', goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, maxImageCostMicros: input.maxImageCostMicros,
@@ -863,7 +872,18 @@ export function createGeneralImageTaskController(
           const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation }, abort!.signal);
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before using the returned object region.'; continue; }
-          const validRegions = result.regions.length > 0 && result.regions.length <= GENERAL_IMAGE_REGION_LIMITS.maxRegions
+          const outcomeSummary = regionOutcomeSummary(result.outcome);
+          const validOutcome = result.outcome.returnedCount === result.regions.length
+            && result.outcome.matchedCount >= result.outcome.returnedCount
+            && result.outcome.hasMore === (result.outcome.matchedCount > result.outcome.returnedCount)
+            && (proposal.operation.kind !== 'derive' || (result.outcome.kind === 'derived' && result.outcome.matchedCount === 1 && result.outcome.returnedCount === 1 && !result.outcome.hasMore));
+          if (validOutcome && result.regions.length === 0) {
+            journal('experiment', outcomeSummary, undefined, undefined, 'region');
+            setNote(outcomeSummary, 'result', requestRevision);
+            feedback = input!.sharePreviews ? outcomeSummary : 'No usable local object region was retained. Choose another admitted action, ask a question, or finish.';
+            continue;
+          }
+          const validRegions = validOutcome && result.regions.length <= GENERAL_IMAGE_REGION_LIMITS.maxRegions
             && (await Promise.all(result.regions.map(region => validateGeneralImageRegion(region, source)))).every(Boolean);
           const stored = new Map(regionState.resources);
           for (const region of result.regions) stored.set(region.id, region);
@@ -888,9 +908,9 @@ export function createGeneralImageTaskController(
           regionState = addGeneralImageTaskRegions(regionState, result.regions);
           if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
-          journal('experiment', 'Object regions were prepared locally for a later bounded edit.', undefined, undefined, 'region');
-          setNote('Object regions are available for inspection or a bounded edit.', 'result', requestRevision);
-          feedback = '';
+          journal('experiment', outcomeSummary, undefined, undefined, 'region');
+          setNote(`${outcomeSummary} They are available for inspection or a bounded edit.`, 'result', requestRevision);
+          feedback = input!.sharePreviews ? outcomeSummary : '';
           continue;
         } catch {
           if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
@@ -964,7 +984,7 @@ export function createGeneralImageTaskController(
         attemptKind = 'experiment';
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
         const active = beginRequest('experiment');
-        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, program: proposal.program, assets: experimentAssets(), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal); }
+        try { result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, program: proposal.program, assets: experimentAssets(), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal); }
         catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.'); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
@@ -981,7 +1001,7 @@ export function createGeneralImageTaskController(
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         try {
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.

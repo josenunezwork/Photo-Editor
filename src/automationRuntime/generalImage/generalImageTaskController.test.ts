@@ -43,7 +43,10 @@ describe('general image task controller', () => {
     await controller.start(task);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 1, modelCalls: 2, selectedCandidateId: 'candidate-1' });
     expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'planner', previews: [expect.objectContaining({ assetId: 'source' })] });
+    expect(vi.mocked(worker.propose).mock.calls[0]![0].intentEpoch).toBe(0);
     expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ role: 'critic', previews: expect.arrayContaining([expect.objectContaining({ assetId: 'source' }), expect.objectContaining({ assetId: 'candidate-1' })]), imageServicesAllowed: false, journal: [], observations: [], previousProgram: null });
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].intentEpoch).toBe(0);
+    expect(vi.mocked(worker.experiment).mock.calls[0]![0]).toMatchObject({ intentEpoch: 0 });
     expect(vi.mocked(worker.propose).mock.calls[0]![0].browserMeasurement).toBeUndefined();
     expect(vi.mocked(worker.propose).mock.calls[1]![0].browserMeasurement).toEqual(expect.objectContaining({ changedPixels: 1 }));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).not.toContain('Adjusted warmth.');
@@ -63,7 +66,7 @@ describe('general image task controller', () => {
       parentIds: [], overlayPreviewId: 'region-1', alpha8Base64: btoa(String.fromCharCode(255)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
-    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
       .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'text-behind-subject', regionId: 'region-1', text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0.1, y: 0.1, name: 'Headline' }, explanation: 'Stage the editable headline.' })
@@ -77,6 +80,7 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1' })]));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions?.[0]).not.toHaveProperty('alpha8Base64');
     expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'region-1', role: 'region' })]));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).toContain('retained 1 alternative from 3 matches');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', regions: [expect.objectContaining({ id: 'region-1' })], candidates: [expect.objectContaining({ stagedCompositionId: 'stage-1' })] });
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage-1', signal: expect.any(AbortSignal) });
@@ -93,7 +97,7 @@ describe('general image task controller', () => {
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
-    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' })
       .mockResolvedValueOnce({ kind: 'experiment', program: 'edit target', targetRegionId: 'left-object', explanation: 'Edit only the selected object.' })
@@ -114,7 +118,7 @@ describe('general image task controller', () => {
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
-    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
       .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' }, explanation: 'Stage an editable duplicate.' })
@@ -130,7 +134,7 @@ describe('general image task controller', () => {
 
   it('discards a late object region after a queued direction changes task intent', async () => {
     const { controller, worker, source } = fixture();
-    let resolveRegion: (value: { regions: readonly never[] }) => void = () => { throw new Error('Region request was not created.'); };
+    let resolveRegion: (value: { regions: readonly never[]; outcome: { kind: 'alternatives'; matchedCount: number; returnedCount: number; hasMore: boolean } }) => void = () => { throw new Error('Region request was not created.'); };
     worker.region = vi.fn().mockImplementation(() => new Promise(resolve => { resolveRegion = resolve; }));
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     vi.mocked(worker.propose)
@@ -139,7 +143,7 @@ describe('general image task controller', () => {
     const pending = controller.start(input(source));
     await vi.waitFor(() => expect(worker.region).toHaveBeenCalledTimes(1));
     expect(controller.steer('Do a different edit.')).toBe('queued');
-    resolveRegion({ regions: [] });
+    resolveRegion({ regions: [], outcome: { kind: 'alternatives', matchedCount: 0, returnedCount: 0, hasMore: false } });
     await pending;
     expect(controller.getSnapshot()).toMatchObject({ regions: [], phase: 'partial', intentRevision: 1 });
   });
@@ -152,7 +156,7 @@ describe('general image task controller', () => {
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'local-overlay', alpha8Base64: btoa(String.fromCharCode(255)),
     };
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
-    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The local object is available.', unmet: [] });
@@ -165,6 +169,21 @@ describe('general image task controller', () => {
       expect(request.previews).toEqual([]);
       expect(request.regions).toBeUndefined();
     }
+  });
+
+  it('treats a valid no-match segmentation result as planner feedback instead of a worker failure', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find every subject.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No matching object was found.', unmet: ['Object selection'] });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [] });
+    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'region', summary: 'No object instances matched the requested prompt.' })]));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).toContain('No object instances matched the requested prompt.');
   });
 
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {
