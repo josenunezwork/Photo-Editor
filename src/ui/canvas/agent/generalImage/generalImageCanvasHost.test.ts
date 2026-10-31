@@ -142,7 +142,7 @@ describe('general image canvas host', () => {
     render.mockRestore();
   });
 
-  it('refuses relocation because adding a transformed cutout would duplicate the original subject', async () => {
+  it('publishes an isolated transformed subject while preserving hidden source layers for Undo', async () => {
     const source = createDocument({ id: 'native-transform', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
     useEditorStore.getState().setDocument(source);
     const bridge = { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge;
@@ -151,9 +151,31 @@ describe('general image canvas host', () => {
     const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 14 });
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
-    if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
-    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal })).resolves.toBeNull();
-    expect((bridge.installLayerPixelsChecked as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 3, y: 2, scale: 2, rotation: 15, name: 'Framed subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
+    expect(staged).not.toBeNull();
+    await expect(port.publishComposition({ stagedId: staged!.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
+    const layers = useEditorStore.getState().document?.layers ?? [];
+    expect(layers[0]?.visible).toBe(false);
+    expect(layers[1]).toMatchObject({ name: 'Framed subject', offset: { x: 3, y: 2 }, rotation: 15, size: { w: 2, h: 2 }, hasMask: true });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers[0]?.visible).toBe(true);
+  });
+
+  it('refuses isolated transform output that changes protected destination pixels', async () => {
+    const source = createDocument({ id: 'native-transform-protected', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const base = new Uint8Array([20, 30, 40, 255]);
+    const compositor = { ...compositorWithPixels(1, 1, base), readCompositePixelsSrgb: (document: { layers: readonly unknown[] }) => ({ width: 1, height: 1, data: document.layers.length > 1 ? new Uint8Array([0, 0, 0, 0]) : base }) };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 18 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    const protectedPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([255, 255, 255, 0]));
+    if (!capture || !protectedPixels || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 1, y: 0, scale: 1, rotation: 0, name: 'Framed' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: { id: 'protection', name: 'Protected', role: 'mask', ...protectedPixels }, signal })).resolves.toBeNull();
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it('releases a partial native allocation when mask upload cannot complete', async () => {

@@ -208,11 +208,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     };
     if (plan.kind === 'source-cutout') return Object.freeze([cutout(plan.name)]);
     if (plan.kind === 'layer-transform') {
-      // A composited capture has no editable source layer to remove. Adding a
-      // transformed cutout would copy the subject while leaving its original
-      // pixels visible, so this host refuses relocation until a source-layer
-      // transaction can atomically cut and move the same native resource.
-      return null;
+      // The document draft hides source roots before publishing this layer, so
+      // this is isolated-object framing on transparency, never a claimed
+      // in-scene relocation with a fabricated clean plate.
+      const unconstrained = maskCoverage(region, source, protectionMask, false);
+      if (!unconstrained) return null;
+      const layer = cutout(plan.name, plan);
+      return Object.freeze([Object.freeze({ ...layer, mask: unconstrained })]);
     }
     if (plan.kind === 'masked-adjustment') {
       const node = createAdjustmentNode(plan.adjustment);
@@ -449,7 +451,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
         const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
-        let draft: Document = target;
+        const compositionBase = stagedPlan.kind === 'layer-transform'
+          ? { ...target, layers: target.layers.map(layer => layer.parentId === null ? { ...layer, visible: false } : layer) }
+          : target;
+        let draft: Document = compositionBase;
         for (const item of layers) draft = addLayer(draft, item.layer);
         draft = { ...draft, revision: target.revision };
         const historyBytes = compositionLayerBytes(layers);
