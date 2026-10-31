@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
 
@@ -69,5 +69,17 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest(critic)?.browserMeasurement).toEqual(measurement);
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, meanAbsoluteDelta: Number.NaN } })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, authorText: 'do not share' } })).toBeNull();
+  });
+  it('keeps derived region bytes off the model path and binds operations to intent', () => {
+    const geometric = { kind: 'geometric', foreground: [[0.25, 0.25]], background: [], box: null };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 3, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: geometric } };
+    expect(parseGeneralImageRegionRequest(request)).toMatchObject({ intentEpoch: 3, operation: { kind: 'segment', modelId: 'sam2.1-hiera-small' } });
+    expect(parseGeneralImageRegionRequest({ ...request, operation: { ...request.operation, alpha8Base64: 'AAAA' } })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'region', operation: request.operation, explanation: 'Find the mug.' })).toMatchObject({ kind: 'region' });
+    expect(parseGeneralImageProposal({ kind: 'region', operation: { ...request.operation, alpha8Base64: 'AAAA' }, explanation: 'Find the mug.' })).toBeNull();
+  });
+  it('limits composition proposals to typed native recipes', () => {
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Put the title behind the hiker.', plan: { kind: 'text-behind-subject', regionId: 'hiker', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 10, y: 20, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Run this.', plan: { kind: 'command', command: 'delete-layer' } })).toBeNull();
   });
 });
