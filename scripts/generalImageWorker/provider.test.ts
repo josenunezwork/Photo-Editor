@@ -11,7 +11,7 @@ import { createGeneralImageProviderBackend } from './provider';
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
 const request: GeneralImageModelRequest = {
-  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner', goal: 'replace the old logo',
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', goal: 'replace the old logo',
   assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [],
   feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Replace the old logo.', status: 'open' }], step: 1,
 };
@@ -28,8 +28,9 @@ function proposalResponse(value: unknown): Response {
   return new Response(JSON.stringify({ status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
+type SchemaNode = { additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[] };
 function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
-  return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: { additionalProperties: boolean; required: string[]; properties: { proposal: { anyOf: Array<{ additionalProperties: boolean; required: string[] }> } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
+  return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: SchemaNode & { properties: { proposal: SchemaNode & { anyOf: SchemaNode[] } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
 
 function metadata(fetcher: ReturnType<typeof vi.fn<typeof fetch>>): Record<string, unknown> {
@@ -53,6 +54,11 @@ describe('general image provider backend', () => {
     const init = fetcher.mock.calls[0]?.[1];
     expect(JSON.stringify(init?.body)).not.toContain(source.rgbaBase64);
     expect(JSON.stringify(init?.body)).not.toContain('input_image');
+  });
+
+  it('normalizes the strict nullable target-region sentinel before proposal parsing', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure the source.', targetRegionId: null, requirementIds: null }));
+    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'experiment' });
   });
 
   it('does not send previews or program reports when visual evidence sharing is disabled, but retains normalized diagnostics', async () => {
@@ -119,7 +125,9 @@ describe('general image provider backend', () => {
     expect(plan?.required).toEqual(['kind', 'requirements', 'summary']);
     expect(experiment?.required).toContain('requirementIds');
     expect(experiment?.required).toContain('targetRegionId');
-    expect(compose.properties.plan.anyOf.every(choice => choice.additionalProperties === false && (choice.properties.values === undefined || choice.properties.values.additionalProperties === false))).toBe(true);
+    const composition = compose?.properties?.plan?.anyOf;
+    expect(composition).toBeDefined();
+    expect(composition!.every(choice => choice.additionalProperties === false && (choice.properties?.values === undefined || choice.properties.values.additionalProperties === false))).toBe(true);
     expect(outbound(fetcher).instructions).toContain('current source already includes every kept step');
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
@@ -210,7 +218,7 @@ describe('general image provider backend', () => {
   it('uses the disclosed service ceiling as an upper-bound receipt and sends only source plus mask', async () => {
     const resultPng = outputPng(16, 16, [20, 30, 40, 255]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: { ...source, id: 'mask', role: 'mask' }, maxCostMicros: 250_000 };
     const result = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(result).toMatchObject({ chargedMicros: 250_000, costStatus: 'upper-bound', pixels: { width: 1, height: 1 } });
     const form = fetcher.mock.calls[0]?.[1]?.body;
@@ -223,7 +231,7 @@ describe('general image provider backend', () => {
   it('keeps the image service output in same-dimension straight RGBA form', async () => {
     const resultPng = outputPng(16, 16, [200, 100, 37, 1]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([200, 100, 37, 1]));
   });
@@ -231,13 +239,13 @@ describe('general image provider backend', () => {
   it('rejects an image service result that changes source dimensions', async () => {
     const resultPng = outputPng(32, 16, [20, 30, 40, 255]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(resultPng).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('same-dimension PNG');
   });
 
   it('refuses an image edit when the remaining allowance cannot reserve the disclosed ceiling', async () => {
     const fetcher = vi.fn<typeof fetch>();
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 249_999 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Replace the old logo.', source, mask: null, maxCostMicros: 249_999 };
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('cost ceiling');
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -246,7 +254,7 @@ describe('general image provider backend', () => {
     const tallPixels = new Uint8Array(3000 * 4);
     const tallSource = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 3000, rgbaBase64: Buffer.from(tallPixels).toString('base64') };
     const fetcher = vi.fn<typeof fetch>();
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a tall mark.', source: tallSource, mask: null, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a tall mark.', source: tallSource, mask: null, maxCostMicros: 250_000 };
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('cannot admit these source dimensions');
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -254,7 +262,7 @@ describe('general image provider backend', () => {
   it('rejects a provider PNG before decompression when its header dimensions differ from the admitted source', async () => {
     const enormousHeader = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 64, 0, 0, 0, 64, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(enormousHeader).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source, mask: null, maxCostMicros: 250_000 };
     await expect(provider(fetcher, true).imageEdit(serviceRequest, signal)).rejects.toThrow('same-dimension PNG');
   });
 
@@ -263,7 +271,7 @@ describe('general image provider backend', () => {
     pixels.fill(7);
     const nonGridSource = { id: 'source', name: 'source', role: 'source' as const, width: 17, height: 19, rgbaBase64: Buffer.from(pixels).toString('base64') };
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(outputPng(32, 32, [90, 80, 70, 255])).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source: nonGridSource, mask: null, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source: nonGridSource, mask: null, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(edited.pixels).toMatchObject({ width: 17, height: 19 });
     expect(decodeGeneralImagePixels(edited.pixels)?.subarray(0, 4)).toEqual(Uint8Array.from([90, 80, 70, 255]));
@@ -281,7 +289,7 @@ describe('general image provider backend', () => {
     const outputBytes = await decodePngPixels(output);
     outputBytes.data.set([9, 8, 7, 6], 4);
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(encodeRgba8Png(outputBytes)).toString('base64') }] }), { status: 200 }));
-    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', prompt: 'Repair a small mark.', source: maskedSource, mask, maxCostMicros: 250_000 };
+    const serviceRequest: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: 'Repair a small mark.', source: maskedSource, mask, maxCostMicros: 250_000 };
     const edited = await provider(fetcher, true).imageEdit(serviceRequest, signal);
     expect(decodeGeneralImagePixels(edited.pixels)).toEqual(Uint8Array.from([90, 80, 70, 60, 50, 60, 70, 80]));
     const form = fetcher.mock.calls[0]?.[1]?.body as FormData;

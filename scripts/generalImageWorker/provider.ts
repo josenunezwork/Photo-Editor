@@ -83,7 +83,6 @@ function responseSchema(role: GeneralImageModelRequest['role']): Record<string, 
     views: { type: 'array', minItems: 1, maxItems: 2, items: closedObject({ assetId: { type: 'string' }, rect: closedObject({ x: { type: 'integer' }, y: { type: 'integer' }, width: { type: 'integer' }, height: { type: 'integer' } }, ['x', 'y', 'width', 'height']) }, ['assetId', 'rect']) },
   }, ['kind', 'views']);
   const nullableRequirementIds = { type: ['array', 'null'], items: { type: 'string' }, maxItems: 6 };
-  const regionId = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,80}$' };
   const point = { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number', minimum: 0, maximum: 1 } };
   const regionBox = { type: ['array', 'null'], minItems: 2, maxItems: 2, items: point };
   const geometric = closedObject({ kind: { type: 'string', enum: ['geometric'] }, foreground: { type: 'array', maxItems: 16, items: point }, background: { type: 'array', maxItems: 16, items: point }, box: regionBox }, ['kind', 'foreground', 'background', 'box']);
@@ -161,8 +160,13 @@ function extractOutputText(value: unknown): string | null {
 
 function modelProposal(value: unknown, role: GeneralImageModelRequest['role']): GeneralImageProposal {
   if (!isRecord(value) || !isRecord(value.proposal)) throw new GeneralImageModelTurnError('invalid-json');
-  if (parseGeneralImageProposal(value.proposal) === null) throw new GeneralImageModelTurnError('invalid-proposal');
-  const proposal = parseGeneralImageProposalForRole(value.proposal, role);
+  const raw = value.proposal;
+  // Strict Responses requires every field. Null is the closed-envelope spelling of no target region.
+  const normalized = isRecord(raw) && (raw.kind === 'experiment' || raw.kind === 'image-edit') && raw.targetRegionId === null
+    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'targetRegionId'))
+    : raw;
+  if (parseGeneralImageProposal(normalized) === null) throw new GeneralImageModelTurnError('invalid-proposal');
+  const proposal = parseGeneralImageProposalForRole(normalized, role);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;
 }
