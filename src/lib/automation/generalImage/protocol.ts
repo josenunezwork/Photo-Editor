@@ -77,12 +77,12 @@ export function parseGeneralImageProposal(value: unknown): GeneralImageProposal 
     case 'experiment': {
       const v = readExactDataRecord(value, { required: ['kind', 'program', 'explanation'], optional: ['requirementIds', 'targetRegionId'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
-      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { kind: 'experiment', program: v.program, explanation: v.explanation, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }), requirementIds: ids } : null;
+      return v && ids && text(v.program, LIMIT.maxProgramCharacters) && text(v.explanation) && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { kind: 'experiment', program: v.program, explanation: v.explanation, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), requirementIds: ids } : null;
     }
     case 'image-edit': {
       const v = readExactDataRecord(value, { required: ['kind', 'prompt', 'sourceAssetId', 'maskAssetId', 'explanation'], optional: ['requirementIds', 'targetRegionId'] });
       const ids = v ? requirementIds(v.requirementIds) : null;
-      return v && ids && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) && (v.targetRegionId === undefined || id(v.targetRegionId)) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation, ...(v.targetRegionId === undefined ? {} : { targetRegionId: v.targetRegionId as string }), requirementIds: ids } : null;
+      return v && ids && text(v.prompt) && id(v.sourceAssetId) && (v.maskAssetId === null || id(v.maskAssetId)) && text(v.explanation) && (v.targetRegionId === undefined || v.targetRegionId === null || id(v.targetRegionId)) ? { kind: 'image-edit', prompt: v.prompt, sourceAssetId: v.sourceAssetId, maskAssetId: v.maskAssetId, explanation: v.explanation, ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), requirementIds: ids } : null;
     }
     case 'region': {
       const v = readExactDataRecord(value, { required: ['kind', 'operation', 'explanation'], optional: ['requirementIds'] }); const operation = v ? parseGeneralImageRegionOperation(v.operation) : null; const ids = v ? requirementIds(v.requirementIds) : null;

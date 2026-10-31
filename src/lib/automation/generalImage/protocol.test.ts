@@ -11,6 +11,10 @@ describe('general image protocol', () => {
     expect(parseGeneralImageExperimentRequest(request)).not.toBeNull();
     expect(parseGeneralImageExperimentRequest({ ...request, path: '/Users/private' })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'experiment', program: 'x', explanation: 'Try this', shell: true })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'experiment', program: 'x', explanation: 'Try this', targetRegionId: null })).toEqual({ kind: 'experiment', program: 'x', explanation: 'Try this', requirementIds: [] });
+    const unscopedEdit = parseGeneralImageProposal({ kind: 'image-edit', prompt: 'Make it warmer.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the whole image.', targetRegionId: null });
+    expect(unscopedEdit).toMatchObject({ kind: 'image-edit' });
+    expect(unscopedEdit).not.toHaveProperty('targetRegionId');
     const hostile = Object.defineProperty({}, 'kind', { get() { throw new Error('must not execute'); }, enumerable: true });
     expect(parseGeneralImageProposal(hostile)).toBeNull();
   });
@@ -81,6 +85,12 @@ describe('general image protocol', () => {
   });
   it('limits composition proposals to typed native recipes', () => {
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Put the title behind the hiker.', plan: { kind: 'text-behind-subject', regionId: 'hiker', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 10, y: 20, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Add local contrast.', plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: -0.2 }, name: 'Subject tone' } })).toMatchObject({ plan: { adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: -0.2 } } });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Soften the edge.', plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 12, stdDevY: 4 }, name: 'Soft edge' } })).toMatchObject({ plan: { adjustment: 'gaussian-blur' } });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Tint the garment.', plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'hue-saturation', values: { hue: [0, 0, 0, 0, 0, 0, 0], saturation: [0, 0, 0, 0, 0, 0, 0], lightness: [0, 0, 0, 0, 0, 0, 0], overlap: 0.2 }, name: 'Garment color' } })).toMatchObject({ plan: { adjustment: 'hue-saturation' } });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Escape the recipe.', plan: { kind: 'masked-adjustment', regionId: { toString: () => 'subject' }, adjustment: 'brightness-contrast', values: { brightness: 0, contrast: 0 }, name: 'No coercion' } })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Use made-up values.', plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { radius: 7 }, name: 'Bad blur' } })).toBeNull();
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Overflow contrast.', plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'brightness-contrast', values: { brightness: 0, contrast: 1.01 }, name: 'Bad contrast' } })).toBeNull();
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Run this.', plan: { kind: 'command', command: 'delete-layer' } })).toBeNull();
   });
   it('keeps derived provenance distinct from model confidence and bounds region resources', () => {
