@@ -39,7 +39,7 @@ function deferred<T>() {
 
 function fixture(options: {
   now?: () => number;
-  createPreview?: (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => Promise<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>;
+  createPreview?: (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => Promise<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>;
 } = {}) {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
@@ -231,8 +231,8 @@ describe('general image repair continuity boundaries', () => {
   });
 
   it('drops stale planner preview context when steering arrives before dispatch', async () => {
-    const sourcePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>();
-    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => role === 'source' ? sourcePreview.promise : { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' });
+    const sourcePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>();
+    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => role === 'source' ? sourcePreview.promise : { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' });
     const { controller, worker, source } = fixture({
       createPreview,
     });
@@ -426,7 +426,7 @@ describe('general image repair continuity boundaries', () => {
   it('replans after a withdrawn direction invalidates deferred critic preview preparation', async () => {
     const candidatePreview = deferred<{ assetId: string; role: 'candidate'; width: number; height: number; dataUrl: string }>();
     let candidatePreviewCalls = 0;
-    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => {
+    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => {
       if (role === 'candidate' && candidatePreviewCalls++ === 0) return candidatePreview.promise;
       return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' };
     });

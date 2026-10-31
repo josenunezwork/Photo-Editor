@@ -35,6 +35,31 @@ export function recordGeneralImageTaskRegionRefinement(
   return Object.freeze({ ...state, refinements });
 }
 
+/** Lineage depth prevents fresh child handles from resetting the per-target repair allowance. */
+export function generalImageTaskRegionRefinementDepth(state: GeneralImageTaskRegionState, regionId: string): number {
+  const visiting = new Set<string>();
+  const resolved = new Map<string, number>();
+  const depth = (id: string): number => {
+    const cached = resolved.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return GENERAL_IMAGE_REGION_DEPTH_REFUSAL;
+    visiting.add(id);
+    const region = state.resources.get(id);
+    if (region === undefined) { visiting.delete(id); return 0; }
+    const direct = state.refinements.get(id) ?? 0;
+    const parents = region.parentIds.map(parentId => depth(parentId));
+    const result = parents.includes(GENERAL_IMAGE_REGION_DEPTH_REFUSAL)
+      ? GENERAL_IMAGE_REGION_DEPTH_REFUSAL
+      : direct + (parents.length === 0 ? 0 : Math.max(...parents));
+    visiting.delete(id);
+    resolved.set(id, result);
+    return result;
+  };
+  return depth(regionId);
+}
+
+const GENERAL_IMAGE_REGION_DEPTH_REFUSAL = Number.MAX_SAFE_INTEGER;
+
 export function releaseGeneralImageTaskRegions(): GeneralImageTaskRegionState {
   return createGeneralImageTaskRegionState();
 }

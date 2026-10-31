@@ -57,12 +57,12 @@ describe('general image task controller', () => {
   it('keeps derived object regions task-local and publishes the exact staged editable composition', async () => {
     const { controller, worker, canvas, source } = fixture();
     const region = {
-      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64),
-      width: 1, height: 1, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
+      id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
+      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1,
       bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
-      parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+      parentIds: [], overlayPreviewId: 'region-1', alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region] });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
@@ -76,6 +76,7 @@ describe('general image task controller', () => {
     expect(worker.region).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'task-1', operation: expect.objectContaining({ kind: 'segment' }) }), expect.any(AbortSignal));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1' })]));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].regions?.[0]).not.toHaveProperty('alpha8Base64');
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toEqual(expect.arrayContaining([expect.objectContaining({ assetId: 'region-1', role: 'region' })]));
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', regions: [expect.objectContaining({ id: 'region-1' })], candidates: [expect.objectContaining({ stagedCompositionId: 'stage-1' })] });
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage-1', signal: expect.any(AbortSignal) });
@@ -87,11 +88,11 @@ describe('general image task controller', () => {
     const wideSource = asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]);
     const wide = { ...wideSource, width: 2, height: 1 };
     const region = {
-      id: 'left-object', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 2, height: 1,
-      modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
+      id: 'left-object', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'ea5dbf9596d187e9500f23e9a680109475341cf4e81f7e043f7d97152c10772f', width: 2, height: 1,
+      provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region] });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' })
@@ -105,11 +106,33 @@ describe('general image task controller', () => {
     expect(worker.propose).not.toHaveBeenCalledWith(expect.objectContaining({ role: 'critic' }), expect.anything());
   });
 
+  it('keeps a canvas-staged source cutout even when the composite pixels are unchanged', async () => {
+    const { controller, worker, canvas, source } = fixture();
+    const region = {
+      id: 'cutout', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
+      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
+      score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
+      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' }, explanation: 'Stage an editable duplicate.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The editable layer is ready.', issues: [] });
+    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'cutout-stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' } });
+    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-cutout', layerId: 'cutout-layer', form: 'overlay', binding: input(source).binding, sourceKey: null });
+
+    await controller.start({ ...input(source), sharePreviews: true });
+    await expect(controller.keep()).resolves.toMatchObject({ status: 'published', layerId: 'cutout-layer' });
+    expect(canvas.publish).not.toHaveBeenCalled();
+    expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'cutout-stage', signal: expect.any(AbortSignal) });
+  });
+
   it('discards a late object region after a queued direction changes task intent', async () => {
     const { controller, worker, source } = fixture();
     let resolveRegion: (value: { regions: readonly never[] }) => void = () => { throw new Error('Region request was not created.'); };
     worker.region = vi.fn().mockImplementation(() => new Promise(resolve => { resolveRegion = resolve; }));
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), promptKinds: ['geometric'], scoreKind: 'predicted-iou' }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find an object.' })
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] });
@@ -119,6 +142,29 @@ describe('general image task controller', () => {
     resolveRegion({ regions: [] });
     await pending;
     expect(controller.getSnapshot()).toMatchObject({ regions: [], phase: 'partial', intentRevision: 1 });
+  });
+
+  it('keeps bounded local object overlays visible without sending them to an unshared planner', async () => {
+    const { controller, worker, source } = fixture();
+    const region = {
+      id: 'local-overlay', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
+      width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
+      score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'local-overlay', alpha8Base64: btoa(String.fromCharCode(255)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region] });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The local object is available.', unmet: [] });
+
+    await controller.start(input(source));
+
+    expect(controller.getSnapshot().regionPreviews).toEqual([expect.objectContaining({ assetId: 'local-overlay', role: 'region' })]);
+    for (const [request] of vi.mocked(worker.propose).mock.calls) {
+      expect(request.shareEvidence).toBe(false);
+      expect(request.previews).toEqual([]);
+      expect(request.regions).toBeUndefined();
+    }
   });
 
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {

@@ -29,7 +29,7 @@ function deferred<T>() {
 
 function fixture(options: {
   now?: () => number;
-  createPreview?: (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => Promise<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>;
+  createPreview?: (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => Promise<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>;
 } = {}) {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
@@ -421,8 +421,8 @@ describe('general image steering runtime', () => {
   });
 
   it('does not dispatch a stale critic after direction arrives during candidate preview preparation', async () => {
-    const candidatePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate'; width: number; height: number; dataUrl: string }>();
-    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate') => {
+    const candidatePreview = deferred<{ assetId: string; role: 'source' | 'reference' | 'candidate' | 'region'; width: number; height: number; dataUrl: string }>();
+    const createPreview = vi.fn(async (image: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => {
       if (role === 'candidate') return candidatePreview.promise;
       return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' };
     });
