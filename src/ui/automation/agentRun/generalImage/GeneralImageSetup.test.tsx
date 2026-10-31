@@ -23,7 +23,7 @@ describe('GeneralImageSetup', () => {
   });
   it('captures the configured selection boundary with the current photo', () => { const input = props(); render(<GeneralImageSetup {...input} selectionChoice="protected" />); expect(screen.getByRole('radio', { name: COPY.selectionProtected }).hasAttribute('checked')).toBe(true); fireEvent.click(screen.getByRole('button', { name: COPY.useCurrentPhoto })); expect(input.onCapture).toHaveBeenCalledWith('protected'); });
   it('offers practical region starters only when the paired worker reports region support', () => {
-    const input = props(); const capability = { modelId: 'SAM 2.1', checkpointSha256: 'a'.repeat(64), promptKinds: ['geometric', 'text'] as const, scoreKind: 'predicted-iou' as const };
+    const input = props(); const capability = { modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }, { promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] };
     render(<GeneralImageSetup {...input} regionCapabilities={[capability]} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.selectiveLight }));
     expect(input.onGoalChange).toHaveBeenCalledWith(COPY.selectiveLight);

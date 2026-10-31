@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
@@ -386,6 +386,14 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByText(COPY.rasterCandidate)).toBeTruthy();
     expect(screen.getByText(COPY.editableCompositionProposed)).toBeTruthy();
     expect(screen.getByText(COPY.editableComposition)).toBeTruthy();
+  });
+
+  it('shows an admitted local region preview even when external visual sharing stays off', async () => {
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: source.id, sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'region-1' };
+    const preview: GeneralImagePreview = { assetId: region.id, role: 'region', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 };
+    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, regions: [region], regionPreviews: [preview] });
+    await pairTask(task.controller);
+    expect(screen.getByRole('img', { name: COPY.regionOverlay(region.id) })).toBeTruthy();
   });
 
   it('announces the final-minute warning once and does not append it to later status changes', async () => {

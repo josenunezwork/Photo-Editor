@@ -389,7 +389,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                activeRequest={view.activeRequest} sharePreviews={sharePreviews} />
+                activeRequest={view.activeRequest} previews={view.regionPreviews} />
               {selected && view.source ? <details className="border-t border-border pt-2">
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.reviewBasis}</summary>
                 <div className="mt-2 grid gap-2 break-words text-[12px] leading-5 text-secondary">
