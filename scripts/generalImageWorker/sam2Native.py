@@ -13,6 +13,8 @@ def main():
     from muggled_sam.make_sam import make_sam_from_state_dict
     if not torch.backends.mps.is_available() or hashlib.sha256(open(args.checkpoint, 'rb').read()).hexdigest() != CHECKPOINT: raise SystemExit(2)
     model = make_sam_from_state_dict(args.checkpoint).get_interactive_context().to(device='mps', dtype=torch.float32)
+    torch.mps.synchronize()
+    print(json.dumps({'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps'}, separators=(',', ':')), flush=True)
     for line in sys.stdin:
         request = json.loads(line); source = request['source']; width, height = source['width'], source['height']; rgba = base64.b64decode(source['rgbaBase64'], validate=True)
         if hashlib.sha256(rgba).hexdigest() != source['sha256'] or len(rgba) != width * height * 4: raise ValueError('source')

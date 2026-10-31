@@ -18,7 +18,7 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam2WorkerRunner { status(): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
+export interface Sam2WorkerRunner { status(signal: AbortSignal): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128;
@@ -120,7 +120,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       if (path === '/v1/sam/status') {
-        const status = options.sam2 ? await options.sam2.status() : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
+        const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
         if (!controller.signal.aborted) send(response, 200, status, origin);
         return;
       }
