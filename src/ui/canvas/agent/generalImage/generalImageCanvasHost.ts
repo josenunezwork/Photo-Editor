@@ -13,6 +13,7 @@ import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { addLayer, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { renderTextToPixels } from '@/lib/text/text';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
@@ -131,7 +132,10 @@ function clonePlan(plan: GeneralImageCompositionPlan): GeneralImageCompositionPl
         overlap: plan.values.overlap,
       }) });
     }
-    return Object.freeze({ ...plan, values: Object.freeze({ ...plan.values }) });
+    if (plan.adjustment === 'brightness-contrast') {
+      return Object.freeze({ kind: 'masked-adjustment', regionId: plan.regionId, adjustment: plan.adjustment, name: plan.name, values: Object.freeze({ brightness: plan.values.brightness, contrast: plan.values.contrast }) });
+    }
+    return Object.freeze({ kind: 'masked-adjustment', regionId: plan.regionId, adjustment: plan.adjustment, name: plan.name, values: Object.freeze({ stdDevX: plan.values.stdDevX, stdDevY: plan.values.stdDevY }) });
   }
   return Object.freeze({ ...plan });
 }
@@ -142,6 +146,10 @@ function adjustmentValuesAreNative(plan: Extract<GeneralImageCompositionPlan, { 
   const ranges = [plan.values.hue, plan.values.saturation, plan.values.lightness];
   return ranges.every(range => range.length === 7 && range.every(value => Number.isFinite(value) && value >= -1 && value <= 1))
     && Number.isFinite(plan.values.overlap) && plan.values.overlap >= 0 && plan.values.overlap <= 1;
+}
+
+function hasEffectiveSupport(coverage: Float32Array): boolean {
+  return coverage.some(value => value > 0);
 }
 
 /** A lazy canvas host that retains native resource and history authority. */
@@ -210,6 +218,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     const coverage = maskCoverage(region, source, protectionMask);
     const sourcePixels = decodeGeneralImagePixels(source);
     if (!coverage || !sourcePixels) return null;
+    if ((plan.kind === 'source-cutout' || plan.kind === 'masked-adjustment') && !hasEffectiveSupport(coverage)) return null;
     const cutout = (name: string, transform?: Readonly<{ x: number; y: number; scale: number; rotation: number }>): CompositionLayer => {
       const layer = createRasterLayer({
         name: sanitizeFileName(name.trim() || 'Object cutout'), width: source.width, height: source.height,
@@ -237,9 +246,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     if (plan.kind === 'masked-adjustment') {
       const node = createAdjustmentNode(plan.adjustment);
       if (!adjustmentValuesAreNative(plan)) return null;
+      const values: Record<string, AdjustmentParamValue> = plan.adjustment === 'hue-saturation'
+        ? { hue: [...plan.values.hue], saturation: [...plan.values.saturation], lightness: [...plan.values.lightness], overlap: plan.values.overlap }
+        : plan.adjustment === 'brightness-contrast'
+          ? { brightness: plan.values.brightness, contrast: plan.values.contrast }
+          : { stdDevX: plan.values.stdDevX, stdDevY: plan.values.stdDevY };
       const layer = createAdjustmentLayer({
         name: sanitizeFileName(plan.name.trim() || 'Masked adjustment'), width: source.width, height: source.height,
-        effects: [{ ...node, params: { ...node.params, ...plan.values } }],
+        effects: [{ ...node, params: { ...node.params, ...values } }],
       });
       return Object.freeze([Object.freeze({ layer: { ...layer, hasMask: true }, pixels: null, mask: coverage })]);
     }

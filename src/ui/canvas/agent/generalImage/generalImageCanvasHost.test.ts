@@ -144,7 +144,7 @@ describe('general image canvas host', () => {
     render.mockRestore();
   });
 
-  it.each<readonly [string, GeneralImageCompositionPlan]>([
+  it.each<readonly [string, Extract<GeneralImageCompositionPlan, { kind: 'masked-adjustment' }>]>([
     ['hue arrays', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'hue-saturation', values: { hue: [0, 0.1, 0, 0, 0, 0, 0], saturation: [0, 0.2, 0, 0, 0, 0, 0], lightness: [0, 0, -0.1, 0, 0, 0, 0], overlap: 0.25 }, name: 'Hue range' }],
     ['gaussian axes', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 2.5, stdDevY: 1.25 }, name: 'Soft subject' }],
   ])('stages native %s adjustment params without rasterizing them', async (_label, plan) => {
@@ -223,6 +223,24 @@ describe('general image canvas host', () => {
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
     await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255], { sourceSha256: '0'.repeat(64) })], protectionMask: null, signal })).resolves.toBeNull();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it('refuses empty effective support for cutouts and masked adjustments', async () => {
+    const source = createDocument({ id: 'native-empty-support', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 22 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    const protectionPixels = encodeGeneralImagePixels(1, 1, new Uint8Array([255, 255, 255, 0]));
+    if (!capture || !protectionPixels || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    const protectionMask = { id: 'protection', name: 'Protected', role: 'mask' as const, ...protectionPixels };
+    const region = await sourceBoundRegion(capture.asset, [255]);
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Empty' }, regions: [region], protectionMask, signal })).resolves.toBeNull();
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 1, stdDevY: 1 }, name: 'Empty blur' }, regions: [region], protectionMask, signal })).resolves.toBeNull();
     expect(install).not.toHaveBeenCalled();
   });
 
