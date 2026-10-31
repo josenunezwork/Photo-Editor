@@ -71,6 +71,7 @@ def main():
             if not bool(torch.isfinite(masks).all()) or not bool(torch.isfinite(scores).all()):
                 raise ValueError('nonfinite-result')
             candidates = [{'alpha8Base64': alpha(mask, source['height'], source['width']), 'score': max(0, min(1, float(score))), 'scoreKind': 'predicted-iou'} for mask, score in zip(masks[0][:MAX_MASKS], scores[0][:MAX_MASKS])]
+            detected_count = len(candidates)
         else:
             encoded, encode_ms = encode(detector, image, cache, cache_key)
             synchronize(); started = time.perf_counter()
@@ -81,11 +82,15 @@ def main():
                 raise ValueError('nonfinite-result')
             flat_masks = masks.reshape((-1, masks.shape[-2], masks.shape[-1])); flat_scores = scores.detach().float().reshape(-1)
             indices = torch.argsort(flat_scores, descending=True).tolist()
-            selected = [index for index in indices if float(flat_scores[index]) >= MIN_DETECTION_SCORE][:MAX_MASKS]
+            accepted = [index for index in indices if float(flat_scores[index]) >= MIN_DETECTION_SCORE]
+            selected = accepted[:MAX_MASKS]
             if not selected and indices: selected = indices[:1]
             candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, float(flat_scores[index]))), 'scoreKind': 'detector-confidence'} for index in selected]
+            # A below-threshold top candidate is still returned for inspection, so the
+            # count describes the detector candidates exposed by this response.
+            detected_count = max(len(accepted), len(selected))
         if not candidates: raise ValueError('no-candidates')
-        print(json.dumps({'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}, separators=(',', ':')), flush=True)
+        print(json.dumps({'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'detectedCount': detected_count, 'hasMore': detected_count > len(candidates), 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}, separators=(',', ':')), flush=True)
 
 if __name__ == '__main__':
     main()

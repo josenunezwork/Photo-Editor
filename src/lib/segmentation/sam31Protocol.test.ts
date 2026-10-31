@@ -12,10 +12,11 @@ describe('SAM 3.1 selection protocol', () => {
     expect(parseSam31Request({ version: SAM31_VERSION, requestId: 'empty', source, mode: 'text', text: ' ' })).toBeNull();
   });
   it('keeps score meanings separate by mode', () => {
-    const base = { version: SAM31_VERSION, requestId: 'response', sourceSha256: source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', score: .5 }], elapsedMs: { encode: 1, decode: 1 } };
+    const base = { version: SAM31_VERSION, requestId: 'response', sourceSha256: source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', score: .5 }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } };
     expect(parseSam31Response({ ...base, mode: 'interactive', masks: [{ ...base.masks[0], scoreKind: 'predicted-iou' }] })).not.toBeNull();
     expect(parseSam31Response({ ...base, mode: 'text', masks: [{ ...base.masks[0], scoreKind: 'detector-confidence' }] })).not.toBeNull();
     expect(parseSam31Response({ ...base, mode: 'text', masks: [{ ...base.masks[0], scoreKind: 'predicted-iou' }] })).toBeNull();
+    expect(parseSam31Response({ ...base, mode: 'text', detectedCount: 2, hasMore: false, masks: [{ ...base.masks[0], scoreKind: 'detector-confidence' }] })).toBeNull();
   });
   it('requires the qualified capabilities only when ready', () => {
     expect(parseSam31Status({ version: SAM31_VERSION, state: 'ready', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] })).not.toBeNull();

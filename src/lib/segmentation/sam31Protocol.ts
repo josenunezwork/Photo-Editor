@@ -37,6 +37,9 @@ export interface Sam31Response {
   readonly backend: 'mps';
   readonly mode: 'interactive' | 'text';
   readonly masks: readonly Sam31Mask[];
+  /** Text detector count before the returned shortlist cap; interactive candidates are always complete. */
+  readonly detectedCount: number;
+  readonly hasMore: boolean;
   readonly elapsedMs: Readonly<{ encode: number; decode: number }>;
 }
 
@@ -91,7 +94,9 @@ export function parseSam31Status(value: unknown): Sam31Status | null {
   return { version: SAM31_VERSION, state: record.state, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: record.backend, capabilities: ['interactive', 'text'] };
 }
 export function parseSam31Response(value: unknown): Sam31Response | null {
-  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== 'mps' || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length < 1 || value.masks.length > SAM31_MAX_CANDIDATES) return null;
+  if (!isExactDataRecord(value) || value.version !== SAM31_VERSION || typeof value.requestId !== 'string' || !ID.test(value.requestId) || typeof value.sourceSha256 !== 'string' || !HEX_256.test(value.sourceSha256) || !count(value.width, SAM31_MAX_DIMENSION) || !count(value.height, SAM31_MAX_DIMENSION) || value.width * value.height > SAM31_MAX_PIXELS || value.modelId !== SAM31_MODEL_ID || value.checkpointSha256 !== SAM31_CHECKPOINT_SHA256 || value.backend !== 'mps' || (value.mode !== 'interactive' && value.mode !== 'text') || !Array.isArray(value.masks) || value.masks.length < 1 || value.masks.length > SAM31_MAX_CANDIDATES || !Number.isSafeInteger(value.detectedCount) || typeof value.hasMore !== 'boolean') return null;
+  const detectedCount = value.detectedCount as number;
+  if (detectedCount < value.masks.length || value.hasMore !== (detectedCount > value.masks.length)) return null;
   const scoreKind = value.mode === 'interactive' ? 'predicted-iou' : 'detector-confidence'; const masks: Sam31Mask[] = [];
   for (const raw of value.masks) {
     const mask = exact(raw, ['alpha8Base64', 'score', 'scoreKind']);
@@ -101,5 +106,6 @@ export function parseSam31Response(value: unknown): Sam31Response | null {
   }
   const elapsed = exact(value.elapsedMs, ['encode', 'decode']);
   if (!elapsed || typeof elapsed.encode !== 'number' || typeof elapsed.decode !== 'number' || !Number.isFinite(elapsed.encode) || !Number.isFinite(elapsed.decode) || elapsed.encode < 0 || elapsed.decode < 0 || elapsed.encode > 90_000 || elapsed.decode > 90_000) return null;
-  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: value.mode, masks, elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
+  if (value.mode === 'interactive' && (detectedCount !== masks.length || value.hasMore)) return null;
+  return { version: SAM31_VERSION, requestId: value.requestId, sourceSha256: value.sourceSha256, width: value.width, height: value.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: value.mode, masks, detectedCount, hasMore: value.hasMore, elapsedMs: { encode: elapsed.encode, decode: elapsed.decode } };
 }

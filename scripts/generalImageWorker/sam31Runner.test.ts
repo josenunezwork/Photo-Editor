@@ -16,7 +16,7 @@ function request(mode: 'interactive' | 'text' = 'interactive'): Sam31Request {
   const rgba = Buffer.from([0, 0, 0, 255]); const source = { width: 1, height: 1, rgbaBase64: rgba.toString('base64'), sha256: createHash('sha256').update(rgba).digest('hex') };
   return mode === 'interactive' ? { version: SAM31_VERSION, requestId: 'sam31_1', source, mode, prompts: { foreground: [[.5, .5]], background: [], box: null } } : { version: SAM31_VERSION, requestId: 'sam31_1', source, mode, text: 'truck' };
 }
-function response(input: Sam31Request) { return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: '/w==', score: .7, scoreKind: input.mode === 'text' ? 'detector-confidence' : 'predicted-iou' }], elapsedMs: { encode: 1, decode: 1 } }; }
+function response(input: Sam31Request) { return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: '/w==', score: .7, scoreKind: input.mode === 'text' ? 'detector-confidence' : 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }; }
 async function turn(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 describe('SAM 3.1 native runner lifecycle', () => {
   it('waits for the qualified handshake and preserves score kinds', async () => {

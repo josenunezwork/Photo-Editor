@@ -13,13 +13,21 @@ def main():
     from muggled_sam.make_sam import make_sam_from_state_dict
     if not torch.backends.mps.is_available() or hashlib.sha256(open(args.checkpoint, 'rb').read()).hexdigest() != CHECKPOINT: raise SystemExit(2)
     model = make_sam_from_state_dict(args.checkpoint).get_interactive_context().to(device='mps', dtype=torch.float32)
+    cached_key = None; cached_encoded = None
     torch.mps.synchronize()
     print(json.dumps({'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps'}, separators=(',', ':')), flush=True)
     for line in sys.stdin:
         request = json.loads(line); source = request['source']; width, height = source['width'], source['height']; rgba = base64.b64decode(source['rgbaBase64'], validate=True)
         if hashlib.sha256(rgba).hexdigest() != source['sha256'] or len(rgba) != width * height * 4: raise ValueError('source')
         image = np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, [2, 1, 0]]
-        torch.mps.synchronize(); start = time.perf_counter(); encoded = model.encode_image(image, max_side_length=1024, use_square_sizing=True); torch.mps.synchronize(); encode = (time.perf_counter() - start) * 1000
+        cache_key = source['sha256'] + ':' + str(width) + 'x' + str(height) + ':1024-square-f32'
+        if cached_key == cache_key and cached_encoded is not None:
+            encoded = cached_encoded; encode = 0.0
+        else:
+            # One source embedding avoids repeat MPS encodes for prompt refinement;
+            # replacing it releases the previous source instead of accumulating images.
+            torch.mps.synchronize(); start = time.perf_counter(); encoded = model.encode_image(image, max_side_length=1024, use_square_sizing=True); torch.mps.synchronize(); encode = (time.perf_counter() - start) * 1000
+            cached_key, cached_encoded = cache_key, encoded
         prompts = request['prompts']; boxes = None if prompts['box'] is None else [[prompts['box']]]
         prompt = model.encode_prompts(boxes, prompts['foreground'], prompts['background'])
         torch.mps.synchronize(); start = time.perf_counter(); masks, scores = model.generate_masks(encoded, prompt, mask_hint=None); torch.mps.synchronize(); decode = (time.perf_counter() - start) * 1000
