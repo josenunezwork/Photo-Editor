@@ -35,7 +35,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   histogram, and similar work) remain TypeScript, written to be hot-path efficient (typed arrays,
   no per-pixel allocs).
 - Package manager: **npm**. Requires Node 20+ (see `engines`); CI uses Node 24.x.
-- **Optional image-compute worker (ADRs 0090–0093, 0095):** an explicitly paired, agentic-only local service runs generated Python in an isolated Linux container and brokers disclosed model/image-service requests. ADR 0095 additionally permits a fixed, pinned native SAM inference program receiving only bounded pixel/prompt data. It receives only task-selected assets; native publication remains browser-owned. Generated code never runs on the host; no host-code fallback is permitted.
+- **Optional image-compute worker (ADRs 0090–0093, 0095–0096):** an explicitly paired, agentic-only local service runs generated Python in an isolated Linux container and brokers disclosed model/image-service requests. ADR 0095 additionally permits fixed, pinned native SAM inference receiving only bounded pixel/prompt data; ADR 0096 adds task-bound regions and reviewed native compositions. It receives only task-selected assets; native publication remains browser-owned. Generated code never runs on the host; no host-code fallback is permitted.
 - **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
   Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
   opt-in; local/default builds retain the offline PWA.

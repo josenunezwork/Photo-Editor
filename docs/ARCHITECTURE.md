@@ -1927,6 +1927,17 @@ The native MPS process and weights stay outside browser artifacts. The LiteRT pa
 and the generated-code OCI runner retain their existing contracts. Setup is described
 in [SAM Local Setup](SAM_LOCAL_SETUP.md).
 
+ADR 0096 adds task-bound region operations and closed native compositions to
+`general-image-v4`. Original assets and the permitted-area mask remain immutable;
+derived alpha8 regions bind task, source, intent, model and lineage separately.
+Only compact metadata and explicitly shared overlay previews enter model requests.
+The worker and controller enforce operation/memory limits and effective-mask
+preservation independently. SAM 3.1's fixed native adapter and protocol stay outside
+all browser artifacts; its qualified text and geometric capabilities complement
+the existing SAM 2.1 path. Native composition staging renders a candidate without
+changing the document, and Keep publishes the exact staged resources in one checked
+history command. Stop and stale-source/intent transitions retire staged resources.
+
 The assignment coordinator retains a bounded requirement ledger and kept-step receipts in memory
 across explicit continuation tasks. Each task has its own deadline and worker grant; image-service
 reservations belong to the assignment and cannot reset through continuation. Browser-only source

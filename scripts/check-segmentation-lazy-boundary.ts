@@ -43,9 +43,25 @@ function isUnreviewedSegmentationImplementationSource(source: string): boolean {
   const implementationFamily = source.includes('/localSegmentation')
     || source.includes('/LocalSegmentation')
     || source.includes('/segmentation/sam2')
+    || source.includes('/segmentation/sam31')
     || source.includes('/segmentation-lazy/');
   return implementationFamily
     && !REVIEWED_EAGER_SEGMENTATION_SOURCES.some((suffix) => source.endsWith(suffix));
+}
+
+/** The fixed SAM 3.1 runner protocol is Node-only, including in agentic artifacts. */
+function nativeSamLeaks(directory: string): string[] {
+  const leaked: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) leaked.push(...nativeSamLeaks(path));
+    else if (entry.isFile() && entry.name.endsWith('.js.map')) {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as { sources?: unknown };
+      if (Array.isArray(parsed.sources) && parsed.sources.some((source: unknown) => typeof source === 'string'
+        && (source.includes('/segmentation/sam31') || source.includes('/generalImageWorker/sam31')))) leaked.push(path);
+    }
+  }
+  return leaked;
 }
 
 /** Proves the shipped first-use root, not merely the manual-chunk source rule. */
@@ -114,6 +130,7 @@ export function evaluateSegmentationLazyArtifact(distPath = dist): string[] {
       errors.push('Segmentation lazy boundary: standalone precache warms a first-use segmentation chunk');
     }
   }
+  for (const path of nativeSamLeaks(distPath)) errors.push(`Segmentation lazy boundary: browser artifact reaches Node-only SAM 3.1 implementation: ${path}`);
   return errors;
 }
 

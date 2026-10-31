@@ -1,4 +1,4 @@
-# SAM 2.1 Local Selection
+# Local SAM Selection and Image Tasks
 
 The optional SAM selector runs only through the paired image worker in an
 agentic build. It never uploads pixels and does not enable provider calls.
@@ -48,12 +48,93 @@ Cancel aborts pending requests. If cancellation kills an active native computati
 the worker must be restarted before more SAM requests; it does not silently create
 another process after failure. Close or source changes discard pending candidates.
 
-The General Image planner does not yet invoke SAM autonomously. This feature creates
-an ordinary editor selection for subsequent native edits. It leaves the bundled
-offline LiteRT selector and the generated-Python container runtime unchanged.
+This manual path creates an ordinary editor selection for subsequent native edits.
+The task integration below also lets the planner request source-bound object masks.
+Both paths leave the bundled offline LiteRT selector and the generated-Python
+container runtime unchanged.
 
 The implementation uses MuggledSAM revision
 `a004ffc72bde75a8a4d64573e2add06e934f40a4` with Python 3.12 and the tested PyTorch 2.13
 environment. The exact checkpoint is `sam2.1_hiera_small.pt`, SHA-256
 `6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38`.
 The fixed runner and its data-only protocol are governed by [ADR 0095](adr/0095-fixed-native-sam-selection.md).
+
+## SAM 3.1 on this Mac
+
+The trained `facebook/sam3.1` checkpoint is installed in the same evaluated
+environment. Its exact file is `sam3.1_multiplex.pt` (3,502,755,717 bytes), SHA-256
+`0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6`.
+The fixed runner checks the checkpoint, pinned adapter sources and text vocabulary
+before readiness. It requires MPS and supports text discovery and geometric
+point/box prompting. The observed public-truck tests establish those runtime paths,
+not accuracy on every image. Exemplar-only masks were unreliable in visual review,
+so that mode and video tracking are not advertised by the production adapter.
+
+To make both models available to image tasks, add the SAM 3.1 arguments:
+
+```sh
+npm run automation:image-worker -- --origin http://127.0.0.1:5173 \
+  --sam-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam2.1_hiera_small.pt \
+  --sam-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam \
+  --sam31-python /Users/josenunez/Projects/sam-mac-evaluation-20261031/.venv/bin/python \
+  --sam31-checkpoint /Users/josenunez/Projects/sam-mac-evaluation-20261031/weights/sam3.1_multiplex.pt \
+  --sam31-code-root /Users/josenunez/Projects/sam-mac-evaluation-20261031/muggled_sam
+```
+
+Each model's three flags must be supplied together. They are operator-owned
+configuration; neither a browser request nor a model proposal may supply paths or
+download weights. Model weights stay outside the application repository and web
+build. Each native child retains at most one image embedding; new sources or
+encoder contexts replace it. Repeated point prompts can reuse that encoding.
+
+## Using masks in an image task
+
+Open Ask, choose **General Image Task**, and pair with the local worker. The worker
+also needs the existing planner-provider configuration and isolated compute runtime
+for generated local experiments; native SAM readiness alone does not configure an
+LLM or a container runtime. See the [image-task manual](manual/automation-recipes.md)
+for provider sharing, allowances and runtime setup.
+
+Choose how the current selection should apply: **Edit inside it**, **Protect it**,
+or **Use whole image**, then capture the current photo. The source and selection
+are captured together. Changing that choice requires a new capture. With no active
+selection, the task uses the whole image and says so. Imported mask assets retain
+the same convention: transparent pixels are protected.
+
+Describe the result. For example:
+
+- “Make the truck brighter and soften the background.”
+- “Change the background, keeping the product and label untouched.”
+- “Put ALPINE behind the person's head and shoulders as editable text.”
+- “Extract the subject onto its own editable layer.”
+- “Isolate the product on transparency and center it at half size.”
+- “Find every red chair before changing their color.”
+
+The planner can segment, inspect local overlays, refine prompts and combine masks.
+SAM 2.1 returns alternatives for a prompted object; SAM 3.1 text queries return
+detected instances. These are different meanings, and a high model score does not
+prove the intended object was selected. Empty text detections are normal no-match
+results. Capped results report when additional detections exist.
+
+Raw object masks stay separate from the original permitted area. Every targeted
+local or image-service edit intersects its region with that area. Native text
+composition uses the subject as an occluder, then checks the rendered result against
+the original protection. Isolated framing puts a transformed cutout on transparency;
+it does not invent the background hidden behind the original object.
+
+Mask previews remain visible locally when external visual sharing is off. Only
+the existing sharing choice permits overlays, crops or findings to reach the model
+provider. Optional image editing still requires its disclosed allowance. Keep
+publishes the exact reviewed candidate; native compositions retain editable layers
+and one reversible history entry. Stop, source changes and newer directions retire
+affected region and staging resources.
+
+Manual SAM accepts up to 4,194,304 source pixels. The original source plus an input
+mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
+so capturing an explicit selection as an input mask currently lowers that route to
+about 2.8 MP. Derived masks and staged compositions have separate finite resource
+limits; a large or exhausted task refuses rather than silently weakening protection.
+The task protocol is `general-image-v4`; rebuild older paired workers before use.
+
+The autonomous region and composition contract is [ADR 0096](adr/0096-task-bound-sam-regions.md).

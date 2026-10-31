@@ -208,7 +208,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v3`; a V1 or V2 worker
+are never automatically retried. Browser and worker must both use `general-image-v4`; a V1, V2 or V3 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
@@ -229,7 +229,9 @@ Image-service calls are disabled in this first live qualification arm.
 
 This slice establishes one-image investigation, candidate repair, review, and reversible native
 publication. It does not yet provide collection/batch execution, cross-image reuse, a reusable
-method library, or general native-tool composition inside this new loop. Mocked and local-container
+method library, or arbitrary native-tool execution inside this loop. ADR 0096 adds
+closed masked-adjustment, cutout, text-behind-subject and layer-transform compositions.
+Mocked and local-container
 checks establish protocol and confinement behavior; they do not establish paid provider quality,
 actual provider cost, or success on every visual task.
 

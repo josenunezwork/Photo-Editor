@@ -33,3 +33,13 @@ update-required response. The isolated program result contract and OCI image are
 Each explicit continuation has a fresh task id and grant; the previous grant is retired
 before new work. Assignment state does not give the worker additional filesystem, network,
 concurrent-execution or publication authority. See the [assignment contract](../../.codex/gia-multitask-assignments.md).
+
+## Region protocol amendment — 2026-10-31
+
+[ADR 0096](0096-task-bound-sam-regions.md) authorizes the current
+`general-image-v4` protocol. V1, V2 and V3 peers require an update; no operation
+falls back to an older grant. Task-bound segmentation uses fixed native inference,
+while generated programs retain the unchanged OCI isolation boundary. Derived
+regions remain separate from admitted original assets and bind exact source bytes,
+intent lifetime, model identity and preservation support. The browser alone stages
+and publishes closed native compositions under the original task's review rules.

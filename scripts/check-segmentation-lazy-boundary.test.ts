@@ -89,6 +89,12 @@ describe('segmentation built artifact evaluator', () => {
 });
 
 describe('native SAM artifact scope', () => {
+  it.each(['assets', 'agent-lazy', 'segmentation-lazy'])('refuses the Node-only SAM 3.1 protocol in %s', (directory) => {
+    const dist = artifact();
+    mkdirSync(resolve(dist, directory), { recursive: true });
+    writeFileSync(resolve(dist, directory, 'sam31-leak.js.map'), JSON.stringify({ sources: ['../../src/lib/segmentation/sam31Protocol.ts'] }));
+    expect(evaluateSegmentationLazyArtifact(dist)).toContainEqual(expect.stringContaining('Node-only SAM 3.1 implementation'));
+  });
   const sam = [
     '../../src/ui/canvas/segmentation-lazy/Sam2SelectionHost.tsx',
     '../../src/ui/canvas/segmentation-lazy/sam2Client.ts',

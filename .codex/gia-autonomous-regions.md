@@ -72,3 +72,20 @@ satellite modules. Deviations must be recorded here before landing.
 2026-10-31: authorized implementation started. SAM 3.1 local authenticated download
 access was confirmed previously; checkpoint inference qualification is now running.
 No implementation or quality result is implied by this initial entry.
+
+> **DEVIATION (implementation, 2026-10-31):** Derived resources retain raw
+> source-bound alpha so protected subjects remain available for inversion and text
+> occlusion. Effective mutation support is computed only at dispatch and independent
+> candidate checks. Prematurely intersecting the stored mask would lose the occluder.
+
+> **DEVIATION (implementation, 2026-10-31):** Native layer-transform is isolated
+> object framing on transparency with original roots hidden and preserved for Undo.
+> A flattened source has no clean plate, so claiming in-scene relocation would leave
+> a duplicate or require invented background. Source-cutout may produce a useful
+> structural edit without changed composite pixels; only a validated staged native
+> structural candidate bypasses ordinary raster no-op rejection.
+
+> **DEVIATION (implementation, 2026-10-31):** Real SAM 3.1 text and geometric
+> inference passed on MPS. Visual-exemplar execution ran but produced a fragmented
+> mask during image review, so production capabilities exclude it. This is separate
+> from the unchanged deferred video scope and does not justify a Mac speed claim.
