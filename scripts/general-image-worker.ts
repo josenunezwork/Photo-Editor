@@ -4,6 +4,7 @@ import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageProviderBackend } from './generalImageWorker/provider';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { Sam2Runner } from './generalImageWorker/sam2Runner';
+import { Sam31Runner } from './generalImageWorker/sam31Runner';
 
 function numberArgument(name: string, fallback: number): number {
   const index = process.argv.indexOf(name); if (index < 0) return fallback;
@@ -23,10 +24,13 @@ if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || 
 const workerId = 'gia-' + randomBytes(12).toString('hex');
 const samPython = stringArgument('--sam-python'); const samCheckpoint = stringArgument('--sam-checkpoint'); const samCodeRoot = stringArgument('--sam-code-root');
 if ((samPython !== null || samCheckpoint !== null || samCodeRoot !== null) && !(samPython && samCheckpoint && samCodeRoot)) throw new Error('SAM requires --sam-python, --sam-checkpoint, and --sam-code-root together.');
+const sam31Python = stringArgument('--sam31-python'); const sam31Checkpoint = stringArgument('--sam31-checkpoint'); const sam31CodeRoot = stringArgument('--sam31-code-root');
+if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
 const runner = new GeneralImageDockerRunner({ dockerSocket });
 const backend = createGeneralImageProviderBackend({ environment: process.env, workerId, imageService: imageCost === null ? null : { maxCostMicrosPerCall: imageCost } });
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, workerId });
+const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
+const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId });
 await service.listen();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 const stop = () => { void service.close().then(() => process.exit(0), () => { process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers.\n'); process.exit(1); }); };
