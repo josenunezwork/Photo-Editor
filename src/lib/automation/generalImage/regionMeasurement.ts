@@ -38,8 +38,8 @@ export async function measureGeneralImageRegion(input: Readonly<{
       if (inside) {
         insidePixels += 1;
         if (maximum > 0) changedInsidePixels += 1;
-        lumaBefore += 0.2126 * before[offset]! + 0.7152 * before[offset + 1]! + 0.0722 * before[offset + 2]!;
-        lumaAfter += 0.2126 * after[offset]! + 0.7152 * after[offset + 1]! + 0.0722 * after[offset + 2]!;
+        lumaBefore += (0.2126 * before[offset]! + 0.7152 * before[offset + 1]! + 0.0722 * before[offset + 2]!) * before[offset + 3]! / 255;
+        lumaAfter += (0.2126 * after[offset]! + 0.7152 * after[offset + 1]! + 0.0722 * after[offset + 2]!) * after[offset + 3]! / 255;
       } else {
         if (maximum > 0) changedOutsidePixels += 1;
         maxOutsideRegionDelta = Math.max(maxOutsideRegionDelta, maximum);

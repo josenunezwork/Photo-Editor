@@ -111,6 +111,14 @@ describe('general image provider backend', () => {
     expect(metadata(planner)).not.toHaveProperty('browserRegionMeasurement');
   });
 
+  it('describes the limits of the critic brightness aggregate', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
+    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false }, signal);
+    const guidance = outbound(fetcher).instructions;
+    expect(guidance).toContain('alpha-weighted encoded-sRGB on a black reference');
+    expect(guidance).toContain('does not establish visible change on every background or prove the mask identifies the intended object');
+  });
+
   it('guides object-excluding blur in linear light while retaining source alpha and protected bytes', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
     await provider(fetcher).propose(request, signal);
