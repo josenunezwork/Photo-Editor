@@ -700,3 +700,11 @@ latest. Native workflow planning/criticism was scripted and made no provider cal
 live-provider judgment and image-service quality remain unmeasured. The synthetic
 recolor mask has imperfect edges. Video and exemplar-only segmentation remain
 excluded. No push or deployment occurred; owned test and SAM services are stopped.
+
+### SAM-Aware Autonomous Repair — 2026-10-31
+
+🔵 Improving the autonomous image task after the real Luna trial under
+[the GIA-G quality follow-up](.codex/gia-sam-quality.md). Scope is bounded native
+composition repair, phase-aware planning, independent region evidence, visible
+text checks and better background-edit choices. Existing Keep/Stop, sharing,
+protection, history and spend limits remain binding. Qualification is pending.

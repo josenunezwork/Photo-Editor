@@ -1,0 +1,67 @@
+# GIA-G Follow-Up — SAM-Aware Repair and Evidence
+
+## Read first
+
+Read AGENTS.md, PLAN.md, the GIA-G spec, ADR 0096 and the automation-contracts,
+e2e-discipline and verify-baseline playbooks. This is a quality follow-up within
+the existing task grant. Keep, Stop, original protection, recipient sharing,
+fixed budgets, source/currentness checks and one reversible publication remain.
+No new shell, file, export, installation, provider or automatic Keep authority.
+
+## Baseline and measured motivation
+
+Baseline is local main `9a210c54d26c17cebfe07b10d2e39dc5e56f9959`, tracked clean with
+retained untracked evidence. Root integration is
+`/Users/josenunez/Projects/Photo Editor-sam-quality` on
+`codex/sam-quality-20261031`. Implementation writers use separate worktrees and
+APFS-cloned dependencies; root integrates them serially.
+
+The real Luna trial used thirteen generation calls and estimated $0.003894935 in
+generation tokens. Its source-bound results are retained at
+`/Users/josenunez/Projects/sam-mac-evaluation-20261031/luna-live-edits-20261031/results.json`.
+Lighting received a conservative revision request, background blur was accepted
+despite a visible halo, and text was wholly occluded. Two repeated plan proposals
+wasted model turns. No proposal or critic verdict in that trial was scripted.
+
+## Implementation objectives
+
+- Give native composition candidates the existing bounded repair/incumbent/pace
+  semantics used by raster candidates, including Stop and steering at awaits.
+- Stop advertising an already-admitted plan in the provider response grammar;
+  retain a controller-side refusal and truthful action feedback.
+- Supply independent source/region/candidate-bound measurements to review,
+  distinguishing permitted-area preservation from semantic object correctness.
+- Refuse invisible text before presenting it as a useful composition, with
+  actionable geometric evidence for bounded replanning rather than guessed placement.
+- Address foreground contamination in background blur using admitted primitives;
+  preserve the editor's existing GEGL Gaussian math and persistent appearance.
+  Record any narrower implementation or changed contract before landing.
+- Keep regional evidence behind existing sharing; do not give the critic planner
+  narration, generated programs or previous verdicts as independent evidence.
+
+## Ownership
+
+Root owns this spec, indexes, PLAN, qualification and final integration. A controller
+builder owns runtime repair/pace/retention and its tests. A contracts/provider builder
+owns typed planning/evidence metadata, strict parsing and provider schemas/guidance.
+A canvas builder owns native staging evidence, text visibility and image-level
+regressions. Shared interfaces are agreed before consumers merge. Verification,
+security/correctness review and UX review are independent and read-only.
+
+## Completion evidence
+
+Focused tests must cover repaired compositions, exhausted/no-progress work,
+repeated-plan prevention, accepted-incumbent preservation, Hold/each-candidate,
+Stop/deadline/source/intent changes and released staged resources. Actual browser
+images must show visible text, useful review evidence and bounded repair decisions;
+do not substitute broad test counts for image inspection. Native readback and
+Undo/Redo remain exact. The combined tree runs one frozen Node 24.20 landing gate,
+built-agentic browser suite and final privacy/bundle checks before local main.
+No push/deployment is authorized. Any live canary stays within the prior small
+trial allowance and records fresh model calls separately; do not acquire another
+key or broaden image-service spend.
+
+## Progress
+
+2026-10-31: implementation requested; read-only discovery underway. No improvement
+or new live-provider success is claimed by this initial record.
