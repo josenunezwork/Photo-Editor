@@ -679,11 +679,18 @@ available. No provider calls, push or deployment were performed.
 
 ### Autonomous SAM Regions and Layered Editing — 2026-10-31
 
-🔵 Implementing the owner's full still-image integration request under
-[GIA-G](.codex/gia-autonomous-regions.md) and ADR 0096: current-selection intake,
-task-bound segmentation/refinement and region algebra, masked local/provider
-editing, independently checked native layered candidates, and qualified SAM 3.1
-capabilities alongside SAM 2.1. Writers use isolated worktrees; the root integrates
-serially before a frozen landing gate. SAM 3.1 download access is confirmed, while
-trained MPS capability and image-quality evidence remain in progress. Video stays
-outside this still-image milestone. No completion or live-provider claim is made.
+⏸ Paused at the owner's request after local integration verification under
+[GIA-G](.codex/gia-autonomous-regions.md) and ADR 0096. Implementation is committed
+on `codex/sam-autonomy-20261031`; runtime commit `06b65f1bd` passed six real SAM
+2.1/3.1 MPS browser workflows, exact preview/publication and Undo/Redo checks,
+protected-selection preservation, and real Stop/stale-source refusals. Planner and
+critic responses were scripted; no provider calls were made. The synthetic recolor
+mask has imperfect edges, so these results do not establish universal mask quality.
+
+The full frozen `npm install && npm run gate`, latest-source built-agentic browser
+suite, and final artifact privacy/budget checks remain pending. The last artifact
+checks passed at `7e7c02173`, before the final structural-cutout button correction.
+Nothing from this round has been landed on local main, pushed or deployed. Browser,
+worker, native SAM children and the owned Colima profile are stopped. Resume details
+and retained evidence are in the GIA-G pause handoff. Video and exemplar-only
+segmentation remain outside this qualified still-image scope.

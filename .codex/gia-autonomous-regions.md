@@ -125,3 +125,67 @@ No implementation or quality result is implied by this initial entry.
 > the task scroller without moving typing focus, and intermediate region previews
 > collapse behind an inspectable disclosure. Region sequence numbers are no longer
 > described as refinement counts.
+
+## Owner-requested pause handoff — 2026-10-31
+
+Stop new implementation and qualification after the completed native workflow run.
+The owner asked to reach a pausing point and report what remains. All runtime work
+is committed through `06b65f1bdb952cc69d2517bb753e246cb6211d64` in
+`/Users/josenunez/Projects/Photo Editor-sam-autonomy`, branch
+`codex/sam-autonomy-20261031`. Local main remains at `7d1c3b369`; do not claim this
+round is landed. No push or deployment occurred.
+
+Verified at the runtime commit:
+
+- Six actual MPS/browser workflows: SAM 2.1 masked lighting, inverted background
+  with protected selection, SAM 3.1 editable text behind the subject, structural
+  cutout, isolated half-size framing on transparency, and synthetic recoloring.
+- Every staged/published document pixel comparison is exact, with exact Undo/Redo
+  composite and graph witnesses. Lighting changes no pixels outside the semantic
+  mask. The protected case preserves all 110,000 selected pixels. Text leaves the
+  subject unchanged; structural cutout preserves the composite while adding an
+  editable masked layer and keeping the original visible.
+- Real in-flight Stop and stale captured-selection publication refusal preserve
+  source, document and history. All browser, worker and native children exited;
+  the owned `gimpshop-image-agent` Colima profile was stopped afterward.
+- The native correctness commit passed 28 real WebGL tests, 162 focused tests and
+  a quick check with 13,293 passed / 32 skipped. The final cutout UI correction
+  passed its quick check with 188 tests. One prior quick run had a browser teardown
+  timeout; its cause and baseline status remain unproven. The final rerun passed
+  with bounded awaited teardown, without skipped assertions.
+- Artifact privacy, shape, precache and budgets passed at `7e7c02173`, before the
+  last button change: Agent family 796,139 / 797,000 bytes. An earlier artifact
+  failure came from an incorrect output-directory invocation; the proper build
+  uses `GIMPSHOP_BUILD_OUT_DIR=dist-agentic`, as the agentic Playwright config does.
+- Planner/critic default is Luna — latest; optional image service remains Sunburst
+  — latest. The once-per-family-per-session model-resolution policy is recorded in
+  the global Codex guidance and its separate routing note.
+
+Evidence stays local:
+
+- `/Users/josenunez/Projects/sam-mac-evaluation-20261031/engine-demos-20261031/engine-demos-receipt.json`
+  binds all six receipts to the runtime commit and links output PNGs and screenshots.
+- `.artifacts/retained/sam-autonomy-implementation/` retains verification logs and
+  the pause receipt. The matched bundle comparison is retained in the sibling
+  `Photo Editor-sam-autonomy-baseline` worktree's `.artifacts/retained/` directory.
+- `/Users/josenunez/Projects/sam-mac-evaluation-20261031/sam31-qualified-20261031/`
+  retains trained-checkpoint qualification and the excluded exemplar evidence.
+
+Remaining work, in order after the owner resumes:
+
+1. Keep the tree frozen and run Node 24.20 `npm install && npm run gate`; preserve
+   all failures and investigate them without weakening boundaries.
+2. Run `test:e2e:agent-run:agentic` serially after the ordinary suites. Inspect
+   standalone privacy before replacing generated `dist` for final agentic budget
+   checks; use the correct output-directory environment for agentic builds.
+3. Refresh latest-source artifact privacy/budget/shape receipts and the measured
+   allowance record if needed. Finalize qualification documentation, then inspect
+   main for drift and land locally only after the required gates pass.
+
+No further native inference is needed merely to repeat the six passing workflows;
+rerun affected cases if runtime code changes. Live Luna planning/criticism and
+Sunburst image-edit quality remain untested: the integration run used scripted
+responses and made zero provider API calls. The synthetic recolor has jagged mask
+edges, so mask quality/refinement on diverse real images remains a separate product
+evaluation. Exemplar-only mode and video are excluded, not pending acceptance for
+this still-image integration.
