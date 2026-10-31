@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
 vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => true })) }));
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
-const input = { version: 'general-image-v4' as const, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+const input = { version: 'general-image-v5' as const, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
 function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number } = {}) {
   const calls: string[][] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;

@@ -12,3 +12,9 @@ export interface GeneralImageStagedComposition {
   readonly pixels: Readonly<{ width: number; height: number; rgbaBase64: string }>;
   readonly plan: GeneralImageCompositionPlan;
 }
+
+export interface GeneralImageCompositionRefusal {
+  readonly kind: 'refused';
+  readonly reason: 'text-not-visible';
+  readonly textVisibility: Readonly<{ glyphAlphaSum: number; visibleAlphaSum: number; visibleFraction: number }>;
+}

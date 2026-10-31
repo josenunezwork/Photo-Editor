@@ -11,7 +11,7 @@ import { createGeneralImageProviderBackend } from './provider';
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
 const request: GeneralImageModelRequest = {
-  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', goal: 'replace the old logo',
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', planAllowed: true, goal: 'replace the old logo',
   assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [],
   feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Replace the old logo.', status: 'open' }], step: 1,
 };
@@ -85,7 +85,7 @@ describe('general image provider backend', () => {
 
   it('defensively removes planner evidence from a critic request', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', browserMeasurement: { changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 }, shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false, previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', browserMeasurement: { changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 }, shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
     const body = JSON.stringify(outbound(fetcher));
     expect(body).not.toContain('author program secret');
     expect(body).not.toContain('author report secret');
@@ -164,6 +164,14 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('previousProgram field is debugging context that may not belong to the working result and does not establish chronology');
     expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
     expect(outbound(fetcher).instructions).toContain('An image-service output has no generated method');
+  });
+
+  it('omits plan proposals after the task admits a plan', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose({ ...request, planAllowed: false }, signal);
+    expect(metadata(fetcher).planAllowed).toBe(false);
+    expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf).toHaveLength(7);
+    expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf.some(choice => choice.required.includes('requirements'))).toBe(false);
   });
 
   it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {

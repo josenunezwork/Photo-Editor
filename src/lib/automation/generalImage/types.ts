@@ -1,8 +1,8 @@
-import type { GeneralImageCompositionPlan, GeneralImageStagedComposition } from './compositionTypes';
+import type { GeneralImageCompositionPlan, GeneralImageStagedComposition, GeneralImageCompositionRefusal } from './compositionTypes';
 import type { GeneralImageRegionCapability, GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionRequest, GeneralImageRegionResource, GeneralImageRegionResult } from './regionTypes';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
-export const GENERAL_IMAGE_PROTOCOL = 'general-image-v4' as const;
+export const GENERAL_IMAGE_PROTOCOL = 'general-image-v5' as const;
 export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 8, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
@@ -12,6 +12,7 @@ export interface GeneralImageInspectionRect { readonly x: number; readonly y: nu
 export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number }
 export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate' | 'region'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
+export interface GeneralImageRegionMeasurement { readonly regionId: string; readonly sourceSha256: string; readonly candidateSha256: string; readonly maskSha256: string; readonly protectionMaskSha256: string | null; readonly insidePixels: number; readonly outsidePixels: number; readonly changedInsidePixels: number; readonly changedOutsidePixels: number; readonly maxOutsideRegionDelta: number; readonly meanInsideLumaBefore: number | null; readonly meanInsideLumaAfter: number | null; readonly meanInsideLumaDelta: number | null }
 export interface GeneralImageJournalEntry { readonly sequence: number; readonly stage: 'plan' | 'experiment' | 'review' | 'question' | 'failure' | 'publish'; readonly summary: string; readonly candidateId?: string; readonly measurement?: GeneralImageMeasurement }
 export type GeneralImagePace = 'until-accepted' | 'until-complete' | 'each-candidate';
 export type GeneralImageHoldPoint = 'before-planner' | 'before-critic' | 'before-image-edit';
@@ -45,6 +46,7 @@ export interface GeneralImageModelRequest {
   /** Browser-controlled monotonic task intent; the worker rejects older region handles. */
   readonly intentEpoch: number;
   readonly role: 'planner' | 'critic';
+  readonly planAllowed: boolean;
   readonly goal: string;
   readonly assets: readonly GeneralImageAssetInfo[];
   readonly journal: readonly GeneralImageJournalEntry[];
@@ -65,6 +67,7 @@ export interface GeneralImageModelRequest {
   readonly regionCapabilities?: readonly GeneralImageRegionCapability[];
   /** Critic-only local aggregate; it carries no author text, pixels, program, or lineage. */
   readonly browserMeasurement?: GeneralImageMeasurement | null;
+  readonly browserRegionMeasurement?: GeneralImageRegionMeasurement | null;
 }
 export type GeneralImageProposal =
   | Readonly<{ kind: 'plan'; requirements: readonly string[]; summary: string }>
@@ -96,7 +99,7 @@ export type GeneralImagePublication = Readonly<{ status: 'published'; historyEnt
 export interface GeneralImageCanvasPort {
   capture(signal: AbortSignal, options?: Readonly<{ selection: 'ignore' | 'editable' | 'protected' }>): Promise<GeneralImageCapture | null>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; signal: AbortSignal }>): Promise<GeneralImagePublication>;
-  stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | null>;
+  stageComposition?(input: Readonly<{ binding: GeneralImageSourceBinding; source: GeneralImageAsset; plan: GeneralImageCompositionPlan; regions: readonly GeneralImageRegionResource[]; protectionMask: GeneralImageAsset | null; signal: AbortSignal }>): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null>;
   publishComposition?(input: Readonly<{ stagedId: string; signal: AbortSignal }>): Promise<GeneralImagePublication>;
   releaseComposition?(stagedId: string): Promise<void>;
 }
