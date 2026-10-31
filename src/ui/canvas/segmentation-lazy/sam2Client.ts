@@ -26,8 +26,9 @@ function pairing(value: string): Readonly<{ origin: string; token: string }> | n
 /** The pairing is held only by this dialog instance and never persisted with a project. */
 export function createSam2Client(pairingUri: string): Sam2Client {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('SAM 2.1 requires the agentic build.');
-  const admitted = pairing(pairingUri);
-  if (!admitted) throw new Error('Enter the pairing address printed by the local image worker.');
+  const parsedPairing = pairing(pairingUri);
+  if (!parsedPairing) throw new Error('Enter the pairing address printed by the local image worker.');
+  const admitted = parsedPairing;
   async function request(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
     const payload = body === null ? null : JSON.stringify(body);
     if (payload && new TextEncoder().encode(payload).length > SAM2_MAX_WIRE_BYTES) throw new Error('The SAM request exceeds the local worker limit.');
