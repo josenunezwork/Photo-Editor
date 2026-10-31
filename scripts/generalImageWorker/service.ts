@@ -28,7 +28,7 @@ export interface Sam31WorkerRunner { status(signal: AbortSignal): Promise<Sam31S
 export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128;
-interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly images: boolean; calls: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
+interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; calls: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
 interface Operation { taskId: string | null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -69,6 +69,11 @@ function regionAssets(assets: readonly GeneralImageAsset[]): readonly GeneralIma
 function taskRegions(grant: TaskGrant, taskId: string, assets: readonly GeneralImageAsset[]): GeneralImageTaskRegionRegistry | null {
   const admitted = regionAssets(assets);
   if (!admitted) return null;
+  const declared = grant.assets.filter(asset => asset.role === 'source' || asset.role === 'mask');
+  if (declared.length !== admitted.length || !admitted.every((asset, index) => {
+    const expected = declared[index]!;
+    return asset.id === expected.id && asset.name === expected.name && asset.role === expected.role && asset.width === expected.width && asset.height === expected.height;
+  })) return null;
   if (grant.regions === null) {
     try { grant.regions = new GeneralImageTaskRegionRegistry(taskId, admitted); }
     catch { return null; }
@@ -110,7 +115,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const cancel = async (id: string): Promise<void> => {
     const grant = grants.get(id);
-    if (grant) grant.revoked = true;
+    if (grant) { grant.revoked = true; grant.regions = null; }
     else { if (revokedUnknown.size >= MAX_TASKS && !revokedUnknown.has(id)) throw new Error('task-limit'); revokedUnknown.add(id); }
     const operation = active?.taskId === id ? active : null;
     if (operation) {
@@ -121,7 +126,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
-    return grant && !grant.revoked && grant.expires > Date.now() ? grant : null;
+    if (!grant || grant.revoked) return null;
+    if (grant.expires <= Date.now()) { grant.revoked = true; grant.regions = null; return null; }
+    return grant;
   };
   const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal): Promise<readonly GeneralImageRegionResource[] | null> => {
     if (grant.regionCalls >= 8) return null;
@@ -134,7 +141,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     }
     const parent = request.operation.kind === 'refine' ? registry.reference(request.operation.regionId) : null;
     const modelId = request.operation.kind === 'segment' ? request.operation.modelId : parent?.modelId;
-    if (!modelId || (request.operation.kind === 'refine' && (!parent || request.operation.prompt.kind !== 'geometric'))) return null;
+    if (!modelId || (request.operation.kind === 'refine' && (!parent || !registry.canRefine(request.operation.regionId) || request.operation.prompt.kind !== 'geometric'))) return null;
     const source = registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
     if (!sourceSha256) return null;
     const prompt = request.operation.prompt;
@@ -216,7 +223,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let grant = grants.get(parsed.taskId);
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
         if (!grant && parsed.role === 'planner' && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
-        grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, identity, images: parsed.imageServicesAllowed, calls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, revoked: false, regions: null };
+        grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, calls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, revoked: false, regions: null };
           grants.set(parsed.taskId, grant);
         }
         if (!grant || liveGrant(parsed.taskId) !== grant || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -297,8 +304,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const operation = active;
       operation?.controller.abort();
       let cleanupError: unknown;
-      try { if (operation) { await cleanup(operation); await operation.settled; } await options.sam2?.close(); await options.sam31?.close(); await options.runner.drain?.(); }
+      try { if (operation) { await cleanup(operation); await operation.settled; } }
       catch (error) { cleanupError = error; }
+      const shutdown = await Promise.allSettled([options.sam2?.close() ?? Promise.resolve(), options.sam31?.close() ?? Promise.resolve(), options.runner.drain?.() ?? Promise.resolve()]);
+      if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       if (cleanupError) throw cleanupError;
