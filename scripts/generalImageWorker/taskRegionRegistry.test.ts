@@ -34,10 +34,27 @@ describe('task-local SAM region registry', () => {
     expect(Buffer.from(registry.effectiveMaskAsset(inverse.id)!.rgbaBase64, 'base64')).toEqual(Buffer.from([0,0,0,0, 0,0,0,255, 0,0,0,0]));
   });
 
+  it('retains a protected raw region but refuses an empty effective edit mask', () => {
+    const pixels = [1, 2, 3, 255]; const alpha = Uint8Array.from([255]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(pixels, 'source', 1), mask([0])]);
+    registry.useIntentEpoch(1);
+    registry.admitNative([{ id: 'protected_subject', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(pixels)), maskSha256: digest(alpha), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'd'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(alpha).toString('base64') }]);
+    expect(registry.getRawMask('protected_subject')).toEqual(alpha);
+    expect(registry.effectiveMaskAsset('protected_subject')).toBeNull();
+  });
+
   it('refuses empty resources and unknown derived parents', () => {
     const registry = new GeneralImageTaskRegionRegistry('task', [source([1, 2, 3, 255, 4, 5, 6, 255])]);
     registry.useIntentEpoch(1);
     expect(() => registry.admitNative([{ id: 'region_one', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from([1, 2, 3, 255, 4, 5, 6, 255])), maskSha256: digest(Uint8Array.from([0, 0])), width: 2, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from([0, 0]).toString('base64') }])).toThrow(GeneralImageRegionAdmissionError);
     expect(() => registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['missing'] })).toThrow(GeneralImageRegionAdmissionError);
+  });
+
+  it('atomically rejects a native batch with an empty later sibling', () => {
+    const bytes = [1, 2, 3, 255]; const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes, 'source', 1)]); registry.useIntentEpoch(1);
+    const resource = (id: string, alpha: Uint8Array) => ({ id, taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(bytes)), maskSha256: digest(alpha), width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'e'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(alpha).toString('base64') });
+    expect(() => registry.admitNative([resource('first', Uint8Array.from([255])), resource('empty', Uint8Array.from([0]))])).toThrow(GeneralImageRegionAdmissionError);
+    expect(registry.getRawMask('first')).toBeNull();
+    expect(() => registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['first'] })).toThrow(GeneralImageRegionAdmissionError);
   });
 });

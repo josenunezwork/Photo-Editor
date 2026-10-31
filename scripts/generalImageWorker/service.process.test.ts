@@ -68,6 +68,23 @@ describe('paired worker HTTP boundary', () => {
    expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM2_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
    expect((await call('region', { ...request, assets: [{ ...source, rgbaBase64: Buffer.from([1, 2, 3, 255]).toString('base64') }] })).status).toBe(409);
   });
+ it('refuses a wholly protected target region before local or billed dispatch', async () => {
+  const { call, sam2, backend, runner } = await fixture();
+  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
+  const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, width: 1, height: 1, rgbaBase64: Buffer.from([0, 0, 0, 0]).toString('base64') };
+  const task = { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }, { id: mask.id, name: mask.name, role: mask.role, width: 1, height: 1 }] };
+  expect((await call('turn', task)).status).toBe(200);
+  const sha256 = createHash('sha256').update(Buffer.from([10, 20, 30, 255])).digest('hex');
+  sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
+  const region = { version: 'general-image-v4', taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
+  expect((await call('region', region)).status).toBe(200);
+  const edit = { version: 'general-image-v4', taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', maxCostMicros: 250000 };
+  expect((await call('image-edit', edit)).status).toBe(409);
+  expect(backend.imageEdit).not.toHaveBeenCalled();
+  const experiment = { version: 'general-image-v4', taskId: 'task', intentEpoch: 1, program: 'def edit(images, context): return {}', targetRegionId: 'region_1_1', assets: [source, mask] };
+  expect((await call('experiment', experiment)).status).toBe(409);
+  expect(runner.experiment).not.toHaveBeenCalled();
+ });
  it('retains task revocation and independently enforces model-call limits', async () => {
   const {call,backend} = await fixture();
   for(let i=0;i<24;i+=1) expect((await call('turn',payload)).status).toBe(200);

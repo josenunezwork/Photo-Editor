@@ -139,7 +139,7 @@ export class GeneralImageTaskRegionRegistry {
 
   effectiveMaskAsset(id: string): GeneralImageAsset | null {
     const alpha = this.getEffectiveMask(id);
-    if (!alpha) return null;
+    if (!alpha || !alpha.some(value => value > 0)) return null;
     const rgba = new Uint8Array(alpha.length * 4);
     for (let index = 0; index < alpha.length; index += 1) rgba[index * 4 + 3] = alpha[index]!;
     return { id: 'mask', name: 'Task region', role: 'mask', width: this.source.width, height: this.source.height, rgbaBase64: Buffer.from(rgba).toString('base64') };
@@ -148,7 +148,8 @@ export class GeneralImageTaskRegionRegistry {
   admitNative(resources: readonly GeneralImageRegionResource[]): readonly GeneralImageRegionResource[] {
     if (resources.length === 0 || resources.length > 4 || this.regions.size + resources.length > GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + resources.length * this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
     const admitted: GeneralImageRegionResource[] = [];
-    for (const resource of resources) {
+    const previousSequence = this.sequence; const previousBytes = this.alphaBytes; const inserted: string[] = [];
+    try { for (const resource of resources) {
       if (resource.taskId !== this.taskId || resource.intentEpoch !== this.intentEpoch || resource.sourceAssetId !== this.source.id || resource.sourceSha256 !== this.sourceSha256 || resource.width !== this.source.width || resource.height !== this.source.height || !ID.test(resource.id)) throw new GeneralImageRegionAdmissionError();
       const alpha = Buffer.from(resource.alpha8Base64, 'base64');
       if (alpha.length !== this.protectedAlpha.length || alpha.toString('base64') !== resource.alpha8Base64) throw new GeneralImageRegionAdmissionError();
@@ -161,7 +162,7 @@ export class GeneralImageTaskRegionRegistry {
       let covered = 0;
       for (const value of raw) if (value > 0) covered += 1;
       const measuredBounds = bounds(raw, this.source.width, this.source.height);
-      if (!measuredBounds) continue;
+      if (!measuredBounds) throw new GeneralImageRegionAdmissionError('empty-region');
       const reference: GeneralImageRegionReference = {
         ...resource,
         maskSha256: hash(raw),
@@ -169,11 +170,16 @@ export class GeneralImageTaskRegionRegistry {
         coverage: covered / raw.length,
         version: ++this.sequence,
       };
-      this.regions.set(reference.id, { reference, alpha: raw, refinementDepth }); this.alphaBytes += raw.byteLength;
+      this.regions.set(reference.id, { reference, alpha: raw, refinementDepth }); inserted.push(reference.id); this.alphaBytes += raw.byteLength;
       admitted.push({ ...reference, alpha8Base64: Buffer.from(raw).toString('base64') });
     }
-    if (admitted.length === 0) throw new GeneralImageRegionAdmissionError('empty-region');
+    if (admitted.length !== resources.length) throw new GeneralImageRegionAdmissionError('empty-region');
     return admitted;
+    } catch (error) {
+      for (const id of inserted) this.regions.delete(id);
+      this.sequence = previousSequence; this.alphaBytes = previousBytes;
+      throw error;
+    }
   }
 
   derive(operation: Extract<GeneralImageRegionOperation, { kind: 'derive' }>): GeneralImageRegionResource {
