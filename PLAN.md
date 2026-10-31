@@ -679,18 +679,24 @@ available. No provider calls, push or deployment were performed.
 
 ### Autonomous SAM Regions and Layered Editing — 2026-10-31
 
-⏸ Paused at the owner's request after local integration verification under
-[GIA-G](.codex/gia-autonomous-regions.md) and ADR 0096. Implementation is committed
-on `codex/sam-autonomy-20261031`; runtime commit `06b65f1bd` passed six real SAM
-2.1/3.1 MPS browser workflows, exact preview/publication and Undo/Redo checks,
-protected-selection preservation, and real Stop/stale-source refusals. Planner and
-critic responses were scripted; no provider calls were made. The synthetic recolor
-mask has imperfect edges, so these results do not establish universal mask quality.
+✅ Implemented and locally qualified under [GIA-G](.codex/gia-autonomous-regions.md)
+and ADR 0096. Image tasks capture the current selection, request/refine/combine
+source-bound SAM regions, constrain local or optional image-service edits, and keep
+editable adjustments, cutouts, text behind a subject and isolated-object framing.
+Both trained SAM 2.1 and SAM 3.1 run on MPS. Six real native/browser workflows passed
+exact preview/publication and Undo/Redo checks, protected-selection preservation,
+and real Stop/stale-source refusals at `06b65f1bd`.
 
-The full frozen `npm install && npm run gate`, latest-source built-agentic browser
-suite, and final artifact privacy/budget checks remain pending. The last artifact
-checks passed at `7e7c02173`, before the final structural-cutout button correction.
-Nothing from this round has been landed on local main, pushed or deployed. Browser,
-worker, native SAM children and the owned Colima profile are stopped. Resume details
-and retained evidence are in the GIA-G pause handoff. Video and exemplar-only
-segmentation remain outside this qualified still-image scope.
+After the owner resumed, the full Node 24.20 landing gate passed at `d0c97450f`:
+20,963 unit tests (32 existing skips), 212 editor browser tests, 282 Agent Run tests,
+five viewport census layouts and standalone bundle checks. The later test-only CSP
+correction at `790a47333` passed all 40 built-agentic browser tests; both artifact
+privacy policies and final agentic budgets passed. The Agent family is 796,169 of
+797,000 bytes gzip. The qualified runtime is unchanged by the final documentation
+commit. Detailed source/receipt bindings are in GIA-G's final qualification record.
+
+Planner/critic default is Luna — latest; optional image editing remains Sunburst —
+latest. Native workflow planning/criticism was scripted and made no provider calls;
+live-provider judgment and image-service quality remain unmeasured. The synthetic
+recolor mask has imperfect edges. Video and exemplar-only segmentation remain
+excluded. No push or deployment occurred; owned test and SAM services are stopped.

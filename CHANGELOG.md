@@ -20,6 +20,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Changed
+- Task-created masked adjustments retain their captured edit area independently of the live selection. Native projects containing this setting use format version 6; ordinary documents retain their previous format version.
+- The image worker defaults planner and critic requests to Luna — latest. Optional image editing retains Sunburst — latest.
 - Image-task steering distinguishes work started immediately from a queued direction, labels queued replacements clearly, and shows the selected review verdict and summary once beside the image. Pending reviews no longer imply that stopped work is still running.
 - Image tasks place the selected result’s outcome and review evidence beside the image, with quieter framing and a shorter, clearly described image-service cost field.
 - Image tasks lead with the captured photo, keep the current source visible while planning, and use a quieter setup and activity layout. Review decisions sit above a stable direction field; selected-result labels identify what Keep will use. Finished tasks retain their records without a running countdown.

@@ -852,11 +852,11 @@ the existing explicit General Image first-use route. Native SAM implementations 
 weights remain outside every browser artifact.
 
 Matched Node 24.20.0 builds (zlib 1.3.2.1-motley-42c2f19) measure baseline
-`7d1c3b369` at **785,189 bytes** and artifact `7e7c02173` at **796,139 bytes**
+`7d1c3b369` at **785,189 bytes** and artifact `790a47333` at **796,169 bytes**
 for the official agentic Agent family. The original 786 kB check correctly refuses
-the 10,139-byte overage. The image-task chunk grows from **33,316 to 43,921 bytes**
-gzip, accounting for 10,605 of the 10,950-byte increase. Other chunk references
-account for the remaining 345 bytes. The separately charged provider root is not
+the 10,169-byte overage. The image-task chunk grows from **33,316 to 43,959 bytes**
+gzip, accounting for 10,643 of the 10,980-byte increase. Other chunk references
+account for the remaining 337 bytes. The separately charged provider root is not
 included in these Agent-family totals.
 
 The source-map comparison found no duplicated source modules across the Agent-family
@@ -866,12 +866,13 @@ aggregate. Removing enough code would remove requested region, validation or nat
 composition behavior; broad unrelated optimization is outside this bounded change.
 
 Root assigns **797 kB** to the agentic Agent-family allowance for this feature,
-leaving **861 bytes** of headroom. This is an implementation decision within the
+leaving **831 bytes** of headroom. This is an implementation decision within the
 requested feature, not a separate owner approval of a numeric budget. Entry, boot,
 install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and WASM
 limits remain unchanged. Exact-limit and one-byte-over tests retain the boundary.
 The original red build and matched baseline evidence remain in the local SAM
 qualification artifacts; the allowance is not a loading-speed improvement.
-The owner paused after the native browser demos. This artifact measurement precedes
-the final structural-cutout button correction at `06b65f1bd`; the latest-source
-artifact checks remain pending rather than inheriting this earlier result.
+The owner resumed after the native browser demos. The final measurement includes
+the structural-cutout button correction and shared count formatting. Full landing
+gate, built-agentic browser suite, both privacy policies and final artifact checks
+passed; the bounded GIA-G spec records their exact source and receipt bindings.

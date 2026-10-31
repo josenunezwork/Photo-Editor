@@ -128,8 +128,8 @@ No implementation or quality result is implied by this initial entry.
 
 ## Owner-requested pause handoff — 2026-10-31
 
-Stop new implementation and qualification after the completed native workflow run.
-The owner asked to reach a pausing point and report what remains. All runtime work
+This historical checkpoint is superseded by the resumed qualification below.
+The owner asked to reach a pausing point and report what remained. All runtime work
 is committed through `06b65f1bdb952cc69d2517bb753e246cb6211d64` in
 `/Users/josenunez/Projects/Photo Editor-sam-autonomy`, branch
 `codex/sam-autonomy-20261031`. Local main remains at `7d1c3b369`; do not claim this
@@ -189,3 +189,47 @@ responses and made zero provider API calls. The synthetic recolor has jagged mas
 edges, so mask quality/refinement on diverse real images remains a separate product
 evaluation. Exemplar-only mode and video are excluded, not pending acceptance for
 this still-image integration.
+
+## Final local qualification — 2026-10-31
+
+The owner resumed the task. The combined frozen runtime passed `npm install` and
+the full `npm run gate` under Node 24.20.0 at `d0c97450f222b665ec73da1668eaa10138042971`.
+The gate ran for 18m26s: static verification/build 1m08s, complete unit corpus 3m42s
+(1,637 files, 20,963 passed, 32 existing skips), editor browser suite 3m55s (212
+passed), Agent Run browser suite 7m55s (282 passed), five-layout census 1m44s, and
+standalone bundle check 2s. Standalone artifact privacy also passed. A sampled
+browser process tree used 12.73 GiB, within the existing 16 GiB ceiling.
+
+The first gate stopped on an introduced segmentation-count copy violation; the
+shared count formatter corrected it before the green run. The separate built-agentic
+suite found an outdated exact CSP expectation that omitted the fixed paired worker.
+The same failure reproduced on unchanged baseline `7d1c3b369` using the same Node,
+config and exact test title (25.115s in the retained reproduction). The test now
+pins both cloud origins and literal `http://127.0.0.1:48732` independently of the
+production policy. Exact equality, wildcard refusal and all other CSP assertions
+remain. No production network policy changed.
+
+At `790a473335948dfc2ddd57e82f23c90d2bd0dadd`, all 40 built-agentic browser tests
+passed in 2.4m, as did agentic privacy and the official bundle/shape/precache/WASM
+checks. That revision differs from the full-gate revision only in the corrected
+agentic test. Final gzip bytes are entry 271,179; boot 633,527; install precache
+1,438,379; Agent family 796,169 / 797,000 (831 headroom); non-Agent on-demand 496,608.
+The 110 precache URLs and WASM allowlist pass. Across 166 source maps, native SAM 3.1
+code is absent and 639 Agent-family source paths contain no duplicates.
+
+The six trained-SAM workflow receipts remain bound to `06b65f1bd`. Subsequent runtime
+changes only format the segmentation status count; the final test correction and
+documentation do not alter executable runtime behavior. The native workflow
+package's independent audit verified all 18 full-size PNG file/decoded-pixel hashes,
+24 workflow screenshots, exact publication/history, and both lifecycle refusals.
+No paid/provider calls were made. Live model judgment, image-generation quality,
+diverse-image mask accuracy, excluded exemplar mode and video are not claimed.
+
+Retained evidence is under `.artifacts/retained/sam-autonomy-implementation/`:
+`final-node24-gate-2.log`, `agentic-e2e-qualified.log`, both privacy logs,
+`agentic-budget-qualified.log`, and `final-verification-790a47333.json`. The original
+red logs and the baseline reproduction receipt/log are retained rather than replaced.
+The final documentation commit preserves the qualified source trees. Root checks
+main for drift and lands locally by fast-forward after documentation verification;
+push and deployment remain unperformed. All owned verification servers and native
+SAM children are stopped; the owned Colima profile remains stopped.
