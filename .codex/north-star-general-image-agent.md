@@ -250,6 +250,7 @@ reservations, not accepted ADRs. Check for sibling claims again before minting r
 | GIA-D | 0093 | Task orchestration, bounded delegation, input pauses and recovery |
 | GIA-E | 0094 | Collection scope, verified reuse and explicit output delivery |
 | GIA-F | 0095 | Fixed native SAM inference and reviewed ordinary object selections |
+| GIA-G | 0096 | Task-bound autonomous regions, masked native compositions and qualified SAM capabilities |
 
 GIA-A must explicitly address the current no-general-backend/runtime rule and ADR 0015;
 the proposed worker is an optional local compute service, not the hosted control plane

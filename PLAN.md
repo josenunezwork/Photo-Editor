@@ -676,3 +676,14 @@ browser tests, 282 Agent Run browser tests, layout census and bundle checks.
 The [local setup guide](docs/SAM_LOCAL_SETUP.md) covers the installed runtime.
 Autonomous planner access is a separate follow-up; the offline LiteRT path remains
 available. No provider calls, push or deployment were performed.
+
+### Autonomous SAM Regions and Layered Editing — 2026-10-31
+
+🔵 Implementing the owner's full still-image integration request under
+[GIA-G](.codex/gia-autonomous-regions.md) and ADR 0096: current-selection intake,
+task-bound segmentation/refinement and region algebra, masked local/provider
+editing, independently checked native layered candidates, and qualified SAM 3.1
+capabilities alongside SAM 2.1. Writers use isolated worktrees; the root integrates
+serially before a frozen landing gate. SAM 3.1 download access is confirmed, while
+trained MPS capability and image-quality evidence remain in progress. Video stays
+outside this still-image milestone. No completion or live-provider claim is made.

@@ -1,0 +1,85 @@
+# 0096 — Task-Bound SAM Regions and Native Compositions
+
+## Status
+
+Accepted for implementation under the owner's 2026-10-31 instruction to implement
+the reviewed SAM use-case and integration plan fully. GIA-G is assigned 0096 by
+the [General Image Agent program schedule](../../.codex/north-star-general-image-agent.md).
+The root extended that schedule and checked sibling claims before minting this
+record. Implementation and qualification are recorded in
+[the bounded spec](../../.codex/gia-autonomous-regions.md) and PLAN.md.
+
+## Decision
+
+The optional agentic task engine may request local segmentation of its admitted
+source, inspect candidate regions, refine geometric prompts, and derive bounded
+mask combinations. It may apply those regions to existing isolated experiments,
+disclosed image edits, and closed native composition proposals. This extends
+0091/0093's task grammar and 0095's fixed native inference scope. It does not grant
+filesystem, package installation, generic host execution, collection or video
+authority. Standalone and hosted artifacts retain their existing boundaries.
+
+## Closed grammar
+
+Segmentation refers to an admitted source ID and a truthful, ready model
+capability. Prompts are bounded normalized foreground/background points and boxes,
+or bounded text/exemplar input only when the exact adapter is qualified for it.
+Refinement references a current region handle and creates a new version. Region
+algebra has explicit union, intersection, subtraction, inversion and bounded
+edge-adjustment variants; it contains no code or arbitrary operation name.
+
+The worker returns task/source/model-bound alpha8 resources, explicit score kinds,
+bounded geometry summaries and admitted overlay previews. Language-model messages
+contain handles and permitted previews, never raw mask arrays. The controller and
+worker validate every boundary independently. Unknown fields, stale identities,
+cross-task handles, invalid dimensions and unavailable capabilities refuse.
+
+Native compositions are finite typed layer recipes: source cutouts, masked
+adjustments, bounded transforms and text placement, including text behind a source
+cutout. They reference admitted pixels and regions, never arbitrary editor
+commands. The browser stages resources and a visual candidate before Keep. Keep
+publishes the exact reviewed composition in one reversible native transaction,
+with source witnesses, resource cleanup and publication uncertainty rules.
+
+## Invariants
+
+The original task manifest and allowed-area mask remain immutable. Derived
+regions occupy a separate bounded registry. Effective edit support is the chosen
+region intersected with the original allowed area; without an original mask, an
+object-scoped operation still enforces the selected region. Inversion or dilation
+cannot enlarge original authority. Local and provider results retain immutable
+effective-mask provenance and independent preservation checks. Fixed-coordinate
+pixel preservation is not misapplied to geometry-changing results; those require
+explicit transform/resource invariants and cannot bypass an original protection.
+
+Counters are reserved before work. Segmentation, refinement, algebra, previews,
+native resources and embeddings have explicit finite memory and operation limits
+inside the original deadline. Source changes, new intent, Stop, expiry and worker
+uncertainty retire affected results. Cleanup uncertainty closes admission. No
+automatic retry creates a fresh grant, resets spend, or publishes a result.
+
+Segmentation creates task artifacts, not editor selection/history mutations.
+Capturing the current selection at intake is atomic with the source witness and
+happens before task admission. Existing task sharing and provider allowance govern
+all visual evidence and external images. Region-derived previews and observations
+are included only under their original evidence-sharing permission. Critics remain
+independent of planner narrative and previous verdicts.
+
+SAM 2.1 remains an available qualified backend. A fixed pinned SAM 3.1 adapter may
+be enabled after trained checkpoint inference, declared capability, MPS memory,
+cancel/exit and source-coordinate qualification. Access or dummy initialization
+alone does not establish readiness. No browser-requested model downloads or paths
+are permitted; configuration is operator-owned at startup. Generated Python stays
+inside OCI; the native SAM program accepts data only and receives no provider keys.
+
+## Receipt and verification
+
+Each operation records task, source/model identity, region lineage, reserved
+allowance, result or refusal and relevant local measurements without pixel arrays,
+credentials or filesystem paths in persistent user records. Score labels identify
+predicted mask IoU separately from detector confidence and never imply semantic
+correctness. Source selection, effective mask, recipe and native publication must
+agree at Keep. Test actual images, model masks, layered results and Undo/Redo along
+with malformed inputs, cross-task/stale handles, Stop at awaits, preservation and
+model unavailability. The combined frozen tree must pass the repository landing
+gate; model and live-provider evidence remain separately attributed.

@@ -1,0 +1,74 @@
+# GIA-G — Autonomous Object Regions and Layered Editing
+
+## Read first
+
+Read AGENTS.md, PLAN.md, ADR 0096, the General Image program, and
+docs/agents/automation-contracts.md before implementation. For browser proof read
+docs/agents/e2e-discipline.md. Root integrates writers serially and runs one frozen
+landing gate. No lane edits another lane's checkout or ownership.
+
+## Baseline and objective
+
+Baseline main is `7d1c3b3693ca2e7d87479d13886d54cd110982fb`, tracked clean with retained
+untracked evidence. Root integration is `/Users/josenunez/Projects/Photo Editor-sam-autonomy`
+on `codex/sam-autonomy-20261031`. Existing manual SAM 2.1 publishes ordinary selections;
+General Image admits one original mask but has no segment action and publishes one
+raster layer. Its source+mask+candidate allowance is about 2.8 MP versus manual SAM's
+4.2 MP. These measured contract differences motivate the round.
+
+Implement the complete recommended still-image sequence: selection intake, autonomous
+segment/inspect/refine/derive, region-bound local/provider edits and independent
+checks, closed native layered results, and actual SAM 3.1 qualification with honest
+capability routing. Keep all existing sharing, budgets, Keep/Stop, source witnesses,
+history, static-build and optional-worker boundaries. Video remains the catalog's
+explicit future scope. Broad use cases reuse these primitives and generated local
+experiments; do not create twenty unrelated privileged commands.
+
+## Ownership and suggested integration order
+
+1. Root owns ADR/spec/program indexes, changelog, PLAN, final routing/bundle integration.
+2. Contract owner owns `src/lib/automation/generalImage` contracts, wire, validation,
+   client and pure region/recipe helpers. Publish interfaces before consumers merge.
+3. Worker owner owns `scripts/generalImageWorker` service/provider task adapters and
+   region resource enforcement, excluding the separately assigned SAM runner files.
+4. Controller owner owns `src/automationRuntime/generalImage` dispatch, lifecycle,
+   derived region state, checks and candidate/recipe continuity.
+5. Canvas owner owns `src/ui/canvas/agent/generalImage` capture and staged native
+   publication; shared type changes go through the contract owner.
+6. UI owner owns `src/ui/automation/agentRun/generalImage` intake, factual region
+   previews, progress and layered candidate review. Do not expose internal schema.
+7. SAM runtime owner owns fixed SAM runner/Python configuration and segmentation
+   protocols. Independent verifier owns trained checkpoint artifacts outside repo.
+
+Use separate worktrees and APFS-cloned node_modules. Writers preserve others' work
+and report exact commits/files/tests/remaining risks. Avoid large-file growth by
+satellite modules. Deviations must be recorded here before landing.
+
+## Acceptance
+
+- Current selection/source capture is coherent and produces the existing input mask.
+- Planner can segment and refine a requested object, inspect overlays, combine or
+  subtract regions and use the chosen region for local and disclosed provider edits.
+- Original manifest is immutable; derived masks cannot widen input protection.
+- Pixel masks and embeddings have explicit combined accounting; rejected resources
+  are released; stale/cross-task/malformed/empty results refuse truthfully.
+- Stop/deadline/intent/source changes reject late work; uncertain cleanup closes admission.
+- Native masked adjustments, cutouts and text-behind-subject retain editable layers,
+  one checked history transaction and working Undo/Redo. Geometry protection and
+  candidate previews agree with publication; no unreviewed arbitrary command path.
+- Actual trained SAM 3.1 masks and capability-specific MPS tests establish what is
+  enabled; preserve SAM 2.1 and truthful unavailable/fallback behavior.
+- At least five small image workflows demonstrate actual choices/outputs: object
+  recolor, subject/background lighting or blur, protected material/background editing,
+  text behind subject and multi-object selection/framing. Live provider calls require
+  the existing admitted provider allowance; record local/mock versus live separately.
+- Focused protocol, controller, worker, canvas and UI tests plus browser source/Stop/
+  Keep/Undo proof. `npm run verify:quick` before coherent commits; `npm install` and
+  `npm run gate` once on the frozen combined tree, plus agentic artifact privacy and
+  bundle checks as appropriate. No tests or fences weakened to make the change pass.
+
+## Progress and deviations
+
+2026-10-31: authorized implementation started. SAM 3.1 local authenticated download
+access was confirmed previously; checkpoint inference qualification is now running.
+No implementation or quality result is implied by this initial entry.
