@@ -42,6 +42,7 @@ import {
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { measureGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, type GeneralImageTaskRegionState } from './generalImageRegionState';
 
@@ -344,8 +345,32 @@ export function createGeneralImageTaskController(
     set({ tasks: Object.freeze([...view.tasks.filter(task => task.taskId !== summary.taskId), summary].slice(-GENERAL_IMAGE_VIEW_LIMITS.maxTaskSummaries)) });
   };
 
+  const clearStageAvailability = (ids: ReadonlySet<string>) => {
+    set({ candidates: Object.freeze(view.candidates.map(candidate => {
+      if (!ids.has(candidate.id) || candidate.stagedCompositionId === undefined) return candidate;
+      const { stagedCompositionId: _stagedCompositionId, ...unavailable } = candidate;
+      return Object.freeze(unavailable);
+    })) });
+  };
+
+  const pendingCompositionReleases = new Set<Promise<boolean>>();
+  const queueCompositionRelease = (stagedId: string) => {
+    const pending = Promise.resolve().then(() => canvas.releaseComposition?.(stagedId)).then(() => true, () => false);
+    pendingCompositionReleases.add(pending);
+    return pending;
+  };
+
+  const releaseCandidateComposition = (id: string) => {
+    const composition = candidateCompositions.get(id);
+    if (composition === undefined) return;
+    candidateCompositions.delete(id);
+    clearStageAvailability(new Set([id]));
+    void queueCompositionRelease(composition.stagedId);
+  };
+
   const releaseStagedCompositions = () => {
-    for (const composition of candidateCompositions.values()) void canvas.releaseComposition?.(composition.stagedId);
+    clearStageAvailability(new Set(candidateCompositions.keys()));
+    for (const composition of candidateCompositions.values()) void queueCompositionRelease(composition.stagedId);
     candidateCompositions.clear();
   };
 
@@ -604,7 +629,7 @@ export function createGeneralImageTaskController(
     })();
     const parts = [referenceText, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', planAllowed: !planAdmitted, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: imageServiceCapacity(),
       maxImageCostMicros: input.maxImageCostMicros,
@@ -622,8 +647,13 @@ export function createGeneralImageTaskController(
     if (input === null) return null;
     const shared = await previews(run, revision, candidate.pixels, candidate.id);
     if (shared === null || !live(run)) return null;
+    const region = candidateRegions.get(candidate.id);
+    const regionEvidence = region && (candidate.composition === undefined || candidate.composition.kind === 'masked-adjustment')
+      ? await measureGeneralImageRegion({ source: sourceAsset(input.assets)!, candidate: candidate.pixels, region, protectionMask: maskAsset(input.assets), taskId: view.taskId!, intentEpoch: revision })
+      : null;
+    if (!live(run) || revision !== view.intentRevision) return null;
     return {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', goal: view.goal,
+      version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
       imageServicesAllowed: false, maxImageCostMicros: input.maxImageCostMicros,
@@ -632,21 +662,23 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.map(({ id, text }) => ({ id, text }))),
       step: view.step,
       browserMeasurement: candidate.measurement,
+      ...(regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
     };
   };
 
-  const criticCandidate = async (run: number, candidate: GeneralImageCandidate): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number }> | 'stale' | null> => {
+  const criticCandidate = async (run: number, candidate: GeneralImageCandidate, nativeRevision?: number): Promise<Readonly<{ proposal: GeneralImageProposal; revision: number }> | 'stale' | null> => {
     if (input === null || !input.sharePreviews) return null;
     if (!(await suspendAt(run, 'before-critic', 'reviewing'))) return null;
+    if (nativeRevision !== undefined && (nativeRevision !== view.intentRevision || !candidateCompositions.has(candidate.id))) return 'stale';
     if (!reserveModelCall()) { updateCandidate(candidate, 'unreviewed', 'The visual critic could not be reached within task limits.'); fail(run, 'The model-call limit was reached.', 'partial'); return null; }
     set({ phase: 'reviewing' });
     let crops: readonly GeneralImagePreview[] = [];
     while (live(run)) {
       const reviewRevision = view.intentRevision;
-      const request = await criticRequest(run, reviewRevision, candidate, crops);
-      if (request === null) return reviewRevision !== view.intentRevision ? 'stale' : null;
       try {
+        const request = await criticRequest(run, reviewRevision, candidate, crops);
+        if (request === null) return reviewRevision !== view.intentRevision ? 'stale' : null;
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const proposal = await proposeWithOneRepair(run, request, direction);
@@ -937,11 +969,35 @@ export function createGeneralImageTaskController(
         journal('plan', proposal.explanation, undefined, undefined, 'compose');
         const active = beginRequest('compose');
         try {
+          const pendingReleases = [...pendingCompositionReleases];
+          const priorResults = await Promise.all(pendingReleases);
+          for (const pending of pendingReleases) pendingCompositionReleases.delete(pending);
+          if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+          if (priorResults.some(result => !result)) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
+          const previousStages = [...candidateCompositions.entries()].filter(([id]) => id !== view.incumbentCandidateId);
+          if (previousStages.length > 0) {
+            const retiredIds = new Set(previousStages.map(([id]) => id));
+            for (const [id] of previousStages) candidateCompositions.delete(id);
+            clearStageAvailability(retiredIds);
+            if (retiredIds.has(view.selectedCandidateId ?? '')) set({ selectedCandidateId: view.incumbentCandidateId });
+            const retired = await Promise.allSettled(previousStages.map(([, previous]) => canvas.releaseComposition?.(previous.stagedId)));
+            if (!live(runEpoch)) return;
+            if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+            if (retired.some(result => result.status === 'rejected')) { fail(runEpoch, 'The previous editable composition could not be released.'); return; }
+          }
           const stagingBinding = input?.binding ?? null;
           if (stagingBinding === null) { feedback = 'The editable composition lost its source binding.'; continue; }
           const staged = await canvas.stageComposition({ binding: stagingBinding, source, plan: proposal.plan, regions: [region], protectionMask: mask, signal: abort!.signal });
-          if (!live(runEpoch)) { if (staged !== null) void canvas.releaseComposition?.(staged.stagedId); return; }
-          if (requestRevision !== view.intentRevision) { if (staged !== null) void canvas.releaseComposition?.(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
+          if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void canvas.releaseComposition?.(staged.stagedId); return; }
+          if (requestRevision !== view.intentRevision) { if (staged !== null && !('kind' in staged)) void canvas.releaseComposition?.(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
+          if (staged !== null && 'kind' in staged) {
+            const summary = 'No text is visible in the staged composition. Adjust the text placement or size using the subject region geometry.';
+            recordAttempt('experiment', 'refused', claimed, null, summary);
+            journal('failure', summary);
+            feedback = input!.sharePreviews ? `${summary} Visible fraction: ${staged.textVisibility.visibleFraction}.` : 'The editable composition could not be staged. Choose another bounded method or ask for input.';
+            continue;
+          }
           if (staged === null || !pixelsEqualShape(source, staged.pixels)) {
             if (staged !== null) void canvas.releaseComposition?.(staged.stagedId);
             feedback = 'The editable composition could not be staged against the current source.';
@@ -960,8 +1016,7 @@ export function createGeneralImageTaskController(
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary);
           setBrief(proposal.explanation, 'result', requestRevision);
           const releaseCandidateStage = () => {
-            const retained = candidateCompositions.get(candidate.id);
-            if (retained !== undefined) { candidateCompositions.delete(candidate.id); void canvas.releaseComposition?.(retained.stagedId); }
+            releaseCandidateComposition(candidate.id);
           };
           if (candidate.hardChecks === 'failed') { releaseCandidateStage(); restoreIncumbent(); feedback = ''; continue; }
           if (candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout') {
@@ -987,7 +1042,7 @@ export function createGeneralImageTaskController(
             if (pendingDirection !== null) { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before finishing.'; continue; }
             running = false; set({ phase: 'ready', summary: candidate.reviewSummary, question: null }); recordTask('ready'); return;
           }
-          const critique = await criticCandidate(runEpoch, candidate);
+          const critique = await criticCandidate(runEpoch, candidate, requestRevision);
           if (!live(runEpoch)) return;
           if (critique === 'stale') { releaseCandidateStage(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
           if (critique === null) return;
@@ -1011,7 +1066,7 @@ export function createGeneralImageTaskController(
             const improves = incumbent === null || (revisioned.metRequirementIds.length > incumbent.metRequirementIds.length && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
             if (improves) {
               set({ incumbentCandidateId: revisioned.id, selectedCandidateId: revisioned.id });
-              if (incumbent !== null) { const previous = candidateCompositions.get(incumbent.id); if (previous) { candidateCompositions.delete(incumbent.id); void canvas.releaseComposition?.(previous.stagedId); } }
+              if (incumbent !== null) releaseCandidateComposition(incumbent.id);
               journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
             } else { releaseCandidateStage(); restoreIncumbent(); }
             const accepted = improves ? revisioned : currentIncumbent();
@@ -1107,6 +1162,7 @@ export function createGeneralImageTaskController(
       }
       const candidate = addCandidate(result, source, candidateMask, claimed);
       if (candidate === null) { recordAttempt(attemptKind, 'invalid', claimed, null, 'The candidate dimensions or bytes were invalid.'); journal('failure', 'The worker returned malformed candidate pixels.'); feedback = 'Candidate bytes or dimensions invalid.'; continue; }
+      if (targetRegion !== null) candidateRegions.set(candidate.id, targetRegion);
       candidatePrograms.set(candidate.id, candidateProgram);
       candidateLedgerShapes.set(candidate.id, candidateShape);
       lastCandidate = candidate;
@@ -1167,7 +1223,7 @@ export function createGeneralImageTaskController(
           && incumbent.metRequirementIds.every(id => revisioned.metRequirementIds.includes(id)));
         if (improvesIncumbent) {
           set({ incumbentCandidateId: revisioned.id });
-          if (incumbent !== null) { const previous = candidateCompositions.get(incumbent.id); if (previous) { candidateCompositions.delete(incumbent.id); void canvas.releaseComposition?.(previous.stagedId); } }
+          if (incumbent !== null) releaseCandidateComposition(incumbent.id);
           journal('review', 'The accepted candidate is retained as the current best result.', revisioned.id, revisioned.measurement, 'incumbent');
         } else {
           restoreIncumbent();
