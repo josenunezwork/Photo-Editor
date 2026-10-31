@@ -112,6 +112,28 @@ describe('general image task controller', () => {
     expect(worker.propose).not.toHaveBeenCalledWith(expect.objectContaining({ role: 'critic' }), expect.anything());
   });
 
+  it('refuses a targeted experiment before dispatch when original protection empties the raw region', async () => {
+    const { controller, worker } = fixture();
+    const wideSource = asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]);
+    const wide = { ...wideSource, width: 2, height: 1 };
+    const protectedMask = { ...asset('protected', 'mask', [0, 0, 0, 0, 0, 0, 0, 0]), width: 2, height: 1 };
+    const region = {
+      id: 'outside-protection', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 2, height: 1,
+      provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
+    };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
+    vi.mocked(worker.propose)
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the protected object.' })
+      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit target', targetRegionId: 'outside-protection', explanation: 'Edit only the selected object.' })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The object was protected.', unmet: ['Object edit'] });
+
+    await controller.start({ ...input(wide, [protectedMask]), sharePreviews: false });
+
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', experiments: 1 });
+  });
+
   it('keeps a canvas-staged source cutout even when the composite pixels are unchanged', async () => {
     const { controller, worker, canvas, source } = fixture();
     const region = {

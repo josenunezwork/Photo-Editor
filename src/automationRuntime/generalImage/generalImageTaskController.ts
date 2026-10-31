@@ -136,6 +136,13 @@ function effectiveRegionMaskAsset(region: GeneralImageRegionResource, protection
   return pixels === null ? null : Object.freeze({ id: raw.id, name: raw.name, role: raw.role, width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 });
 }
 
+function hasEditableMaskPixels(mask: GeneralImageAsset): boolean {
+  const pixels = decodeGeneralImagePixels(mask);
+  if (pixels === null) return false;
+  for (let index = 3; index < pixels.length; index += 4) if (pixels[index] !== 0) return true;
+  return false;
+}
+
 function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegionResource): GeneralImagePixels | null {
   const sourceBytes = decodeGeneralImagePixels(source);
   if (sourceBytes === null || source.width !== region.width || source.height !== region.height) return null;
@@ -975,9 +982,17 @@ export function createGeneralImageTaskController(
       let candidateProgram: string | null = null;
       let attemptKind: 'experiment' | 'image-edit';
       const claimed = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? requirementIds(proposal.requirementIds, view.requirements) : [];
-      if ((proposal.kind === 'experiment' || proposal.kind === 'image-edit') && proposal.targetRegionId !== undefined && !regionState.resources.has(proposal.targetRegionId)) {
-        feedback = 'The proposed object region is unavailable for this task. Segment or refine it again, ask a question, or finish.';
-        continue;
+      if ((proposal.kind === 'experiment' || proposal.kind === 'image-edit') && proposal.targetRegionId !== undefined) {
+        const targetRegion = regionState.resources.get(proposal.targetRegionId);
+        if (targetRegion === undefined) {
+          feedback = 'The proposed object region is unavailable for this task. Segment or refine it again, ask a question, or finish.';
+          continue;
+        }
+        const effectiveMask = effectiveRegionMaskAsset(targetRegion, mask);
+        if (effectiveMask === null || !hasEditableMaskPixels(effectiveMask)) {
+          feedback = 'The selected object has no editable pixels within the original protection mask. Inspect it, choose another region, or finish.';
+          continue;
+        }
       }
       if (proposal.kind === 'experiment') {
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
