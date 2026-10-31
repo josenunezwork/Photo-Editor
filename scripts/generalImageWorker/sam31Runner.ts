@@ -117,18 +117,15 @@ export class Sam31Runner {
       this.pending = null; pending.resolve(parsed);
     }
   }
-  private fail(error: Error): void {
-    if (this.unavailable) return;
+  private fail(error: Error): void { void this.stop(error).catch(() => undefined); }
+  private stop(error: Error): Promise<void> {
+    if (this.shutdown) return this.shutdown;
     this.unavailable = true;
-    const ready = this.ready; this.ready = null; ready?.reject(error);
-    const pending = this.pending; this.pending = null; pending?.reject(error);
-    void this.stop(error).catch(() => undefined);
-  }
-  private async stop(error: Error): Promise<void> {
-    if (this.shutdown) return await this.shutdown;
-    this.unavailable = true;
-    this.shutdown = (async () => {
-      const child = this.child; const pending = this.pending; this.pending = null; let failure = error;
+    const child = this.child; const pending = this.pending; const ready = this.ready;
+    this.pending = null; this.ready = null; this.buffer = '';
+    ready?.reject(error);
+    this.shutdown = Promise.resolve().then(async () => {
+      let failure = error;
       try {
         if (child && !this.didExit) {
           if (!child.killed) child.kill('SIGKILL');
@@ -136,7 +133,7 @@ export class Sam31Runner {
         }
       } catch (cleanupError) { failure = cleanupError instanceof Error ? cleanupError : new Error('sam31-child-cleanup-uncertain'); throw failure; }
       finally { this.child = null; pending?.reject(failure); }
-    })();
-    return await this.shutdown;
+    });
+    return this.shutdown;
   }
 }
