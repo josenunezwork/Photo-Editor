@@ -97,6 +97,30 @@ describe('general image provider backend', () => {
     expect(body).not.toContain('"status"');
   });
 
+  it('shares browser region measurements with the critic only when evidence sharing is enabled', async () => {
+    const evidence = { regionId: 'region-1', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), protectionMaskSha256: null, insidePixels: 1, outsidePixels: 0, changedInsidePixels: 1, changedOutsidePixels: 0, maxOutsideRegionDelta: 0, meanInsideLumaBefore: 10, meanInsideLumaAfter: 20, meanInsideLumaDelta: 10 };
+    const reply = () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] });
+    const shared = vi.fn<typeof fetch>(async () => reply());
+    await provider(shared).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: true, browserRegionMeasurement: evidence }, signal);
+    expect(metadata(shared).browserRegionMeasurement).toEqual(evidence);
+    const withheld = vi.fn<typeof fetch>(async () => reply());
+    await provider(withheld).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: false, browserRegionMeasurement: evidence }, signal);
+    expect(metadata(withheld).browserRegionMeasurement).toBeNull();
+    const planner = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(planner).propose({ ...request, shareEvidence: true, browserRegionMeasurement: evidence }, signal);
+    expect(metadata(planner)).not.toHaveProperty('browserRegionMeasurement');
+  });
+
+  it('guides object-excluding blur in linear light while retaining source alpha and protected bytes', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose(request, signal);
+    const guidance = outbound(fetcher).instructions;
+    expect(guidance).toContain('Convert source sRGB to linear RGB');
+    expect(guidance).toContain('effective mask times source alpha');
+    expect(guidance).toContain('divide by the blurred weight');
+    expect(guidance).toContain('Restore original source alpha and every original byte outside effective support');
+  });
+
   it('retains the complete planner program independently of evidence sharing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
     const previousProgram = 'x'.repeat(32_768);
