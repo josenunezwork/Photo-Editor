@@ -174,7 +174,7 @@ describe('general image canvas host', () => {
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
     const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 3, y: 2, scale: 2, rotation: 15, name: 'Framed subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
     expect(staged).not.toBeNull();
-    await expect(port.publishComposition({ stagedId: staged!.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
+    await expect(port.publishComposition({ stagedId: staged!.stagedId, signal })).resolves.toMatchObject({ status: 'published', form: 'replacement' });
     const layers = useEditorStore.getState().document?.layers ?? [];
     expect(layers[0]?.visible).toBe(false);
     expect(layers[1]).toMatchObject({ name: 'Framed subject', offset: { x: 3, y: 2 }, rotation: 15, size: { w: 2, h: 2 }, hasMask: true });

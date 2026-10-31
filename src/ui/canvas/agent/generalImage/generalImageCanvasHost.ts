@@ -579,7 +579,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             const sourceKey = sourceKeyFor(published, staged.compositor, environment.generation());
             forgetStagedComposition(stagedId);
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });
-            return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-composition-${stagedId}`, layerId: staged.layers[staged.layers.length - 1]!.layer.id, form: 'overlay' as const, binding: staged.binding, sourceKey });
+            return Object.freeze({ status: 'published' as const, historyEntryId: `general-image-composition-${stagedId}`, layerId: staged.layers[staged.layers.length - 1]!.layer.id, form: staged.plan.kind === 'layer-transform' ? 'replacement' as const : 'overlay' as const, binding: staged.binding, sourceKey });
           }
           if (published.document?.layers.some(layer => staged.layers.some(item => item.layer.id === layer.id)) || (command !== null && published.history.undoStack.includes(command))) {
             forgetStagedComposition(stagedId);
