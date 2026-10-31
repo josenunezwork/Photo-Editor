@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
+import { countGeneralImageChangedPixels, createGeneralImageOverlayPreview, createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImageBytes, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageOverlay, deriveGeneralImageProtectedOverlay, encodeGeneralImagePixels, measureGeneralImageCandidate } from './pixels';
 
 describe('general image pixels', () => {
   it('round trips every alpha value and rejects dimensions and noncanonical wire bytes', () => {
@@ -11,6 +11,10 @@ describe('general image pixels', () => {
     expect(encodeGeneralImagePixels(1, 1, bytes)).toBeNull();
     expect(decodeGeneralImagePixels({ width: 1, height: 1, rgbaBase64: '/wAAAB==' })).toBeNull();
     expect(decodeGeneralImagePixels({ width: 999999, height: 999999, rgbaBase64: '' })).toBeNull();
+    expect(decodeGeneralImageBytes('/w==', 1)).toEqual(new Uint8Array([255]));
+    expect(decodeGeneralImageBytes('/x==', 1)).toBeNull();
+    expect(decodeGeneralImageBytes('/w==', 2)).toBeNull();
+    expect(decodeGeneralImageBytes('/w==', 4_194_305 * 4)).toBeNull();
   });
   it('measures protected RGB including fully transparent source pixels', () => {
     const source = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 40, 50, 0, 60, 70, 80, 255]))!;

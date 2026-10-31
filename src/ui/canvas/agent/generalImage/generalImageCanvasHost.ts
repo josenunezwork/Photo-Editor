@@ -3,7 +3,7 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCompositionPlan, GeneralImageCompositionRefusal, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
@@ -64,17 +64,9 @@ type StagedComposition = Readonly<{
 const MAX_STAGED_COMPOSITIONS = 2;
 const MAX_STAGED_COMPOSITION_BYTES = 192 * 1024 * 1024;
 
-function alpha8(value: string, expectedLength: number): Uint8Array | null {
-  try {
-    const decoded = atob(value);
-    if (decoded.length !== expectedLength || btoa(decoded) !== value) return null;
-    return Uint8Array.from(decoded, character => character.charCodeAt(0));
-  } catch { return null; }
-}
-
 function maskCoverage(resource: GeneralImageRegionResource, source: GeneralImageAsset, protectionMask: GeneralImageAsset | null, restrictToProtection = true): Float32Array | null {
   if (resource.sourceAssetId !== source.id || resource.width !== source.width || resource.height !== source.height) return null;
-  const raw = alpha8(resource.alpha8Base64, source.width * source.height);
+  const raw = decodeGeneralImageBytes(resource.alpha8Base64, source.width * source.height);
   if (!raw) return null;
   const support = protectionMask ? decodeGeneralImagePixels(protectionMask) : null;
   if (protectionMask && (!support || protectionMask.width !== source.width || protectionMask.height !== source.height)) return null;
@@ -161,7 +153,7 @@ function hasEffectiveSupport(coverage: Float32Array): boolean {
 function textVisibility(
   glyphs: Uint8Array, source: Uint8Array, region: GeneralImageRegionResource, protectionMask: GeneralImageAsset | null,
 ): GeneralImageCompositionRefusal | null | undefined {
-  const raw = alpha8(region.alpha8Base64, region.width * region.height);
+  const raw = decodeGeneralImageBytes(region.alpha8Base64, region.width * region.height);
   const allowed = protectionMask ? decodeGeneralImagePixels(protectionMask) : null;
   if (!raw || glyphs.length !== source.length || glyphs.length !== raw.length * 4
     || (protectionMask !== null && (!allowed || allowed.length !== source.length))) return undefined;

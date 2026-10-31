@@ -16,16 +16,19 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
+export function decodeGeneralImageBytes(value: string, expectedLength: number): Uint8Array | null {
+  if (!Number.isSafeInteger(expectedLength) || expectedLength < 1 || expectedLength > GENERAL_IMAGE_LIMITS.maxPixels * 4
+    || typeof value !== 'string' || value.length !== Math.ceil(expectedLength / 3) * 4 || !BASE64.test(value)) return null;
+  try {
+    const binary = atob(value);
+    if (binary.length !== expectedLength || btoa(binary) !== value) return null;
+    return Uint8Array.from(binary, character => character.charCodeAt(0));
+  } catch { return null; }
+}
+
 export function decodeGeneralImagePixels(pixels: GeneralImagePixels): Uint8Array | null {
   const length = generalImageByteLength(pixels.width, pixels.height);
-  if (length === null || typeof pixels.rgbaBase64 !== 'string' || pixels.rgbaBase64.length !== Math.ceil(length / 3) * 4 || !BASE64.test(pixels.rgbaBase64)) return null;
-  try {
-    const binary = atob(pixels.rgbaBase64);
-    if (binary.length !== length) return null;
-    // Canonical padding prevents distinct wire representations of the same candidate.
-    if (btoa(binary) !== pixels.rgbaBase64) return null;
-    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  } catch { return null; }
+  return length === null ? null : decodeGeneralImageBytes(pixels.rgbaBase64, length);
 }
 
 export function encodeGeneralImagePixels(width: number, height: number, rgba: Uint8Array): GeneralImagePixels | null {

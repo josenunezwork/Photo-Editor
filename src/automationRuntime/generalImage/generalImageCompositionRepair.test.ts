@@ -21,9 +21,9 @@ afterEach(() => vi.useRealTimers());
 describe('native composition review settlement', () => {
   it('repairs a revised native candidate and releases the rejected stage', async () => {
     const { controller, worker, canvas } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('revise')).mockResolvedValueOnce(compose(0.2)).mockResolvedValueOnce(review('accept', ['req-1']));
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce({ ...compose(0.1), requirementIds: ['req-1'] } as GeneralImageProposal).mockResolvedValueOnce(review('revise')).mockResolvedValueOnce({ ...compose(0.2), requirementIds: ['req-1'] } as GeneralImageProposal).mockResolvedValueOnce(review('accept', ['req-1']));
     await controller.start(input);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', selectedCandidateId: 'candidate-2', incumbentCandidateId: 'candidate-2' });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', activeRequirementIds: [], selectedCandidateId: 'candidate-2', incumbentCandidateId: 'candidate-2' });
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
     expect(controller.getSnapshot().candidates.find(candidate => candidate.id === 'candidate-1')?.stagedCompositionId).toBeUndefined();
     expect(canvas.releaseComposition).not.toHaveBeenCalledWith('stage-2');
@@ -188,9 +188,9 @@ describe('native composition review settlement', () => {
   });
   it('feeds a text visibility refusal to a later planner without creating a stage', async () => {
     const { controller, worker, canvas } = fixture();
-    const textPlan: GeneralImageProposal = { kind: 'compose', plan: { kind: 'text-behind-subject', regionId: region.id, text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0, y: 0, name: 'Headline' }, explanation: 'Add text.' };
+    const textPlan: GeneralImageProposal = { kind: 'compose', plan: { kind: 'text-behind-subject', regionId: region.id, text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0, y: 0, name: 'Headline' }, explanation: 'Add text.', requirementIds: ['req-1'] };
     vi.mocked(canvas.stageComposition!).mockResolvedValueOnce({ kind: 'refused', reason: 'text-not-visible', textVisibility: { glyphAlphaSum: 255, visibleAlphaSum: 0, visibleFraction: 0 } });
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(textPlan).mockResolvedValueOnce(compose(0.2)).mockResolvedValueOnce(review('accept', ['req-1']));
+    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(textPlan).mockImplementationOnce(async () => { expect(controller.getSnapshot().activeRequirementIds).toEqual([]); return compose(0.2); }).mockResolvedValueOnce(review('accept', ['req-1']));
     await controller.start(input);
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('No text is visible');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', attempts: [{ outcome: 'refused' }, { outcome: 'candidate' }] });

@@ -1,7 +1,19 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImageBytes, decodeGeneralImagePixels } from './pixels';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageRegionMeasurement } from './types';
 import type { GeneralImageRegionResource } from './regionTypes';
+
+/** Both admission and review verify the raw region against fresh source and alpha digests. */
+export async function verifiedGeneralImageRegion(region: GeneralImageRegionResource, source: GeneralImageAsset): Promise<Readonly<{ sourceBytes: Uint8Array; alpha: Uint8Array }> | null> {
+  if (source.role !== 'source' || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height) return null;
+  const sourceBytes = decodeGeneralImagePixels(source);
+  const alpha = decodeGeneralImageBytes(region.alpha8Base64, source.width * source.height);
+  if (!sourceBytes || !alpha) return null;
+  try {
+    const [sourceDigest, maskDigest] = await Promise.all([sha256Bytes(sourceBytes), sha256Bytes(alpha)]);
+    return sourceDigest === region.sourceSha256 && maskDigest === region.maskSha256 ? { sourceBytes, alpha } : null;
+  } catch { return null; }
+}
 
 /** Measures byte changes on nonzero effective support; it does not validate semantic region identity. */
 export async function measureGeneralImageRegion(input: Readonly<{
@@ -13,21 +25,17 @@ export async function measureGeneralImageRegion(input: Readonly<{
   intentEpoch: number;
 }>): Promise<GeneralImageRegionMeasurement | null> {
   const { source, candidate, region, protectionMask, taskId, intentEpoch } = input;
-  if (source.role !== 'source' || region.sourceAssetId !== source.id || region.taskId !== taskId || region.intentEpoch !== intentEpoch
-    || region.width !== source.width || region.height !== source.height || candidate.width !== source.width || candidate.height !== source.height
+  if (region.taskId !== taskId || region.intentEpoch !== intentEpoch || candidate.width !== source.width || candidate.height !== source.height
     || (protectionMask !== null && (protectionMask.role !== 'mask' || protectionMask.width !== source.width || protectionMask.height !== source.height))) return null;
-  const before = decodeGeneralImagePixels(source); const after = decodeGeneralImagePixels(candidate);
+  const verified = await verifiedGeneralImageRegion(region, source);
+  const after = decodeGeneralImagePixels(candidate);
   const protection = protectionMask === null ? null : decodeGeneralImagePixels(protectionMask);
-  if (!before || !after || (protectionMask !== null && !protection)) return null;
-  let alpha: Uint8Array;
+  if (!verified || !after || (protectionMask !== null && !protection)) return null;
+  const { sourceBytes: before, alpha } = verified;
   try {
-    const binary = atob(region.alpha8Base64);
-    if (binary.length !== source.width * source.height || btoa(binary) !== region.alpha8Base64) return null;
-    alpha = Uint8Array.from(binary, byte => byte.charCodeAt(0));
-    const [sourceSha256, maskSha256, candidateSha256, protectionMaskSha256] = await Promise.all([
-      sha256Bytes(before), sha256Bytes(alpha), sha256Bytes(after), protection ? sha256Bytes(protection) : Promise.resolve(null),
+    const [candidateSha256, protectionMaskSha256] = await Promise.all([
+      sha256Bytes(after), protection ? sha256Bytes(protection) : Promise.resolve(null),
     ]);
-    if (sourceSha256 !== region.sourceSha256 || maskSha256 !== region.maskSha256) return null;
     let insidePixels = 0; let changedInsidePixels = 0; let maxOutsideRegionDelta = 0;
     let lumaDelta = 0;
     for (let pixel = 0; pixel < alpha.length; pixel += 1) {
@@ -44,7 +52,7 @@ export async function measureGeneralImageRegion(input: Readonly<{
         maxOutsideRegionDelta = Math.max(maxOutsideRegionDelta, maximum);
       }
     }
-    return { regionId: region.id, sourceSha256, candidateSha256, maskSha256, protectionMaskSha256, insidePixels,
+    return { regionId: region.id, sourceSha256: region.sourceSha256, candidateSha256, maskSha256: region.maskSha256, protectionMaskSha256, insidePixels,
       changedInsidePixels, maxOutsideRegionDelta, meanInsideLumaDelta: insidePixels ? lumaDelta / insidePixels : null };
   } catch { return null; }
 }

@@ -35,14 +35,14 @@ import {
   createGeneralImagePreviewCrop,
   createGeneralImagePreview,
   countGeneralImageChangedPixels,
-  decodeGeneralImagePixels,
+  decodeGeneralImageBytes, decodeGeneralImagePixels,
   deriveGeneralImageOverlay,
   encodeGeneralImagePixels,
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { measureGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
+import { measureGeneralImageRegion, verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, type GeneralImageTaskRegionState } from './generalImageRegionState';
 
@@ -106,26 +106,14 @@ function maskAsset(assets: readonly GeneralImageAsset[]): GeneralImageAsset | nu
 
 function regionMaskAsset(region: GeneralImageRegionResource): GeneralImageAsset | null {
   try {
-    const alpha = Uint8Array.from(atob(region.alpha8Base64), byte => byte.charCodeAt(0));
-    if (alpha.length !== region.width * region.height) return null;
+    const alpha = decodeGeneralImageBytes(region.alpha8Base64, region.width * region.height);
+    if (!alpha) return null;
     const rgba = new Uint8Array(alpha.length * 4);
     for (let index = 0; index < alpha.length; index += 1) rgba[index * 4 + 3] = alpha[index]!;
     const pixels = encodeGeneralImagePixels(region.width, region.height, rgba);
     if (pixels === null) return null;
     return Object.freeze({ id: `derived-region-${region.id}`, name: 'Derived object region', role: 'mask', width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 });
   } catch { return null; }
-}
-
-async function validateGeneralImageRegion(
-  region: GeneralImageRegionResource,
-  source: GeneralImageAsset,
-): Promise<boolean> {
-  const sourceBytes = decodeGeneralImagePixels(source);
-  if (sourceBytes === null || region.width !== source.width || region.height !== source.height || region.sourceSha256 !== await sha256Bytes(sourceBytes)) return false;
-  try {
-    const alpha = Uint8Array.from(atob(region.alpha8Base64), byte => byte.charCodeAt(0));
-    return alpha.length === source.width * source.height && region.maskSha256 === await sha256Bytes(alpha);
-  } catch { return false; }
 }
 
 function effectiveRegionMaskAsset(region: GeneralImageRegionResource, protection: GeneralImageAsset | null): GeneralImageAsset | null {
@@ -149,8 +137,8 @@ function regionOverlayPixels(source: GeneralImageAsset, region: GeneralImageRegi
   const sourceBytes = decodeGeneralImagePixels(source);
   if (sourceBytes === null || source.width !== region.width || source.height !== region.height) return null;
   try {
-    const alpha = Uint8Array.from(atob(region.alpha8Base64), byte => byte.charCodeAt(0));
-    if (alpha.length * 4 !== sourceBytes.length) return null;
+    const alpha = decodeGeneralImageBytes(region.alpha8Base64, region.width * region.height);
+    if (!alpha || alpha.length * 4 !== sourceBytes.length) return null;
     const output = new Uint8Array(sourceBytes);
     for (let pixel = 0; pixel < alpha.length; pixel += 1) {
       const strength = alpha[pixel]! / 510;
@@ -982,7 +970,7 @@ export function createGeneralImageTaskController(
             continue;
           }
           const validRegions = validOutcome && result.regions.length <= GENERAL_IMAGE_REGION_LIMITS.maxRegions
-            && (await Promise.all(result.regions.map(region => validateGeneralImageRegion(region, source)))).every(Boolean);
+            && (await Promise.all(result.regions.map(region => verifiedGeneralImageRegion(region, source)))).every(Boolean);
           const rendered = result.regions
             .slice(0, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews)
             .map(region => {
@@ -1048,6 +1036,7 @@ export function createGeneralImageTaskController(
           if (stagingBinding === null) { feedback = 'The editable composition lost its source binding.'; continue; }
           const staged = await canvas.stageComposition({ binding: stagingBinding, source, plan: proposal.plan, regions: [region], protectionMask: mask, signal: abort!.signal });
           if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); return; }
+          if (requestRevision === view.intentRevision && active.token === requestSequence) set({ activeRequirementIds: [] });
           if (requestRevision !== view.intentRevision) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
           if (staged !== null && 'kind' in staged) {
             const summary = 'No text is visible in the staged composition. Adjust the text placement or size using the subject region geometry.';
@@ -1098,9 +1087,9 @@ export function createGeneralImageTaskController(
           feedback = settlement === 'continue' ? 'Accepted result retained; open requirements remain. Take one task action.' : '';
           continue;
         } catch {
-          if (live(runEpoch)) { set({ activeRequirementIds: [] }); feedback = 'The editable composition could not be staged.'; continue; }
+          if (live(runEpoch)) { if (requestRevision === view.intentRevision && active.token === requestSequence) set({ activeRequirementIds: [] }); feedback = 'The editable composition could not be staged.'; continue; }
           return;
-        } finally { endRequest(active); }
+        } finally { if (live(runEpoch) && requestRevision === view.intentRevision && active.token === requestSequence) set({ activeRequirementIds: [] }); endRequest(active); }
       }
       let result: GeneralImageExperimentOutcome;
       let candidateProgram: string | null = null;
