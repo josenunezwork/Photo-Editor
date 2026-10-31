@@ -57,7 +57,7 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot().phase).toBe('published');
   });
 
-  it('keeps derived object regions task-local and publishes the exact staged editable composition', async () => {
+  it('records a native layer transform using the canvas replacement receipt', async () => {
     const { controller, worker, canvas, source } = fixture();
     const region = {
       id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',
@@ -69,10 +69,10 @@ describe('general image task controller', () => {
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
     vi.mocked(worker.propose)
       .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
-      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'text-behind-subject', regionId: 'region-1', text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0.1, y: 0.1, name: 'Headline' }, explanation: 'Stage the editable headline.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The layered headline is ready.', issues: [] });
-    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255]), plan: { kind: 'text-behind-subject', regionId: 'region-1', text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0.1, y: 0.1, name: 'Headline' } });
-    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
+      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, explanation: 'Stage the editable transform.' })
+      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The transformed layer is ready.', issues: [] });
+    canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255]), plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' } });
+    canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
     canvas.releaseComposition = vi.fn().mockResolvedValue(undefined);
 
     await controller.start({ ...input(source), sharePreviews: true });
@@ -85,6 +85,8 @@ describe('general image task controller', () => {
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publishComposition).toHaveBeenCalledWith({ stagedId: 'stage-1', signal: expect.any(AbortSignal) });
     expect(canvas.publish).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().steps[0]).toMatchObject({ form: 'replacement' });
+    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'publish', summary: expect.stringContaining('replacement') })]));
   });
 
   it('uses the derived effective region for local candidate preservation checks', async () => {

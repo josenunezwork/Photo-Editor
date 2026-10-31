@@ -1279,14 +1279,15 @@ export function createGeneralImageTaskController(
           endRequest(active);
         }
         if (result.status === 'published') {
+          const publishedForm = candidate.composition === undefined ? form : result.form;
           // A later failed experiment cannot replace the method after this exact candidate publishes.
           lastProgram = candidatePrograms.get(candidate.id) ?? '';
           const ids = acceptedByHuman ? candidate.requirementIds : candidate.metRequirementIds;
-          const step = Object.freeze({ step: publicationStep, taskId: publicationTaskId, candidateId: candidate.id, candidateDigest: digest, requirementIds: Object.freeze([...ids]), basis: acceptedByHuman ? 'human' as const : 'model' as const, form, historyEntryId: result.historyEntryId, layerId: result.layerId, binding: result.binding, sourceKey: result.sourceKey, changedPixels, previewDataUrl });
+          const step = Object.freeze({ step: publicationStep, taskId: publicationTaskId, candidateId: candidate.id, candidateDigest: digest, requirementIds: Object.freeze([...ids]), basis: acceptedByHuman ? 'human' as const : 'model' as const, form: publishedForm, historyEntryId: result.historyEntryId, layerId: result.layerId, binding: result.binding, sourceKey: result.sourceKey, changedPixels, previewDataUrl });
           const requirements = Object.freeze(view.requirements.map(requirement => ids.includes(requirement.id) ? Object.freeze({ ...requirement, status: 'kept' as const, step: publicationStep, basis: acceptedByHuman ? 'human' as const : 'model' as const }) : requirement));
           currentSourceKey = result.sourceKey;
           const stoppedAfterCommit = keepEpoch !== epoch || disposed || signal.aborted;
-          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', holdPoint: null, summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', form === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
+          set({ phase: stoppedAfterCommit ? 'stopped' : 'published', holdPoint: null, summary: candidate.reviewSummary, steps: Object.freeze([...view.steps, step]), requirements, canContinue: !publicationUncertain && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks }); journal('publish', publishedForm === 'overlay' ? 'The accepted candidate was published as an overlay; existing visibility was preserved.' : 'The accepted candidate was published as a replacement; existing roots stay hidden until Undo.', candidate.id, candidate.measurement); endDeadline();
           recordTask(stoppedAfterCommit ? 'stopped' : 'published', publicationStep);
           if (!stoppedAfterCommit) { epoch += 1; releaseHeld(); }
           candidateCompositions.delete(candidate.id);
