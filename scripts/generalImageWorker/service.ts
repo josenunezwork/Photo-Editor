@@ -1,12 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Sam2CleanupUncertainError } from './sam2Runner';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposalForRole, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageRegionCapability, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
 export interface GeneralImageWorkerBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -20,10 +24,11 @@ export interface GeneralImageComputeRunner {
   drain?(): Promise<void>;
 }
 export interface Sam2WorkerRunner { status(signal: AbortSignal): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
-export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
+export interface Sam31WorkerRunner { status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128;
-interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly images: boolean; calls: number; experiments: number; imageCalls: number; cost: number; revoked: boolean }
+interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly images: boolean; calls: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
 interface Operation { taskId: string | null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -54,6 +59,45 @@ async function readBody(request: IncomingMessage, maximum: number, signal: Abort
   } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
 }
 
+function regionAssets(assets: readonly GeneralImageAsset[]): readonly GeneralImageAsset[] | null {
+  const source = assets.find(asset => asset.role === 'source');
+  const masks = assets.filter(asset => asset.role === 'mask');
+  return source && assets.filter(asset => asset.role === 'source').length === 1 && masks.length <= 1 ? [source, ...masks] : null;
+}
+
+/** The first pixel-bearing request pins the source and original protection asset. */
+function taskRegions(grant: TaskGrant, taskId: string, assets: readonly GeneralImageAsset[]): GeneralImageTaskRegionRegistry | null {
+  const admitted = regionAssets(assets);
+  if (!admitted) return null;
+  if (grant.regions === null) {
+    try { grant.regions = new GeneralImageTaskRegionRegistry(taskId, admitted); }
+    catch { return null; }
+  }
+  return grant.regions.matchesAssets(admitted) ? grant.regions : null;
+}
+
+function sourceDigest(asset: GeneralImageAsset): string | null {
+  const rgba = decodeGeneralImagePixels(asset);
+  return rgba ? createHash('sha256').update(rgba).digest('hex') : null;
+}
+
+function enforceEffectiveMask(outcome: GeneralImageExperimentOutcome, source: GeneralImageAsset, mask: GeneralImageAsset): GeneralImageExperimentOutcome | null {
+  if (outcome.kind !== 'candidate') return outcome;
+  const before = decodeGeneralImagePixels(source); const candidate = decodeGeneralImagePixels(outcome.pixels); const support = decodeGeneralImagePixels(mask);
+  if (!before || !candidate || !support || before.length !== candidate.length || before.length !== support.length) return null;
+  const clamped = candidate.slice();
+  for (let offset = 0; offset < clamped.length; offset += 4) if (support[offset + 3] === 0) clamped.set(before.subarray(offset, offset + 4), offset);
+  const pixels = encodeGeneralImagePixels(source.width, source.height, clamped);
+  return pixels ? { ...outcome, pixels } : null;
+}
+
+function sam2Capabilities(status: Sam2Status | null): readonly GeneralImageRegionCapability[] {
+  return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] : [];
+}
+function sam31Capabilities(status: Sam31Status | null): readonly GeneralImageRegionCapability[] {
+  return status?.state === 'ready' ? [{ modelId: status.modelId, checkpointSha256: status.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }] : [];
+}
+
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(options: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
@@ -78,6 +122,37 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
     return grant && !grant.revoked && grant.expires > Date.now() ? grant : null;
+  };
+  const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal): Promise<readonly GeneralImageRegionResource[] | null> => {
+    if (grant.regionCalls >= 8) return null;
+    const registry = taskRegions(grant, request.taskId, request.assets);
+    if (!registry || !registry.useIntentEpoch(request.intentEpoch)) return null;
+    grant.regionCalls += 1;
+    if (request.operation.kind === 'derive') {
+      try { return [registry.derive(request.operation)]; }
+      catch { return null; }
+    }
+    const parent = request.operation.kind === 'refine' ? registry.reference(request.operation.regionId) : null;
+    const modelId = request.operation.kind === 'segment' ? request.operation.modelId : parent?.modelId;
+    if (!modelId || (request.operation.kind === 'refine' && (!parent || request.operation.prompt.kind !== 'geometric'))) return null;
+    const source = registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
+    if (!sourceSha256) return null;
+    const prompt = request.operation.prompt;
+    const input = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64, sha256: sourceSha256 };
+    let resources: GeneralImageRegionResource[];
+    if (modelId === SAM2_MODEL_ID && options.sam2 && prompt.kind === 'geometric') {
+      const response = await options.sam2.segment({ version: SAM2_VERSION, requestId: `region_${grant.regionCalls}`, source: input, prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }, signal);
+      if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM2_MODEL_ID || response.checkpointSha256 !== SAM2_CHECKPOINT_SHA256) return null;
+      resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.confidence, scoreKind: 'predicted-iou', parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
+    } else if (modelId === SAM31_MODEL_ID && options.sam31 && !(prompt.kind === 'text' && prompt.exemplarBox !== null)) {
+      const response = await options.sam31.segment(prompt.kind === 'geometric'
+        ? { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'interactive', prompts: { foreground: prompt.foreground, background: prompt.background, box: prompt.box } }
+        : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
+      if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
+      resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
+    } else return null;
+    try { return registry.admitNative(resources); }
+    catch { return null; }
   };
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
@@ -104,7 +179,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/sam/segment'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/sam/segment'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) { if (controls >= 2) { send(response, 429, { code: 'busy' }, origin); return; } controls += 1; control = true; }
       else {
@@ -117,7 +192,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/status') {
         const status = await options.backend.status(controller.signal);
         const ready = await options.runner.available();
-        if (!controller.signal.aborted) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable' }, origin);
+        const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
+        const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
+        if (!controller.signal.aborted) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable', regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
         return;
       }
       if (path === '/v1/sam/status') {
@@ -127,7 +204,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (controller.signal.aborted) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -139,7 +216,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         let grant = grants.get(parsed.taskId);
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
         if (!grant && parsed.role === 'planner' && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
-          grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, identity, images: parsed.imageServicesAllowed, calls: 0, experiments: 0, imageCalls: 0, cost: 0, revoked: false };
+        grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, identity, images: parsed.imageServicesAllowed, calls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, revoked: false, regions: null };
           grants.set(parsed.taskId, grant);
         }
         if (!grant || liveGrant(parsed.taskId) !== grant || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -154,6 +231,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         return;
       }
+      if (path === '/v1/region') {
+        const parsed = parseGeneralImageRegionRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
+        if (!parsed || !grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        operation!.taskId = parsed.taskId; armTaskDeadline(grant);
+        const result = await region(parsed, grant, controller.signal);
+        if (!controller.signal.aborted) send(response, result ? 200 : 409, result ? { regions: result } : { code: 'region-unavailable' }, origin);
+        return;
+      }
       if (path === '/v1/sam/segment') {
         const parsed = parseSam2Request(value);
         if (!parsed || !options.sam2) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -164,18 +249,26 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        const registry = taskRegions(grant, parsed.taskId, parsed.assets);
+        const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+        if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-        const result = parseGeneralImageExperimentOutcome(await options.runner.experiment(parsed, controller.signal));
-        if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-worker-result' }, origin);
+        const assets = targetMask === null ? parsed.assets : [...parsed.assets.filter(asset => asset.role !== 'mask'), targetMask];
+        const result = parseGeneralImageExperimentOutcome(await options.runner.experiment({ ...parsed, assets }, controller.signal));
+        const enforced = result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
+        if (!controller.signal.aborted) send(response, enforced ? 200 : 502, enforced ?? { code: 'invalid-worker-result' }, origin);
         return;
       }
       const parsed = parseGeneralImageServiceRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
       if (!parsed || !grant || !grant.images || grant.imageCalls >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(parsed.mask ? [parsed.mask] : [])]);
+      const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
+      if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const status = await options.backend.status(controller.signal); const ceiling = status.imageService?.maxCostMicrosPerCall ?? 0;
       if (controller.signal.aborted || liveGrant(parsed.taskId) !== grant || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const result = parseGeneralImageServiceResult(await options.backend.imageEdit(parsed, controller.signal));
+      const result = parseGeneralImageServiceResult(await options.backend.imageEdit({ ...parsed, mask: targetMask ?? parsed.mask }, controller.signal));
       if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
       function armTaskDeadline(granted: TaskGrant): void {
         if (timer) clearTimeout(timer);
@@ -204,7 +297,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const operation = active;
       operation?.controller.abort();
       let cleanupError: unknown;
-      try { if (operation) { await cleanup(operation); await operation.settled; } await options.sam2?.close(); await options.runner.drain?.(); }
+      try { if (operation) { await cleanup(operation); await operation.settled; } await options.sam2?.close(); await options.sam31?.close(); await options.runner.drain?.(); }
       catch (error) { cleanupError = error; }
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

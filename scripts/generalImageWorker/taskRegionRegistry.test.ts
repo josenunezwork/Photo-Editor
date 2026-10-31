@@ -1,0 +1,43 @@
+import { createHash } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
+
+const source = (bytes: readonly number[], id = 'source', width = 2) => ({ id, name: id, role: 'source' as const, width, height: 1, rgbaBase64: Buffer.from(bytes).toString('base64') });
+const mask = (alpha: readonly number[]) => ({ id: 'mask', name: 'mask', role: 'mask' as const, width: alpha.length, height: 1, rgbaBase64: Buffer.from(alpha.flatMap(value => [0, 0, 0, value])).toString('base64') });
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+describe('task-local SAM region registry', () => {
+  it('pins every raw task asset and keeps raw regions separate from effective edit support', () => {
+    const original = source([10, 20, 30, 255, 40, 50, 60, 255]);
+    const registry = new GeneralImageTaskRegionRegistry('task', [original, mask([255, 0])]);
+    expect(registry.matchesAssets([original, mask([255, 0])])).toBe(true);
+    expect(registry.matchesAssets([source([9, 20, 30, 255, 40, 50, 60, 255]), mask([255, 0])])).toBe(false);
+    const regionAlpha = Uint8Array.from([255, 255]);
+    registry.useIntentEpoch(1);
+    const admitted = registry.admitNative([{
+      id: 'region_one', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from([10, 20, 30, 255, 40, 50, 60, 255])), maskSha256: digest(regionAlpha), width: 2, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'a'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 2, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(regionAlpha).toString('base64'),
+    }]);
+    expect(Buffer.from(admitted[0]!.alpha8Base64, 'base64')).toEqual(Buffer.from([255, 255]));
+    expect(Buffer.from(registry.effectiveMaskAsset('region_one')!.rgbaBase64, 'base64')).toEqual(Buffer.from([0, 0, 0, 255, 0, 0, 0, 0]));
+  });
+
+  it('keeps derived inversions raw and intersects only the effective edit area', () => {
+    const sourceBytes = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255];
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(sourceBytes, 'source', 3), mask([255, 255, 0])]);
+    const first = Uint8Array.from([255, 0, 0]);
+    registry.useIntentEpoch(1);
+    registry.admitNative([{ id: 'region_one', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(sourceBytes)), maskSha256: digest(first), width: 3, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'b'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(first).toString('base64') }]);
+    const inverse = registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['region_one'] });
+    expect(Buffer.from(inverse.alpha8Base64, 'base64')).toEqual(Buffer.from([0, 255, 255]));
+    expect(Buffer.from(registry.effectiveMaskAsset(inverse.id)!.rgbaBase64, 'base64')).toEqual(Buffer.from([0,0,0,0, 0,0,0,255, 0,0,0,0]));
+  });
+
+  it('refuses empty resources and unknown derived parents', () => {
+    const registry = new GeneralImageTaskRegionRegistry('task', [source([1, 2, 3, 255, 4, 5, 6, 255])]);
+    registry.useIntentEpoch(1);
+    expect(() => registry.admitNative([{ id: 'region_one', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from([1, 2, 3, 255, 4, 5, 6, 255])), maskSha256: digest(Uint8Array.from([0, 0])), width: 2, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from([0, 0]).toString('base64') }])).toThrow(GeneralImageRegionAdmissionError);
+    expect(() => registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['missing'] })).toThrow(GeneralImageRegionAdmissionError);
+  });
+});

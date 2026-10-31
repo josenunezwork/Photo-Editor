@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto';
+
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_REGION_LIMITS, type GeneralImageRegionOperation, type GeneralImageRegionReference, type GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+
+const ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export class GeneralImageRegionAdmissionError extends Error {
+  constructor(message = 'region-admission') { super(message); this.name = 'GeneralImageRegionAdmissionError'; }
+}
+
+interface AssetWitness {
+  readonly id: string;
+  readonly name: string;
+  readonly role: GeneralImageAsset['role'];
+  readonly width: number;
+  readonly height: number;
+  readonly rgbaSha256: string;
+}
+
+interface StoredRegion {
+  readonly reference: GeneralImageRegionReference;
+  readonly alpha: Uint8Array;
+}
+
+function hash(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
+
+function alphaMask(asset: GeneralImageAsset): Uint8Array {
+  const rgba = decodeGeneralImagePixels(asset);
+  if (!rgba) throw new GeneralImageRegionAdmissionError();
+  const alpha = new Uint8Array(asset.width * asset.height);
+  for (let offset = 3, index = 0; offset < rgba.length; offset += 4, index += 1) alpha[index] = rgba[offset]!;
+  return alpha;
+}
+
+function assetWitness(asset: GeneralImageAsset): AssetWitness {
+  const rgba = decodeGeneralImagePixels(asset);
+  if (!rgba) throw new GeneralImageRegionAdmissionError();
+  return { id: asset.id, name: asset.name, role: asset.role, width: asset.width, height: asset.height, rgbaSha256: hash(rgba) };
+}
+
+function sameAsset(asset: GeneralImageAsset, witness: AssetWitness): boolean {
+  const rgba = decodeGeneralImagePixels(asset);
+  return rgba !== null && asset.id === witness.id && asset.name === witness.name && asset.role === witness.role
+    && asset.width === witness.width && asset.height === witness.height && hash(rgba) === witness.rgbaSha256;
+}
+
+function bounds(alpha: Uint8Array, width: number, height: number): GeneralImageRegionReference['bounds'] | null {
+  let left = width; let top = height; let right = -1; let bottom = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (alpha[y * width + x] === 0) continue;
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+function combine(left: Uint8Array, right: Uint8Array, operation: 'union' | 'intersect' | 'subtract'): Uint8Array {
+  const result = new Uint8Array(left.length);
+  for (let index = 0; index < result.length; index += 1) {
+    if (operation === 'union') result[index] = Math.max(left[index]!, right[index]!);
+    if (operation === 'intersect') result[index] = Math.min(left[index]!, right[index]!);
+    if (operation === 'subtract') result[index] = Math.max(0, left[index]! - right[index]!);
+  }
+  return result;
+}
+
+function morph(source: Uint8Array, width: number, height: number, radius: number, dilate: boolean): Uint8Array {
+  const output = new Uint8Array(source.length);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    let aggregate = dilate ? 0 : 255;
+    for (let yy = Math.max(0, y - radius); yy <= Math.min(height - 1, y + radius); yy += 1) for (let xx = Math.max(0, x - radius); xx <= Math.min(width - 1, x + radius); xx += 1) {
+      const value = source[yy * width + xx]!;
+      aggregate = dilate ? Math.max(aggregate, value) : Math.min(aggregate, value);
+    }
+    output[y * width + x] = aggregate;
+  }
+  return output;
+}
+
+/**
+ * Retains task-local, raw source-bound alpha masks. The task grant's raw assets are never
+ * extended; all edits resolve by opaque region id against this private registry.
+ */
+export class GeneralImageTaskRegionRegistry {
+  private readonly source: GeneralImageAsset;
+  private readonly sourceSha256: string;
+  private readonly protectedAlpha: Uint8Array;
+  private readonly assets: readonly AssetWitness[];
+  private readonly regions = new Map<string, StoredRegion>();
+  private sequence = 0;
+  private intentEpoch: number | null = null;
+  private alphaBytes = 0;
+
+  constructor(readonly taskId: string, input: readonly GeneralImageAsset[]) {
+    if (!ID.test(taskId)) throw new GeneralImageRegionAdmissionError();
+    const source = input.find(asset => asset.role === 'source');
+    const mask = input.find(asset => asset.role === 'mask');
+    if (!source || input.filter(asset => asset.role === 'source').length !== 1 || (mask && (mask.width !== source.width || mask.height !== source.height))) throw new GeneralImageRegionAdmissionError();
+    const sourceRgba = decodeGeneralImagePixels(source);
+    if (!sourceRgba) throw new GeneralImageRegionAdmissionError();
+    this.source = source;
+    this.sourceSha256 = hash(sourceRgba);
+    this.protectedAlpha = mask ? alphaMask(mask) : new Uint8Array(source.width * source.height).fill(255);
+    this.assets = input.map(assetWitness);
+  }
+
+  matchesAssets(assets: readonly GeneralImageAsset[]): boolean {
+    return assets.length === this.assets.length && assets.every((asset, index) => sameAsset(asset, this.assets[index]!));
+  }
+
+  sourceAsset(): GeneralImageAsset { return this.source; }
+
+  /** A changed browser intent retires every derived handle without resetting task spend. */
+  useIntentEpoch(epoch: number): boolean {
+    if (!Number.isSafeInteger(epoch) || epoch < 0) return false;
+    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.alphaBytes = 0; }
+    this.intentEpoch = epoch;
+    return true;
+  }
+
+  getRawMask(id: string): Uint8Array | null { return this.regions.get(id)?.alpha.slice() ?? null; }
+
+  /** Edit dispatch alone intersects a raw semantic region with the immutable allowed area. */
+  getEffectiveMask(id: string): Uint8Array | null {
+    const raw = this.getRawMask(id); if (!raw) return null;
+    for (let index = 0; index < raw.length; index += 1) raw[index] = Math.min(raw[index]!, this.protectedAlpha[index]!);
+    return raw;
+  }
+
+  reference(id: string): GeneralImageRegionReference | null { return this.regions.get(id)?.reference ?? null; }
+
+  effectiveMaskAsset(id: string): GeneralImageAsset | null {
+    const alpha = this.getEffectiveMask(id);
+    if (!alpha) return null;
+    const rgba = new Uint8Array(alpha.length * 4);
+    for (let index = 0; index < alpha.length; index += 1) rgba[index * 4 + 3] = alpha[index]!;
+    return { id: 'mask', name: 'Task region', role: 'mask', width: this.source.width, height: this.source.height, rgbaBase64: Buffer.from(rgba).toString('base64') };
+  }
+
+  admitNative(resources: readonly GeneralImageRegionResource[]): readonly GeneralImageRegionResource[] {
+    if (resources.length === 0 || resources.length > 4 || this.regions.size + resources.length > GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + resources.length * this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
+    const admitted: GeneralImageRegionResource[] = [];
+    for (const resource of resources) {
+      if (resource.taskId !== this.taskId || resource.intentEpoch !== this.intentEpoch || resource.sourceAssetId !== this.source.id || resource.sourceSha256 !== this.sourceSha256 || resource.width !== this.source.width || resource.height !== this.source.height || !ID.test(resource.id)) throw new GeneralImageRegionAdmissionError();
+      const alpha = Buffer.from(resource.alpha8Base64, 'base64');
+      if (alpha.length !== this.protectedAlpha.length || alpha.toString('base64') !== resource.alpha8Base64) throw new GeneralImageRegionAdmissionError();
+      if (resource.maskSha256 !== hash(alpha)) throw new GeneralImageRegionAdmissionError();
+      const raw = new Uint8Array(alpha);
+      let covered = 0;
+      for (const value of raw) if (value > 0) covered += 1;
+      const measuredBounds = bounds(raw, this.source.width, this.source.height);
+      if (!measuredBounds) continue;
+      const reference: GeneralImageRegionReference = {
+        ...resource,
+        maskSha256: hash(raw),
+        bounds: measuredBounds,
+        coverage: covered / raw.length,
+        version: ++this.sequence,
+      };
+      this.regions.set(reference.id, { reference, alpha: raw }); this.alphaBytes += raw.byteLength;
+      admitted.push({ ...reference, alpha8Base64: Buffer.from(raw).toString('base64') });
+    }
+    if (admitted.length === 0) throw new GeneralImageRegionAdmissionError('empty-region');
+    return admitted;
+  }
+
+  derive(operation: Extract<GeneralImageRegionOperation, { kind: 'derive' }>): GeneralImageRegionResource {
+    if (this.intentEpoch === null || this.regions.size >= GENERAL_IMAGE_REGION_LIMITS.maxRegions || this.alphaBytes + this.protectedAlpha.length > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) throw new GeneralImageRegionAdmissionError();
+    const parents = operation.regionIds.map(id => this.regions.get(id));
+    if (parents.some(parent => parent === undefined)) throw new GeneralImageRegionAdmissionError();
+    const source = parents[0]!.alpha;
+    let derived = source.slice();
+    if (operation.operation === 'invert') for (let index = 0; index < derived.length; index += 1) derived[index] = 255 - derived[index]!;
+    if (operation.operation === 'dilate' || operation.operation === 'erode') derived = morph(derived, this.source.width, this.source.height, operation.radiusPx ?? 1, operation.operation === 'dilate');
+    if (operation.operation === 'union' || operation.operation === 'intersect' || operation.operation === 'subtract') for (const parent of parents.slice(1)) derived = combine(derived, parent!.alpha, operation.operation);
+    const regionBounds = bounds(derived, this.source.width, this.source.height);
+    if (!regionBounds) throw new GeneralImageRegionAdmissionError('empty-region');
+    let covered = 0; for (const value of derived) if (value > 0) covered += 1;
+    const id = `region_${this.sequence + 1}`;
+    const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: this.source.id, sourceSha256: this.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version: ++this.sequence, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
+    this.regions.set(id, { reference, alpha: derived }); this.alphaBytes += derived.byteLength;
+    return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
+  }
+}

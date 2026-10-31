@@ -108,7 +108,7 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).text.format.strict).toBe(true);
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toEqual(['proposal']);
-    expect(schema.properties.proposal.anyOf).toHaveLength(6);
+    expect(schema.properties.proposal.anyOf).toHaveLength(8);
     for (const choice of schema.properties.proposal.anyOf) {
       expect(choice.additionalProperties).toBe(false);
       expect(choice.required.length).toBeGreaterThan(0);
