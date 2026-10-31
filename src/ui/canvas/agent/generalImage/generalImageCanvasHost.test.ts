@@ -4,6 +4,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { GeneralImageCompositionPlan } from '@/lib/automation/generalImage/compositionTypes';
 import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -141,6 +142,24 @@ describe('general image canvas host', () => {
     expect(layers[1]?.text?.content).toBe('SAM');
     expect(layers[2]?.hasMask).toBe(true);
     render.mockRestore();
+  });
+
+  it.each<readonly [string, GeneralImageCompositionPlan]>([
+    ['hue arrays', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'hue-saturation', values: { hue: [0, 0.1, 0, 0, 0, 0, 0], saturation: [0, 0.2, 0, 0, 0, 0, 0], lightness: [0, 0, -0.1, 0, 0, 0, 0], overlap: 0.25 }, name: 'Hue range' }],
+    ['gaussian axes', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 2.5, stdDevY: 1.25 }, name: 'Soft subject' }],
+  ])('stages native %s adjustment params without rasterizing them', async (_label, plan) => {
+    const source = createDocument({ id: `native-${plan.adjustment}`, name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => plan.adjustment === 'gaussian-blur' ? 20 : 21 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
+    if (!staged) throw new Error('Expected staged adjustment.');
+    await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
+    expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(plan.values);
   });
 
   it('publishes an isolated transformed subject while preserving hidden source layers for Undo', async () => {

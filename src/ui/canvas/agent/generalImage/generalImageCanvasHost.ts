@@ -122,8 +122,26 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
 
 /** The staged recipe is detached from caller-owned proposal objects before resource allocation. */
 function clonePlan(plan: GeneralImageCompositionPlan): GeneralImageCompositionPlan {
-  if (plan.kind === 'masked-adjustment') return Object.freeze({ ...plan, values: Object.freeze({ ...plan.values }) });
+  if (plan.kind === 'masked-adjustment') {
+    if (plan.adjustment === 'hue-saturation') {
+      return Object.freeze({ ...plan, values: Object.freeze({
+        hue: Object.freeze([...plan.values.hue]),
+        saturation: Object.freeze([...plan.values.saturation]),
+        lightness: Object.freeze([...plan.values.lightness]),
+        overlap: plan.values.overlap,
+      }) });
+    }
+    return Object.freeze({ ...plan, values: Object.freeze({ ...plan.values }) });
+  }
   return Object.freeze({ ...plan });
+}
+
+function adjustmentValuesAreNative(plan: Extract<GeneralImageCompositionPlan, { kind: 'masked-adjustment' }>): boolean {
+  if (plan.adjustment === 'brightness-contrast') return Number.isFinite(plan.values.brightness) && Number.isFinite(plan.values.contrast);
+  if (plan.adjustment === 'gaussian-blur') return Number.isFinite(plan.values.stdDevX) && Number.isFinite(plan.values.stdDevY) && plan.values.stdDevX >= 0 && plan.values.stdDevY >= 0;
+  const ranges = [plan.values.hue, plan.values.saturation, plan.values.lightness];
+  return ranges.every(range => range.length === 7 && range.every(value => Number.isFinite(value) && value >= -1 && value <= 1))
+    && Number.isFinite(plan.values.overlap) && plan.values.overlap >= 0 && plan.values.overlap <= 1;
 }
 
 /** A lazy canvas host that retains native resource and history authority. */
@@ -218,8 +236,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     }
     if (plan.kind === 'masked-adjustment') {
       const node = createAdjustmentNode(plan.adjustment);
-      const allowed = new Set(Object.keys(node.params));
-      if (!Object.entries(plan.values).every(([key, value]) => allowed.has(key) && Number.isFinite(value))) return null;
+      if (!adjustmentValuesAreNative(plan)) return null;
       const layer = createAdjustmentLayer({
         name: sanitizeFileName(plan.name.trim() || 'Masked adjustment'), width: source.width, height: source.height,
         effects: [{ ...node, params: { ...node.params, ...plan.values } }],
