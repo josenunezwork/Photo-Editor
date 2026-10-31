@@ -10,7 +10,7 @@ export interface GeneralImageAsset extends GeneralImagePixels { readonly id: str
 export interface GeneralImageAssetInfo { readonly id: string; readonly name: string; readonly role: GeneralImageAssetRole; readonly width: number; readonly height: number }
 export interface GeneralImageInspectionRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number }
-export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
+export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate' | 'region'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
 export interface GeneralImageJournalEntry { readonly sequence: number; readonly stage: 'plan' | 'experiment' | 'review' | 'question' | 'failure' | 'publish'; readonly summary: string; readonly candidateId?: string; readonly measurement?: GeneralImageMeasurement }
 export type GeneralImagePace = 'until-accepted' | 'until-complete' | 'each-candidate';

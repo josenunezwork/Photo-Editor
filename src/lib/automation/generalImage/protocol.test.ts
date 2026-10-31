@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
+import { parseGeneralImageRegionResource } from './regionProtocol';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
 
 describe('general image protocol', () => {
@@ -81,5 +82,37 @@ describe('general image protocol', () => {
   it('limits composition proposals to typed native recipes', () => {
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Put the title behind the hiker.', plan: { kind: 'text-behind-subject', regionId: 'hiker', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 10, y: 20, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
     expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Run this.', plan: { kind: 'command', command: 'delete-layer' } })).toBeNull();
+  });
+  it('keeps derived provenance distinct from model confidence and bounds region resources', () => {
+    const alpha = btoa(String.fromCharCode(255));
+    const base = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['source-region'], overlayPreviewId: null };
+    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null }, alpha8Base64: alpha })?.provenance).toBe('derived');
+    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'derived', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' }, alpha8Base64: alpha })).toBeNull();
+    expect(parseGeneralImageRegionResource({ region: { ...base, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), score: 0.9, scoreKind: 'predicted-iou' }, alpha8Base64: alpha })).toMatchObject({ modelId: 'sam2.1-hiera-small', scoreKind: 'predicted-iou' });
+  });
+  it('accepts per-prompt score semantics and refuses duplicate or malformed modes', () => {
+    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    const capability = { modelId: 'sam3.1-multiplex', checkpointSha256: 'd'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] };
+    expect(parseGeneralImageModelRequest({ ...base, regionCapabilities: [capability] })?.regionCapabilities?.[0]?.scoreModes).toHaveLength(2);
+    expect(parseGeneralImageModelRequest({ ...base, regionCapabilities: [{ ...capability, scoreModes: [capability.scoreModes[0], capability.scoreModes[0]] }] })).toBeNull();
+  });
+  it('permits only share-gated local region previews bound to metadata', () => {
+    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', role: 'planner' as const, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'region-1' };
+    const preview = { assetId: 'region-1', role: 'region' as const, dataUrl: 'data:image/png;base64,AA==', width: 1, height: 1 };
+    expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [preview] })?.previews).toHaveLength(1);
+    expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [{ ...preview, assetId: 'orphan' }] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, shareEvidence: false, regions: [region], previews: [] })).toBeNull();
+  });
+  it('keeps region transport source-bound and leaves overlay rendering local', () => {
+    const alpha = btoa(String.fromCharCode(255));
+    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'source' };
+    expect(parseGeneralImageRegionResult({ regions: [{ region, alpha8Base64: alpha }] })).toMatchObject({ regions: [{ id: 'region-1' }] });
+    expect(parseGeneralImageRegionResult({ regions: [{ region, alpha8Base64: alpha }], overlays: [] })).toBeNull();
+  });
+  it('keeps inverse and occluder regions raw so later dispatch can apply protection', () => {
+    const inverse = { kind: 'derive', operation: 'invert', regionIds: ['subject'] };
+    expect(parseGeneralImageProposal({ kind: 'region', operation: inverse, explanation: 'Use the background around the protected subject.' })).toMatchObject({ kind: 'region', operation: inverse });
+    expect(parseGeneralImageProposal({ kind: 'compose', explanation: 'Keep the hiker in front of the title.', plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'ALPINE', color: '#ffffff', fontSize: 80, x: 0, y: 0, name: 'Headline' } })).toMatchObject({ kind: 'compose' });
   });
 });

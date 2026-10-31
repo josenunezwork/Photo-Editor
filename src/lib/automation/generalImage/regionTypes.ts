@@ -17,12 +17,12 @@ export type GeneralImageRegionOperation =
 export interface GeneralImageRegionCapability {
   readonly modelId: string;
   readonly checkpointSha256: string;
-  readonly promptKinds: readonly GeneralImageRegionPrompt['kind'][];
-  readonly scoreKind: 'predicted-iou' | 'detector-confidence';
+  /** A model can attach a different score semantic to each supported prompt mode. */
+  readonly scoreModes: readonly Readonly<{ promptKind: GeneralImageRegionPrompt['kind']; scoreKind: 'predicted-iou' | 'detector-confidence' }>[];
 }
 
 export interface GeneralImageRegionBounds { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-export interface GeneralImageRegionReference {
+interface GeneralImageRegionReferenceBase {
   readonly id: string;
   readonly taskId: string;
   readonly intentEpoch: number;
@@ -31,20 +31,19 @@ export interface GeneralImageRegionReference {
   readonly maskSha256: string;
   readonly width: number;
   readonly height: number;
-  readonly modelId: string;
-  readonly checkpointSha256: string;
   readonly version: number;
   readonly bounds: GeneralImageRegionBounds;
   readonly coverage: number;
-  readonly score: number | null;
-  readonly scoreKind: GeneralImageRegionCapability['scoreKind'] | null;
   readonly parentIds: readonly string[];
   /** Preview bytes travel only through the existing share-gated preview list. */
   readonly overlayPreviewId: string | null;
 }
+export type GeneralImageRegionReference =
+  | Readonly<GeneralImageRegionReferenceBase & { readonly provenance: 'model'; readonly modelId: string; readonly checkpointSha256: string; readonly score: number; readonly scoreKind: 'predicted-iou' | 'detector-confidence' }>
+  | Readonly<GeneralImageRegionReferenceBase & { readonly provenance: 'derived'; readonly modelId: 'derived'; readonly checkpointSha256: null; readonly score: null; readonly scoreKind: null }>;
 
-/** The alpha payload is only legal on the paired-worker/browser resource path. */
-export interface GeneralImageRegionResource extends GeneralImageRegionReference { readonly alpha8Base64: string }
+/** The raw source-bound alpha payload is legal only on the paired-worker/browser path. */
+export type GeneralImageRegionResource = GeneralImageRegionReference & Readonly<{ alpha8Base64: string }>;
 export interface GeneralImageRegionRequest<Asset> { readonly version: 'general-image-v4'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
-/** Every returned alpha payload is already intersected with the original permitted area. */
+/** Returned masks describe source regions. Dispatch computes effective edit support separately. */
 export interface GeneralImageRegionResult { readonly regions: readonly GeneralImageRegionResource[] }

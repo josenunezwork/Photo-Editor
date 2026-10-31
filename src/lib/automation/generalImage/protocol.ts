@@ -19,8 +19,9 @@ function regionCapabilities(value: unknown): readonly import('./regionTypes').Ge
   const values = readDenseDataArray(value, 4);
   if (!values) return null;
   const parsed = values.map((raw) => {
-    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'promptKinds', 'scoreKind'] }); const kinds = capability ? readDenseDataArray(capability.promptKinds, 2) : null;
-    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && kinds && kinds.length > 0 && kinds.every(kind => kind === 'geometric' || kind === 'text') && new Set(kinds).size === kinds.length && (capability.scoreKind === 'predicted-iou' || capability.scoreKind === 'detector-confidence') ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, promptKinds: kinds as ('geometric' | 'text')[], scoreKind: capability.scoreKind as 'predicted-iou' | 'detector-confidence' } : null;
+    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'scoreModes'] }); const modes = capability ? readDenseDataArray(capability.scoreModes, 2) : null;
+    const scoreModes = modes?.map(mode => { const value = readExactDataRecord(mode, { required: ['promptKind', 'scoreKind'] }); return value && (value.promptKind === 'geometric' || value.promptKind === 'text') && (value.scoreKind === 'predicted-iou' || value.scoreKind === 'detector-confidence') ? { promptKind: value.promptKind as 'geometric' | 'text', scoreKind: value.scoreKind as 'predicted-iou' | 'detector-confidence' } : null; });
+    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && scoreModes && scoreModes.length > 0 && scoreModes.every(mode => mode !== null) && new Set(scoreModes.map(mode => mode?.promptKind)).size === scoreModes.length ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, scoreModes: scoreModes as NonNullable<typeof scoreModes[number]>[] } : null;
   });
   return parsed.some(capability => capability === null) || new Set(parsed.map(capability => capability?.modelId)).size !== parsed.length ? null : parsed as NonNullable<typeof parsed[number]>[];
 }
@@ -146,7 +147,7 @@ function journal(value: unknown): GeneralImageJournalEntry | null {
 }
 function preview(value: unknown): GeneralImagePreview | null {
   const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'], optional: ['crop'] });
-  if (!v || !id(v.assetId) || !['source', 'reference', 'candidate'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)) return null;
+  if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region'].includes(String(v.role)) || !count(v.width, 512) || !count(v.height, 512) || v.width === 0 || v.height === 0 || !text(v.dataUrl, 1_500_000) || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)) return null;
   let crop: GeneralImagePreviewCrop | undefined;
   if (v.crop !== undefined) {
     const rawCrop = readExactDataRecord(v.crop, { required: ['x', 'y', 'width', 'height', 'sourceWidth', 'sourceHeight'] });
@@ -166,7 +167,8 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (assets.some((a) => !a) || entries.some((e) => !e) || previews.some((p) => !p) || observations.some((item) => !item) || regions.some(region => region === null)) return null;
   if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
-  if (!v.shareEvidence && regions.length > 0) return null;
+  if (!v.shareEvidence && (regions.length > 0 || previews.some(item => item?.role === 'region'))) return null;
+  if (previews.some(item => item?.role === 'region' && !regions.some(region => region?.id === item.assetId && region.overlayPreviewId === item.assetId))) return null;
   return { version: VERSION, taskId: v.taskId, role: v.role, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}) };
 }
 export function parseGeneralImageExperimentRequest(value: unknown): GeneralImageExperimentRequest | null {
@@ -260,8 +262,9 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
   const rawCapabilities = v.regionCapabilities === undefined ? [] : readDenseDataArray(v.regionCapabilities, 4);
   if (!rawCapabilities) return null;
   const regionCapabilities = rawCapabilities.map((raw) => {
-    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'promptKinds', 'scoreKind'] }); const kinds = capability ? readDenseDataArray(capability.promptKinds, 2) : null;
-    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && kinds && kinds.length > 0 && kinds.every(kind => kind === 'geometric' || kind === 'text') && new Set(kinds).size === kinds.length && (capability.scoreKind === 'predicted-iou' || capability.scoreKind === 'detector-confidence') ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, promptKinds: kinds as ('geometric' | 'text')[], scoreKind: capability.scoreKind as 'predicted-iou' | 'detector-confidence' } : null;
+    const capability = readExactDataRecord(raw, { required: ['modelId', 'checkpointSha256', 'scoreModes'] }); const modes = capability ? readDenseDataArray(capability.scoreModes, 2) : null;
+    const scoreModes = modes?.map(mode => { const value = readExactDataRecord(mode, { required: ['promptKind', 'scoreKind'] }); return value && (value.promptKind === 'geometric' || value.promptKind === 'text') && (value.scoreKind === 'predicted-iou' || value.scoreKind === 'detector-confidence') ? { promptKind: value.promptKind as 'geometric' | 'text', scoreKind: value.scoreKind as 'predicted-iou' | 'detector-confidence' } : null; });
+    return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && scoreModes && scoreModes.length > 0 && scoreModes.every(mode => mode !== null) && new Set(scoreModes.map(mode => mode?.promptKind)).size === scoreModes.length ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, scoreModes: scoreModes as NonNullable<typeof scoreModes[number]>[] } : null;
   });
   if (regionCapabilities.some(capability => capability === null) || new Set(regionCapabilities.map(capability => capability?.modelId)).size !== regionCapabilities.length) return null;
   return { version: VERSION, workerId: v.workerId, runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, imageService, ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
