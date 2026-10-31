@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { access, readFile, readdir } from 'node:fs/promises';
+import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_WIRE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 import { Sam2CleanupUncertainError } from './sam2Runner';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
+const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
 const SCRIPT = resolve(import.meta.dirname, 'sam31Native.py');
 export type Sam31Spawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
 export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void> }
@@ -84,7 +85,9 @@ export class Sam31Runner {
   }
   private async verifyRuntime(): Promise<void> {
     await Promise.all([access(this.options.python), access(this.options.checkpoint), access(this.options.codeRoot), access(SCRIPT)]);
-    if (await this.fileDigest(this.options.checkpoint) !== SAM31_CHECKPOINT_SHA256 || await this.codeDigest() !== MUGGLED_SAM_TREE_SHA256) throw new Error('untrusted-sam31');
+    const vocabulary = resolve(this.options.codeRoot, 'muggled_sam', 'v3p1_sam', 'resources', 'samv3_bpe_vocab_table.txt.lzma');
+    const vocabularyStat = await lstat(vocabulary);
+    if (vocabularyStat.isSymbolicLink() || !vocabularyStat.isFile() || await this.fileDigest(this.options.checkpoint) !== SAM31_CHECKPOINT_SHA256 || await this.fileDigest(vocabulary) !== MUGGLED_SAM31_BPE_SHA256 || await this.codeDigest() !== MUGGLED_SAM_TREE_SHA256) throw new Error('untrusted-sam31');
   }
   private async fileDigest(path: string): Promise<string> {
     const hash = createHash('sha256');
