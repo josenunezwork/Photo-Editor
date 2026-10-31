@@ -4,7 +4,7 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageCompositionPlan, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
+import type { GeneralImageCompositionPlan, GeneralImageCompositionRefusal, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImagePixels, GeneralImagePublication, GeneralImageSourceBinding } from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
@@ -156,6 +156,27 @@ function adjustmentValuesAreNative(plan: Extract<GeneralImageCompositionPlan, { 
 
 function hasEffectiveSupport(coverage: Float32Array): boolean {
   return coverage.some(value => value > 0);
+}
+
+function textVisibility(
+  glyphs: Uint8Array, source: Uint8Array, region: GeneralImageRegionResource, protectionMask: GeneralImageAsset | null,
+): GeneralImageCompositionRefusal | null | undefined {
+  const raw = alpha8(region.alpha8Base64, region.width * region.height);
+  const allowed = protectionMask ? decodeGeneralImagePixels(protectionMask) : null;
+  if (!raw || glyphs.length !== source.length || glyphs.length !== raw.length * 4
+    || (protectionMask !== null && (!allowed || allowed.length !== source.length))) return undefined;
+  let glyphAlphaSum = 0;
+  let visibleAlphaSum = 0;
+  for (let index = 0; index < raw.length; index += 1) {
+    const offset = index * 4 + 3;
+    const glyphAlpha = glyphs[offset]! / 255;
+    glyphAlphaSum += glyphAlpha;
+    visibleAlphaSum += glyphAlpha * (1 - source[offset]! / 255 * raw[index]! / 255) * (allowed ? allowed[offset]! / 255 : 1);
+  }
+  if (visibleAlphaSum > 0) return null;
+  return Object.freeze({ kind: 'refused', reason: 'text-not-visible', textVisibility: Object.freeze({
+    glyphAlphaSum, visibleAlphaSum, visibleFraction: glyphAlphaSum === 0 ? 0 : visibleAlphaSum / glyphAlphaSum,
+  }) });
 }
 
 /** A lazy canvas host that retains native resource and history authority. */
@@ -466,7 +487,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         return Object.freeze({ status: 'failed' as const });
       }, { signal }).catch(() => Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'unavailable' as const }));
     },
-    stageComposition: async ({ binding, source, plan, regions, protectionMask, signal }: Parameters<NonNullable<GeneralImageCanvasPort['stageComposition']>>[0]): Promise<GeneralImageStagedComposition | null> => {
+    stageComposition: async ({ binding, source, plan, regions, protectionMask, signal }: Parameters<NonNullable<GeneralImageCanvasPort['stageComposition']>>[0]): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null> => {
       if (!generalImageSignalIsLive(signal)
         || (protectionMask !== null && (source.width !== protectionMask.width || source.height !== protectionMask.height))) return null;
       return automationExecutionGate.runExclusive(async () => {
@@ -497,6 +518,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
         const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
+        if (stagedPlan.kind === 'text-behind-subject' && layers[0]?.pixels) {
+          const refusal = textVisibility(layers[0].pixels, suppliedPixels, region, protectionMask);
+          if (refusal === undefined) return null;
+          if (refusal) return refusal;
+        }
         const compositionBase = stagedPlan.kind === 'layer-transform'
           ? { ...target, layers: target.layers.map(layer => layer.parentId === null ? { ...layer, visible: false } : layer) }
           : target;

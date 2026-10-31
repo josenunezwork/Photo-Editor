@@ -94,7 +94,9 @@ describe('general image canvas host', () => {
     const uploadMask = vi.fn();
     useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask } as unknown as LayerResourceBridge });
     const compositor = compositorWithPixels(2, 3, new Uint8Array(24).fill(255));
-    const text = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array(24));
+    const glyphs = new Uint8Array(24);
+    glyphs[7] = 255;
+    const text = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(glyphs);
     try {
       const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 5 });
       const signal = new AbortController().signal;
@@ -104,9 +106,10 @@ describe('general image canvas host', () => {
       if (!protection) throw new Error('Expected protection pixels.');
       const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255, 0, 0, 255, 0, 255])], protectionMask: { id: 'protection', name: 'Protected', role: 'mask', ...protection }, signal });
       expect(staged).not.toBeNull();
+      if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
       expect(uploadMask).toHaveBeenCalledOnce();
       expect(uploadMask.mock.calls[0]?.[3]).toEqual(new Float32Array(restrictToProtection ? [0, 128 / 255, 0, 1, 0, 0] : [0, 1, 0, 1, 1, 0]));
-      await port.releaseComposition(staged!.stagedId);
+      await port.releaseComposition(staged.stagedId);
     } finally { text.mockRestore(); }
   });
 
@@ -135,10 +138,11 @@ describe('general image canvas host', () => {
       protectionMask: null,
       signal: controller.signal,
     });
-    expect(staged?.pixels).toMatchObject({ width: capture.asset.width, height: capture.asset.height, rgbaBase64: capture.asset.rgbaBase64 });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
+    expect(staged.pixels).toMatchObject({ width: capture.asset.width, height: capture.asset.height, rgbaBase64: capture.asset.rgbaBase64 });
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    const published = await port.publishComposition({ stagedId: staged!.stagedId, signal: controller.signal });
+    const published = await port.publishComposition({ stagedId: staged.stagedId, signal: controller.signal });
     expect(published).toMatchObject({ status: 'published', form: 'overlay' });
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -155,20 +159,74 @@ describe('general image canvas host', () => {
     useEditorStore.getState().setDocument(source);
     useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
     const compositor = compositorWithPixels(2, 1, new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]));
-    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array(8));
+    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(new Uint8Array([0, 0, 0, 0, 255, 255, 255, 255]));
     const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 13 });
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
-    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Behind subject' }, regions: [await sourceBoundRegion(capture.asset, [255, 255])], protectionMask: null, signal });
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Behind subject' }, regions: [await sourceBoundRegion(capture.asset, [255, 0])], protectionMask: null, signal });
     expect(staged).not.toBeNull();
-    const published = await port.publishComposition({ stagedId: staged!.stagedId, signal });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged text.');
+    const published = await port.publishComposition({ stagedId: staged.stagedId, signal });
     expect(published.status).toBe('published');
     const layers = useEditorStore.getState().document?.layers ?? [];
     expect(layers).toHaveLength(3);
     expect(layers[1]?.text?.content).toBe('SAM');
     expect(layers[2]?.hasMask).toBe(true);
     render.mockRestore();
+  });
+
+  it.each([
+    { name: 'fully covered', sourceAlpha: [255, 255], regionAlpha: [255, 255], glyphAlpha: [255, 255], allowedAlpha: null, glyphSum: 2 },
+    { name: 'clipped or empty', sourceAlpha: [255, 255], regionAlpha: [0, 0], glyphAlpha: [0, 0], allowedAlpha: null, glyphSum: 0 },
+    { name: 'entirely protected', sourceAlpha: [255, 255], regionAlpha: [0, 0], glyphAlpha: [255, 255], allowedAlpha: [0, 0], glyphSum: 2 },
+  ])('refuses $name text before installing resources', async ({ sourceAlpha, regionAlpha, glyphAlpha, allowedAlpha, glyphSum }) => {
+    const source = createDocument({ id: 'invisible-text', name: 'Source', width: 2, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    const createMask = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn(), createMask, uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const pixels = Uint8Array.from(sourceAlpha.flatMap(alpha => [20, 30, 40, alpha]));
+    const compositor = compositorWithPixels(2, 1, pixels);
+    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(Uint8Array.from(glyphAlpha.flatMap(alpha => [255, 255, 255, alpha])));
+    try {
+      const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 24 });
+      const signal = new AbortController().signal;
+      const capture = await port.capture(signal);
+      if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+      const encodedAllowed = allowedAlpha && encodeGeneralImagePixels(2, 1, Uint8Array.from(allowedAlpha.flatMap(alpha => [255, 255, 255, alpha])));
+      const protectionMask = encodedAllowed ? { id: 'protection', name: 'Protected', role: 'mask' as const, ...encodedAllowed } : null;
+      const result = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Text' }, regions: [await sourceBoundRegion(capture.asset, regionAlpha)], protectionMask, signal });
+      expect(result).toEqual({ kind: 'refused', reason: 'text-not-visible', textVisibility: { glyphAlphaSum: glyphSum, visibleAlphaSum: 0, visibleFraction: 0 } });
+      expect(install).not.toHaveBeenCalled();
+      expect(createMask).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    } finally { render.mockRestore(); }
+  });
+
+  it.each([
+    { name: 'transparent foreground', sourceAlpha: [0, 255], regionAlpha: [255, 255], glyphAlpha: [255, 0], allowedAlpha: [255, 255] },
+    { name: 'partly visible glyphs', sourceAlpha: [255, 255], regionAlpha: [255, 0], glyphAlpha: [255, 255], allowedAlpha: [255, 255] },
+    { name: 'partly allowed glyphs', sourceAlpha: [255, 255], regionAlpha: [0, 0], glyphAlpha: [255, 255], allowedAlpha: [0, 255] },
+    { name: 'soft foreground', sourceAlpha: [255, 255], regionAlpha: [254, 255], glyphAlpha: [255, 0], allowedAlpha: [255, 255] },
+  ])('stages $name for further visual review', async ({ sourceAlpha, regionAlpha, glyphAlpha, allowedAlpha }) => {
+    const source = createDocument({ id: 'visible-text', name: 'Source', width: 2, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 1, Uint8Array.from(sourceAlpha.flatMap(alpha => [20, 30, 40, alpha])));
+    const render = vi.spyOn(textRenderer, 'renderTextToPixels').mockReturnValue(Uint8Array.from(glyphAlpha.flatMap(alpha => [255, 255, 255, alpha])));
+    try {
+      const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 25 });
+      const signal = new AbortController().signal;
+      const capture = await port.capture(signal);
+      const encodedAllowed = encodeGeneralImagePixels(2, 1, Uint8Array.from(allowedAlpha.flatMap(alpha => [255, 255, 255, alpha])));
+      if (!capture || !encodedAllowed || !port.stageComposition || !port.releaseComposition) throw new Error('Expected composition-capable capture.');
+      const result = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Text' }, regions: [await sourceBoundRegion(capture.asset, regionAlpha)], protectionMask: { id: 'protection', name: 'Protected', role: 'mask', ...encodedAllowed }, signal });
+      if (!result || !('stagedId' in result)) throw new Error('Expected visible staged text.');
+      expect(install).toHaveBeenCalledTimes(2);
+      await port.releaseComposition(result.stagedId);
+    } finally { render.mockRestore(); }
   });
 
   it.each<readonly [string, Extract<GeneralImageCompositionPlan, { kind: 'masked-adjustment' }>]>([
@@ -184,7 +242,7 @@ describe('general image canvas host', () => {
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
     const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
-    if (!staged) throw new Error('Expected staged adjustment.');
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged adjustment.');
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(plan.values);
     expect(useEditorStore.getState().document?.layers[1]?.adjustmentSelection).toBe('ignore');
@@ -202,7 +260,8 @@ describe('general image canvas host', () => {
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
     const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 3, y: 2, scale: 2, rotation: 15, name: 'Framed subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
     expect(staged).not.toBeNull();
-    await expect(port.publishComposition({ stagedId: staged!.stagedId, signal })).resolves.toMatchObject({ status: 'published', form: 'replacement' });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
+    await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published', form: 'replacement' });
     const layers = useEditorStore.getState().document?.layers ?? [];
     expect(layers[0]?.visible).toBe(false);
     expect(layers[1]).toMatchObject({ name: 'Framed subject', offset: { x: 3, y: 2 }, rotation: 15, size: { w: 2, h: 2 }, hasMask: true });
@@ -283,13 +342,13 @@ describe('general image canvas host', () => {
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.releaseComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
     const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
-    if (!staged) throw new Error('Expected staged composition.');
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
     await port.releaseComposition(staged.stagedId);
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
     expect(dispose).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     const restaged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
-    if (!restaged) throw new Error('Expected second staged composition.');
+    if (!restaged || !('stagedId' in restaged)) throw new Error('Expected second staged composition.');
     useEditorStore.setState({ document: { ...source } });
     await expect(port.publishComposition({ stagedId: restaged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
     expect(dispose).toHaveBeenCalledTimes(2);
@@ -307,7 +366,7 @@ describe('general image canvas host', () => {
     const capture = await port.capture(captureSignal.signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
     const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal: captureSignal.signal });
-    if (!staged) throw new Error('Expected staged composition.');
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged composition.');
     let release!: () => void;
     let acquired!: () => void;
     const acquiredLock = new Promise<void>(resolve => { acquired = resolve; });
