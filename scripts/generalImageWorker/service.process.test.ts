@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService } from './service';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 const origin = 'http://127.0.0.1:38481'; const token = 'a'.repeat(64);
 const payload: GeneralImageModelRequest = { version: 'general-image-v3', taskId: 'task', role: 'planner', goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
@@ -11,9 +12,11 @@ async function fixture() {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v3', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: 'fixture', providerReady: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => request.role === 'critic' ? ({ kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] }) : ({ kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ backend, runner, port, origin, token }); await service.listen();
+ const samResponse: Sam2Response = { version: SAM2_VERSION, requestId: 'sam_1', sourceSha256: 'a'.repeat(64), width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } };
+ const sam2 = { status: vi.fn(async () => ({ version: SAM2_VERSION, state: 'ready' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' as const })), segment: vi.fn(async () => samResponse), close: vi.fn(async () => undefined) };
+ service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
- return { call, backend, runner, port };
+ return { call, backend, runner, sam2, port };
 }
 afterEach(async () => { await service?.close(); service = null; });
 describe('paired worker HTTP boundary', () => {
@@ -31,6 +34,15 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('status')).status).toBe(200);
   expect(await (await call('turn', payload)).json()).toMatchObject({kind:'question'});
   expect((await call('turn', {...payload,role:'critic',requirements:[{ id: 'req-1', text: 'Restore color' }],imageServicesAllowed:false})).status).toBe(200);
+ });
+ it('keeps SAM metadata and prompted masks behind the same paired boundary', async () => {
+  const { call, sam2 } = await fixture();
+  expect((await call('sam/status')).status).toBe(200);
+  const request = { version: SAM2_VERSION, requestId: 'sam_1', source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) }, prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
+  expect((await call('sam/segment', request)).status).toBe(200);
+  expect(sam2.segment).toHaveBeenCalledTimes(1);
+  expect((await call('sam/segment', { ...request, extra: true })).status).toBe(400);
+  expect((await call('sam/status', null, { Authorization: 'Bearer wrong' })).status).toBe(403);
  });
  it('retains task revocation and independently enforces model-call limits', async () => {
   const {call,backend} = await fixture();

@@ -5,6 +5,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposalForRole, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 
 export interface GeneralImageWorkerBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
@@ -17,7 +18,8 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
+export interface Sam2WorkerRunner { status(): Promise<Sam2Status>; segment(request: Sam2Request, signal: AbortSignal): Promise<Sam2Response>; close(): Promise<void> }
+export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128;
 interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly images: boolean; calls: number; experiments: number; imageCalls: number; cost: number; revoked: boolean }
@@ -100,8 +102,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     request.once('aborted', disconnect); response.once('close', disconnect);
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
-      const isControl = (request.method === 'GET' && path === '/v1/status') || (request.method === 'POST' && path === '/v1/cancel');
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit'].includes(path);
+      const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/sam/segment'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) { if (controls >= 2) { send(response, 429, { code: 'busy' }, origin); return; } controls += 1; control = true; }
       else {
@@ -115,6 +117,11 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const status = await options.backend.status(controller.signal);
         const ready = await options.runner.available();
         if (!controller.signal.aborted) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable' }, origin);
+        return;
+      }
+      if (path === '/v1/sam/status') {
+        const status = options.sam2 ? await options.sam2.status() : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
+        if (!controller.signal.aborted) send(response, 200, status, origin);
         return;
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
@@ -144,6 +151,13 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError) send(response, 422, { code: 'model-turn-refused', reason: error.reason }, origin);
           else if (!controller.signal.aborted) send(response, 502, { code: 'worker-failed' }, origin);
         }
+        return;
+      }
+      if (path === '/v1/sam/segment') {
+        const parsed = parseSam2Request(value);
+        if (!parsed || !options.sam2) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const result = await options.sam2.segment(parsed, controller.signal);
+        if (!controller.signal.aborted) send(response, 200, result, origin);
         return;
       }
       if (path === '/v1/experiment') {
@@ -186,7 +200,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const operation = active;
       operation?.controller.abort();
       let cleanupError: unknown;
-      try { if (operation) { await cleanup(operation); await operation.settled; } await options.runner.drain?.(); }
+      try { if (operation) { await cleanup(operation); await operation.settled; } await options.sam2?.close(); await options.runner.drain?.(); }
       catch (error) { cleanupError = error; }
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
