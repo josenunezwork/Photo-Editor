@@ -463,7 +463,7 @@ export function createGeneralImageTaskController(
     || (repairBrief.source === 'result' && !input?.sharePreviews) ? '' : repairBrief.text;
   const plannerNote = () => transientNote === null || (transientNote.source === 'result' && !input?.sharePreviews) ? '' : transientNote.text;
 
-  const referenceCandidate = () => currentIncumbent() ?? lastCandidate;
+  const referenceCandidate = () => currentIncumbent() ?? (lastCandidate === null ? null : view.candidates.find(candidate => candidate.id === lastCandidate!.id) ?? lastCandidate);
   const requirementShape = () => JSON.stringify(view.requirements.map(requirement => [requirement.id, requirement.text, requirement.status]));
   const samePixels = (left: GeneralImagePixels, right: GeneralImagePixels) => left.width === right.width
     && left.height === right.height && left.rgbaBase64 === right.rgbaBase64;

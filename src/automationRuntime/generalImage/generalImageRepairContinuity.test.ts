@@ -71,7 +71,7 @@ function experiment(program: string, requirementIds?: readonly string[]): Genera
   return { kind: 'experiment', program, explanation: `Run ${program}.`, requirementIds };
 }
 
-function critique(verdict: 'accept' | 'revise', summary: string, issues: readonly string[] = [], metRequirementIds?: readonly string[]): GeneralImageProposal {
+function critique(verdict: 'accept' | 'revise' | 'reject', summary: string, issues: readonly string[] = [], metRequirementIds?: readonly string[]): GeneralImageProposal {
   return { kind: 'critique', verdict, summary, issues, metRequirementIds, unmetRequirementIds: verdict === 'accept' ? [] : ['req-1'] };
 }
 
@@ -123,11 +123,11 @@ describe('general image repair continuity boundaries', () => {
     expect(latest.feedback).not.toContain('OLD_ISSUE_SENTINEL');
   });
 
-  it('marks a revised last candidate noncurrent when no incumbent was accepted', async () => {
+  it.each(['revise', 'reject'] as const)('reports the latest %s review for a noncurrent last candidate', async verdict => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
       .mockResolvedValueOnce(experiment('revised-only'))
-      .mockResolvedValueOnce(critique('revise', 'The only candidate needs another pass.', ['NONCURRENT_REFERENCE_SENTINEL']))
+      .mockResolvedValueOnce(critique(verdict, 'The only candidate needs another pass.', ['NONCURRENT_REFERENCE_SENTINEL']))
       .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Keep the revised candidate for review.', unmet: ['repair'] });
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([35, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
 
@@ -135,7 +135,7 @@ describe('general image repair continuity boundaries', () => {
     const planner = vi.mocked(worker.propose).mock.calls.at(-1)![0];
     expect(planner.role).toBe('planner');
     expect(planner.feedback).toContain('NONCURRENT_REFERENCE_SENTINEL');
-    expect(planner.feedback).toContain('noncurrent (candidate-1; pending)');
+    expect(planner.feedback).toContain(`noncurrent (candidate-1; ${verdict === 'reject' ? 'rejected' : verdict})`);
     expect(planner.feedback).not.toContain('accepted working result (candidate-1)');
   });
 
