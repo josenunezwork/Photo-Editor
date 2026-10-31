@@ -152,7 +152,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     }
     const parent = request.operation.kind === 'refine' ? registry.reference(request.operation.regionId) : null;
     const modelId = request.operation.kind === 'segment' ? request.operation.modelId : parent?.modelId;
-    if (!modelId || (request.operation.kind === 'refine' && (!parent || !registry.canRefine(request.operation.regionId) || request.operation.prompt.kind !== 'geometric'))) return null;
+    if (!modelId || (request.operation.kind === 'refine' && (!parent || !registry.reserveRefine(request.operation.regionId) || request.operation.prompt.kind !== 'geometric'))) return null;
     const source = registry.sourceAsset(); const sourceSha256 = sourceDigest(source);
     if (!sourceSha256) return null;
     const prompt = request.operation.prompt;

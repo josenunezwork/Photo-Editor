@@ -23,6 +23,7 @@ interface StoredRegion {
   readonly reference: GeneralImageRegionReference;
   readonly alpha: Uint8Array;
   readonly refinementDepth: number;
+  readonly refinementRootId: string;
 }
 
 function hash(bytes: Uint8Array): string { return createHash('sha256').update(bytes).digest('hex'); }
@@ -95,6 +96,7 @@ export class GeneralImageTaskRegionRegistry {
   private sequence = 0;
   private intentEpoch: number | null = null;
   private alphaBytes = 0;
+  private readonly refinementReservations = new Map<string, number>();
 
   constructor(readonly taskId: string, input: readonly GeneralImageAsset[]) {
     if (!ID.test(taskId)) throw new GeneralImageRegionAdmissionError();
@@ -119,7 +121,7 @@ export class GeneralImageTaskRegionRegistry {
   useIntentEpoch(epoch: number): boolean {
     if (!Number.isSafeInteger(epoch) || epoch < 0) return false;
     if (this.intentEpoch !== null && epoch < this.intentEpoch) return false;
-    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.alphaBytes = 0; }
+    if (this.intentEpoch !== null && this.intentEpoch !== epoch) { this.regions.clear(); this.alphaBytes = 0; this.refinementReservations.clear(); }
     this.intentEpoch = epoch;
     return true;
   }
@@ -135,7 +137,18 @@ export class GeneralImageTaskRegionRegistry {
 
   reference(id: string): GeneralImageRegionReference | null { return this.regions.get(id)?.reference ?? null; }
 
-  canRefine(id: string): boolean { return (this.regions.get(id)?.refinementDepth ?? GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion) < GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion; }
+  canRefine(id: string): boolean {
+    const region = this.regions.get(id);
+    return !!region && region.refinementDepth < GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion && (this.refinementReservations.get(region.refinementRootId) ?? 0) < GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion;
+  }
+
+  /** A refinement reservation is consumed before native dispatch and is never refunded by a failed model call. */
+  reserveRefine(id: string): boolean {
+    if (!this.canRefine(id)) return false;
+    const root = this.regions.get(id)!.refinementRootId;
+    this.refinementReservations.set(root, (this.refinementReservations.get(root) ?? 0) + 1);
+    return true;
+  }
 
   effectiveMaskAsset(id: string): GeneralImageAsset | null {
     const alpha = this.getEffectiveMask(id);
@@ -157,6 +170,7 @@ export class GeneralImageTaskRegionRegistry {
       if (resource.maskSha256 !== hash(alpha)) throw new GeneralImageRegionAdmissionError();
       const parent = resource.parentIds.length === 1 ? this.regions.get(resource.parentIds[0]!) : undefined;
       const refinementDepth = parent ? parent.refinementDepth + 1 : 0;
+      const refinementRootId = parent ? parent.refinementRootId : resource.id;
       if (refinementDepth > GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion) throw new GeneralImageRegionAdmissionError('refinement-limit');
       const raw = new Uint8Array(alpha);
       let covered = 0;
@@ -170,7 +184,7 @@ export class GeneralImageTaskRegionRegistry {
         coverage: covered / raw.length,
         version: ++this.sequence,
       };
-      this.regions.set(reference.id, { reference, alpha: raw, refinementDepth }); inserted.push(reference.id); this.alphaBytes += raw.byteLength;
+      this.regions.set(reference.id, { reference, alpha: raw, refinementDepth, refinementRootId }); inserted.push(reference.id); this.alphaBytes += raw.byteLength;
       admitted.push({ ...reference, alpha8Base64: Buffer.from(raw).toString('base64') });
     }
     if (admitted.length !== resources.length) throw new GeneralImageRegionAdmissionError('empty-region');
@@ -196,7 +210,7 @@ export class GeneralImageTaskRegionRegistry {
     let covered = 0; for (const value of derived) if (value > 0) covered += 1;
     const id = `region_${this.sequence + 1}`;
     const reference: GeneralImageRegionReference = { id, taskId: this.taskId, intentEpoch: this.intentEpoch, sourceAssetId: this.source.id, sourceSha256: this.sourceSha256, maskSha256: hash(derived), width: this.source.width, height: this.source.height, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version: ++this.sequence, bounds: regionBounds, coverage: covered / derived.length, score: null, scoreKind: null, parentIds: operation.regionIds, overlayPreviewId: null };
-    this.regions.set(id, { reference, alpha: derived, refinementDepth: 0 }); this.alphaBytes += derived.byteLength;
+    this.regions.set(id, { reference, alpha: derived, refinementDepth: 0, refinementRootId: parents[0]!.refinementRootId }); this.alphaBytes += derived.byteLength;
     return { ...reference, alpha8Base64: Buffer.from(derived).toString('base64') };
   }
 }

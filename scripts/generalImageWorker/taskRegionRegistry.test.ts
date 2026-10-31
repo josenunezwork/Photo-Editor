@@ -57,4 +57,12 @@ describe('task-local SAM region registry', () => {
     expect(registry.getRawMask('first')).toBeNull();
     expect(() => registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['first'] })).toThrow(GeneralImageRegionAdmissionError);
   });
+
+  it('caps repeated refinement reservations on one root before native dispatch', () => {
+    const bytes = [1, 2, 3, 255]; const alpha = Uint8Array.from([255]); const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes, 'source', 1)]); registry.useIntentEpoch(1);
+    registry.admitNative([{ id: 'root', taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(bytes)), maskSha256: digest(alpha), width: 1, height: 1, provenance: 'model', modelId: 'sam2.1-hiera-small', checkpointSha256: 'f'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(alpha).toString('base64') }]);
+    expect(registry.reserveRefine('root')).toBe(true);
+    expect(registry.reserveRefine('root')).toBe(true);
+    expect(registry.reserveRefine('root')).toBe(false);
+  });
 });
