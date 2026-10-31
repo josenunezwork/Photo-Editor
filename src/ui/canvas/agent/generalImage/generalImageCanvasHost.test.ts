@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { createDocument } from '@/model/Document';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
+
+function encodeAlpha8(values: readonly number[]): string {
+  return btoa(String.fromCharCode(...values));
+}
 
 function compositorWithPixels(width: number, height: number, data = new Uint8Array(width * height * 4)): {
   readCompositePixelsSrgb: () => { width: number; height: number; data: Uint8Array };
@@ -30,6 +36,79 @@ beforeEach(() => {
 });
 
 describe('general image canvas host', () => {
+  it('captures the current selection as an immutable editable mask with the source witness', async () => {
+    const source = setDocumentSelection(createDocument({
+      id: 'selection-intake', name: 'Source', width: 2, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base',
+    }), createSelectionFromMask(2, 1, new Float32Array([1, 0.25])));
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 1, new Uint8Array(8).fill(255));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 2 });
+    const capture = await port.capture(new AbortController().signal, { selection: 'editable' });
+    expect(capture?.selectionMask?.role).toBe('mask');
+    expect(decodeGeneralImagePixels(capture!.selectionMask!)).toEqual(new Uint8Array([255, 255, 255, 255, 255, 255, 255, 64]));
+    expect(source.selection?.data).toEqual(new Float32Array([1, 0.25]));
+  });
+
+  it('captures the selected pixels as protected space when requested', async () => {
+    const source = setDocumentSelection(createDocument({
+      id: 'selection-protection', name: 'Source', width: 2, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base',
+    }), createSelectionFromMask(2, 1, new Float32Array([1, 0])));
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(2, 1, new Uint8Array(8).fill(255));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 2 });
+    const capture = await port.capture(new AbortController().signal, { selection: 'protected' });
+    expect(decodeGeneralImagePixels(capture!.selectionMask!)).toEqual(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
+  });
+
+  it('stages and keeps an editable cutout as one native history command', async () => {
+    const source = createDocument({
+      id: 'native-composition', name: 'Source', width: 2, height: 1,
+      layers: [createRasterLayer({ id: 'base', name: 'Base', width: 2, height: 1 })], activeLayerId: 'base',
+    });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: {
+      installLayerPixelsChecked: install, disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn(),
+    } as unknown as LayerResourceBridge });
+    const pixels = new Uint8Array([20, 30, 40, 255, 60, 70, 80, 255]);
+    const compositor = compositorWithPixels(2, 1, pixels);
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 12 });
+    const controller = new AbortController();
+    const capture = await port.capture(controller.signal);
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({
+      binding: capture.binding,
+      source: capture.asset,
+      plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject cutout' },
+      regions: [{
+        id: 'subject', taskId: 'task-1', intentEpoch: 4, sourceAssetId: 'source', sourceSha256: 'source-digest', maskSha256: 'mask-digest',
+        width: 2, height: 1, modelId: 'sam2.1', checkpointSha256: 'checkpoint', version: 1,
+        bounds: { x: 0, y: 0, width: 2, height: 1 }, coverage: 1, score: null, scoreKind: null, parentIds: [], overlayPreviewId: null,
+        alpha8Base64: encodeAlpha8([255, 255]),
+      }],
+      protectionMask: null,
+      signal: controller.signal,
+    });
+    expect(staged?.pixels).toMatchObject({ width: capture.asset.width, height: capture.asset.height, rgbaBase64: capture.asset.rgbaBase64 });
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    const published = await port.publishComposition({ stagedId: staged!.stagedId, signal: controller.signal });
+    expect(published).toMatchObject({ status: 'published', form: 'overlay' });
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])('keeps native Undo and Redo after task disposal with history trimming %s', async (trimHistory) => {
     const source = createDocument({
       id: 'general-image-source', name: 'Source', width: 2, height: 2,
