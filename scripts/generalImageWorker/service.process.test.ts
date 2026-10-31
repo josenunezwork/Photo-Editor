@@ -7,7 +7,7 @@ import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type G
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 const origin = 'http://127.0.0.1:38481'; const token = 'a'.repeat(64);
-const payload: GeneralImageModelRequest = { version: 'general-image-v4', taskId: 'task', role: 'planner', goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
+const payload: GeneralImageModelRequest = { version: 'general-image-v4', taskId: 'task', intentEpoch: 0, role: 'planner', goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
 async function fixture() {
@@ -91,7 +91,7 @@ describe('paired worker HTTP boundary', () => {
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:'general-image-v4',taskId:'task',prompt:'edit',source,mask:null,maxCostMicros:249999};
+  const edit={version:'general-image-v4',taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,maxCostMicros:249999};
   expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
   await call('image-edit',{...edit,maxCostMicros:250000});
   expect((await call('image-edit',{...edit,maxCostMicros:250000})).status).toBe(409);expect(backend.imageEdit).toHaveBeenCalledTimes(1);
@@ -107,7 +107,7 @@ describe('paired worker HTTP boundary', () => {
   const {call,runner} = await fixture();
   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } }));
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v4', taskId: 'task', program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v4', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   const response = await call('experiment', experiment);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } });
@@ -123,7 +123,7 @@ describe('paired worker HTTP boundary', () => {
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v4', taskId: 'task', program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v4', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   expect((await call('experiment', experiment)).status).toBe(200);
   const preview = { assetId: 'candidate', role: 'candidate', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 1, height: 1 };
   expect((await call('turn', { ...payload, role: 'critic', requirements: [{ id: 'req-1', text: 'Restore color' }], imageServicesAllowed: false, previews: [preview] })).status).toBe(200);
