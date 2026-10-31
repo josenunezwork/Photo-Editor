@@ -666,9 +666,13 @@ Local landing and final artifact measurements are recorded in the retained quali
 
 ### SAM 2.1 Local Selection — 2026-10-31
 
-🔵 Implementing the owner's choice of SAM 2.1 on this Mac. The bounded
+✅ Implemented and locally qualified the owner's choice of SAM 2.1 on this Mac. The bounded
 [implementation spec](.codex/gia-sam21-selection.md) and ADR 0095 permit fixed native
 MPS inference behind the paired broker, with reviewed ordinary selections and Undo.
-Argon's prior three-image diagnostic is evidence of local inference only; app
-integration and qualification are pending. Autonomous planner access is a separate
-follow-up, and the existing offline LiteRT path remains available.
+Real browser requests returned four source-bound masks, and candidate choice,
+acceptance, Undo/Redo, stale-source rejection, Cancel and backdrop pixel protection
+passed. The full landing gate passed on `c23a373a8`: 20,865 unit tests, 212 editor
+browser tests, 282 Agent Run browser tests, layout census and bundle checks.
+The [local setup guide](docs/SAM_LOCAL_SETUP.md) covers the installed runtime.
+Autonomous planner access is a separate follow-up; the offline LiteRT path remains
+available. No provider calls, push or deployment were performed.

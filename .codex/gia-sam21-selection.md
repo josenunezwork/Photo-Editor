@@ -101,7 +101,42 @@ until those respective boundaries have evidence.
 
 ## Status
 
-Implementation in progress; no integration claim yet.
+Implemented and locally qualified on product commit `c23a373a8`. The subsequent
+closeout changes only this record and PLAN.md. Local landing and final artifact
+measurements are recorded in `.artifacts/retained/sam21-integration/qualification.json`.
+
+## Qualification — 2026-10-31
+
+- Node 24.20: `npm install`, per-commit `verify:quick`, and frozen `npm run gate`
+  passed. The full gate ran for 20m59s: 1,629 test files, 20,865 passing unit cases
+  and 32 existing skips, 212 editor browser cases, 282 Agent Run browser cases,
+  five-viewport UI census, and all standalone bundle/WASM/precache boundaries.
+- Standalone privacy inspection passed; its sourcemaps contain none of the SAM
+  host, client, copy or protocol modules. The final agentic build, privacy inspection
+  and measurements have separate retained receipts.
+- `sam21-direct-native-receipt.json` proves an actual browser GET status and POST
+  segment, HTTP 200, four visible candidates and one accepted native history entry.
+  It uses no request routing, fetch override or response-body interception.
+- `sam21-browser-receipt.json` retains the broader candidate/Undo/Redo/stale-source/
+  Cancel/320px checks. Its test-only forwarder sends each original request once to
+  the real MPS broker to record the large response without inspector-cache eviction;
+  the separate direct smoke qualifies the unmodified browser transport.
+- The 1800 × 1200 public truck image produced four full-resolution masks. The whole
+  truck box was `[0.06, 0.20]` to `[0.98, 0.85]`; the accepted candidate bounds were
+  x=85, y=281, width=1626, height=571. Model confidence is not measured accuracy.
+  The comprehensive run measured encode/decode at 440.3/80.3 ms and 158.7/8.0 ms.
+  These are model-stage observations after readiness, not cold-load or end-to-end
+  latency benchmarks, and other project validation was running concurrently.
+- Real backdrop dismissal with Brush active preserved revision/history/selection
+  and all 8,640,000 source bytes (SHA-256 `e7553021c4ed370e71b6114ee7b2a2bed97c6a2c4503b44b84ba887cb159e498`).
+  Selected controls and the 320px footer passed visual review. No 200% zoom claim
+  is made for this particular SAM dialog.
+- The initial gate was deliberately interrupted after the unit pass when live
+  interaction testing exposed portaled pointer events reaching the canvas. The
+  final complete gate above includes the corrected, frozen product tree.
+- No OpenAI key or paid provider call was used. This remains a manual, paired
+  point/box selection flow with the documented pixel limit, not an autonomous
+  language-to-SAM tool or a SAM3 qualification.
 
 ## Integration deviations — 2026-10-31
 
@@ -113,6 +148,11 @@ Implementation in progress; no integration claim yet.
   found startup cleanup and source-rebinding races. Focused tests now exercise
   metadata abort before capture, stale inference, one owned shutdown, transport
   limits, binary masks and refusal after uncertain process cleanup.
+- Real pointer testing required isolating the portaled SAM dialog and rejecting
+  portaled targets before CanvasView starts a drawing gesture. The DOM containment
+  guard preserves native backdrop dismissal; a mounted regression and real raster
+  hash comparison cover the interaction. Pressed states and wrapping footer actions
+  keep the chosen prompt/candidate visible at narrow widths.
 - The proposed unchanged Agent-family budget was infeasible at the measured baseline:
   Node 24.20 measured 784.99 kB before this feature and 785.15 kB after its new manual
   command record and changed chunk references. Root assigns a bounded 786 kB Agentic
