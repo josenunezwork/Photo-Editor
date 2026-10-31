@@ -96,9 +96,9 @@ function responseSchema(role: GeneralImageModelRequest['role']): Record<string, 
   const adjustmentValues = (properties: Record<string, unknown>) => closedObject(properties, Object.keys(properties));
   const maskedAdjustment = (adjustment: string, values: Record<string, unknown>) => closedObject({ kind: { type: 'string', enum: ['masked-adjustment'] }, regionId: { type: 'string' }, adjustment: { type: 'string', enum: [adjustment] }, values: adjustmentValues(values), name: { type: 'string' } }, ['kind', 'regionId', 'adjustment', 'values', 'name']);
   const composition = { anyOf: [
-    maskedAdjustment('hue-saturation', { hue: { type: 'number' }, saturation: { type: 'number' }, lightness: { type: 'number' } }),
-    maskedAdjustment('brightness-contrast', { brightness: { type: 'number' }, contrast: { type: 'number' } }),
-    maskedAdjustment('gaussian-blur', { radius: { type: 'number', minimum: 0 } }),
+    maskedAdjustment('hue-saturation', { hue: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number', minimum: -1, maximum: 1 } }, saturation: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number', minimum: -1, maximum: 1 } }, lightness: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'number', minimum: -1, maximum: 1 } }, overlap: { type: 'number', minimum: 0, maximum: 1 } }),
+    maskedAdjustment('brightness-contrast', { brightness: { type: 'number', minimum: -1, maximum: 1 }, contrast: { type: 'number', minimum: -1, maximum: 1 } }),
+    maskedAdjustment('gaussian-blur', { stdDevX: { type: 'number', minimum: 0, maximum: 300 }, stdDevY: { type: 'number', minimum: 0, maximum: 300 } }),
     closedObject({ kind: { type: 'string', enum: ['source-cutout'] }, regionId: { type: 'string' }, name: { type: 'string' } }, ['kind', 'regionId', 'name']),
     closedObject({ kind: { type: 'string', enum: ['text-behind-subject'] }, regionId: { type: 'string' }, text: { type: 'string' }, color: { type: 'string' }, fontSize: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, name: { type: 'string' } }, ['kind', 'regionId', 'text', 'color', 'fontSize', 'x', 'y', 'name']),
     closedObject({ kind: { type: 'string', enum: ['layer-transform'] }, regionId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, scale: { type: 'number' }, rotation: { type: 'number' }, name: { type: 'string' } }, ['kind', 'regionId', 'x', 'y', 'scale', 'rotation', 'name']),

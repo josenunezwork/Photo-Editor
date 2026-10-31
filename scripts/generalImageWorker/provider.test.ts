@@ -61,6 +61,15 @@ describe('general image provider backend', () => {
     await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'experiment' });
   });
 
+  it.each([
+    { adjustment: 'brightness-contrast', values: { brightness: -1, contrast: 1 } },
+    { adjustment: 'gaussian-blur', values: { stdDevX: 0, stdDevY: 300 } },
+    { adjustment: 'hue-saturation', values: { hue: [-1, -1, -1, -1, -1, -1, -1], saturation: [0, 0, 0, 0, 0, 0, 0], lightness: [1, 1, 1, 1, 1, 1, 1], overlap: 1 } },
+  ])('accepts the canonical native $adjustment envelope', async ({ adjustment, values }) => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'compose', plan: { kind: 'masked-adjustment', regionId: 'region_1', adjustment, values, name: 'Local adjustment' }, explanation: 'Apply locally.', requirementIds: null }));
+    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'compose', plan: { adjustment, values } });
+  });
+
   it('does not send previews or program reports when visual evidence sharing is disabled, but retains normalized diagnostics', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
     const preview = 'data:image/png;base64,' + Buffer.from('private-preview').toString('base64');
