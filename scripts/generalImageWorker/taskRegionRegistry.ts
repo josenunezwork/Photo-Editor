@@ -181,7 +181,7 @@ export class GeneralImageTaskRegionRegistry {
     const parents = operation.regionIds.map(id => this.regions.get(id));
     if (parents.some(parent => parent === undefined)) throw new GeneralImageRegionAdmissionError();
     const source = parents[0]!.alpha;
-    let derived = source.slice();
+    let derived: Uint8Array<ArrayBufferLike> = source.slice();
     if (operation.operation === 'invert') for (let index = 0; index < derived.length; index += 1) derived[index] = 255 - derived[index]!;
     if (operation.operation === 'dilate' || operation.operation === 'erode') derived = morph(derived, this.source.width, this.source.height, operation.radiusPx ?? 1, operation.operation === 'dilate');
     if (operation.operation === 'union' || operation.operation === 'intersect' || operation.operation === 'subtract') for (const parent of parents.slice(1)) derived = combine(derived, parent!.alpha, operation.operation);
