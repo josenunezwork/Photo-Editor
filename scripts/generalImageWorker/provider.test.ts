@@ -98,7 +98,7 @@ describe('general image provider backend', () => {
   });
 
   it('shares browser region measurements with the critic only when evidence sharing is enabled', async () => {
-    const evidence = { regionId: 'region-1', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), protectionMaskSha256: null, insidePixels: 1, outsidePixels: 0, changedInsidePixels: 1, changedOutsidePixels: 0, maxOutsideRegionDelta: 0, meanInsideLumaBefore: 10, meanInsideLumaAfter: 20, meanInsideLumaDelta: 10 };
+    const evidence = { regionId: 'region-1', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), protectionMaskSha256: null, insidePixels: 1, changedInsidePixels: 1, maxOutsideRegionDelta: 0, meanInsideLumaDelta: 10 };
     const reply = () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] });
     const shared = vi.fn<typeof fetch>(async () => reply());
     await provider(shared).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: true, browserRegionMeasurement: evidence }, signal);

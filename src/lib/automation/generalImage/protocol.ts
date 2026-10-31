@@ -139,18 +139,12 @@ function measurement(value: unknown): GeneralImageMeasurement | null {
   return { changedPixels: v.changedPixels, totalPixels: v.totalPixels, meanAbsoluteDelta: v.meanAbsoluteDelta, maxOutsideMaskDelta: v.maxOutsideMaskDelta, opaquePixels: v.opaquePixels };
 }
 function regionMeasurement(value: unknown): GeneralImageRegionMeasurement | null {
-  const v = readExactDataRecord(value, { required: ['regionId', 'sourceSha256', 'candidateSha256', 'maskSha256', 'protectionMaskSha256', 'insidePixels', 'outsidePixels', 'changedInsidePixels', 'changedOutsidePixels', 'maxOutsideRegionDelta', 'meanInsideLumaBefore', 'meanInsideLumaAfter', 'meanInsideLumaDelta'] });
+  const v = readExactDataRecord(value, { required: ['regionId', 'sourceSha256', 'candidateSha256', 'maskSha256', 'protectionMaskSha256', 'insidePixels', 'changedInsidePixels', 'maxOutsideRegionDelta', 'meanInsideLumaDelta'] });
   const hash = (item: unknown): item is string => typeof item === 'string' && /^[a-f0-9]{64}$/.test(item);
   if (!v || !id(v.regionId) || !hash(v.sourceSha256) || !hash(v.candidateSha256) || !hash(v.maskSha256) || !(v.protectionMaskSha256 === null || hash(v.protectionMaskSha256))
-    || !count(v.insidePixels, LIMIT.maxPixels) || !count(v.outsidePixels, LIMIT.maxPixels) || v.insidePixels + v.outsidePixels > LIMIT.maxPixels
-    || !count(v.changedInsidePixels, v.insidePixels) || !count(v.changedOutsidePixels, v.outsidePixels) || !count(v.maxOutsideRegionDelta, 255)) return null;
-  const before = v.meanInsideLumaBefore; const after = v.meanInsideLumaAfter; const delta = v.meanInsideLumaDelta;
-  if (v.insidePixels === 0) {
-    if (before !== null || after !== null || delta !== null) return null;
-  } else if (typeof before !== 'number' || !Number.isFinite(before) || before < 0 || before > 255
-    || typeof after !== 'number' || !Number.isFinite(after) || after < 0 || after > 255
-    || typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta - (after - before)) > 1e-9) return null;
-  if ((v.changedOutsidePixels === 0) !== (v.maxOutsideRegionDelta === 0)) return null;
+    || !count(v.insidePixels, LIMIT.maxPixels) || !count(v.changedInsidePixels, v.insidePixels) || !count(v.maxOutsideRegionDelta, 255)) return null;
+  const delta = v.meanInsideLumaDelta;
+  if (v.insidePixels === 0 ? delta !== null : typeof delta !== 'number' || !Number.isFinite(delta) || delta < -255 || delta > 255) return null;
   return v as unknown as GeneralImageRegionMeasurement;
 }
 function journal(value: unknown): GeneralImageJournalEntry | null {
@@ -183,7 +177,7 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   if (v.role === 'critic' && (entries.length > 0 || observations.length > 0)) return null;
   if (!v.shareEvidence && observations.some((item) => item !== null && 'report' in item)) return null;
   if (!v.shareEvidence && (regions.length > 0 || previews.some(item => item?.role === 'region'))) return null;
-  if (browserRegionMeasurement && !regions.some(region => region?.id === browserRegionMeasurement.regionId && region.taskId === v.taskId && region.intentEpoch === v.intentEpoch && region.sourceSha256 === browserRegionMeasurement.sourceSha256 && region.maskSha256 === browserRegionMeasurement.maskSha256 && region.width * region.height === browserRegionMeasurement.insidePixels + browserRegionMeasurement.outsidePixels)) return null;
+  if (browserRegionMeasurement && !regions.some(region => region?.id === browserRegionMeasurement.regionId && region.taskId === v.taskId && region.intentEpoch === v.intentEpoch && region.sourceSha256 === browserRegionMeasurement.sourceSha256 && region.maskSha256 === browserRegionMeasurement.maskSha256 && browserRegionMeasurement.insidePixels <= region.width * region.height && (browserRegionMeasurement.insidePixels < region.width * region.height || browserRegionMeasurement.maxOutsideRegionDelta === 0))) return null;
   if (previews.some(item => item?.role === 'region' && !regions.some(region => region?.id === item.assetId && region.overlayPreviewId === item.assetId))) return null;
   return { version: VERSION, taskId: v.taskId, intentEpoch: v.intentEpoch, role: v.role, planAllowed: v.planAllowed, goal: v.goal, assets: assets as GeneralImageAssetInfo[], journal: entries as GeneralImageJournalEntry[], previews: previews as GeneralImagePreview[], feedback: v.feedback, previousProgram: v.previousProgram, shareEvidence: v.shareEvidence, remainingExperiments: v.remainingExperiments, remainingInspections: v.remainingInspections, observations: observations as GeneralImageObservation[], userDirections, imageServicesAllowed: v.imageServicesAllowed, maxImageCostMicros: v.maxImageCostMicros, requirements: requestRequirements, step: v.step, browserMeasurement, ...(browserRegionMeasurement ? { browserRegionMeasurement } : {}), ...(regions.length ? { regions: regions as NonNullable<typeof regions[number]>[] } : {}), ...(capabilities.length ? { regionCapabilities: capabilities } : {}) };
 }

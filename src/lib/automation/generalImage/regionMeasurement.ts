@@ -28,8 +28,8 @@ export async function measureGeneralImageRegion(input: Readonly<{
       sha256Bytes(before), sha256Bytes(alpha), sha256Bytes(after), protection ? sha256Bytes(protection) : Promise.resolve(null),
     ]);
     if (sourceSha256 !== region.sourceSha256 || maskSha256 !== region.maskSha256) return null;
-    let insidePixels = 0; let changedInsidePixels = 0; let changedOutsidePixels = 0; let maxOutsideRegionDelta = 0;
-    let lumaBefore = 0; let lumaAfter = 0;
+    let insidePixels = 0; let changedInsidePixels = 0; let maxOutsideRegionDelta = 0;
+    let lumaDelta = 0;
     for (let pixel = 0; pixel < alpha.length; pixel += 1) {
       const offset = pixel * 4;
       const inside = alpha[pixel] !== 0 && (protection === null || protection[offset + 3] !== 0);
@@ -38,18 +38,13 @@ export async function measureGeneralImageRegion(input: Readonly<{
       if (inside) {
         insidePixels += 1;
         if (maximum > 0) changedInsidePixels += 1;
-        lumaBefore += (0.2126 * before[offset]! + 0.7152 * before[offset + 1]! + 0.0722 * before[offset + 2]!) * before[offset + 3]! / 255;
-        lumaAfter += (0.2126 * after[offset]! + 0.7152 * after[offset + 1]! + 0.0722 * after[offset + 2]!) * after[offset + 3]! / 255;
+        lumaDelta += ((0.2126 * after[offset]! + 0.7152 * after[offset + 1]! + 0.0722 * after[offset + 2]!) * after[offset + 3]!
+          - (0.2126 * before[offset]! + 0.7152 * before[offset + 1]! + 0.0722 * before[offset + 2]!) * before[offset + 3]!) / 255;
       } else {
-        if (maximum > 0) changedOutsidePixels += 1;
         maxOutsideRegionDelta = Math.max(maxOutsideRegionDelta, maximum);
       }
     }
-    const meanInsideLumaBefore = insidePixels ? lumaBefore / insidePixels : null;
-    const meanInsideLumaAfter = insidePixels ? lumaAfter / insidePixels : null;
     return { regionId: region.id, sourceSha256, candidateSha256, maskSha256, protectionMaskSha256, insidePixels,
-      outsidePixels: alpha.length - insidePixels, changedInsidePixels, changedOutsidePixels, maxOutsideRegionDelta,
-      meanInsideLumaBefore, meanInsideLumaAfter,
-      meanInsideLumaDelta: meanInsideLumaBefore === null || meanInsideLumaAfter === null ? null : meanInsideLumaAfter - meanInsideLumaBefore };
+      changedInsidePixels, maxOutsideRegionDelta, meanInsideLumaDelta: insidePixels ? lumaDelta / insidePixels : null };
   } catch { return null; }
 }

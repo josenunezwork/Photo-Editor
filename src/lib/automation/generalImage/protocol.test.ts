@@ -77,7 +77,7 @@ describe('general image protocol', () => {
   });
   it('accepts region evidence only for a shared critic and matching task region', () => {
     const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['original'], overlayPreviewId: null, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null };
-    const evidence = { regionId: region.id, sourceSha256: region.sourceSha256, candidateSha256: 'c'.repeat(64), maskSha256: region.maskSha256, protectionMaskSha256: null, insidePixels: 1, outsidePixels: 0, changedInsidePixels: 1, changedOutsidePixels: 0, maxOutsideRegionDelta: 0, meanInsideLumaBefore: 10, meanInsideLumaAfter: 20, meanInsideLumaDelta: 10 };
+    const evidence = { regionId: region.id, sourceSha256: region.sourceSha256, candidateSha256: 'c'.repeat(64), maskSha256: region.maskSha256, protectionMaskSha256: null, insidePixels: 1, changedInsidePixels: 1, maxOutsideRegionDelta: 0, meanInsideLumaDelta: 10 };
     const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'critic', planAllowed: false, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1, regions: [region], browserRegionMeasurement: evidence };
     expect(parseGeneralImageModelRequest(base)?.browserRegionMeasurement).toEqual(evidence);
     expect(parseGeneralImageModelRequest({ ...base, planAllowed: true })).toBeNull();
@@ -86,6 +86,13 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, maskSha256: 'd'.repeat(64) } })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, authorText: 'private' } })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, meanInsideLumaDelta: NaN } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, insidePixels: 2 } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, changedInsidePixels: 2 } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, maxOutsideRegionDelta: 1 } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, meanInsideLumaDelta: 256 } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, insidePixels: 0, changedInsidePixels: 0, meanInsideLumaDelta: null } })).not.toBeNull();
+    expect(parseGeneralImageModelRequest({ ...base, browserRegionMeasurement: { ...evidence, insidePixels: 0, changedInsidePixels: 0, meanInsideLumaDelta: 0 } })).toBeNull();
+
     expect(parseGeneralImageModelRequest({ ...base, role: 'planner', planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }] })).toBeNull();
   });
   it('keeps derived region bytes off the model path and binds operations to intent', () => {
