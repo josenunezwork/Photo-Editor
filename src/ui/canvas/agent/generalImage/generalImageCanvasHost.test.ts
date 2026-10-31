@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createDocument, setDocumentSelection } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -21,6 +22,12 @@ function regionResource(width: number, height: number, alpha: readonly number[],
     bounds: { x: 0, y: 0, width, height }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null,
     alpha8Base64: encodeAlpha8(alpha), ...overrides,
   };
+}
+
+async function sourceBoundRegion(asset: { readonly width: number; readonly height: number; readonly rgbaBase64: string }, alpha: readonly number[], overrides: Partial<Record<string, unknown>> = {}) {
+  const pixels = decodeGeneralImagePixels(asset);
+  if (!pixels) throw new Error('Expected source pixels.');
+  return regionResource(asset.width, asset.height, alpha, { sourceSha256: await sha256Bytes(pixels), ...overrides });
 }
 
 function compositorWithPixels(width: number, height: number, data = new Uint8Array(width * height * 4)): {
@@ -95,7 +102,7 @@ describe('general image canvas host', () => {
       binding: capture.binding,
       source: capture.asset,
       plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject cutout' },
-      regions: [regionResource(2, 1, [255, 255])],
+      regions: [await sourceBoundRegion(capture.asset, [255, 255])],
       protectionMask: null,
       signal: controller.signal,
     });
@@ -124,7 +131,7 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
-    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Behind subject' }, regions: [regionResource(2, 1, [255, 255])], protectionMask: null, signal });
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'text-behind-subject', regionId: 'subject', text: 'SAM', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Behind subject' }, regions: [await sourceBoundRegion(capture.asset, [255, 255])], protectionMask: null, signal });
     expect(staged).not.toBeNull();
     const published = await port.publishComposition({ stagedId: staged!.stagedId, signal });
     expect(published.status).toBe('published');
@@ -145,7 +152,7 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
-    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal })).resolves.toBeNull();
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'layer-transform', regionId: 'subject', x: 1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal })).resolves.toBeNull();
     expect((bridge.installLayerPixelsChecked as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
   });
 
@@ -159,8 +166,22 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
-    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal })).resolves.toBeNull();
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal })).resolves.toBeNull();
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a region whose raw source digest does not bind to the captured pixels', async () => {
+    const source = createDocument({ id: 'native-region-digest', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn(), createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 17 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255], { sourceSha256: '0'.repeat(64) })], protectionMask: null, signal })).resolves.toBeNull();
+    expect(install).not.toHaveBeenCalled();
   });
 
   it('never publishes a released or source-stale staged composition', async () => {
@@ -173,13 +194,13 @@ describe('general image canvas host', () => {
     const signal = new AbortController().signal;
     const capture = await port.capture(signal);
     if (!capture || !port.stageComposition || !port.releaseComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
-    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal });
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
     if (!staged) throw new Error('Expected staged composition.');
     await port.releaseComposition(staged.stagedId);
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toEqual({ status: 'stale' });
     expect(dispose).toHaveBeenCalledOnce();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    const restaged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [regionResource(1, 1, [255])], protectionMask: null, signal });
+    const restaged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal });
     if (!restaged) throw new Error('Expected second staged composition.');
     useEditorStore.setState({ document: { ...source } });
     await expect(port.publishComposition({ stagedId: restaged.stagedId, signal })).resolves.toEqual({ status: 'stale' });

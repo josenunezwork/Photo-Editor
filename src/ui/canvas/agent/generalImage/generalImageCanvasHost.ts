@@ -2,6 +2,7 @@ import { Compositor } from '@/engine/Compositor';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCompositionPlan, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
@@ -441,6 +442,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const currentPixels = readPixelOnlyDocumentOutput('general-image-capture', target, (document) => compositor.readCompositePixelsSrgb(document));
         const suppliedPixels = decodeGeneralImagePixels(stagedSource);
         if (currentPixels.width !== stagedSource.width || currentPixels.height !== stagedSource.height || !suppliedPixels || !sameBytes(currentPixels.data, suppliedPixels)) return null;
+        let sourceDigest: string;
+        try { sourceDigest = await sha256Bytes(suppliedPixels); } catch { return null; }
+        if (sourceDigest !== region.sourceSha256 || !generalImageSignalIsLive(signal)
+          || !sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())
+          || !generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return null;
         const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
         let draft: Document = target;
