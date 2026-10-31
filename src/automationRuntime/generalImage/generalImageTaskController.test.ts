@@ -88,7 +88,7 @@ describe('general image task controller', () => {
   });
 
   it('uses the derived effective region for local candidate preservation checks', async () => {
-    const { controller, worker, source } = fixture();
+    const { controller, worker } = fixture();
     const wideSource = asset('source', 'source', [10, 20, 30, 255, 10, 20, 30, 255]);
     const wide = { ...wideSource, width: 2, height: 1 };
     const region = {
