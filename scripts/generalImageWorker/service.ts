@@ -115,13 +115,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>();
   let active: Operation | null = null; let controls = 0; let closing = false;
+  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true; grant.regions = null; };
+  /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
+  const sweepExpired = (): void => { const now = Date.now(); for (const grant of grants.values()) if (!grant.revoked && grant.expires <= now) retireGrant(grant); };
+  const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
+  expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = operation.taskId ? options.runner.cancel(operation.taskId) : Promise.resolve();
     return operation.cleanup;
   };
   const cancel = async (id: string): Promise<void> => {
     const grant = grants.get(id);
-    if (grant) { grant.revoked = true; grant.regions = null; }
+    if (grant) retireGrant(grant);
     else { if (revokedUnknown.size >= MAX_TASKS && !revokedUnknown.has(id)) throw new Error('task-limit'); revokedUnknown.add(id); }
     const operation = active?.taskId === id ? active : null;
     if (operation) {
@@ -133,7 +138,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
     if (!grant || grant.revoked) return null;
-    if (grant.expires <= Date.now()) { grant.revoked = true; grant.regions = null; return null; }
+    if (grant.expires <= Date.now()) { retireGrant(grant); return null; }
     return grant;
   };
   const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal): Promise<GeneralImageRegionResult | null> => {
@@ -175,6 +180,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
   });
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    sweepExpired();
     const exactOrigin = local(request.socket.remoteAddress) && request.headers.host === `${HOST}:${port}` && request.headers.origin === origin;
     if (request.method === 'OPTIONS' && exactOrigin) {
       response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
@@ -313,6 +319,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); resolve(); }); }),
     async close() {
       closing = true;
+      clearInterval(expirySweep);
       const operation = active;
       operation?.controller.abort();
       let cleanupError: unknown;
