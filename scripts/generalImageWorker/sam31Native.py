@@ -1,0 +1,91 @@
+import argparse, base64, hashlib, json, os, sys, time
+
+import numpy as np
+import torch
+
+VERSION = 'sam3.1-selection-v1'
+MODEL = 'sam3.1-multiplex'
+CHECKPOINT = '0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6'
+MAX_SIDE = 1008
+MAX_MASKS = 4
+MIN_DETECTION_SCORE = 0.5
+
+def synchronize():
+    torch.mps.synchronize()
+
+def elapsed(start):
+    synchronize()
+    return (time.perf_counter() - start) * 1000
+
+def source_image(source):
+    width, height = source['width'], source['height']
+    rgba = base64.b64decode(source['rgbaBase64'], validate=True)
+    if hashlib.sha256(rgba).hexdigest() != source['sha256'] or len(rgba) != width * height * 4:
+        raise ValueError('source')
+    return np.frombuffer(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, [2, 1, 0]]
+
+def encode(context, image, cache, cache_key):
+    if cache.get('key') == cache_key and cache.get('context') is context:
+        return cache['encoded'], 0.0
+    cache.clear()
+    synchronize()
+    started = time.perf_counter()
+    encoded = context.encode_image(image, max_side_length=MAX_SIDE, use_square_sizing=True)
+    cache.update({'key': cache_key, 'context': context, 'encoded': encoded})
+    return encoded, elapsed(started)
+
+def alpha(mask, height, width):
+    full = torch.nn.functional.interpolate(mask[None, None], size=(height, width), mode='bilinear', align_corners=False)[0, 0] > 0
+    return base64.b64encode((full.to('cpu').numpy().astype(np.uint8) * 255).tobytes()).decode('ascii')
+
+def ready():
+    return {'kind': 'ready', 'version': VERSION, 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'capabilities': ['interactive', 'text']}
+
+def main():
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--checkpoint', required=True)
+    parser.add_argument('--code-root', required=True)
+    args = parser.parse_args()
+    if not os.path.isabs(args.code_root) or hashlib.sha256(open(args.checkpoint, 'rb').read()).hexdigest() != CHECKPOINT or not torch.backends.mps.is_available():
+        raise SystemExit(2)
+    sys.path.insert(0, args.code_root)
+    from muggled_sam.v3p1_sam.make_sam_v3p1 import make_samv3p1_from_state_dict
+    core = make_samv3p1_from_state_dict(args.checkpoint, strict_load=True, weights_only=True)
+    core.to(device='mps', dtype=torch.float16)
+    detector, interactive = core.get_detector_context(), core.get_interactive_context()
+    cache = {}
+    synchronize()
+    print(json.dumps(ready(), separators=(',', ':')), flush=True)
+    for line in sys.stdin:
+        request = json.loads(line)
+        source = request['source']
+        image = source_image(source)
+        cache_key = source['sha256'] + ':' + str(source['width']) + 'x' + str(source['height'])
+        if request['mode'] == 'interactive':
+            encoded, encode_ms = encode(interactive, image, cache, cache_key)
+            prompts = request['prompts']
+            boxes = None if prompts['box'] is None else [[prompts['box']]]
+            synchronize(); started = time.perf_counter()
+            masks, scores = interactive.generate_masks(encoded, interactive.encode_prompts(boxes, prompts['foreground'], prompts['background']))
+            decode_ms = elapsed(started)
+            if not bool(torch.isfinite(masks).all()) or not bool(torch.isfinite(scores).all()):
+                raise ValueError('nonfinite-result')
+            candidates = [{'alpha8Base64': alpha(mask, source['height'], source['width']), 'score': max(0, min(1, float(score))), 'scoreKind': 'predicted-iou'} for mask, score in zip(masks[0][:MAX_MASKS], scores[0][:MAX_MASKS])]
+        else:
+            encoded, encode_ms = encode(detector, image, cache, cache_key)
+            synchronize(); started = time.perf_counter()
+            exemplars = detector.encode_exemplars(encoded, text=request['text'])
+            masks, _, scores, _ = detector.generate_detections(encoded, exemplars)
+            decode_ms = elapsed(started)
+            if not bool(torch.isfinite(masks).all()) or not bool(torch.isfinite(scores).all()):
+                raise ValueError('nonfinite-result')
+            flat_masks = masks.reshape((-1, masks.shape[-2], masks.shape[-1])); flat_scores = scores.detach().float().reshape(-1)
+            indices = torch.argsort(flat_scores, descending=True).tolist()
+            selected = [index for index in indices if float(flat_scores[index]) >= MIN_DETECTION_SCORE][:MAX_MASKS]
+            if not selected and indices: selected = indices[:1]
+            candidates = [{'alpha8Base64': alpha(flat_masks[index], source['height'], source['width']), 'score': max(0, min(1, float(flat_scores[index]))), 'scoreKind': 'detector-confidence'} for index in selected]
+        if not candidates: raise ValueError('no-candidates')
+        print(json.dumps({'version': VERSION, 'requestId': request['requestId'], 'sourceSha256': source['sha256'], 'width': source['width'], 'height': source['height'], 'modelId': MODEL, 'checkpointSha256': CHECKPOINT, 'backend': 'mps', 'mode': request['mode'], 'masks': candidates, 'elapsedMs': {'encode': encode_ms, 'decode': decode_ms}}, separators=(',', ':')), flush=True)
+
+if __name__ == '__main__':
+    main()
