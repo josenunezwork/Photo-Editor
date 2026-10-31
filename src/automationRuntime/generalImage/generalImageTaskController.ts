@@ -800,6 +800,27 @@ export function createGeneralImageTaskController(
     set({ selectedCandidateId: incumbent.id, requirements: candidateRequirements(incumbent.metRequirementIds) });
   };
 
+  const rejectLocalCandidate = (candidate: GeneralImageCandidate, revision: number, native: boolean, repeated?: GeneralImageCandidate, attemptKind: 'experiment' | 'image-edit' = 'experiment', claimed: readonly string[] = []): boolean => {
+    const isRepeat = repeated !== undefined;
+    const summary = isRepeat ? 'The candidate exactly repeats an earlier rejected result.' : 'The candidate made no pixel changes.';
+    const rejected = updateCandidate(candidate, repeated?.review ?? 'rejected', summary, []);
+    if (isRepeat && native) {
+      set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? Object.freeze({ ...rejected, reviewRevision: view.intentRevision }) : entry)) });
+      modelRejectedCandidates.add(candidate.id);
+    }
+    if (native || isRepeat) updateAttempt(rejected, isRepeat ? 'repeat' : 'no-change', repeated?.id ?? null);
+    else recordAttempt(attemptKind, 'no-change', claimed, rejected, summary);
+    if (native) { releaseCandidateComposition(candidate.id); restoreIncumbent(); }
+    journal('review', isRepeat ? 'An exact rejected candidate was not sent to the critic again.' : 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, isRepeat ? 'repeat' : 'no-change');
+    if (!isRepeat && !input!.sharePreviews) {
+      running = false; set({ phase: 'ready', summary: rejected.reviewSummary, question: null, ...(native ? {} : { requirements: candidateRequirements([]) }) }); recordTask('ready');
+      return true;
+    }
+    if (!native) restoreIncumbent();
+    setBrief(isRepeat ? 'The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.' : 'The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result', revision);
+    return false;
+  };
+
   const settleCritique = (candidate: GeneralImageCandidate, verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, revision: number, native: boolean): 'ready' | 'continue' | 'repair' => {
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     const unmet = requirementIds(verdict.unmetRequirementIds, view.requirements);
@@ -1056,23 +1077,8 @@ export function createGeneralImageTaskController(
             releaseCandidateComposition(candidate.id);
           };
           if (candidate.hardChecks === 'failed') { releaseCandidateStage(); restoreIncumbent(); feedback = ''; continue; }
-          if (candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout') {
-            const rejected = updateCandidate(candidate, 'rejected', 'The candidate made no pixel changes.', []);
-            updateAttempt(rejected, 'no-change');
-            releaseCandidateStage(); restoreIncumbent();
-            journal('review', 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, 'no-change');
-            if (!input!.sharePreviews) { running = false; set({ phase: 'ready', summary: rejected.reviewSummary, question: null }); recordTask('ready'); return; }
-            setBrief('The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result', requestRevision);
-            feedback = ''; continue;
-          }
-          if (repeated !== undefined) {
-            const rejected = updateCandidate(candidate, repeated.review, 'The candidate exactly repeats an earlier rejected result.', []);
-            set({ candidates: Object.freeze(view.candidates.map(entry => entry.id === candidate.id ? Object.freeze({ ...rejected, reviewRevision: view.intentRevision }) : entry)) });
-            modelRejectedCandidates.add(candidate.id);
-            updateAttempt(rejected, 'repeat', repeated.id);
-            releaseCandidateStage(); restoreIncumbent();
-            journal('review', 'An exact rejected candidate was not sent to the critic again.', candidate.id, candidate.measurement, 'repeat');
-            setBrief('The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.', 'result', requestRevision);
+          if ((candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout') || repeated !== undefined) {
+            if (rejectLocalCandidate(candidate, requestRevision, true, candidate.measurement.changedPixels === 0 && proposal.plan.kind !== 'source-cutout' ? undefined : repeated)) return;
             feedback = ''; continue;
           }
           if (!input!.sharePreviews) {
@@ -1182,17 +1188,8 @@ export function createGeneralImageTaskController(
       setBrief(result.report.summary, 'result', requestRevision);
       if (candidate.hardChecks === 'failed') { recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary); setBrief(candidate.reviewSummary, 'result', requestRevision); feedback = ''; continue; }
       if (candidate.measurement.changedPixels === 0) {
-        const rejected = updateCandidate(candidate, 'rejected', 'The candidate made no pixel changes.', []);
-        recordAttempt(attemptKind, 'no-change', claimed, rejected, 'The candidate made no pixel changes.');
-        journal('review', 'A zero-change candidate was rejected locally before critic review.', candidate.id, candidate.measurement, 'no-change');
-        if (!input!.sharePreviews) {
-          set({ phase: 'ready', summary: rejected.reviewSummary, question: null, requirements: candidateRequirements([]) });
-          recordTask('ready'); running = false; return;
-        }
-        restoreIncumbent();
-        setBrief('The browser rejected the last candidate because it made no pixel changes. Propose a different bounded method.', 'result', requestRevision);
-        feedback = '';
-        continue;
+        if (rejectLocalCandidate(candidate, requestRevision, false, undefined, attemptKind, claimed)) return;
+        feedback = ''; continue;
       }
       recordAttempt(attemptKind, 'candidate', claimed, candidate, candidate.reviewSummary);
       const repeated = view.candidates.find(entry => entry.id !== candidate.id
@@ -1201,13 +1198,8 @@ export function createGeneralImageTaskController(
         && candidateLedgerShapes.get(entry.id) === candidateLedgerShapes.get(candidate.id)
         && samePixels(entry.pixels, candidate.pixels));
       if (repeated !== undefined) {
-        const rejected = updateCandidate(candidate, repeated.review, 'The candidate exactly repeats an earlier rejected result.', []);
-        updateAttempt(rejected, 'repeat', repeated.id);
-        journal('review', 'An exact rejected candidate was not sent to the critic again.', candidate.id, candidate.measurement, 'repeat');
-        restoreIncumbent();
-        setBrief('The browser rejected the last candidate because it exactly repeats an earlier rejected result. Propose a different bounded method.', 'result', requestRevision);
-        feedback = '';
-        continue;
+        rejectLocalCandidate(candidate, requestRevision, false, repeated);
+        feedback = ''; continue;
       }
       if (!input!.sharePreviews) {
         if (pendingDirection !== null) { feedback = 'Direction changed. Re-plan before finishing.'; continue; }
