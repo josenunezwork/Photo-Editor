@@ -52,3 +52,28 @@ progress summaries. With sharing off the new projection is absent; existing same
 code resend and admitted fixed diagnostics remain unchanged. Local timestamps, hold state,
 intent revisions, source continuity keys and kept receipts stay on the device. The critic,
 experiment and image-service payloads acquire no attempt-ledger field or authority.
+
+
+## Stage routing amendment — 2026-10-31
+
+The owner authorized stage-specific routing and subsequently requested looser,
+configurable limits that favor speed and quality with parallel independent model
+requests. A worker now discloses a fixed routing policy containing routine and
+repair models, per-call token/reservation ceilings, repair-call allowance and
+independent-task concurrency. Both models use the same disclosed provider and
+existing payload classes. No new native or external authority is granted.
+
+Start separately grants a model allowance, defaulting to $5 per assignment, and
+any optional image-service allowance. Every actual model request reserves its
+ceiling before dispatch. Known completed receipts may reconcile only to validated
+preflight reservations; uncertain calls retain the ceiling. Continue carries
+remaining assignment allowance, and corrections or steering renew neither spend
+nor deadlines. A model/policy change requires a new Start.
+
+Routine planning and criticism use Luna — latest; checked repair evidence can
+select Terra — latest, with eight repair calls per task by default. The policy is
+operator-configurable and resolved once per worker session, then pinned by exact
+configuration fingerprint. Unknown pricing or availability fails explicitly and
+never silently substitutes another model. Independent tasks may overlap their
+model calls; same-task dependencies and shared local inference remain ordered.
+See [the routing specification](../../.codex/gia-model-routing.md).

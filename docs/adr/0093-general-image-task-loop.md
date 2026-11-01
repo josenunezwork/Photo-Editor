@@ -117,3 +117,20 @@ the latest model acceptance as historical context only. Attempted requirement ID
 verdicts may appear in the existing bounded, visual-sharing-gated planner feedback; they
 do not establish current requirement satisfaction or change any continuation, publication
 or budget gate. Question focus and description bindings are presentation-only.
+
+
+## Stage routing amendment — 2026-10-31
+
+The owner-authorized [routing implementation](../../.codex/gia-model-routing.md)
+uses general-image-v6 with an inert proposal plus a local model-call receipt.
+Typed current-intent execution failures, no-change/repeat findings and actual
+critic revisions may start a bounded repair episode. Inspection, region operations
+and observation-only work retain that episode; the model cannot select its route
+by writing model names or feedback prose. Criticism retains its independent
+evidence envelope and routine model. Stop, intent, deadline and exact candidate
+checks precede every subsequent operation, including after token preflight.
+
+Parallelism is limited to independent model requests. No candidate may be
+reviewed before it exists, no task may run concurrent turns, and cancellation
+retires the exact task without cancelling a different task's independent call.
+Model reservations and receipts remain distinct from image-service accounting.
