@@ -157,11 +157,24 @@ The existing four-instance ceiling and 120-character query bound apply. Partial,
 ambiguous, empty or incompatible results refuse; no generated fallback expands
 the recipe. Original allowed-area protection always intersects derived support.
 
-Every ordinary trial and image-set item executes fresh preparation on its own
-admitted source. A checked receipt binds the immutable method and original
+Every ordinary task and image-set item computes preparation on its own admitted
+source; the bounded same-task reuse amendment below covers appearance-only tuning. A checked receipt binds the immutable method and original
 invocation to the current model, source, effective mask and resolved invocation.
 Only the exact issued resolution may execute; an unused preparation cannot issue
 method qualification. Stored methods contain no reusable region capability.
 Existing V1/V2 definitions and evidence are unchanged. This amendment introduces
 no new native model implementation, composition kind or publication authority.
 Qualification remains pending under the owner's deferred testing cadence.
+
+## Same-task support reuse — implementation pending
+
+The [bounded support reuse scope](../../.codex/gia-sam-support-reuse.md) permits
+worker-private metadata to reference successful complete support within the same
+task, source, intent, protection and exact method/query/model identity. A different
+appearance invocation may avoid duplicate native computation, but receives fresh
+one-use execution proof and spends the original logical operation allowance.
+Receipts distinguish computed work from reuse and retain origin lineage. New
+sources and tasks compute their own support. No pixels, mask capabilities or
+qualification are persisted or shared across tasks. Existing protection, registry
+resource limits, Stop, independent critique and publication boundaries remain.
+This amendment establishes no native speed or visual-quality qualification.
