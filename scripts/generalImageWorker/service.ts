@@ -1,3 +1,4 @@
+import { bindPreparedReferenceAssets } from './preparedReferenceAssets';
 import { GENERAL_IMAGE_COLLECTION_EXECUTION_SCHEMA, GENERAL_IMAGE_COLLECTION_EXECUTION_REVISION, type GeneralImageCollectionExecutionCapability } from '@/lib/automation/generalImage/collection/collectionExecuteTypes';
 import { parseGeneralImageCollectionExecuteRequest } from '@/lib/automation/generalImage/collection/collectionExecuteProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, type GeneralImageCollectionReferenceCapability } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
@@ -18,7 +19,7 @@ import { parseGeneralImageCohortSelectionRequest } from '@/lib/automation/genera
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
 import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
-import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, type GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, type GeneralImageMethodPreparedReferenceCapability, type GeneralImageMethodRegionPreparationRequest, type GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageCohortBroker, type CohortJournal } from './cohortBroker';
 import { cohortChildAllowance, parseGeneralImageCohortAdmission, parseGeneralImageCohortContinue, parseGeneralImageCohortItemAdmission, parseGeneralImageCohortStop } from '@/lib/automation/generalImage/cohortProtocol';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -106,6 +107,15 @@ function taskRegions(grant: TaskGrant, taskId: string, assets: readonly GeneralI
     catch { return null; }
   }
   return grant.regions.matchesAssets(admitted) ? grant.regions : null;
+}
+
+function requestsPreparedReference(value:unknown):boolean {
+  if(!isExactDataRecord(value))return false;
+  if(value.methodPreparedReference!==undefined||value.referencePreparation!==undefined)return true;
+  const method=isExactDataRecord(value.method)?value.method:isExactDataRecord(value.loadedMethod)?value.loadedMethod:null;
+  const manifest=isExactDataRecord(value.manifest)?value.manifest:null;
+  const frozen=manifest&&isExactDataRecord(manifest.method)?manifest.method:null;
+  return[method,frozen].some(candidate=>candidate&&isExactDataRecord(candidate.definition)&&candidate.definition.schema==='general-image-method-v4');
 }
 
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
@@ -267,6 +277,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const ready=!!status && status.state==='ready' && status.modelId===SAM31_MODEL_ID && status.checkpointSha256===SAM31_CHECKPOINT_SHA256 && status.capabilities.includes('text');
     return { version:GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA,ready,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION,models:ready ? [{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION}] : [] };
   };
+  const preparedReferenceCapability=(status:Sam31Status|null):GeneralImageMethodPreparedReferenceCapability=>{
+    const source=preparationCapability(status),ready=source.ready&&typeof GeneralImageMethodRegionPreparations.prototype.authorizePreparedReference==='function';
+    return{version:GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION,ready,models:ready?source.models:[]};
+  };
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
   });
@@ -331,7 +345,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -341,6 +355,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       let value = await readBody(request, isControl ? (path==='/v1/collection/stop'?2048:256) : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
       if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      const preparedReferenceCap=requestsPreparedReference(value)?preparedReferenceCapability(options.sam31?await options.sam31.status(controller.signal):null):undefined;
+      if(!beforeDeadline())throw new Error('cancelled');
       const compact=path==='/v1/collection/execute-item'?parseGeneralImageCollectionExecuteRequest(value):null;
       if(path==='/v1/collection/execute-item'&&!compact){send(response,400,{code:'invalid-request'},origin);return;}
       if (path === '/v1/cancel') {
@@ -359,7 +375,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(path==='/v1/collection/admit'&&admission.manifest.canaryPolicy.kind==='sample-trial'&&!sampleSelectionReady(status)){send(response,409,{code:'collection-selection-unavailable'},origin);return;}
           const native=options.sam31?await options.sam31.status(controller.signal):null;
           if(admission.manifest.sharedReference&&!referenceCapability().ready){send(response,409,{code:'collection-reference-unavailable'},origin);return;}
-          const checked={...status,collectionReference:referenceCapability(),methodRegionPreparation:preparationCapability(native)};
+          const checked={...status,collectionReference:referenceCapability(),methodRegionPreparation:preparationCapability(native),...(preparedReferenceCap?{methodPreparedReference:preparedReferenceCap}:{})};
           const receipt=path==='/v1/collection/admit'?await collection.admit(admission,checked,controller.signal):await collection.resume(parseGeneralImageCollectionResume(value)!,checked,controller.signal);
           if(receipt&&path==='/v1/collection/resume'){
             const resumed=parseGeneralImageCollectionResume(value)!;
@@ -591,6 +607,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       let turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
+      if(turn?.methodPreparedReference&&JSON.stringify(turn.methodPreparedReference)!==JSON.stringify(preparedReferenceCap)){send(response,409,{code:'method-prepared-reference-unavailable'},origin);return;}
       if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
       if ((turn?.cohortBinding||turn?.collectionBinding) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (child && turn) { turn = await child.criticRequest(turn); if (!turn || !beforeDeadline(grants.get(child.taskId)) || !child.current()) { send(response, 409, { code: 'task-unavailable' }, origin); return; } }
@@ -627,13 +644,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         try {
           const rawResult=await options.backend.propose(grant.imageBlocked ? { ...parsed, imageServicesAllowed: false } : parsed, controller.signal, Math.min(requestDeadline, grant.expires));
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
-          const result = parseGeneralImageModelTurnResult(rawResult);
+          const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap);
           if (reservation) await reservation.settle(observed);
           if(observed>ceiling){grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
-          const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role);
+          const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role,preparedReferenceCap);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if(proposal.kind==='method-create'&&proposal.definition.schema==='general-image-method-v4'&&(!preparedReferenceCap?.ready||parsed.assets.filter(asset=>asset.role==='reference').length!==1)){send(response,502,{code:'invalid-provider-result'},origin);return;}
           const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
           if ((regionProposal && parsed.remainingRegionOperations === 0) || (regionProposal?.zeroMatchFallback && !parsed.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric')))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           if (child) await child.reviewed({ proposal, receipt });
@@ -654,14 +672,19 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       if (path === '/v1/method/region-prepare') {
-        const parsed=parseGeneralImageMethodRegionPreparationRequest(value); const grant=parsed ? liveGrant(parsed.taskId) : null;
+        const parsed=parseGeneralImageMethodRegionPreparationRequest(value,preparedReferenceCap); const grant=parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || (!child && (parsed.cohortBinding||parsed.collectionBinding))) { send(response,409,{code:'task-unavailable'},origin); return; }
         const registry=taskRegions(grant,parsed.taskId,[parsed.source,...(parsed.protectionMask ? [parsed.protectionMask] : [])]);
         if (!registry || !advanceIntent(grant,parsed.intentEpoch) || (child && !child.beginPreparation(parsed))) { send(response,409,{code:'task-unavailable'},origin); return; }
         operation!.taskId=parsed.taskId; armTaskDeadline(grant);
+        const collectionChild=child?.kind==='collection'?collection?.child(parsed.taskId):null;
+        const reference=parsed.method.definition.schema==='general-image-method-v4'?(collectionChild?collection!.preparationReference(collectionChild,parsed):parsed.referencePreparation?.kind==='task-reference'?parsed.referencePreparation.reference:null):null;
+        const assets=reference?bindPreparedReferenceAssets(grant.assets,parsed.source,parsed.protectionMask,reference,parsed.invocation):null;
+        if(parsed.method.definition.schema==='general-image-method-v4'&&!assets){if(child)child.finish();send(response,409,{code:'method-prepared-reference-unavailable'},origin);return;}
         try {
           const result=await grant.preparations.prepare(parsed,{
             registry,signal:controller.signal,
+            ...(assets?{assets,preparedReferenceCapability:async()=>preparedReferenceCapability(options.sam31?await options.sam31.status(controller.signal):null),resolvePreparedReference:async(request:GeneralImageMethodRegionPreparationRequest)=>collectionChild?collection!.preparationReference(collectionChild,request):null}:{}),
             current:()=>beforeDeadline(grant) && liveGrant(parsed.taskId)===grant && grant.intentEpoch===parsed.intentEpoch && (!child || child.current() && !child.terminal),
             reserveReusedOperations:count=>{
               if (!Number.isSafeInteger(count) || count<1 || count>3 || controller.signal.aborted || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant || grant.intentEpoch!==parsed.intentEpoch || (child && (!child.current() || child.terminal)) || grant.regionCalls+count>8) return false;
@@ -691,15 +714,18 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         return;
       }
       if (path === '/v1/experiment') {
-        const parsed = parseGeneralImageExperimentRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
+        const parsed = parseGeneralImageExperimentRequest(value,preparedReferenceCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (child && (!await child.allowExperiment(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        if (!await validMethodExecution(parsed, grant.assets) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!await validMethodExecution(parsed, grant.assets,preparedReferenceCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
         if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
+        const v4=parsed.method?.definition.schema==='general-image-method-v4';
+        const authorizationCurrent=()=>!controller.signal.aborted&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant&&grant.intentEpoch===parsed.intentEpoch&&(!child||child.current()&&!child.terminal);
+        const authorized=v4?await grant.preparations.authorizePreparedReference(parsed.method,parsed.intentEpoch,registry,parsed.assets,authorizationCurrent):grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry);
+        if (!authorized||v4&&!authorizationCurrent()) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const assets = targetMask === null ? parsed.assets : [...parsed.assets.filter(asset => asset.role !== 'mask'), targetMask];
         operation.computeStarted = true;
