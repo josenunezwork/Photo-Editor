@@ -703,8 +703,20 @@ excluded. No push or deployment occurred; owned test and SAM services are stoppe
 
 ### SAM-Aware Autonomous Repair — 2026-10-31
 
-🔵 Improving the autonomous image task after the real Luna trial under
-[the GIA-G quality follow-up](.codex/gia-sam-quality.md). Scope is bounded native
-composition repair, phase-aware planning, independent region evidence, visible
-text checks and better background-edit choices. Existing Keep/Stop, sharing,
-protection, history and spend limits remain binding. Qualification is pending.
+✅ Implemented and qualified [the GIA-G quality follow-up](.codex/gia-sam-quality.md):
+bounded native repair and best-candidate retention, phase-aware plan grammar,
+independent region measurements, invisible-text refusal, truthful resource cleanup,
+exact experiment-mask guidance and inspection of retained SAM regions. Keep/Stop,
+sharing, protection, history and application task limits remain binding.
+
+Final frozen source `392ace4e9` passed the full Node 24 gate: 21,009 unit tests,
+32 existing skips, 212 editor and 282 Agent Run browser tests, five layouts and
+bundle checks (18m32s). The built-agentic suite passed 40 tests; both privacy
+policies passed. Agentic Agent JavaScript measures 797,620 / 799,000 bytes gzip.
+Three scripted-decision SAM/browser examples passed exact source preservation and
+Keep/Undo/Redo. Real Luna calls proved mask execution and independent criticism;
+the halo-free result remained unaccepted when the cheap test cap stopped further
+planning. Estimated generation charges across 29 calls, including prior trials,
+are $0.01449–$0.02367; all $0.50 of conservative reservations remain accounted for.
+No further paid trial calls, push or deployment are part of this round. Owned
+model/worker services and the test compute profile are stopped.

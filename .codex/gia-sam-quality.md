@@ -152,3 +152,36 @@ critic verdict is admitted only for its exact prior candidate digest. This is
 explicitly a continuation replay, not a new autonomous end-to-end success. Its
 prospective receipt retains the prior 480,000-microUSD reservation; two calls
 cannot exceed the existing 500,000 ceiling. Final verification follows after it.
+
+## Final qualification
+
+Frozen implementation `392ace4e9e4bef7cc08e651859194feb39577702` passes one final
+`npm install && npm run gate` on Node 24.20.0: 21,009 unit tests, 32 existing
+skips, 212 editor and 282 Agent Run browser cases, five census layouts and all
+bundle guards; wall time 18m32s. The separately built agentic suite passes 40
+cases. Standalone and agentic privacy inspections pass. The final Agent family
+is 797,620 / 799,000 bytes gzip, 1,451 bytes above the baseline and 1,380 below
+its finite allowance. No inference implementation or weights enter that graph.
+
+The live continuation verifies the retained-overlay inspection fix twice. It
+replays six genuine earlier responses, accepting the old critique only after
+exact source/mask/candidate hash checks, then makes two fresh Luna calls for SAM
+refinement and inspection. A subsequent planner attempt is refused before
+provider dispatch by the cumulative trial cap. The UI's nine task attempts
+therefore represent six replayed turns, two new generations and one blocked
+attempt. Both close-ups succeeded; there is no additional inspection failure.
+
+Across the earlier and current trials there are 29 genuine generation calls,
+estimated at $0.01448955 for 30-minute cache writes or $0.02367380 for 12-hour
+writes; the request does not identify retention. All prior reservations remain
+retained and total 500,000 microUSD. No image-generation service is enabled.
+The real blur remains a revised, unkept candidate with a visible fringe; the
+round establishes stronger mechanics and honest review, not polished arbitrary
+image editing or universal mask accuracy. Further edge/matting quality work is
+a separate iteration, not an unreported successful trial here.
+
+Evidence is retained in `.artifacts/retained/sam-quality-20261031/` and the three
+named external live-trial directories. The final documentation-only closeout may
+follow this frozen implementation without changing its runtime/test trees. No
+push or deployment is authorized. Test brokers, model children and the owned
+Colima compute profile are stopped; credentials are not persisted by the trials.
