@@ -34,6 +34,7 @@ export interface StoredCollectionItem extends Omit<GeneralImageCollectionItemSna
   readonly terminal: GeneralImageCollectionItemResultReceipt | null; readonly attempts: readonly CollectionAttemptTombstone[];
   readonly deliveryHistory: readonly GeneralImageCollectionDeliveryIntent[]; readonly leaseEpoch: string | null;
   readonly repair?: GeneralImageCollectionRepairTrace;
+  readonly reviewPreview?: unknown;
   readonly sourcePngDigest: string | null; readonly previewPngDigest: string | null; readonly overlayPngDigest: string | null;
 }
 export interface StoredCollectionSpool { readonly id: string; readonly storageVersion: 1; readonly sourcePng: Blob | null; readonly resultPng: Blob | null; readonly previewPng: Blob | null; readonly overlayPng: Blob | null }
@@ -167,7 +168,7 @@ const itemKeys = ['memberId', 'name', 'revision', 'executionState', 'deliverySta
 function parseItem(raw: unknown, header: StoredCollectionHeader, index: number): StoredCollectionItem {
   const member = header.manifest.members[index]!;
   const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'], optional: ['repairEncoding'] });
-  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation', 'repair'] }) : null;
+  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation', 'repair', 'reviewPreview'] }) : null;
   if (!envelope || envelope.storageVersion !== 1 || !item) throw new Error('Corrupt collection item.');
   imageCollectionMetadataBytes(raw);
   const executionState = parseExecutionState(item.executionState); const deliveryState = parseDeliveryState(item.deliveryState);
@@ -264,7 +265,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
     sourceRequired: item.sourceRequired, attemptId: item.attemptId, taskId: item.taskId, deadlineAt: item.deadlineAt, reason: item.reason, deliveryIntent,
     active: item.active, reservedBytes: item.reservedBytes, metadataHoldBytes: item.metadataHoldBytes, budget, admission, terminal, attempts: parsedAttempts,
     deliveryHistory: parsedHistory, leaseEpoch: item.leaseEpoch, sourcePngDigest: item.sourcePngDigest as string | null, previewPngDigest: item.previewPngDigest as string | null,
-    overlayPngDigest: item.overlayPngDigest as string | null, ...(preparation ? { preparation } : {}), ...(repair ? { repair } : {}) };
+    overlayPngDigest: item.overlayPngDigest as string | null, ...(preparation ? { preparation } : {}), ...(repair ? { repair } : {}), ...(Object.hasOwn(item, 'reviewPreview') ? { reviewPreview: item.reviewPreview } : {}) };
 }
 export function readStoredCollectionItems(rows: ImageCollectionRows, header: StoredCollectionHeader): readonly StoredCollectionItem[] {
   let bytes = imageCollectionMetadataBytes(headerEnvelope(header));

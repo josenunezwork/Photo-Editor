@@ -6,10 +6,11 @@ import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, GENERAL_IMAGE_COHORT_SELEC
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA } from './collectionReferenceTypes';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, type GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from './collectionSelectionTypes';
+import { isCollectionReviewPreviewThumbnailOnly, GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES } from './collectionReviewPreview';
 import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
-import { collectionEpoch, collectionRowsFor, headerEnvelope, itemEnvelope, readCollectionSpool, readStoredCollectionHeader,
+import { collectionEpoch, collectionItemSnapshot, collectionRowsFor, headerEnvelope, itemEnvelope, readCollectionSpool, readStoredCollectionHeader,
   readStoredCollectionItems, GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, sameCollectionFence, validCollectionFence, ZERO_COLLECTION_BUDGET, type StoredCollectionHeader, type StoredCollectionItem } from './collectionStoredRecords';
 
 const hash = (digit: string) => digit.repeat(64);
@@ -492,5 +493,45 @@ describe('shared reference collection record identity', () => {
     const loaded = readHeader(f.rows(header))!;
     expect(loaded.reference!.lastRegistration!.executionEpoch).toBe(1);
     expect(readStoredCollectionItems(f.rows(header), loaded)[0]!.terminal!.result!.referenceSetDigest).toBe(f.reference.referenceSetDigest);
+  });
+});
+
+
+describe('optional internal collection review preview records', () => {
+  const metadata = { schema: 'general-image-collection-review-preview-v1', width: 192, height: 96, beforeRect: { x: 0, y: 0, width: 96, height: 96 }, afterRect: { x: 96, y: 0, width: 96, height: 96 },
+    sourcePixelDigest: hash('b'), candidatePixelDigest: hash('1'), previewPngDigest: hash('9') };
+  const thumbnail = (size = 64) => new Blob([new Uint8Array(size)], { type: 'image/png' });
+
+  it('preserves absent legacy bytes and carries malformed plain metadata without hiding a readable result', () => {
+    const f = fixture(true); const before = JSON.stringify(itemEnvelope(f.header, f.item));
+    expect(itemEnvelope(f.header, f.item).data).not.toHaveProperty('reviewPreview');
+    for (const reviewPreview of [null, 'unknown', { schema: 'future' }, { ...metadata, afterRect: { x: -1 } }]) {
+      const item = { ...f.item, reviewPreview }; const rows = f.rows(f.header, item);
+      const loaded = readStoredCollectionItems(rows, f.header)[0]!;
+      expect(loaded.executionState).toBe('ready'); expect(loaded.terminal!.result).toEqual(f.result); expect(loaded.reviewPreview).toEqual(reviewPreview);
+      expect(collectionItemSnapshot(f.header, loaded)).not.toHaveProperty('reviewPreview');
+      expect(itemEnvelope(f.header, loaded).data.reviewPreview).toEqual(reviewPreview);
+    }
+    expect(JSON.stringify(itemEnvelope(f.header, f.item))).toBe(before);
+  });
+
+  it('continues rejecting binary and accessor values through the metadata envelope boundary', () => {
+    const f = fixture(true); let reads = 0;
+    const hostile = Object.defineProperty({}, 'schema', { enumerable: true, get: () => { reads++; return metadata.schema; } });
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, reviewPreview: hostile }), f.header)).toThrow(); expect(reads).toBe(0);
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, reviewPreview: new Blob(['pixels']) }), f.header)).toThrow();
+  });
+
+  it('classifies only bound accepted thumbnail-only shapes without decoding or asserting PNG byte identity', () => {
+    const f = fixture(true); const item = { ...f.item, reviewPreview: metadata, previewPngDigest: metadata.previewPngDigest };
+    const spool = { id: collectionSpoolKey('project', 'collection', 'member'), storageVersion: 1, sourcePng: null, resultPng: null, previewPng: thumbnail(), overlayPng: null };
+    expect(isCollectionReviewPreviewThumbnailOnly(f.header, item, spool)).toBe(true);
+    for (const changed of [{ ...spool, sourcePng: thumbnail() }, { ...spool, resultPng: thumbnail() }, { ...spool, overlayPng: thumbnail() }, { ...spool, previewPng: thumbnail(GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES + 1) },
+      { ...spool, id: collectionSpoolKey('project', 'collection', '$reference') }, { ...spool, unknown: true }, { ...spool, previewPng: null }]) expect(isCollectionReviewPreviewThumbnailOnly(f.header, item, changed)).toBe(false);
+    expect(isCollectionReviewPreviewThumbnailOnly(f.header, f.item, spool)).toBe(false);
+    expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, executionState: 'unresolved' }, spool)).toBe(false);
+    expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, reservedBytes: 1 }, spool)).toBe(false);
+    expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, previewPngDigest: hash('0') }, spool)).toBe(false);
+    for (const patch of [{ sourcePixelDigest: hash('0') }, { candidatePixelDigest: hash('0') }, { previewPngDigest: hash('0') }, { schema: 'old' }]) expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, reviewPreview: { ...metadata, ...patch } }, spool)).toBe(false);
   });
 });
