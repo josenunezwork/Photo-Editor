@@ -1,3 +1,7 @@
+import { boundCohortSelectionModelResult, verifyCohortSelectionSheet } from './cohortSelection';
+import { digestGeneralImageCohortSelectionDecision, digestGeneralImageCohortSelectionInput, digestGeneralImageCohortSelectionPolicy, projectGeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend, type GeneralImageCohortSelectionReceipt, type GeneralImageCohortSelectionRequest, type GeneralImageCohortSelectionReservation, type GeneralImageCohortSelectionResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -12,7 +16,9 @@ import type { GeneralImageCohortAdmission, GeneralImageCohortContinue, GeneralIm
 import type { GeneralImageAsset, GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImagePixels, GeneralImageServiceRequest, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export type { CohortJournal, CohortJournalEvent } from './cohortJournal';
-interface Parent { manifest:GeneralImageCohortManifest; manifestDigest:string; admissionId:string; visualRequirementsDigest:string; revoked:boolean; continued:boolean; blocked:boolean; active:number; modelUsed:number; imageUsed:number; usedItems:Set<string> }
+interface ParentSelection { state:'pending'|'selecting'|'selected'|'blocked'; readonly selectionPolicyDigest:string; readonly inputDigest:string; readonly controller:AbortController; selectionId:string|null; receipt:GeneralImageCohortSelectionReceipt|null; chosenIndex:number|null }
+export interface CohortSelectionHandle { readonly parent:Parent; readonly selection:ParentSelection; readonly selectionId:string; readonly signal:AbortSignal; readonly expires:number }
+interface Parent { readonly expires:number; readonly selection:ParentSelection|null; manifest:GeneralImageCohortManifest; manifestDigest:string; admissionId:string; visualRequirementsDigest:string; revoked:boolean; continued:boolean; blocked:boolean; active:number; modelUsed:number; imageUsed:number; usedItems:Set<string> }
 export interface CohortChild { state:'admitted'|'preparing'|'prepared'|'executing'|'reviewing'|'terminal'; preparation:GeneralImageMethodRegionPreparationResult|null; readonly parent:Parent; readonly item:GeneralImageCohortManifestItem; readonly taskId:string; source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; acceptedDigest:string|null; executing:boolean; executed:boolean; terminal:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean }
 export interface CohortReservation { readonly parent:Parent; readonly taskId:string; readonly reservationId:string; readonly category:'model'|'image'; readonly amountMicros:number }
 function visibleChange(source:GeneralImagePixels,candidate:GeneralImagePixels):boolean {
@@ -31,6 +37,8 @@ function live(signal:AbortSignal):void { if (signal.aborted) throw new DOMExcept
 export class GeneralImageCohortBroker {
   private readonly parents = new Map<string,Parent>();
   private readonly children = new Map<string,CohortChild>();
+  private readonly selectionHandles=new WeakSet<CohortSelectionHandle>();
+  private readonly selectingHandles=new WeakSet<CohortSelectionHandle>();
   private gate:Promise<void> = Promise.resolve();
   private healthy = true;
   get ready():boolean { return this.healthy; }
@@ -45,6 +53,7 @@ export class GeneralImageCohortBroker {
   }
   private parent(receipt:GeneralImageCohortReceipt):Parent|null {
     const p=this.parents.get(receipt.cohortId);
+    if(p && p.expires<=Date.now()) {p.revoked=true;p.blocked=true;p.selection?.controller.abort();}
     return p && !p.revoked && p.manifestDigest===receipt.manifestDigest && p.admissionId===receipt.admissionId ? p : null;
   }
   hasTask(taskId:string):boolean { return this.children.has(taskId); }
@@ -55,34 +64,130 @@ export class GeneralImageCohortBroker {
     if (!this.healthy || !status.providerReady || status.provider!==status.modelRouting.plannerProvider || !same(manifest.routingPolicy,status.modelRouting) || (manifest.imageService && !same(manifest.imageService,status.imageService))) return null;
     if(manifest.method.definition.schema==='general-image-method-v3' && !matchesGeneralImageMethodRegionPreparationCapability(manifest.method.definition,status.methodRegionPreparation)) return null;
     const requirementsDigest=await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements); live(signal);
+    const policy=manifest.canarySelectionPolicy;
+    const selection:ParentSelection|null=policy?.kind==='representative' ? {state:'pending',selectionPolicyDigest:await digestGeneralImageCohortSelectionPolicy(policy),inputDigest:await digestGeneralImageCohortSelectionInput(manifest),controller:new AbortController(),selectionId:null,receipt:null,chosenIndex:null} : null;
+    live(signal);
+    if(selection && (!status.cohortSelection?.ready || status.cohortSelection.version!==GENERAL_IMAGE_COHORT_SELECTION_SCHEMA)) return null;
     return await this.exclusive(async()=>{
       live(signal);
       if (this.parents.has(manifest.cohortId) || this.journal.events().some(e=>e.kind==='admission' && e.cohortId===manifest.cohortId)) return null;
       const admissionId=unique();
       await this.record({eventId:unique(),kind:'admission',cohortId:manifest.cohortId,manifestDigest:admission.manifestDigest,...manifest.budgets});
       live(signal);
-      const parent:Parent={manifest,manifestDigest:admission.manifestDigest,admissionId,visualRequirementsDigest:requirementsDigest,revoked:false,continued:false,blocked:false,active:0,modelUsed:0,imageUsed:0,usedItems:new Set()};
+      const parent:Parent={expires:selection ? Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs : Number.POSITIVE_INFINITY,selection,manifest,manifestDigest:admission.manifestDigest,admissionId,visualRequirementsDigest:requirementsDigest,revoked:false,continued:false,blocked:false,active:0,modelUsed:0,imageUsed:0,usedItems:new Set()};
       this.parents.set(manifest.cohortId,parent);
       return {cohortId:manifest.cohortId,manifestDigest:parent.manifestDigest,admissionId};
     });
   }
+  selectedRoutingPolicy(receipt:GeneralImageCohortReceipt):GeneralImageCohortManifest['routingPolicy']|null {
+    const parent=this.parent(receipt);
+    return parent?.selection?.state==='selected' && !parent.blocked ? parent.manifest.routingPolicy : null;
+  }
+  private canaryItemId(parent:Parent):string|undefined {
+    if(!parent.selection) return parent.manifest.items[0]?.itemId;
+    return parent.selection.state==='selected' && parent.selection.receipt && parent.selection.chosenIndex!==null ? parent.manifest.items[parent.selection.chosenIndex]?.itemId : undefined;
+  }
+  /** An issued handle reserves the sole selection attempt before validation or scheduling can yield. */
+  beginSelection(request:GeneralImageCohortSelectionRequest):CohortSelectionHandle|null {
+    const parent=this.parent(request), selection=parent?.selection;
+    if(!parent || !selection || parent.blocked || parent.active!==0 || parent.usedItems.size!==0 || selection.state!=='pending' || request.selectionPolicyDigest!==selection.selectionPolicyDigest || request.sheetDigest!==(parent.manifest.canarySelectionPolicy?.kind==='representative' ? parent.manifest.canarySelectionPolicy.sheetDigest : null)) return null;
+    selection.state='selecting'; selection.selectionId=unique();
+    const handle={parent,selection,selectionId:selection.selectionId,signal:selection.controller.signal,expires:parent.expires};
+    this.selectionHandles.add(handle); return handle;
+  }
+  /** Selection uses only the admitted parent's existing aggregate model and total allowances. */
+  async selectRepresentative(handle:CohortSelectionHandle,request:GeneralImageCohortSelectionRequest,backend:Partial<GeneralImageCohortSelectionBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCohortSelectionResult> {
+    if(!this.selectionHandles.has(handle) || this.selectingHandles.has(handle)) throw new Error('Selection grant unavailable.');
+    this.selectingHandles.add(handle);
+    const {parent:p,selection,selectionId}=handle; const manifest=p.manifest; const policy=manifest.canarySelectionPolicy;
+    if(policy?.kind!=='representative') throw new Error('Selection policy unavailable.');
+    let reservationId:string|null=null, started=false, dispatched=false, settled=false, outcomeRecorded=false;
+    const callSignal=AbortSignal.any([signal,handle.signal,AbortSignal.timeout(Math.max(1,p.expires-Date.now()))]);
+    let reservation:GeneralImageCohortSelectionReservation={cohortId:manifest.cohortId,manifestDigest:p.manifestDigest,admissionId:p.admissionId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model,reservedMicros:0,retainedMicros:0};
+    const active=()=>this.selectionHandles.has(handle) && selection.state==='selecting' && !p.revoked && !p.blocked && !callSignal.aborted && Date.now()<p.expires;
+    const block=async(reason:Extract<GeneralImageCohortSelectionResult,{status:'blocked'}>['reason']):Promise<GeneralImageCohortSelectionResult>=>{
+      selection.state='blocked';p.blocked=true;
+      if(!reservationId && !p.revoked && this.healthy) await this.exclusive(async()=>{
+        reservationId=unique();
+        await this.record({eventId:unique(),kind:'reserve',cohortId:manifest.cohortId,taskId:selectionId,reservationId,category:'model',amountMicros:0});
+        await this.record({eventId:unique(),kind:'selection-start',cohortId:manifest.cohortId,selectionId,reservationId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model});started=true;
+      });
+      if(reservationId && !settled) {await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'settle',cohortId:manifest.cohortId,reservationId:reservationId!,actualMicros:dispatched ? policy.modelCeilingMicros : 0});});settled=true;}
+      if(started && reservationId && !outcomeRecorded) await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'selection-outcome',cohortId:manifest.cohortId,selectionId,reservationId:reservationId!,status:'blocked',chosenIndex:null,chosenItemId:null,selectionKind:null,reason,retainedMicros:reservation.retainedMicros});outcomeRecorded=true;});
+      return {status:'blocked',reason,dispatch:dispatched ? 'unknown' : 'not-dispatched',reservation};
+    };
+    try {
+      if(!active()) return await block('stopped');
+      if(!await verifyCohortSelectionSheet(request,manifest) || !active()) return await block(active()?'provider-unavailable':'stopped');
+      const projected=projectGeneralImageCohortSelectionModelRequest(manifest,selectionId,request.sheetPngBase64);
+      if(!projected || !backend.selectRepresentative) return await block('provider-unavailable');
+      if(!await currentPolicy() || !active()) return await block(active()?'policy-changed':'stopped');
+      const reserved=await this.exclusive(async()=>{
+        if(!active() || !this.healthy || p.modelUsed+policy.modelCeilingMicros>manifest.budgets.modelMicros || p.modelUsed+p.imageUsed+policy.modelCeilingMicros>manifest.budgets.totalMicros) return false;
+        reservationId=unique();
+        await this.record({eventId:unique(),kind:'reserve',cohortId:manifest.cohortId,taskId:selectionId,reservationId,category:'model',amountMicros:policy.modelCeilingMicros});
+        reservation={...reservation,reservedMicros:policy.modelCeilingMicros};
+        if(!active()) return false;
+        await this.record({eventId:unique(),kind:'selection-start',cohortId:manifest.cohortId,selectionId,reservationId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model});started=true;
+        if(!active()) return false;
+        // A dispatch write with an uncertain outcome retains its full hold and closes admission.
+        dispatched=true;p.modelUsed+=policy.modelCeilingMicros;reservation={...reservation,retainedMicros:policy.modelCeilingMicros};
+        await this.record({eventId:unique(),kind:'dispatch',cohortId:manifest.cohortId,reservationId});
+        return active();
+      });
+      if(!reserved) return await block(active()?'budget-exhausted':'stopped');
+      if(!active()) return await block('stopped');
+      const raw=await backend.selectRepresentative(projected,callSignal);
+      if(!active()) return await block('stopped');
+      const result=boundCohortSelectionModelResult(raw,manifest,selectionId);
+      if(!result) return await block('accounting-uncertain');
+      if(!await currentPolicy() || !active()) return await block(active()?'policy-changed':'stopped');
+      const decision=result.decision;
+      const chosenIndex=decision?.kind==='chosen' ? decision.chosenIndex : 0;
+      const chosenItemId=manifest.items[chosenIndex]?.itemId;
+      if(!chosenItemId) return await block('accounting-uncertain');
+      const decisionDigest=decision ? await digestGeneralImageCohortSelectionDecision(decision) : null;
+      if(!active()) return await block('stopped');
+      const receipt:GeneralImageCohortSelectionReceipt={...reservation,schema:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,selectionId,chosenIndex,chosenItemId,selectionKind:decision?.kind==='chosen'?'model-choice':'first-photo-fallback',fallbackReason:decision===null?'schema-invalid':decision.kind==='chosen'?null:decision.kind,decisionDigest,modelReceipt:result.receipt};
+      const issued=await this.exclusive(async()=>{
+        if(!active()) return false;
+        await this.record({eventId:unique(),kind:'settle',cohortId:manifest.cohortId,reservationId:reservationId!,actualMicros:policy.modelCeilingMicros});settled=true;
+        if(!active()) return false;
+        await this.record({eventId:unique(),kind:'selection-outcome',cohortId:manifest.cohortId,selectionId,reservationId:reservationId!,status:'selected',chosenIndex,chosenItemId,selectionKind:receipt.selectionKind,reason:receipt.fallbackReason,retainedMicros:policy.modelCeilingMicros});outcomeRecorded=true;
+        if(!active()) return false;
+        selection.receipt=structuredClone(receipt);selection.chosenIndex=chosenIndex;selection.state='selected';
+        return true;
+      });
+      if(!issued) return await block('stopped');
+      return {status:'selected',receipt,decision};
+    } catch {
+      if(!this.healthy) {selection.state='blocked';p.blocked=true;throw new Error('Cohort selection journal unavailable.');}
+      return await block(active()?'transport-uncertain':'stopped');
+    } finally {this.selectionHandles.delete(handle);this.selectingHandles.delete(handle);}
+  }
   async admitItem(request:GeneralImageCohortItemAdmission,signal:AbortSignal):Promise<Readonly<{receipt:GeneralImageCohortItemReceipt;child:CohortChild}>|null> {
-    const parent=this.parent(request); if (!parent) return null;
+    const parent=this.parent(request); if (!parent || parent.selection && parent.selection.state!=='selected') return null;
     const item=parent.manifest.items.find(x=>x.itemId===request.itemId);
     if (!item || request.source.width!==item.width || request.source.height!==item.height || await digestGeneralImagePixels(request.source)!==item.sourcePixelDigest) return null;
     live(signal);
     return await this.exclusive(async()=>{
-      live(signal); if (this.parent(request)!==parent || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.children.has(request.taskId) || (!parent.continued && item.itemId!==parent.manifest.items[0]?.itemId)) return null;
+      live(signal); if (this.parent(request)!==parent || parent.selection && parent.selection.state!=='selected' || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.children.has(request.taskId) || (!parent.continued && item.itemId!==this.canaryItemId(parent))) return null;
       const child:CohortChild={state:'admitted',preparation:null,parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
       parent.active++; parent.usedItems.add(item.itemId); this.children.set(request.taskId,child);
       return {child,receipt:{cohortId:request.cohortId,manifestDigest:request.manifestDigest,admissionId:request.admissionId,itemId:item.itemId,taskId:request.taskId,sourcePixelDigest:item.sourcePixelDigest,methodContentDigest:parent.manifest.method.contentDigest,invocationDigest:item.invocationDigest,visualRequirementsDigest:parent.visualRequirementsDigest,budgets:parent.manifest.budgets}};
     });
   }
   async stop(request:GeneralImageCohortStop,onRevoke:(ids:readonly string[])=>void = () => {}):Promise<readonly string[]|null> {
-    return await this.exclusive(async()=>{ const parent=this.parent(request); if (!parent) return null; parent.revoked=true; const ids=[...this.children.values()].filter(child=>child.parent===parent).map(child=>child.taskId); for(const id of ids) { const child=this.children.get(id); if(child) this.finish(child); } onRevoke(ids); await this.record({eventId:unique(),kind:'revoke',cohortId:request.cohortId,manifestDigest:request.manifestDigest}); return ids; });
+    const parent=this.parent(request); if(!parent) return null;
+    parent.revoked=true; parent.selection?.controller.abort();
+    const ids=[...this.children.values()].filter(child=>child.parent===parent).map(child=>child.taskId);
+    for(const id of ids) {const child=this.children.get(id);if(child) this.finish(child);}
+    onRevoke(ids);
+    await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'revoke',cohortId:request.cohortId,manifestDigest:request.manifestDigest});});
+    return ids;
   }
   async continue(request:GeneralImageCohortContinue,signal:AbortSignal):Promise<boolean> {
-    return await this.exclusive(async()=>{ live(signal); const parent=this.parent(request); const child=this.children.get(request.canaryTaskId); if (!parent || parent.blocked || parent.continued || !child || child.parent!==parent || child.item.itemId!==parent.manifest.items[0]?.itemId || child.item.itemId!==request.canaryItemId || child.acceptedDigest!==request.candidatePixelDigest) return false; parent.continued=true; return true; });
+    return await this.exclusive(async()=>{ live(signal); const parent=this.parent(request); const child=this.children.get(request.canaryTaskId); if (!parent || parent.blocked || parent.continued || !child || child.parent!==parent || child.item.itemId!==this.canaryItemId(parent) || child.item.itemId!==request.canaryItemId || child.acceptedDigest!==request.candidatePixelDigest) return false; parent.continued=true; return true; });
   }
   beginPreparation(child:CohortChild, request:GeneralImageMethodRegionPreparationRequest):boolean {
     const binding=request.cohortBinding; const p=child.parent;
@@ -137,7 +242,7 @@ export class GeneralImageCohortBroker {
     const overlay=prepared ? methodRegionPreparationOverlay(sourceAsset,prepared.effectiveMask) : null;
     if (prepared && !overlay) return null;
     if (request.previews.some(preview=>!(preview.role==='source' && preview.assetId==='source' || preview.role==='candidate' || preview.role==='region' && reference && overlay && preview.assetId===reference.id && request.regions?.length===1))) return null;
-    const canary = child.item.itemId === p.manifest.items[0]?.itemId;
+    const canary = child.item.itemId === this.canaryItemId(p);
     if (canary && (request.routing.route !== 'expert-critic' || request.routing.reason !== 'cohort-canary')) return null;
     if (request.routing.route==='expert-critic') { if ((!canary && (!child.uncertain || request.routing.reason !== 'uncertain-review')) || child.expertCalls >= 2 || (child.expertCalls === 1 && (!child.expertFollowupAllowed || request.remainingInspections !== 0))) return null; child.expertCalls++; child.expertFollowupAllowed=false; }
     else if (request.routing.route!=='critic' || child.uncertain) return null;
@@ -166,7 +271,7 @@ export class GeneralImageCohortBroker {
     if (result.proposal.kind !== 'critique') { this.finish(child); return; }
     const proposal=result.proposal;
     if (proposal.verdict==='uncertain' && child.expertCalls === 0) { child.uncertain=true; return; }
-    if (proposal.verdict==='accept' && (child.item.itemId !== child.parent.manifest.items[0]?.itemId || (child.expertCalls > 0 && result.receipt.route === 'expert-critic')) && proposal.metRequirementIds?.length===child.parent.manifest.visualRequirements.length && new Set(proposal.metRequirementIds).size===proposal.metRequirementIds.length && child.parent.manifest.visualRequirements.every(req=>proposal.metRequirementIds?.includes(req.id)) && !(proposal.unmetRequirementIds?.length)) child.acceptedDigest=child.candidateDigest;
+    if (proposal.verdict==='accept' && (child.item.itemId !== this.canaryItemId(child.parent) || (child.expertCalls > 0 && result.receipt.route === 'expert-critic')) && proposal.metRequirementIds?.length===child.parent.manifest.visualRequirements.length && new Set(proposal.metRequirementIds).size===proposal.metRequirementIds.length && child.parent.manifest.visualRequirements.every(req=>proposal.metRequirementIds?.includes(req.id)) && !(proposal.unmetRequirementIds?.length)) child.acceptedDigest=child.candidateDigest;
     this.finish(child);
   }
   async reserve(child:CohortChild,category:'model'|'image',amountMicros:number,signal:AbortSignal):Promise<CohortReservation|null> {

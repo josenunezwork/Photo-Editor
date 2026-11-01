@@ -38,6 +38,17 @@ async function fixture(cohortJournal?: CohortJournal) {
 }
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
+ it('advertises selection only when the paired backend implements it and the durable cohort broker is ready',async()=>{
+  const events:CohortJournalEvent[]=[];
+  const journal:CohortJournal={status:'ready',events:()=>events,record:async event=>{events.push(event);},close:async()=>{}};
+  const f=await fixture(journal);
+  const status=await f.backend.status(new AbortController().signal);
+  vi.mocked(f.backend.status).mockResolvedValue({...status,cohortSelection:{version:'general-image-cohort-selection-v1',ready:true}});
+  expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:false}});
+  f.backend.selectRepresentative=vi.fn(async()=>{throw new Error('No dispatch expected.');});
+  expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:true}});
+  expect(f.backend.selectRepresentative).not.toHaveBeenCalled();
+ });
  it('runs two image edits independently of local compute and cancels a third queued edit', async () => {
   const {call,backend,runner,sam2}=await fixture();
   for (const taskId of ['image-a','image-b','image-c','local']) expect((await call('turn',{...payload,taskId})).status).toBe(200);

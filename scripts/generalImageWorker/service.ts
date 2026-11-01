@@ -1,3 +1,5 @@
+import { parseGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GeneralImageMethodRegionPreparations, METHOD_REGION_PREPARATION_EXECUTION_REVISION } from './methodRegionPreparation';
 import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -21,7 +23,7 @@ import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralIm
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
-export interface GeneralImageWorkerBackend {
+export interface GeneralImageWorkerBackend extends Partial<GeneralImageCohortSelectionBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -259,7 +261,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel' ? 'cancel' : 'status';
@@ -286,7 +288,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status) }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -314,18 +316,43 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
             if(!methodRegionPreparation.ready) { send(response,409,{code:'method-region-unavailable'},origin); return; }
             status={...status,methodRegionPreparation};
           }
+          if(admission.manifest.canarySelectionPolicy?.kind==='representative' && (typeof options.backend.selectRepresentative!=='function' || !status.providerReady || status.cohortSelection?.ready!==true)) {send(response,409,{code:'cohort-selection-unavailable'},origin);return;}
           const receipt = await cohort.admit(admission, status, controller.signal); if (!beforeDeadline()) throw new Error('cancelled');
           send(response, receipt ? 200 : 409, receipt ?? { code: 'cohort-unavailable' }, origin); return;
+        }
+        if(path==='/v1/cohort/select-representative') {
+          const selection=parseGeneralImageCohortSelectionRequest(value);
+          if(!selection) {send(response,400,{code:'invalid-request'},origin);return;}
+          const handle=cohort.beginSelection(selection);
+          if(!handle) {send(response,409,{code:'cohort-selection-unavailable'},origin);return;}
+          const signal=AbortSignal.any([controller.signal,handle.signal,AbortSignal.timeout(Math.max(1,handle.expires-Date.now()))]);
+          try {releaseSlot=await scheduler.acquireModel(signal);} catch { /* The broker records the stopped, never-dispatched outcome. */ }
+          const result=await cohort.selectRepresentative(handle,selection,releaseSlot ? options.backend : {},signal,async()=>{
+            const status=await options.backend.status(signal);
+            const current=parseGeneralImageModelRoutingPolicy(status.modelRouting);
+            return !!current && beforeDeadline() && status.providerReady && status.provider===current.plannerProvider && status.model===current.routine.model && typeof options.backend.selectRepresentative==='function' && status.cohortSelection?.version===GENERAL_IMAGE_COHORT_SELECTION_SCHEMA && status.cohortSelection.ready && pinPolicy(current) && JSON.stringify(current)===JSON.stringify(handle.parent.manifest.routingPolicy);
+          });
+          if(beforeDeadline()) send(response,200,result,origin);
+          return;
         }
         if (path === '/v1/cohort/item') {
           const item = parseGeneralImageCohortItemAdmission(value); if (!item) { send(response, 400, { code: 'invalid-request' }, origin); return; }
           operation.taskId = item.taskId; releaseTask = await scheduler.acquireTask(item.taskId, controller.signal);
           if (!beforeDeadline() || grants.has(item.taskId) || revokedUnknown.has(item.taskId) || grants.size >= MAX_TASKS) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+          const selectedPolicy=cohort.selectedRoutingPolicy(item);
+          if(selectedPolicy) {
+            const current=await routingPolicy(controller.signal);
+            if(!beforeDeadline() || !current || JSON.stringify(current.policy)!==JSON.stringify(selectedPolicy)) {
+              let cancelled:Promise<PromiseSettledResult<void>[]> = Promise.resolve([]);
+              await cohort.stop(item,ids=>{cancelled=Promise.allSettled(ids.map(cancel));});await cancelled;
+              send(response,409,{code:'routing-policy-changed'},origin);return;
+            }
+          }
           const admitted = await cohort.admitItem(item, controller.signal); if (!beforeDeadline() || (admitted && cohort.child(item.taskId) !== admitted.child)) { if (admitted) cohort.finish(admitted.child); throw new Error('cancelled'); }
           if (!admitted || grants.has(item.taskId) || revokedUnknown.has(item.taskId) || grants.size >= MAX_TASKS) { if (admitted) cohort.finish(admitted.child); send(response, 409, { code: 'task-unavailable' }, origin); return; }
           const manifest=admitted.child.parent.manifest;
           const asset={id:item.source.id,name:item.source.name,role:item.source.role,width:item.source.width,height:item.source.height};
-          grants.set(item.taskId,{expires:Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,maxCost:cohortChildAllowance(manifest.budgets.imageMicros),maxModelCost:cohortChildAllowance(manifest.budgets.modelMicros),modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:manifest.sharePreviews,identity:JSON.stringify({goal:manifest.goal,assets:[asset]}),assets:[asset],images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null});
+          grants.set(item.taskId,{expires:Math.min(Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,admitted.child.parent.expires),maxCost:cohortChildAllowance(manifest.budgets.imageMicros),maxModelCost:cohortChildAllowance(manifest.budgets.modelMicros),modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:manifest.sharePreviews,identity:JSON.stringify({goal:manifest.goal,assets:[asset]}),assets:[asset],images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null});
           send(response, 200, admitted.receipt, origin); return;
         }
         if (path === '/v1/cohort/continue') {

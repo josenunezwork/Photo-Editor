@@ -17,6 +17,8 @@ export type CohortJournalEvent = Identity & (
   | { readonly kind: 'reserve'; readonly taskId: string; readonly reservationId: string; readonly category: 'model' | 'image'; readonly amountMicros: number }
   | { readonly kind: 'dispatch'; readonly reservationId: string }
   | { readonly kind: 'settle'; readonly reservationId: string; readonly actualMicros: number }
+  | { readonly kind:'selection-start'; readonly selectionId:string; readonly reservationId:string; readonly selectionPolicyDigest:string; readonly sheetDigest:string; readonly inputDigest:string; readonly routingPolicyId:string; readonly model:string }
+  | { readonly kind:'selection-outcome'; readonly selectionId:string; readonly reservationId:string; readonly status:'selected'|'blocked'; readonly chosenIndex:number|null; readonly chosenItemId:string|null; readonly selectionKind:'model-choice'|'first-photo-fallback'|null; readonly reason:'unsupported'|'uncertain'|'schema-invalid'|'transport-uncertain'|'accounting-uncertain'|'stopped'|'policy-changed'|'budget-exhausted'|'provider-unavailable'|null; readonly retainedMicros:number }
   | { readonly kind: 'revoke'; readonly manifestDigest: string }
 );
 export interface CohortJournalOptions { readonly maxBytes?: number; readonly maxEvents?: number; readonly maxCohorts?: number }
@@ -27,7 +29,7 @@ export interface CohortJournal {
   close(): Promise<void>;
 }
 interface Lease { readonly pid: number; readonly token: string }
-interface Reservation { readonly event: Extract<CohortJournalEvent, { kind: 'reserve' }>; dispatched: boolean; settled: boolean }
+interface Reservation { readonly event: Extract<CohortJournalEvent, { kind: 'reserve' }>; dispatched: boolean; settled: boolean; actualMicros:number|null }
 const GENESIS = '0'.repeat(64);
 const MAX_RECORD_BYTES = 2048;
 const opaque = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -53,6 +55,17 @@ function parseEvent(value: unknown): CohortJournalEvent {
     case 'settle':
       if (keys(value, ['eventId', 'cohortId', 'kind', 'reservationId', 'actualMicros']) && opaque(value.reservationId) && micros(value.actualMicros)) return { ...base, kind: value.kind, reservationId: value.reservationId, actualMicros: value.actualMicros };
       break;
+    case 'selection-start':
+      if(keys(value,['eventId','cohortId','kind','selectionId','reservationId','selectionPolicyDigest','sheetDigest','inputDigest','routingPolicyId','model']) && opaque(value.selectionId) && opaque(value.reservationId) && digest(value.selectionPolicyDigest) && digest(value.sheetDigest) && digest(value.inputDigest) && digest(value.routingPolicyId) && typeof value.model==='string' && /^[A-Za-z0-9._-]{1,100}$/.test(value.model)) return {...base,kind:value.kind,selectionId:value.selectionId,reservationId:value.reservationId,selectionPolicyDigest:value.selectionPolicyDigest,sheetDigest:value.sheetDigest,inputDigest:value.inputDigest,routingPolicyId:value.routingPolicyId,model:value.model};
+      break;
+    case 'selection-outcome': {
+      const reason=value.reason;
+      const common=keys(value,['eventId','cohortId','kind','selectionId','reservationId','status','chosenIndex','chosenItemId','selectionKind','reason','retainedMicros']) && opaque(value.selectionId) && opaque(value.reservationId) && micros(value.retainedMicros);
+      const selected=value.status==='selected' && Number.isSafeInteger(value.chosenIndex) && typeof value.chosenIndex==='number' && value.chosenIndex>=0 && value.chosenIndex<12 && opaque(value.chosenItemId) && (value.selectionKind==='model-choice' ? reason===null : value.selectionKind==='first-photo-fallback' && value.chosenIndex===0 && ['unsupported','uncertain','schema-invalid'].includes(reason as string));
+      const blocked=value.status==='blocked' && value.chosenIndex===null && value.chosenItemId===null && value.selectionKind===null && ['transport-uncertain','accounting-uncertain','stopped','policy-changed','budget-exhausted','provider-unavailable'].includes(reason as string);
+      if(common && (selected || blocked)) return {...base,kind:'selection-outcome',selectionId:value.selectionId,reservationId:value.reservationId,status:value.status,chosenIndex:value.chosenIndex,chosenItemId:value.chosenItemId,selectionKind:value.selectionKind,reason,retainedMicros:value.retainedMicros} as CohortJournalEvent;
+      break;
+    }
     case 'revoke':
       if (keys(value, ['eventId', 'cohortId', 'kind', 'manifestDigest']) && digest(value.manifestDigest)) return { ...base, kind: value.kind, manifestDigest: value.manifestDigest };
   }
@@ -141,6 +154,7 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
     const admissions = new Map<string, Extract<CohortJournalEvent, { kind: 'admission' }>>();
     const revoked = new Set<string>();
     const reservations = new Map<string, Reservation>();
+    const selections=new Map<string,{start:Extract<CohortJournalEvent,{kind:'selection-start'}>;done:boolean}>();
     function validate(event: CohortJournalEvent): void {
       if (event.kind === 'admission') {
         if (admissions.has(event.cohortId) || admissions.size >= maxCohorts) throw fault();
@@ -156,6 +170,16 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
         if (revoked.has(event.cohortId) || reservations.has(event.reservationId)) throw fault();
         return;
       }
+      if(event.kind==='selection-start') {
+        const reservation=reservations.get(event.reservationId);
+        if(revoked.has(event.cohortId) || selections.has(event.selectionId) || [...selections.values()].some(selection=>selection.start.cohortId===event.cohortId) || !reservation || reservation.event.cohortId!==event.cohortId || reservation.event.taskId!==event.selectionId || reservation.event.category!=='model' || reservation.dispatched || reservation.settled) throw fault();
+        return;
+      }
+      if(event.kind==='selection-outcome') {
+        const selection=selections.get(event.selectionId), reservation=reservations.get(event.reservationId);
+        if(!selection || selection.done || selection.start.cohortId!==event.cohortId || selection.start.reservationId!==event.reservationId || !reservation || !reservation.settled || event.retainedMicros!==reservation.actualMicros || (event.status==='selected' && (revoked.has(event.cohortId) || !reservation.dispatched)) || (reservation.dispatched ? event.retainedMicros<reservation.event.amountMicros : event.retainedMicros!==0)) throw fault();
+        return;
+      }
       const reservation = reservations.get(event.reservationId);
       if (!reservation || reservation.event.cohortId !== event.cohortId || reservation.settled) throw fault();
       if (event.kind === 'dispatch') {
@@ -167,11 +191,13 @@ export async function openCohortJournal(operatorFilePath: string, options: Cohor
       seen.set(event.eventId, serialized);
       if (event.kind === 'admission') admissions.set(event.cohortId, event);
       else if (event.kind === 'revoke') revoked.add(event.cohortId);
-      else if (event.kind === 'reserve') reservations.set(event.reservationId, { event, dispatched: false, settled: false });
+      else if (event.kind === 'reserve') reservations.set(event.reservationId, { event, dispatched: false, settled: false, actualMicros:null });
+      else if(event.kind==='selection-start') selections.set(event.selectionId,{start:event,done:false});
+      else if(event.kind==='selection-outcome') selections.get(event.selectionId)!.done=true;
       else {
         const reservation = reservations.get(event.reservationId)!;
         if (event.kind === 'dispatch') reservation.dispatched = true;
-        else reservation.settled = true;
+        else { reservation.settled = true; reservation.actualMicros=event.actualMicros; }
       }
     }
     const source = await handle.readFile('utf8');

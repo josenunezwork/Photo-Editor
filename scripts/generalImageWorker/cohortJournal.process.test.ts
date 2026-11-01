@@ -42,6 +42,31 @@ afterEach(async () => {
 });
 
 describe('durable cohort spending journal', () => {
+  it('persists compact selection identity and chosen outcome without restoring authority on reopen',async()=>{
+    const path=await location(),journal=await opened(path);
+    const selectedReserve:CohortJournalEvent={kind:'reserve',eventId:'selection-reserve',cohortId:'cohort-1',taskId:'selection-1',reservationId:'selection-reservation',category:'model',amountMicros:10};
+    const start:CohortJournalEvent={kind:'selection-start',eventId:'selection-start',cohortId:'cohort-1',selectionId:'selection-1',reservationId:'selection-reservation',selectionPolicyDigest:'b'.repeat(64),sheetDigest:'c'.repeat(64),inputDigest:'d'.repeat(64),routingPolicyId:'e'.repeat(64),model:'routine'};
+    const outcome:CohortJournalEvent={kind:'selection-outcome',eventId:'selection-outcome',cohortId:'cohort-1',selectionId:'selection-1',reservationId:'selection-reservation',status:'selected',chosenIndex:1,chosenItemId:'item-1',selectionKind:'model-choice',reason:null,retainedMicros:10};
+    await journal.record(admission);await journal.record(selectedReserve);await journal.record(start);
+    await journal.record({kind:'dispatch',eventId:'selection-dispatch',cohortId:'cohort-1',reservationId:'selection-reservation'});
+    await journal.record({kind:'settle',eventId:'selection-settle',cohortId:'cohort-1',reservationId:'selection-reservation',actualMicros:10});await journal.record(outcome);
+    const serialized=await readFile(path,'utf8');expect(serialized).not.toContain('sheetPngBase64');expect(serialized).not.toContain('data:image');
+    await journal.close();const reopened=await opened(path);expect(reopened.events()).toContainEqual(outcome);expect(reopened.events().at(-1)?.kind).toBe('revoke');
+    await expect(reopened.record({...start,eventId:'selection-again',selectionId:'selection-2'})).rejects.toThrow();
+  });
+  it('refuses selection completion without exact settled accounting and forbids a second selection',async()=>{
+    const journal=await opened(await location());
+    const selectedReserve:CohortJournalEvent={kind:'reserve',eventId:'selection-reserve',cohortId:'cohort-1',taskId:'selection-1',reservationId:'selection-reservation',category:'model',amountMicros:10};
+    const start:CohortJournalEvent={kind:'selection-start',eventId:'selection-start',cohortId:'cohort-1',selectionId:'selection-1',reservationId:'selection-reservation',selectionPolicyDigest:'b'.repeat(64),sheetDigest:'c'.repeat(64),inputDigest:'d'.repeat(64),routingPolicyId:'e'.repeat(64),model:'routine'};
+    const outcome:CohortJournalEvent={kind:'selection-outcome',eventId:'selection-outcome',cohortId:'cohort-1',selectionId:'selection-1',reservationId:'selection-reservation',status:'blocked',chosenIndex:null,chosenItemId:null,selectionKind:null,reason:'accounting-uncertain',retainedMicros:10};
+    await journal.record(admission);await journal.record(selectedReserve);await journal.record(start);
+    await expect(journal.record(outcome)).rejects.toThrow();
+    await journal.record({kind:'dispatch',eventId:'selection-dispatch',cohortId:'cohort-1',reservationId:'selection-reservation'});
+    await journal.record({kind:'settle',eventId:'selection-settle',cohortId:'cohort-1',reservationId:'selection-reservation',actualMicros:10});
+    await expect(journal.record({...outcome,retainedMicros:0})).rejects.toThrow();await journal.record(outcome);
+    await journal.record({...selectedReserve,eventId:'selection-reserve-2',taskId:'selection-2',reservationId:'selection-reservation-2'});
+    await expect(journal.record({...start,eventId:'selection-start-2',selectionId:'selection-2',reservationId:'selection-reservation-2'})).rejects.toThrow();
+  });
   it('persists ordered evidence before acknowledging and protects permissions', async () => {
     const path = await location();
     const journal = await opened(path);
