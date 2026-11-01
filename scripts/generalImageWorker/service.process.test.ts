@@ -773,6 +773,16 @@ describe('paired worker HTTP boundary', () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } });
  });
+ it('does not turn an ordinary task grant or serialized variant into collection repair authority',async()=>{
+  const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{events.push(event);},close:async()=>{}};
+  const {call,backend,runner}=await fixture(undefined,journal);
+  backend.proposeCollectionRepair=vi.fn(async()=>{throw Error('unexpected repair dispatch');});
+  expect((await call('turn',payload)).status).toBe(200);
+  const collectionBinding={collectionId:'collection',manifestDigest:'a'.repeat(64),admissionId:'admission',executionEpoch:1,memberId:'member',attemptId:'attempt'};
+  expect((await call('collection/repair/propose',{version:GENERAL_IMAGE_PROTOCOL,collectionBinding,taskId:'task',originalCandidateDigest:'b'.repeat(64),originalReviewReceiptId:'c'.repeat(64)})).status).toBe(409);
+  expect((await call('collection/repair/execute',{version:GENERAL_IMAGE_PROTOCOL,collectionBinding,taskId:'task',variantId:'repair_serialized'})).status).toBe(409);
+  expect(backend.proposeCollectionRepair).not.toHaveBeenCalled();expect(runner.experiment).not.toHaveBeenCalled();expect(events).toHaveLength(0);
+ });
  it('admits code-only repair under the original paired task without visual sharing', async () => {
   const {call,backend} = await fixture();
   const initial = { ...payload, shareEvidence: false };

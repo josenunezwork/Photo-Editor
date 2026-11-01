@@ -1,3 +1,5 @@
+import { parseGeneralImageCollectionRepairProposeRequest, parseGeneralImageCollectionRepairExecuteRequest } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
+import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairBackend } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { NativeReadiness } from './nativeReadiness';
 import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageCollectionBroker } from './collectionBroker';
@@ -30,7 +32,7 @@ import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralIm
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
-export interface GeneralImageWorkerBackend extends Partial<GeneralImageCohortSelectionBackend> {
+export interface GeneralImageWorkerBackend extends Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -198,7 +200,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (status.imageService !== null && imageService === null) return null;
     return pinPolicy(policy) ? { policy, imageService } : null;
   };
-  const bindReceipt = (raw: unknown, request: GeneralImageModelRequest, policy: GeneralImageModelRoutingPolicy, ceiling: number): GeneralImageModelReceipt | null => {
+  const bindReceipt = (raw: unknown, request: Pick<GeneralImageModelRequest,'taskId'|'intentEpoch'|'routing'>, policy: GeneralImageModelRoutingPolicy, ceiling: number): GeneralImageModelReceipt | null => {
     const receipt = parseGeneralImageModelReceipt(raw);
     const expected = policy[request.routing.route].model;
     if (!receipt || receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.policyId !== policy.policyId || receipt.route !== request.routing.route || receipt.model !== expected || receipt.reservedMicros > ceiling) return null;
@@ -206,12 +208,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (receipt.usage && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens)) return null;
     return receipt;
   };
-  const observedModelCost=(raw:unknown,request:GeneralImageModelRequest,policy:GeneralImageModelRoutingPolicy,ceiling:number):number=>{
+  const observedModelCost=(raw:unknown,request:Pick<GeneralImageModelRequest,'taskId'|'intentEpoch'|'routing'>,policy:GeneralImageModelRoutingPolicy,ceiling:number):number=>{
     const record=readExactDataRecord(raw,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage']});
     const usage=record?readExactDataRecord(record.usage,{required:['inputTokens','outputTokens','cachedInputTokens','cacheWriteTokens','estimatedCostMicros']}):null;
     if(!record||!usage||record.reservedMicros!==ceiling||typeof usage.estimatedCostMicros!=='number'||!Number.isSafeInteger(usage.estimatedCostMicros)||usage.estimatedCostMicros<0||usage.estimatedCostMicros>100_000_000)return ceiling;
     const receipt=parseGeneralImageModelReceipt({...record,reservedMicros:Math.max(ceiling,usage.estimatedCostMicros)});
-    return receipt?.usage&&receipt.taskId===request.taskId&&receipt.intentEpoch===request.intentEpoch&&receipt.policyId===policy.policyId&&receipt.route===request.routing.route&&receipt.model===policy[request.routing.route].model&&receipt.usage.inputTokens<=policy.maxInputTokens&&receipt.usage.outputTokens<=policy.maxOutputTokens?Math.max(ceiling,receipt.usage.estimatedCostMicros):ceiling;
+    return receipt?.usage&&receipt.taskId===request.taskId&&receipt.intentEpoch===request.intentEpoch&&receipt.policyId===policy.policyId&&receipt.route===request.routing.route&&receipt.model===policy[request.routing.route].model?Math.max(ceiling,receipt.usage.estimatedCostMicros):ceiling;
   };
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
@@ -296,7 +298,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel' ? 'cancel' : 'status';
@@ -322,7 +324,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready}}:{}),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -337,11 +339,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         await cancel(record.taskId); if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin); return;
       }
-      if(path.startsWith('/v1/collection/')) {
+      if(path.startsWith('/v1/collection/')&&!path.startsWith('/v1/collection/repair/')) {
         if(!collection){send(response,503,{code:'collection-unavailable'},origin);return;}
         if(path==='/v1/collection/admit'||path==='/v1/collection/resume'){
           const admission=path==='/v1/collection/admit'?parseGeneralImageCollectionAdmission(value):parseGeneralImageCollectionResume(value);
           if(!admission){send(response,400,{code:'invalid-request'},origin);return;}
+          if(admission.manifest.numericRepair&&typeof options.backend.proposeCollectionRepair!=='function'){send(response,409,{code:'collection-repair-unavailable'},origin);return;}
           const status=await options.backend.status(controller.signal),policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
           if(!beforeDeadline()||!policy||!pinPolicy(policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
           const native=options.sam31?await options.sam31.status(controller.signal):null;
@@ -463,7 +466,63 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const child = operation.taskId ? finiteChild(operation.taskId) : null;
       if (operation.taskId && (cohort?.hasTask(operation.taskId)||collection?.hasTask(operation.taskId)||ordinaryTaskIds.has(operation.taskId)&&!grants.has(operation.taskId)) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
+      if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
+      if(path==='/v1/collection/repair/propose'){
+        const parsed=parseGeneralImageCollectionRepairProposeRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        if(!parsed||!grant||!collection||child?.kind!=='collection'){send(response,409,{code:'task-unavailable'},origin);return;}
+        const current=await routingPolicy(controller.signal);
+        if(!current||!beforeDeadline(grant)||grant.modelPolicy!==JSON.stringify(current.policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
+        releaseSlot=await scheduler.acquireModel(controller.signal);
+        const checked=await routingPolicy(controller.signal);
+        if(!checked||!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.modelPolicy!==JSON.stringify(checked.policy)||grant.calls>=GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.modelCalls){send(response,409,{code:'task-unavailable'},origin);return;}
+        const started=await collection.startRepair(parsed,controller.signal);
+        if(!started||!beforeDeadline(grant)||!collection.current(started.child)){send(response,409,{code:'task-unavailable'},origin);return;}
+        if(!options.backend.proposeCollectionRepair){const declined=await collection.declineRepair(started.child,'unavailable',null,true);if(beforeDeadline(grant))send(response,200,declined,origin);return;}
+        const ceiling=checked.policy.routine.maxCostMicrosPerCall,identity={taskId:parsed.taskId,intentEpoch:0,routing:{route:'routine' as const,reason:'routine' as const}};
+        if(grant.maxModelCost-grant.modelCost<ceiling){collection.finish(started.child);send(response,409,{code:'model-budget-exhausted'},origin);return;}
+        const reservation=await collection.reserve(started.child,'model',ceiling,controller.signal);
+        if(!reservation||!beforeDeadline(grant)||!collection.current(started.child)){send(response,409,{code:'task-unavailable'},origin);return;}
+        const dispatchPolicy=await routingPolicy(controller.signal);
+        if(!dispatchPolicy||grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy)||!beforeDeadline(grant)||!collection.current(started.child)){collection.finish(started.child);send(response,409,{code:'routing-policy-changed'},origin);return;}
+        grant.calls++;grant.modelCost+=ceiling;
+        try{
+          const raw=await options.backend.proposeCollectionRepair(started.model,controller.signal,Math.min(requestDeadline,grant.expires));
+          const observed=observedModelCost(raw.receipt,identity,checked.policy,ceiling);await collection.settle(reservation,observed);
+          if(observed>ceiling){grant.modelCost+=observed-ceiling;send(response,502,{code:'invalid-provider-result'},origin);return;}
+          const receipt=bindReceipt(raw.receipt,identity,checked.policy,ceiling);
+          if(!receipt?.usage||receipt.reservedMicros!==ceiling){await collection.declineRepair(started.child,'unavailable',receipt,false);send(response,502,{code:'invalid-provider-result'},origin);return;}
+          if(!beforeDeadline(grant)||!collection.current(started.child))return;
+          const settledPolicy=await routingPolicy(controller.signal);
+          if(!settledPolicy||grant.modelPolicy!==JSON.stringify(settledPolicy.policy)||!beforeDeadline(grant)||!collection.current(started.child)){await collection.declineRepair(started.child,'unavailable',null,false);send(response,409,{code:'routing-policy-changed'},origin);return;}
+          const result=await collection.repairDecision(started.child,{proposal:raw.proposal,receipt},controller.signal);
+          if(result&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,result,origin);
+        }catch(error){
+          const observed=error instanceof GeneralImageModelTurnError?observedModelCost(error.receipt,identity,checked.policy,ceiling):ceiling;
+          await collection.settle(reservation,observed);if(observed>ceiling)grant.modelCost+=observed-ceiling;
+          if(!started.child.terminal)await collection.declineRepair(started.child,'unavailable',error instanceof GeneralImageModelTurnError?bindReceipt(error.receipt,identity,checked.policy,ceiling):null,false);
+          if(!started.child.terminal)collection.finish(started.child);
+          if(beforeDeadline(grant))send(response,502,{code:'worker-failed'},origin);
+        }
+        return;
+      }
+      if(path==='/v1/collection/repair/execute'){
+        const parsed=parseGeneralImageCollectionRepairExecuteRequest(value),grant=parsed?liveGrant(parsed.taskId):null;
+        if(!parsed||!grant||!collection||child?.kind!=='collection'||grant.experiments>=GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments){send(response,409,{code:'task-unavailable'},origin);return;}
+        releaseSlot=await scheduler.acquireSandbox(controller.signal);
+        const current=await routingPolicy(controller.signal);
+        if(!current||!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.modelPolicy!==JSON.stringify(current.policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
+        const consumed=await collection.consumeRepair(parsed,controller.signal);
+        if(!consumed||!await validMethodExecution(consumed.request,grant.assets)||!beforeDeadline(grant)||!collection.current(consumed.child)){if(consumed)collection.finish(consumed.child);send(response,409,{code:'task-unavailable'},origin);return;}
+        const dispatchPolicy=await routingPolicy(controller.signal);
+        if(!dispatchPolicy||grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy)||!beforeDeadline(grant)||!collection.current(consumed.child)){collection.finish(consumed.child);send(response,409,{code:'routing-policy-changed'},origin);return;}
+        grant.experiments++;operation.computeStarted=true;
+        try{
+          const outcome=parseGeneralImageExperimentOutcome(await options.runner.experiment(consumed.request,controller.signal));
+          if(!outcome||outcome.kind!=='candidate'||!await collection.candidate(consumed.child,outcome.pixels)){collection.finish(consumed.child);if(beforeDeadline(grant))send(response,502,{code:'invalid-worker-result'},origin);return;}
+          if(outcome&&beforeDeadline(grant)&&liveGrant(parsed.taskId)===grant)send(response,200,{variant:consumed.variant,outcome},origin);
+        }catch(error){collection.finish(consumed.child);throw error;}
+        return;
+      }
       let turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
       if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
       if ((turn?.cohortBinding||turn?.collectionBinding) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -488,7 +547,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null };
           ordinaryTaskIds.add(parsed.taskId);grants.set(parsed.taskId, grant);
         }
-        if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= (collection?.child(parsed.taskId)?.session.manifest.numericRepair ? GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.modelCalls : GENERAL_IMAGE_LIMITS.maxModelCalls) || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (grant.images && ((currentImageService && !matchesImageService(grant.imageService, currentImageService)) || (parsed.imageService && !matchesImageService(grant.imageService, parsed.imageService)) || (parsed.imageServicesAllowed && grant.imageService?.provider !== 'openai' && !parsed.imageService))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }

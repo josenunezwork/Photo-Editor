@@ -1,3 +1,4 @@
+import { summarizeGeneralImageCollectionRepairVariant } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -12,16 +13,16 @@ import type { CollectionJournal, CollectionJournalEvent } from './collectionJour
 import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageCollectionBroker } from './collectionBroker';
 
-async function fixture(count=3) {
+async function fixture(count=3,numericRepair=false) {
   const events:CollectionJournalEvent[]=[],reserveCapacity=vi.fn(async()=>{});
   const journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity,record:async event=>{events.push(event);},close:async()=>{}};
   const capacity=new GeneralImageChildCapacity(),broker=new GeneralImageCollectionBroker(journal,capacity),signal=new AbortController().signal;
   const source={id:'source',name:'Source',role:'source' as const,...encodeGeneralImagePixels(1,1,Uint8Array.from([1,2,3,255]))!},candidate=encodeGeneralImagePixels(1,1,Uint8Array.from([9,2,3,255]))!;
-  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
-  const invocation={parameters:[],referenceBindings:[]},invocationDigest=await digestGeneralImageMethodInvocation(invocation),pixelDigest=await digestGeneralImagePixels(source);
+  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:numericRepair?[{name:'amount',type:'number',min:0,max:1,default:0.5}]:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
+  const invocation={parameters:numericRepair?[{name:'amount',value:0.5}]:[],referenceBindings:[]},invocationDigest=await digestGeneralImageMethodInvocation(invocation),pixelDigest=await digestGeneralImagePixels(source);
   const members=Array.from({length:count},(_value,index)=>({memberId:`member-${index}`,index,kind:'image' as const,source:{originalSha256:(index+1).toString(16).padStart(64,'0'),sourcePixelDigest:pixelDigest,width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation,invocationDigest,...(index?{duplicateOfMemberId:'member-0'}:{})}));
   const policy={policyId:'a'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:10},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
-  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-1',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:100000,imageMicros:0,totalMicros:100000},canaryPolicy:{kind:'first-eligible'}};
+  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-1',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:100000,imageMicros:0,totalMicros:100000},canaryPolicy:{kind:'first-eligible'},...(numericRepair?{numericRepair:{version:'general-image-collection-numeric-repair-v1' as const,numericParameters:['amount']}}:{})};
   const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)};
   const status:GeneralImageWorkerStatus={version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:null};
   const receipt=(await broker.admit(admission,status,signal))!;
@@ -84,4 +85,45 @@ describe('durable collection broker',()=>{
     const f=await fixture(),canary=await acceptedCanary(f);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
     const external=f.capacity.acquire('cohort-task')!;expect((await f.broker.admitItem(f.item(1),f.signal))?.child).toBeDefined();expect(await f.broker.admitItem(f.item(2),f.signal)).toBeNull();external();expect(await f.broker.admitItem(f.item(2),f.signal)).not.toBeNull();
   });
+});
+
+async function negativeRepairFixture(){
+ const f=await fixture(3,true),canary=await acceptedCanary(f);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
+ const admitted=(await f.broker.admitItem(f.item(1),f.signal))!,child=admitted.child;
+ expect(admitted.receipt.budgets.modelMicros).toBe(170);
+ expect(await f.broker.allowExperiment(child,{version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.source],collectionBinding:child.binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}})).toBe(true);
+ expect(await f.broker.candidate(child,f.candidate)).toBe(true);expect(await f.broker.reserve(child,'model',10,f.signal)).not.toBeNull();
+ const turn:GeneralImageModelTurnResult={proposal:{kind:'critique',verdict:'revise',summary:'Tint is too strong',issues:['Reduce tint'],metRequirementIds:[],unmetRequirementIds:['req-1']},receipt:{taskId:child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'critic',model:'critic',reservedMicros:10,usage:null}};
+ await f.broker.reviewed(child,turn);expect(child.terminal).toBe(false);expect(child.repair?.phase).toBe('original-negative');expect(f.events.some(event=>event.kind==='original-negative')).toBe(true);
+ const propose={version:GENERAL_IMAGE_PROTOCOL,collectionBinding:child.binding,taskId:child.taskId,originalCandidateDigest:child.repair!.negative.candidatePixelDigest,originalReviewReceiptId:child.repair!.negative.reviewReceiptId};
+ return{...f,child,admitted,propose};
+}
+function repairReceipt(f:Awaited<ReturnType<typeof negativeRepairFixture>>){return{taskId:f.child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'routine' as const,model:'routine',reservedMicros:10,usage:{inputTokens:10,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:10}};}
+describe('one collection numeric repair within the original attempt',()=>{
+ it('durably records rejection and privately consumes one variant under unchanged identity and deadline',async()=>{
+  const f=await negativeRepairFixture(),deadline=f.child.deadlineAt;
+  expect(await f.broker.startRepair({...f.propose,originalReviewReceiptId:'f'.repeat(64)},f.signal)).toBeNull();
+  const started=(await f.broker.startRepair(f.propose,f.signal))!;expect(started.model).not.toHaveProperty('program');expect(started.model.method).not.toHaveProperty('guidance');expect(await f.broker.startRepair(f.propose,f.signal)).toBeNull();
+  await f.broker.reserve(f.child,'model',10,f.signal);
+  const decision=await f.broker.repairDecision(f.child,{proposal:{kind:'adjust',changes:[{name:'amount',value:0.3}],reason:null},receipt:repairReceipt(f)},f.signal);expect(decision?.status).toBe('variant-issued');if(decision?.status!=='variant-issued')throw Error('variant');
+  const execute={version:GENERAL_IMAGE_PROTOCOL,collectionBinding:f.child.binding,taskId:f.child.taskId,variantId:decision.variant.variantId};
+  const consumed=(await f.broker.consumeRepair(execute,f.signal))!;expect(consumed.request.method?.invocation.parameters).toEqual([{name:'amount',value:0.3}]);expect(consumed.request.taskId).toBe(f.child.taskId);expect(f.child.deadlineAt).toBe(deadline);expect(await f.broker.consumeRepair(execute,f.signal)).toBeNull();
+  expect(await f.broker.candidate(f.child,f.candidate)).toBe(false);
+  const repaired=encodeGeneralImagePixels(1,1,Uint8Array.from([5,2,3,255]))!;expect(await f.broker.candidate(f.child,repaired)).toBe(true);await f.broker.reserve(f.child,'model',10,f.signal);
+  await f.broker.reviewed(f.child,{proposal:{kind:'critique',verdict:'accept',summary:'Tint meets requirement',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]},receipt:{...repairReceipt(f),route:'critic',model:'critic'}});
+  expect(f.child.accepted).toBe(true);expect(f.child.terminal).toBe(true);
+  const identity={collectionId:f.child.binding.collectionId,memberId:f.child.member.memberId,attemptId:f.child.binding.attemptId,executionEpoch:f.child.binding.executionEpoch,manifestDigest:f.child.session.digest,sourceOriginalSha256:f.child.member.source.originalSha256,sourcePixelDigest:f.child.member.source.sourcePixelDigest,methodContentDigest:f.manifest.method.contentDigest,invocationDigest:f.child.member.invocationDigest,candidatePixelDigest:f.child.candidateDigest!,candidatePngDigest:f.child.candidatePngDigest!,visualRequirementsDigest:f.child.session.criteriaDigest,reviewReceiptId:f.child.reviewReceiptId!,repair:summarizeGeneralImageCollectionRepairVariant(decision.variant)};
+  expect(identity.repair.variantInvocationDigest).not.toBe(identity.invocationDigest);expect(identity).not.toHaveProperty('resolvedInvocationDigest');
+  expect(await f.broker.settleItem({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:f.child.binding,taskId:f.child.taskId,outcome:'ready',result:{...identity,repair:{...identity.repair,variantInvocationDigest:'f'.repeat(64)}},reason:null},f.signal)).toBeNull();
+  const settled=await f.broker.settleItem({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:f.child.binding,taskId:f.child.taskId,outcome:'ready',result:identity,reason:null},f.signal);expect(settled?.conclusive).toBe(true);expect(settled?.result?.repair?.variantId).toBe(decision.variant.variantId);expect(settled?.repair).toBeUndefined();expect(f.events.filter(event=>event.kind==='attempt'&&event.taskId===f.child.taskId)).toHaveLength(1);expect(f.events.filter(event=>event.kind==='repair-execution')).toHaveLength(1);
+ });
+ it('keeps unknown proposal holds and revokes variants on Stop without replay authority',async()=>{
+  const f=await negativeRepairFixture();await f.broker.startRepair(f.propose,f.signal);await f.broker.reserve(f.child,'model',10,f.signal);
+  await f.broker.declineRepair(f.child,'unavailable',null,false);
+  const settled=await f.broker.settleItem({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:f.child.binding,taskId:f.child.taskId,outcome:'unresolved',result:null,reason:null},f.signal);expect(settled?.conclusive).toBe(false);expect(settled?.retained.modelMicros).toBe(190);
+  const other=await negativeRepairFixture();await other.broker.startRepair(other.propose,other.signal);await other.broker.reserve(other.child,'model',10,other.signal);const result=await other.broker.repairDecision(other.child,{proposal:{kind:'adjust',changes:[{name:'amount',value:0.3}],reason:null},receipt:repairReceipt(other)},other.signal);if(result?.status!=='variant-issued')throw Error('variant');await other.broker.stop(other.parent);expect(await other.broker.consumeRepair({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:other.child.binding,taskId:other.child.taskId,variantId:result.variant.variantId},other.signal)).toBeNull();expect(new GeneralImageCollectionBroker(other.journal,new GeneralImageChildCapacity()).child(other.child.taskId)).toBeNull();
+ });
+ it('a settled invalid proposal closes against original negative without a second sandbox execution',async()=>{
+  const f=await negativeRepairFixture();await f.broker.startRepair(f.propose,f.signal);await f.broker.reserve(f.child,'model',10,f.signal);const result=await f.broker.repairDecision(f.child,{proposal:{kind:'adjust',changes:[{name:'amount',value:2}],reason:null},receipt:repairReceipt(f)},f.signal);expect(result?.status).toBe('declined');expect(f.child.conclusive).toBe(true);expect(f.events.some(event=>event.kind==='repair-execution')).toBe(false);
+ });
 });
