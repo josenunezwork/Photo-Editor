@@ -1,0 +1,286 @@
+/**
+ * The collection journal retains charges and replay tombstones, never execution grants.
+ * Every acknowledged record is fsynced; corrupt or uncertain writes close admission.
+ */
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { dirname, isAbsolute } from 'node:path';
+import { isRecord } from '@/lib/guards';
+
+interface Identity { readonly eventId: string; readonly collectionId: string }
+export type CollectionJournalEvent = Identity & (
+  | Readonly<{ kind: 'admission'; ledgerId: string; manifestDigest: string; memberCount: number; modelMicros: number; imageMicros: number; totalMicros: number; canaryMemberId: string; reservedEvents: number; reservedBytes: number }>
+  | Readonly<{ kind: 'epoch'; executionEpoch: number; admissionId: string; authorizedMemberIdsDigest: string }>
+  | Readonly<{ kind: 'attempt'; executionEpoch: number; memberId: string; index: number; attemptId: string; taskId: string; sourcePixelDigest: string; originalSha256: string; invocationDigest: string; deadlineAt: number; heldModelMicros: number; heldImageMicros: number }>
+  | Readonly<{ kind: 'charge'; attemptId: string; reservationId: string; category: 'model' | 'image'; amountMicros: number }>
+  | Readonly<{ kind: 'terminal'; attemptId: string; outcome: 'ready' | 'needs-repair' | 'unresolved'; retainedModelMicros: number; retainedImageMicros: number; conclusive: boolean; candidatePixelDigest: string | null; reviewReceiptId: string | null }>
+  | Readonly<{ kind: 'continue'; canaryAttemptId: string; candidatePixelDigest: string; reviewReceiptId: string }>
+  | Readonly<{ kind: 'stop'; executionEpoch: number }>
+  | Readonly<{ kind: 'retire'; attemptId: string; taskId: string }>
+);
+export interface CollectionJournal {
+  readonly status: 'ready';
+  events(): readonly CollectionJournalEvent[];
+  eventsSince(after: number): readonly CollectionJournalEvent[];
+  reserveCapacity(collectionId: string, memberCount: number): Promise<void>;
+  record(event: CollectionJournalEvent): Promise<void>;
+  close(): Promise<void>;
+}
+export interface CollectionJournalOptions { readonly maxBytes?: number; readonly maxEvents?: number; readonly maxCollections?: number }
+export const COLLECTION_JOURNAL_MAX_RECORD_BYTES = 2048;
+const MAX_BYTES = 128 * 1024 * 1024;
+const MAX_EVENTS = 128000;
+const MAX_COLLECTIONS = 128;
+const GENESIS = '0'.repeat(64);
+const opaque = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const integer = (value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
+const keys = (value: Record<string, unknown>, expected: readonly string[]) => Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key));
+const fault = () => new Error('Collection journal is unavailable or invalid.');
+function errorCode(error: unknown): string | undefined { return isRecord(error) && typeof error.code === 'string' ? error.code : undefined; }
+
+/** Capacity covers a bounded epoch, stop, attempt, 25 charges, terminal and retirement per member. */
+export function collectionJournalCapacityForMembers(memberCount: number): Readonly<{ events: number; bytes: number }> {
+  if (!integer(memberCount, 500) || memberCount < 1) throw fault();
+  const events = memberCount * 64 + 16;
+  return Object.freeze({ events, bytes: events * COLLECTION_JOURNAL_MAX_RECORD_BYTES });
+}
+
+function parseEvent(value: unknown): CollectionJournalEvent {
+  if (!isRecord(value) || !opaque(value.eventId) || !opaque(value.collectionId)) throw fault();
+  const base = { eventId: value.eventId, collectionId: value.collectionId };
+  switch (value.kind) {
+    case 'admission': {
+      if (!keys(value, ['eventId', 'collectionId', 'kind', 'ledgerId', 'manifestDigest', 'memberCount', 'modelMicros', 'imageMicros', 'totalMicros', 'canaryMemberId', 'reservedEvents', 'reservedBytes']) || !opaque(value.ledgerId) || !digest(value.manifestDigest) || !integer(value.memberCount, 500) || value.memberCount < 1 || !integer(value.modelMicros) || !integer(value.imageMicros) || !integer(value.totalMicros) || !Number.isSafeInteger(value.modelMicros + value.imageMicros) || !opaque(value.canaryMemberId)) break;
+      const capacity = collectionJournalCapacityForMembers(value.memberCount);
+      if (value.reservedEvents !== capacity.events || value.reservedBytes !== capacity.bytes) break;
+      return { ...base, kind: 'admission', ledgerId: value.ledgerId, manifestDigest: value.manifestDigest, memberCount: value.memberCount, modelMicros: value.modelMicros, imageMicros: value.imageMicros, totalMicros: value.totalMicros, canaryMemberId: value.canaryMemberId, reservedEvents: capacity.events, reservedBytes: capacity.bytes };
+    }
+    case 'epoch':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'executionEpoch', 'admissionId', 'authorizedMemberIdsDigest']) && integer(value.executionEpoch) && value.executionEpoch > 0 && opaque(value.admissionId) && digest(value.authorizedMemberIdsDigest)) return { ...base, kind: 'epoch', executionEpoch: value.executionEpoch, admissionId: value.admissionId, authorizedMemberIdsDigest: value.authorizedMemberIdsDigest };
+      break;
+    case 'attempt':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'executionEpoch', 'memberId', 'index', 'attemptId', 'taskId', 'sourcePixelDigest', 'originalSha256', 'invocationDigest', 'deadlineAt', 'heldModelMicros', 'heldImageMicros']) && integer(value.executionEpoch) && value.executionEpoch > 0 && opaque(value.memberId) && integer(value.index, 499) && opaque(value.attemptId) && opaque(value.taskId) && digest(value.sourcePixelDigest) && digest(value.originalSha256) && digest(value.invocationDigest) && integer(value.deadlineAt) && value.deadlineAt > 0 && integer(value.heldModelMicros) && integer(value.heldImageMicros) && Number.isSafeInteger(value.heldModelMicros + value.heldImageMicros)) return { ...base, kind: 'attempt', executionEpoch: value.executionEpoch, memberId: value.memberId, index: value.index, attemptId: value.attemptId, taskId: value.taskId, sourcePixelDigest: value.sourcePixelDigest, originalSha256: value.originalSha256, invocationDigest: value.invocationDigest, deadlineAt: value.deadlineAt, heldModelMicros: value.heldModelMicros, heldImageMicros: value.heldImageMicros };
+      break;
+    case 'charge':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'reservationId', 'category', 'amountMicros']) && opaque(value.attemptId) && opaque(value.reservationId) && (value.category === 'model' || value.category === 'image') && integer(value.amountMicros) && value.amountMicros > 0) return { ...base, kind: 'charge', attemptId: value.attemptId, reservationId: value.reservationId, category: value.category, amountMicros: value.amountMicros };
+      break;
+    case 'terminal':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'outcome', 'retainedModelMicros', 'retainedImageMicros', 'conclusive', 'candidatePixelDigest', 'reviewReceiptId']) && opaque(value.attemptId) && (value.outcome === 'ready' || value.outcome === 'needs-repair' || value.outcome === 'unresolved') && integer(value.retainedModelMicros) && integer(value.retainedImageMicros) && typeof value.conclusive === 'boolean' && (value.candidatePixelDigest === null || digest(value.candidatePixelDigest)) && (value.reviewReceiptId === null || digest(value.reviewReceiptId)) && (value.outcome !== 'ready' || value.conclusive && digest(value.candidatePixelDigest) && digest(value.reviewReceiptId))) return { ...base, kind: 'terminal', attemptId: value.attemptId, outcome: value.outcome, retainedModelMicros: value.retainedModelMicros, retainedImageMicros: value.retainedImageMicros, conclusive: value.conclusive, candidatePixelDigest: value.candidatePixelDigest, reviewReceiptId: value.reviewReceiptId };
+      break;
+    case 'continue':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'canaryAttemptId', 'candidatePixelDigest', 'reviewReceiptId']) && opaque(value.canaryAttemptId) && digest(value.candidatePixelDigest) && digest(value.reviewReceiptId)) return { ...base, kind: 'continue', canaryAttemptId: value.canaryAttemptId, candidatePixelDigest: value.candidatePixelDigest, reviewReceiptId: value.reviewReceiptId };
+      break;
+    case 'stop':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'executionEpoch']) && integer(value.executionEpoch) && value.executionEpoch > 0) return { ...base, kind: 'stop', executionEpoch: value.executionEpoch };
+      break;
+    case 'retire':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'taskId']) && opaque(value.attemptId) && opaque(value.taskId)) return { ...base, kind: 'retire', attemptId: value.attemptId, taskId: value.taskId };
+  }
+  throw fault();
+}
+
+interface Lease { readonly pid: number; readonly token: string }
+async function syncDirectory(path: string): Promise<void> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { if (errorCode(error) === 'ESRCH') return false; throw fault(); }
+}
+async function readLease(path: string): Promise<Lease> {
+  const stat = await lstat(path);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 256) throw fault();
+  const value: unknown = JSON.parse(await readFile(path, 'utf8'));
+  if (!isRecord(value) || !keys(value, ['pid', 'token']) || !integer(value.pid) || value.pid < 1 || !opaque(value.token)) throw fault();
+  return { pid: value.pid, token: value.token };
+}
+async function acquireLease(path: string): Promise<() => Promise<void>> {
+  const ownerPath = `${path}/owner`;
+  try { await mkdir(path, { mode: 0o700 }); }
+  catch (error) {
+    if (errorCode(error) !== 'EEXIST') throw error;
+    const stat = await lstat(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw fault();
+    const owner = await readLease(ownerPath);
+    if (alive(owner.pid)) throw fault();
+    const reclaimPath = `${path}/reclaim`;
+    const reclaim = await open(reclaimPath, 'wx', 0o600);
+    try {
+      const current = await readLease(ownerPath);
+      if (current.token !== owner.token || current.pid !== owner.pid || alive(current.pid)) throw fault();
+      await unlink(ownerPath);
+    } catch (error) { await reclaim.close(); await unlink(reclaimPath); throw error; }
+    await reclaim.close(); await unlink(reclaimPath); await rmdir(path); await mkdir(path, { mode: 0o700 });
+  }
+  const lease = { pid: process.pid, token: randomUUID() };
+  const handle = await open(ownerPath, 'wx', 0o600);
+  try { await handle.writeFile(JSON.stringify(lease)); await handle.sync(); } finally { await handle.close(); }
+  await syncDirectory(path); await syncDirectory(dirname(path));
+  return async () => {
+    const current = await readLease(ownerPath);
+    if (current.token !== lease.token || current.pid !== lease.pid) throw fault();
+    await unlink(ownerPath); await rmdir(path); await syncDirectory(dirname(path));
+  };
+}
+
+interface Job {
+  readonly admission: Extract<CollectionJournalEvent, { kind: 'admission' }>;
+  epoch: number; stopped: boolean; continued: boolean; overBudget: boolean; eventCount: number; bytes: number;
+  readonly members: Set<string>; readonly indexes: Set<number>; readonly attempts: Map<string, Attempt>;
+}
+interface Attempt {
+  readonly event: Extract<CollectionJournalEvent, { kind: 'attempt' }>;
+  modelCharges: number; imageCharges: number; modelCalls: number; imageCalls: number;
+  retainedModel: number; retainedImage: number; terminal: Extract<CollectionJournalEvent, { kind: 'terminal' }> | null; retired: boolean;
+}
+function totals(job: Job): Readonly<{ model: number; image: number }> {
+  let model = 0; let image = 0;
+  for (const attempt of job.attempts.values()) { model += attempt.retainedModel; image += attempt.retainedImage; }
+  if (!Number.isSafeInteger(model) || !Number.isSafeInteger(image) || !Number.isSafeInteger(model + image)) throw fault();
+  return { model, image };
+}
+
+/** The caller configures the operator-owned journal path; no model or wire payload selects it. */
+export async function openCollectionJournal(operatorFilePath: string, options: CollectionJournalOptions = {}): Promise<CollectionJournal> {
+  if (!isAbsolute(operatorFilePath)) throw fault();
+  const maxBytes = options.maxBytes ?? MAX_BYTES, maxEvents = options.maxEvents ?? MAX_EVENTS, maxCollections = options.maxCollections ?? MAX_COLLECTIONS;
+  if (![maxBytes, maxEvents, maxCollections].every(value => Number.isSafeInteger(value) && value > 0) || maxBytes > MAX_BYTES || maxEvents > MAX_EVENTS || maxCollections > MAX_COLLECTIONS) throw fault();
+  const directory = dirname(operatorFilePath);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const directoryStat = await lstat(directory);
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o777) !== 0o700 || process.getuid && directoryStat.uid !== process.getuid()) throw fault();
+  const release = await acquireLease(`${operatorFilePath}.lock`);
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(operatorFilePath, constants.O_CREAT | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || process.getuid && stat.uid !== process.getuid() || stat.size > maxBytes) throw fault();
+    await handle.sync(); await syncDirectory(directory);
+    let byteLength = stat.size, previous = GENESIS, reservedEvents = 0, reservedBytes = 0;
+    const events: CollectionJournalEvent[] = [], seen = new Map<string, string>(), jobs = new Map<string, Job>();
+    const pendingCapacity = new Map<string, Readonly<{ memberCount: number; events: number; bytes: number }>>();
+    const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>();
+    function validate(event: CollectionJournalEvent, replay: boolean): void {
+      if (event.kind === 'admission') {
+        const pending = pendingCapacity.get(event.collectionId);
+        if (jobs.has(event.collectionId) || ledgerIds.has(event.ledgerId) || jobs.size >= maxCollections || !replay && (!pending || pending.memberCount !== event.memberCount) || reservedEvents + (pending ? 0 : event.reservedEvents) > maxEvents || reservedBytes + (pending ? 0 : event.reservedBytes) > maxBytes) throw fault();
+        return;
+      }
+      const job = jobs.get(event.collectionId);
+      if (!job) throw fault();
+      if (event.kind === 'epoch') {
+        if (event.executionEpoch !== job.epoch + 1 || event.executionEpoch > job.admission.memberCount + 1 || job.epoch > 0 && !job.stopped || admissionIds.has(event.admissionId) || job.overBudget) throw fault();
+        return;
+      }
+      if (event.kind === 'stop') { if (event.executionEpoch !== job.epoch || job.stopped) throw fault(); return; }
+      if (event.kind === 'attempt') {
+        const current = totals(job), a = job.admission;
+        if (job.stopped || job.overBudget || !replay && event.deadlineAt <= Date.now() || event.executionEpoch !== job.epoch || event.index >= a.memberCount || job.members.has(event.memberId) || job.indexes.has(event.index) || attemptIds.has(event.attemptId) || taskIds.has(event.taskId) || !job.continued && event.memberId !== a.canaryMemberId || current.model + event.heldModelMicros > a.modelMicros || current.image + event.heldImageMicros > a.imageMicros || current.model + current.image + event.heldModelMicros + event.heldImageMicros > a.totalMicros) throw fault();
+        return;
+      }
+      const attemptId = event.kind === 'continue' ? event.canaryAttemptId : event.attemptId;
+      const attempt = job.attempts.get(attemptId);
+      if (!attempt) throw fault();
+      if (event.kind === 'charge') {
+        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || reservationIds.has(event.reservationId) || event.category === 'model' && (attempt.modelCalls >= 24 || attempt.modelCharges + event.amountMicros > attempt.event.heldModelMicros) || event.category === 'image' && (attempt.imageCalls >= 1 || attempt.imageCharges + event.amountMicros > attempt.event.heldImageMicros)) throw fault();
+      } else if (event.kind === 'terminal') {
+        if (attempt.terminal || event.retainedModelMicros < attempt.modelCharges || event.retainedImageMicros < attempt.imageCharges || !event.conclusive && (event.retainedModelMicros < attempt.event.heldModelMicros || event.retainedImageMicros < attempt.event.heldImageMicros) || event.outcome === 'ready' && (job.stopped || attempt.modelCalls < 1 || !replay && Date.now() >= attempt.event.deadlineAt || attempt.event.executionEpoch !== job.epoch)) throw fault();
+      } else if (event.kind === 'retire') {
+        if (!attempt.terminal || attempt.retired || event.taskId !== attempt.event.taskId) throw fault();
+      } else {
+        const terminal = attempt.terminal;
+        if (job.stopped || job.continued || job.overBudget || attempt.event.memberId !== job.admission.canaryMemberId || !terminal || terminal.outcome !== 'ready' || !terminal.conclusive || terminal.candidatePixelDigest !== event.candidatePixelDigest || terminal.reviewReceiptId !== event.reviewReceiptId) throw fault();
+      }
+    }
+    function capacity(event: CollectionJournalEvent, bytes: number): void {
+      if (bytes > COLLECTION_JOURNAL_MAX_RECORD_BYTES || events.length >= maxEvents) throw fault();
+      const job = jobs.get(event.collectionId);
+      if (job && (job.eventCount + 1 > job.admission.reservedEvents || job.bytes + bytes > job.admission.reservedBytes)) throw fault();
+    }
+    function apply(event: CollectionJournalEvent, serialized: string, bytes: number): void {
+      events.push(Object.freeze(event)); seen.set(event.eventId, serialized);
+      if (event.kind === 'admission') {
+        if (!pendingCapacity.delete(event.collectionId)) { reservedEvents += event.reservedEvents; reservedBytes += event.reservedBytes; }
+        ledgerIds.add(event.ledgerId);
+        jobs.set(event.collectionId, { admission: event, epoch: 0, stopped: true, continued: false, overBudget: false, eventCount: 1, bytes, members: new Set(), indexes: new Set(), attempts: new Map() });
+        return;
+      }
+      const job = jobs.get(event.collectionId)!; job.eventCount += 1; job.bytes += bytes;
+      if (event.kind === 'epoch') { job.epoch = event.executionEpoch; job.stopped = false; admissionIds.add(event.admissionId); }
+      else if (event.kind === 'stop') job.stopped = true;
+      else if (event.kind === 'attempt') {
+        job.members.add(event.memberId); job.indexes.add(event.index); attemptIds.add(event.attemptId); taskIds.add(event.taskId);
+        job.attempts.set(event.attemptId, { event, modelCharges: 0, imageCharges: 0, modelCalls: 0, imageCalls: 0, retainedModel: event.heldModelMicros, retainedImage: event.heldImageMicros, terminal: null, retired: false });
+      } else if (event.kind === 'continue') job.continued = true;
+      else {
+        const attempt = job.attempts.get(event.attemptId)!;
+        if (event.kind === 'charge') { reservationIds.add(event.reservationId); if (event.category === 'model') { attempt.modelCharges += event.amountMicros; attempt.modelCalls += 1; } else { attempt.imageCharges += event.amountMicros; attempt.imageCalls += 1; } }
+        else if (event.kind === 'retire') attempt.retired = true;
+        else { attempt.terminal = event; attempt.retainedModel = event.retainedModelMicros; attempt.retainedImage = event.retainedImageMicros; }
+      }
+      const retained = totals(job), a = job.admission;
+      job.overBudget ||= retained.model > a.modelMicros || retained.image > a.imageMicros || retained.model + retained.image > a.totalMicros;
+    }
+    const source = await handle.readFile('utf8');
+    if (source && !source.endsWith('\n')) throw fault();
+    for (const line of source ? source.slice(0, -1).split('\n') : []) {
+      const bytes = Buffer.byteLength(line) + 1;
+      const value: unknown = JSON.parse(line);
+      if (!isRecord(value) || !keys(value, ['version', 'sequence', 'previous', 'event', 'hash']) || value.version !== 1 || value.sequence !== events.length + 1 || value.previous !== previous || !digest(value.hash)) throw fault();
+      const event = parseEvent(value.event), serialized = JSON.stringify(event), payload = JSON.stringify({ version: 1, sequence: value.sequence, previous, event });
+      if (createHash('sha256').update(payload).digest('hex') !== value.hash || seen.has(event.eventId)) throw fault();
+      validate(event, true); capacity(event, bytes); apply(event, serialized, bytes); previous = value.hash;
+    }
+    let closed = false, closing = false, poisoned = false;
+    let queue = Promise.resolve(), closePromise: Promise<void> | undefined;
+    const journalHandle = handle;
+    async function append(event: CollectionJournalEvent): Promise<void> {
+      if (closed || poisoned) throw fault();
+      const serialized = JSON.stringify(event), prior = seen.get(event.eventId);
+      if (prior !== undefined) { if (prior !== serialized) throw fault(); return; }
+      validate(event, false);
+      const payload = { version: 1, sequence: events.length + 1, previous, event }, hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      const bytes = Buffer.from(`${JSON.stringify({ ...payload, hash })}\n`);
+      capacity(event, bytes.length);
+      if (byteLength + bytes.length > maxBytes) throw fault();
+      try {
+        let offset = 0;
+        while (offset < bytes.length) { const result = await journalHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; }
+        await journalHandle.sync();
+      } catch { poisoned = true; throw fault(); }
+      byteLength += bytes.length; previous = hash; apply(event, serialized, bytes.length);
+    }
+    // Restart stops every prior epoch; its retained holds and attempted-member tombstones remain unchanged.
+    for (const [collectionId, job] of jobs) if (job.epoch > 0 && !job.stopped) await append({ kind: 'stop', eventId: randomUUID(), collectionId, executionEpoch: job.epoch });
+    return {
+      status: 'ready', events: () => Object.freeze([...events]),
+      eventsSince: after => { if (!integer(after, events.length)) throw fault(); return Object.freeze(events.slice(after)); },
+      reserveCapacity: (collectionId, memberCount) => {
+        if (closing || closed) return Promise.reject(fault());
+        const result = queue.then(() => {
+          if (closed || poisoned || !opaque(collectionId)) throw fault();
+          const capacity = collectionJournalCapacityForMembers(memberCount), job = jobs.get(collectionId), prior = pendingCapacity.get(collectionId);
+          if (job) { if (job.admission.memberCount !== memberCount) throw fault(); return; }
+          if (prior) { if (prior.memberCount !== memberCount) throw fault(); return; }
+          if (jobs.size + pendingCapacity.size >= maxCollections || reservedEvents + capacity.events > maxEvents || reservedBytes + capacity.bytes > maxBytes) throw fault();
+          pendingCapacity.set(collectionId, { memberCount, ...capacity }); reservedEvents += capacity.events; reservedBytes += capacity.bytes;
+        });
+        queue = result.catch(() => undefined); return result;
+      },
+      record: input => {
+        if (closing || closed) return Promise.reject(fault());
+        let event: CollectionJournalEvent;
+        try { event = parseEvent(input); } catch { return Promise.reject(fault()); }
+        const result = queue.then(() => append(event)); queue = result.catch(() => undefined); return result;
+      },
+      close: () => {
+        if (closePromise) return closePromise;
+        closing = true;
+        closePromise = (async () => { await queue; closed = true; await journalHandle.close(); await release(); })();
+        return closePromise;
+      },
+    };
+  } catch (error) { await handle?.close(); await release(); throw error; }
+}
