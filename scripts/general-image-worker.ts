@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { openCohortJournal } from './generalImageWorker/cohortJournal';
+import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
@@ -35,8 +36,29 @@ const backend = createGeneralImageLauncherBackend(backendConfiguration, backendE
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
 const cohortJournal = await openCohortJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'cohort-journal', 'journal.jsonl')).catch(() => undefined);
-const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal });
-await service.listen();
+const collectionJournal = await openCollectionJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'collection-journal', 'journal.jsonl')).catch(() => {
+  process.stderr.write('Collection journal is unavailable; image collections are disabled.\n');
+  return undefined;
+});
+const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal, collectionJournal });
+async function closeJournals(): Promise<void> {
+  const results = await Promise.allSettled([cohortJournal?.close(), collectionJournal?.close()]);
+  if (results.some(result => result.status === 'rejected')) throw new Error('Worker journal cleanup is uncertain.');
+}
+try { await service.listen(); }
+catch {
+  try { await service.close(); await closeJournals(); }
+  catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
+  throw new Error('Worker startup failed.');
+}
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
-const stop = () => { void service.close().then(async () => { await cohortJournal?.close(); process.exit(0); }, () => { process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers.\n'); process.exit(1); }); };
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  void service.close().then(async () => { await closeJournals(); process.exit(0); }).catch(() => {
+    process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers and journals.\n');
+    process.exit(1);
+  });
+};
 process.once('SIGINT', stop); process.once('SIGTERM', stop);
