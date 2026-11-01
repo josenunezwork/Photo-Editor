@@ -34,7 +34,10 @@ function provider(fetcher: typeof fetch, imageService = false) {
   });
 }
 
-function proposalResponse(value: unknown): Response {
+function proposalResponse(value: unknown, requirementIds = ['req-1']): Response {
+  if (typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'critique') {
+    value = { ...value, sourceComparison: { revision: 'source-comparison-v1', requirements: requirementIds.map(requirementId => ({ requirementId, sourceObservation: 'Original detail is visible.', candidateObservation: 'Current detail is visible.', result: 'met' })), preservation: { sourceLandmarks: ['Original structure'], candidateDifferences: ['Structure remains visible'], result: 'preserved' } } };
+  }
   return new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
@@ -434,7 +437,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Cannot distinguish the edge.', issues: [] }));
     const metadataOnly = { methodId: 'method1', version: 1, contentDigest: 'a'.repeat(64), name: 'private-method-name', purpose: 'private-method-purpose', appliesWhen: 'matching', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' as const };
     const result = await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, methods: [metadataOnly] }, signal);
-    expect(result.proposal).toMatchObject({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result' });
+    expect(result.proposal).toMatchObject({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
     expect(JSON.stringify(metadata(fetcher))).not.toContain('private-method');
   });
 
@@ -481,7 +484,7 @@ describe('general image provider backend', () => {
   });
 
   it('sends critics the full goal and visual-only requirements without host proof', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Blue recolor visible.', issues: [] }));
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Blue recolor visible.', issues: [] }, ['visual']));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, goal: 'Make the truck blue and test a reusable method.', planAllowed: false, requirements: [{ id: 'visual', text: 'Truck is blue', proof: { kind: 'visual' } }, { id: 'host', text: 'Test a method', proof: { kind: 'method-tested', visualRequirementIds: ['visual'] } }] }, signal);
     expect(metadata(fetcher).goal).toBe('Make the truck blue and test a reusable method.');
     expect(metadata(fetcher).requirements).toEqual([{ id: 'visual', text: 'Truck is blue' }]);

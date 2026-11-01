@@ -176,3 +176,31 @@ describe('reference restoration correspondence guidance', () => {
     expect(critic).toContain('Inspect boundary seams and preserved material details');
   });
 });
+
+
+describe('provider-private source comparison', () => {
+  const critic = { ...request, role: 'critic' as const };
+  const row = { requirementId: 'req-1', sourceObservation: 'Original edges and surface detail are visible.', candidateObservation: 'Requested change is visible with matching detail.', result: 'met' };
+  const comparison = { revision: 'source-comparison-v1', requirements: [row], preservation: { sourceLandmarks: ['Visible contour and material detail'], candidateDifferences: ['Appearance changed; contour retained'], result: 'preserved' } };
+  const critique = { kind: 'critique', verdict: 'accept', summary: 'Compared.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [], sourceComparison: comparison };
+  const review = (proposal = critique) => validateGeneralImageModelProposal({ proposal }, critic);
+  it('requires request-bound bounded rows and strips private observations', () => {
+    expect(review()).toMatchObject({ kind: 'critique', verdict: 'accept' });
+    expect(review()).not.toHaveProperty('sourceComparison');
+    for (const requirements of [[], [row, row], [{ ...row, requirementId: 'invented' }], [{ ...row, sourceObservation: '' }]]) expect(() => review({ ...critique, sourceComparison: { ...comparison, requirements } })).toThrow();
+    expect(() => review({ ...critique, sourceComparison: { ...comparison, revision: 'unknown' } })).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...critique, sourceComparison: undefined } }, critic)).toThrow();
+  });
+  it('downgrades contradictions and unclear evidence without an extra call', () => {
+    expect(review({ ...critique, sourceComparison: { ...comparison, requirements: [{ ...row, result: 'unmet' }] } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
+    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'unclear' } } })).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
+  });
+  it('forces preservation regressions to revise with a concrete issue', () => {
+    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A source contour is displaced.'] } } })).toMatchObject({ verdict: 'revise', issues: ['A source contour is displaced.'], metRequirementIds: [] });
+  });
+  it('keeps inspection unchanged and allows explained intentional geometry changes', () => {
+    const inspect = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
+    expect(validateGeneralImageModelProposal(inspect, { ...critic, shareEvidence: true }).kind).toBe('inspect');
+    expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { sourceLandmarks: ['Original position before requested relocation'], candidateDifferences: ['Requested relocation changes position intentionally'], result: 'not-applicable' } } })).toMatchObject({ verdict: 'accept' });
+  });
+});
