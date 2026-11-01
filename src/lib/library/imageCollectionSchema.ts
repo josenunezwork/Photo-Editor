@@ -28,6 +28,9 @@ function keyParts(key: unknown): readonly string[] | null {
 export const imageCollectionProjectIdFromKey = (key: unknown): string | null => keyParts(key)?.[1] ?? null;
 export const imageCollectionIdFromKey = (key: unknown): string | null => keyParts(key)?.[2] ?? null;
 export const imageCollectionMemberIdFromKey = (key: unknown): string | null => keyParts(key)?.[3] ?? null;
+export function isOpaqueImageCollectionHandle(value: unknown): value is FileSystemHandle {
+  return typeof FileSystemHandle !== 'undefined' && value instanceof FileSystemHandle;
+}
 
 /** Handles and pixels are omitted only at their declared envelope fields; metadata never hides binary values. */
 export function imageCollectionMetadataBytes(value: unknown): number {
@@ -74,7 +77,7 @@ export function imageCollectionUsage(rows: ImageCollectionRows): { committedByte
         delete metadata[field];
       }
     } else if (kind === 'sources') {
-      if (value.handle instanceof Blob || value.handle instanceof ArrayBuffer || ArrayBuffer.isView(value.handle)) throw new Error('Pixel bytes cannot be stored as a source handle.');
+      if (value.handle !== null && !isOpaqueImageCollectionHandle(value.handle)) throw new Error('Only opaque native filesystem handles may leave metadata accounting.');
       const { handle: _handle, ...rest } = value; metadata = rest;
     }
     if (kind === 'items') {

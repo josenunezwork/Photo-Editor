@@ -13,7 +13,7 @@ async function seedOwned(projectId: string) {
   await runImageCollectionTransaction(projectId, 'readwrite', ({ stores }) => {
     stores.headers.put({ id: collectionHeaderKey(projectId, 'collection'), storageVersion: 1, data: { metadataReservedBytes: 0, futureHistory: 'Retained outcome' } });
     stores.items.put({ id: collectionItemKey(projectId, 'collection', 'member'), storageVersion: 1, data: { active: false, reservedBytes: 0, deliveryState: 'awaiting-destination' } });
-    stores.sources.put({ id: collectionSourceKey(projectId, 'collection', 'member'), storageVersion: 1, handle: { kind: 'file' }, data: { label: 'Local source' } });
+    stores.sources.put({ id: collectionSourceKey(projectId, 'collection', 'member'), storageVersion: 1, handle: null, data: { label: 'Local source', sourceRequired: true } });
     stores.spool.put({ id: collectionSpoolKey(projectId, 'collection', 'member'), storageVersion: 1,
       sourcePng: new Blob(['source']), resultPng: new Blob(['accepted']), previewPng: null, overlayPng: null });
   });
@@ -70,5 +70,14 @@ describe('Library v8 collection compatibility precursor', () => {
       expect(usage.committedBytes).toBe(14); expect(usage.metadataBytes).toBeGreaterThan(0);
       expect(sharedImageQuotaUsage([], view.rows).committedBytes).toBe(256 + 14);
     });
+  });
+
+  it('rejects binary nested in a plain handle wrapper rather than excluding it from both quotas', async () => {
+    await saveProject(project()); await seedOwned('project');
+    await runImageCollectionTransaction('project', 'readwrite', ({ stores }) => {
+      stores.sources.put({ id: collectionSourceKey('project', 'collection', 'member'), storageVersion: 1,
+        handle: { kind: 'file', nested: new Blob(['hidden pixels']) }, data: { label: 'Invalid wrapper' } });
+    });
+    await runImageCollectionTransaction('project', 'readonly', view => { expect(() => imageCollectionUsage(view.rows)).toThrow(); });
   });
 });
