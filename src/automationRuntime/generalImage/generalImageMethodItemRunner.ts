@@ -1,3 +1,4 @@
+import { isVerifiedGeneralImageCohortSelection, type VerifiedGeneralImageCohortSelection } from './generalImageCohortSelection';
 import { generalImageMethodPreparationOverlay, prepareGeneralImageMethodRegion, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -34,6 +35,7 @@ export interface GeneralImageMethodItemInput {
   readonly source: GeneralImageAsset;
   readonly signal: AbortSignal;
   readonly budget: GeneralImageCohortCallBudget;
+  readonly selection?: VerifiedGeneralImageCohortSelection;
   readonly preview?: typeof createGeneralImagePreview;
   readonly previewCrop?: typeof createGeneralImagePreviewCrop;
 }
@@ -62,6 +64,8 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
     ]);
     if (!alive()) return unresolved();
     if (!version || !member || JSON.stringify(member) !== JSON.stringify(item) || actualManifest !== manifestDigest || receipt.cohortId !== manifest.cohortId || receipt.manifestDigest !== manifestDigest || (source.role !== 'source' || source.id !== 'source') || source.width !== item.width || source.height !== item.height || sourceDigest !== item.sourcePixelDigest || invocationDigest !== item.invocationDigest || item.invocation.referenceBindings.length || item.invocation.targetRegionId !== undefined || version.definition.referenceSlots.length || !manifest.sharePreviews) return fail('The item does not match the admitted set.');
+    const selected = input.selection;
+    if (manifest.canarySelectionPolicy?.kind === 'representative' ? !isVerifiedGeneralImageCohortSelection(selected) || selected.result.status !== 'selected' || selected.result.receipt.cohortId !== receipt.cohortId || selected.result.receipt.admissionId !== receipt.admissionId || selected.result.receipt.manifestDigest !== manifestDigest : selected !== undefined) return fail('The set representative has not been selected.');
     const artifact = version.definition.artifact;
     if (artifact.kind === 'composition' || (artifact.kind === 'image-service' && artifact.target !== 'task-allowed-area' && !version.definition.regionPreparation)) return fail('This method needs unsupported inputs.');
     if (artifact.kind === 'image-service' && (!manifest.imageService || !manifest.shareImageService || !manifest.serviceContextDigest || await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest)) return fail('The image-service context changed.');
@@ -121,7 +125,7 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
     const makeCrop = input.previewCrop ?? createGeneralImagePreviewCrop;
     const previews = await Promise.all([makePreview(source, source.id, 'source'), makePreview(pixels, 'candidate', 'candidate')]);
     if (!alive()) return unresolved();
-    const canary = manifest.items[0]?.itemId === item.itemId;
+    const canary = (manifest.canarySelectionPolicy?.kind === 'representative' ? selected!.chosenItemId : manifest.items[0]?.itemId) === item.itemId;
     let expert = canary, expertInspected = false, inspections = 0, expertCalls = 0, criticCalls = 0;
     let crops: readonly GeneralImagePreview[] = [];
     for (let turn = 0; turn < GENERAL_IMAGE_LIMITS.maxInspections + 2; turn += 1) {

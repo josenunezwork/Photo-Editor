@@ -1,3 +1,7 @@
+import { verifyGeneralImageCohortSelection } from './generalImageCohortSelection';
+import { digestGeneralImageCohortSelectionDecision, digestGeneralImageCohortSelectionInput, digestGeneralImageCohortSelectionPolicy, digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import type { GeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortTypes';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,6 +45,25 @@ async function configurePreparation(f: Awaited<ReturnType<typeof fixture>>) {
   });
 }
 describe('compute-only cohort item', () => {
+  it('uses verified representative identity for a non-first expert canary and refuses missing selection proof', async () => {
+    const f = await fixture(false);
+    const items = [{ ...f.input.manifest.items[0]!, sourcePixelDigest: 'e'.repeat(64) }, f.input.item];
+    const png = encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) });
+    const sheet = { version: 'general-image-cohort-contact-sheet-v1' as const, width: 1152, height: 320, pngSha256: await sha256Bytes(png), cells: items.map((item, index) => ({ index, sourcePixelDigest: item.sourcePixelDigest, sourceWidth: item.width, sourceHeight: item.height, x: index * 384, y: 0, width: 384, height: 320 })) };
+    const policy = { kind: 'representative' as const, version: 'general-image-cohort-selection-v1' as const, sheet, sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall };
+    const manifest: GeneralImageCohortManifest = { ...f.input.manifest, items, canarySelectionPolicy: policy };
+    const manifestDigest = await digestGeneralImageCohortManifest(manifest);
+    const receipt = { ...f.input.receipt, manifestDigest };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, ...receipt, selectionPolicyDigest: await digestGeneralImageCohortSelectionPolicy(policy), sheetDigest: policy.sheetDigest, sheetPngBase64: btoa(Array.from(png, byte => String.fromCharCode(byte)).join('')) };
+    const decision = { kind: 'chosen' as const, chosenIndex: 1, reason: 'Representative angle.' };
+    const selection = (await verifyGeneralImageCohortSelection(request, manifest, { status: 'selected', decision, receipt: { ...receipt, selectionPolicyDigest: request.selectionPolicyDigest, sheetDigest: policy.sheetDigest, inputDigest: await digestGeneralImageCohortSelectionInput(manifest), routingPolicyId: policy.routingPolicyId, model: policy.model, reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros, schema: 'general-image-cohort-selection-v1', selectionId: 'selection', chosenIndex: 1, chosenItemId: f.input.item.itemId, selectionKind: 'model-choice', fallbackReason: null, decisionDigest: await digestGeneralImageCohortSelectionDecision(decision), modelReceipt: { taskId: 'selection', intentEpoch: 0, policyId: policy.routingPolicyId, route: 'routine', model: policy.model, reservedMicros: policy.modelCeilingMicros, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } } }, () => true))!;
+    expect(await runGeneralImageMethodItem(f.worker, { ...f.input, manifest, manifestDigest, receipt })).toMatchObject({ status: 'needs-repair' });
+    expect(f.worker.admitItem).not.toHaveBeenCalled();
+    vi.mocked(f.worker.admitItem).mockResolvedValue({ ...receipt, itemId: f.input.item.itemId, taskId: f.input.taskId, sourcePixelDigest: f.input.item.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest: f.input.item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements), budgets: manifest.budgets });
+    expect(await runGeneralImageMethodItem(f.worker, { ...f.input, manifest, manifestDigest, receipt, selection })).toMatchObject({ status: 'ready' });
+    expect(vi.mocked(f.worker.propose).mock.calls[0]![0].routing).toEqual({ route: 'expert-critic', reason: 'cohort-canary' });
+  });
+
   it('serves a permitted support crop from the current verified preparation and forwards only its exact reference', async () => {
     const f = await fixture(true, true); await configurePreparation(f);
     vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, request.previews.some(preview => preview.role === 'region')

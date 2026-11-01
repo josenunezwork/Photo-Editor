@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COHORT_SELECTION_COPY, awaitGeneralImageCohortSelection, generalImageCohortSelectionBase64, verifyGeneralImageCohortSelection, type VerifiedGeneralImageCohortSelection } from './generalImageCohortSelection';
+import { digestGeneralImageCohortSelectionPolicy, verifyGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -9,7 +12,7 @@ import type { GeneralImageCohortPreparation, GeneralImageCohortCreateInput, Gene
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS, runGeneralImageMethodItem, type GeneralImageCohortCallBudget } from './generalImageMethodItemRunner';
 
-export interface GeneralImageCohortView { readonly phase: 'idle' | 'starting' | 'canary' | 'held' | 'running' | 'complete' | 'stopped' | 'failed'; readonly snapshot: GeneralImageCohortSnapshot | null; readonly error: string | null }
+export interface GeneralImageCohortView { readonly phase: 'idle' | 'starting' | 'selecting' | 'canary' | 'held' | 'running' | 'complete' | 'stopped' | 'failed'; readonly snapshot: GeneralImageCohortSnapshot | null; readonly error: string | null }
 export interface GeneralImageCohortController {
   getSnapshot(): GeneralImageCohortView;
   subscribe(listener: () => void): () => void;
@@ -43,6 +46,10 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
   let abort: AbortController | null = null;
   let lease: GeneralImageCohortLease | null = null;
   let receipt: GeneralImageCohortReceipt | null = null;
+  let selection: VerifiedGeneralImageCohortSelection | undefined;
+  let chosenItemId: string | null = null;
+  let parentDeadline: number | null = null;
+  let parentTimeout: ReturnType<typeof setTimeout> | null = null;
   let gate: (() => void) | null = null;
   let canary: Readonly<{ itemId: string; taskId: string; candidatePixelDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; overlayPngDigest?: string | null; itemRevision?: number }> | null = null;
   const active = new Set<string>();
@@ -67,7 +74,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
     const policy = snapshot.manifest.routingPolicy;
     const critic = policy.critic.maxCostMicrosPerCall;
     const expert = policy['expert-critic'].maxCostMicrosPerCall;
-    const modelMicros = item.itemId === snapshot.manifest.items[0]?.itemId
+    const modelMicros = item.itemId === chosenItemId
       ? GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS * expert
       : Math.max((GENERAL_IMAGE_LIMITS.maxInspections + 1) * critic + expert,
         GENERAL_IMAGE_LIMITS.maxInspections * critic + GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS * expert);
@@ -86,7 +93,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
     const itemAbort = new AbortController();
     const revokeItem = () => itemAbort.abort();
     signal.addEventListener('abort', revokeItem, { once: true });
-    const timeout = setTimeout(revokeItem, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+    const timeout = setTimeout(revokeItem, Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.taskTimeoutMs, parentDeadline === null ? GENERAL_IMAGE_LIMITS.taskTimeoutMs : parentDeadline - Date.now())));
     try {
       const reservedBudget = budgetFor(item, initial);
       const reservedBytes = item.width * item.height * 4 + item.height + 65_536 + 272 * 1024 + (manifest.method.definition.regionPreparation ? 272 * 1024 : 0);
@@ -125,7 +132,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
         itemAbort.signal.addEventListener('abort', wakeAbort, { once: true });
         if (itemAbort.signal.aborted) wakeAbort();
       });
-      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget }), interrupted]);
+      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget, ...(selection ? { selection } : {}) }), interrupted]);
       itemAbort.signal.removeEventListener('abort', wakeAbort);
       if (signal.aborted) return;
       if (itemAbort.signal.aborted) result = { status: 'unresolved', taskId, reason: 'The item deadline was reached.' };
@@ -143,7 +150,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
         }
         await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'ready', ...preparationFields, stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed }, resultPng: new Blob([new Uint8Array(encoded)], { type: 'image/png' }), resultThumbnail: resultThumbnail(item.width, item.height, bytes), identity: { cohortId: initial.fence.cohortId, itemId: item.itemId, manifestDigest: initial.manifestDigest, sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: result.candidateDigest, candidatePngDigest, methodContentDigest: initial.manifest.method.contentDigest, invocationDigest: item.invocationDigest, ...(result.preparation ? { preparation: result.preparation } : {}), ...(initial.manifest.serviceContextDigest ? { serviceContextDigest: initial.manifest.serviceContextDigest } : {}), visualRequirementsDigest }, reviewReceiptId: result.reviewReceiptId }, currentLease);
         committed = true;
-        if (item.itemId === initial.manifest.items[0]?.itemId) {
+        if (item.itemId === chosenItemId) {
           const saved = await store.read(initial.fence.projectId, initial.fence.cohortId);
           if (signal.aborted || itemAbort.signal.aborted) return;
           const row = saved?.items.find(value => value.itemId === item.itemId);
@@ -169,7 +176,8 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
     getSnapshot: () => view,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     async start(input) {
-      if (view.phase !== 'idle') return false;
+      if (view.phase !== 'idle' || input.selectionSheetPng && input.selectionSheetPng.length > GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS.maxPngBytes) return false;
+      const selectionSheetPng = input.manifest.canarySelectionPolicy?.kind === 'representative' && input.selectionSheetPng ? new Uint8Array(input.selectionSheetPng) : null;
       update({ phase: 'starting', error: null });
       abort = new AbortController(); const signal = abort.signal;
       let resolveStart!: (value: boolean) => void;
@@ -183,32 +191,68 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
           const snapshot = await store.create(input, ownedLease);
           update({ snapshot });
           if (signal.aborted) { await store.stop(snapshot.fence, ownedLease); throw new Error('Stopped.'); }
+          if (snapshot.manifest.canarySelectionPolicy?.kind === 'representative') { parentDeadline = Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs; parentTimeout = setTimeout(() => { void stopAll(); }, GENERAL_IMAGE_LIMITS.taskTimeoutMs); }
           const admitted = await worker.admitCohort({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest }, signal);
           if (signal.aborted || admitted.cohortId !== snapshot.fence.cohortId || admitted.manifestDigest !== snapshot.manifestDigest) throw new Error('Invalid admission.');
-          receipt = admitted; update({ phase: 'canary' }); resolveStart(true);
-          await awaitOrStopped(runItem(snapshot.manifest.items[0]!), signal);
+          receipt = admitted;
+          chosenItemId = snapshot.manifest.items[0]?.itemId ?? null;
+          const policy = snapshot.manifest.canarySelectionPolicy;
+          if (policy?.kind === 'representative') {
+            if (!selectionSheetPng || !worker.selectRepresentative || !status.cohortSelection?.ready || status.cohortSelection.version !== 'general-image-cohort-selection-v1') throw new Error('Representative selection is unavailable.');
+            const selectionRequest = { version: GENERAL_IMAGE_PROTOCOL, ...admitted, selectionPolicyDigest: await digestGeneralImageCohortSelectionPolicy(policy), sheetDigest: policy.sheetDigest, sheetPngBase64: generalImageCohortSelectionBase64(selectionSheetPng) };
+            selectionSheetPng.fill(0);
+            if (signal.aborted || !await verifyGeneralImageCohortSelectionRequest(selectionRequest, snapshot.manifest) || signal.aborted) throw new Error('The representative sheet changed.');
+            if (snapshot.selection?.status !== 'pending') throw new Error('Selection has already started.');
+            update({ phase: 'selecting' });
+            const reserved = await store.reserveSelection({ fence: snapshot.fence, expectedRevision: snapshot.selection.revision, admissionId: admitted.admissionId, stillAuthorized: () => !signal.aborted && parentDeadline !== null && Date.now() < parentDeadline }, ownedLease);
+            if (signal.aborted || reserved.selection?.status !== 'selecting') throw new Error('Selection stopped.');
+            update({ snapshot: reserved });
+            const result = await awaitGeneralImageCohortSelection(worker.selectRepresentative(selectionRequest, signal), signal);
+            if (!result || signal.aborted) throw new Error('Selection stopped.');
+            const checked = await verifyGeneralImageCohortSelection(selectionRequest, snapshot.manifest, result, () => !signal.aborted && parentDeadline !== null && Date.now() < parentDeadline);
+            if (!checked || signal.aborted) throw new Error('Selection accounting is uncertain.');
+            const settled = await store.recordSelection({ fence: snapshot.fence, expectedRevision: reserved.selection.revision, result: checked.result, stillAuthorized: () => !signal.aborted && parentDeadline !== null && Date.now() < parentDeadline }, ownedLease);
+            const recorded = settled.selection;
+            if (signal.aborted || parentDeadline === null || Date.now() >= parentDeadline || !recorded || recorded.status !== checked.result.status) throw new Error('Selection stopped.');
+            if (checked.result.status === 'selected' && (settled.stopped || recorded.status !== 'selected' || JSON.stringify(recorded.receipt) !== JSON.stringify(checked.result.receipt) || JSON.stringify(recorded.decision) !== JSON.stringify(checked.result.decision))) throw new Error('The recorded selection changed.');
+            update({ snapshot: settled });
+            if (checked.result.status !== 'selected' || !checked.chosenItemId) { await stopAll(); resolveStart(false); return; }
+            selection = checked; chosenItemId = checked.chosenItemId;
+          }
+          if (signal.aborted || !chosenItemId || parentDeadline !== null && Date.now() >= parentDeadline) throw new Error('Selection stopped.');
+          const canaryItem = snapshot.manifest.items.find(item => item.itemId === chosenItemId);
+          if (!canaryItem) throw new Error('The representative is unavailable.');
+          update({ phase: 'canary' }); resolveStart(true);
+          await awaitOrStopped(runItem(canaryItem), signal);
           if (signal.aborted) { update({ phase: 'stopped' }); return; }
-          if (!canary) { update({ phase: 'failed', error: 'The first photo needs attention before continuing.' }); return; }
+          if (!canary) { update({ phase: 'failed', error: policy?.kind === 'representative' ? 'The selected photo needs attention before continuing.' : 'The first photo needs attention before continuing.' }); return; }
           await new Promise<void>(resolve => { gate = resolve; update({ phase: 'held' }); });
           if (signal.aborted) { update({ phase: 'stopped' }); return; }
           update({ phase: 'running' });
-          const queue = snapshot.manifest.items.slice(1); let index = 0;
+          const queue = snapshot.manifest.items.filter(item => item.itemId !== chosenItemId); let index = 0;
           await awaitOrStopped(Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COHORT_LIMITS.maxActive, queue.length) }, async () => { while (!signal.aborted) { const item = queue[index++]; if (!item) return; await runItem(item); } })), signal);
           if (!signal.aborted) await refresh();
           update({ phase: signal.aborted ? 'stopped' : 'complete' });
         } catch (error) {
           resolveStart(false);
+          if (view.snapshot?.manifest.canarySelectionPolicy?.kind === 'representative') {
+            const wasStopped = signal.aborted;
+            await stopAll();
+            if (!wasStopped) update({ error: GENERAL_IMAGE_COHORT_SELECTION_COPY.blocked });
+          }
           if (!signal.aborted) {
             const quota = error instanceof Error && error.name === 'GeneralImageCohortStoreError' && Reflect.get(error, 'reason') === 'quota';
             update({ phase: 'failed', error: quota ? 'Storage is full or this project already has two saved sets. Delete a set and try again.' : 'The set could not be started.' });
           }
         }
         finally {
+          selectionSheetPng?.fill(0);
+          if (parentTimeout !== null) { clearTimeout(parentTimeout); parentTimeout = null; }
           if (stopping) await stopping;
           else if (receipt) await worker.stopCohort({ version: GENERAL_IMAGE_PROTOCOL, ...receipt }, new AbortController().signal).catch(() => {});
           lease = null; gate = null;
         }
-      }).then(result => { if (result === null) { resolveStart(false); update({ phase: 'failed', error: 'This set is active in another tab.' }); } }).catch(() => { resolveStart(false); update({ phase: 'failed', error: 'The set could not be started.' }); });
+      }).then(result => { if (result === null) { selectionSheetPng?.fill(0); resolveStart(false); update({ phase: 'failed', error: 'This set is active in another tab.' }); } }).catch(() => { selectionSheetPng?.fill(0); resolveStart(false); update({ phase: 'failed', error: 'The set could not be started.' }); });
       return started;
     },
     async continue(preparation) {
