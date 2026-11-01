@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Unqualified implementation: reusable prepared-reference methods combine one exact reference with fresh source-only SAM localization and independent review. A changed reference needs a new reviewed example; inspectable history does not grant current execution authority.
 - Collection history provides a paged Before/After review sheet with bounded retained previews and distinct full-size availability.
 - Inactive collection exceptions can open their exact original for individual editing with fresh task controls, while the original outcome and charges remain intact.
 - Collection progress separates verified results, delivered files, accounted holds and remaining allowance, and shows configured model recipients.

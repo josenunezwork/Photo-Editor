@@ -898,3 +898,25 @@ starts after the deferral. No
 migration, browser delivery, native throughput or 500-image quality result is claimed.
 Existing live-image and scaling limitations remain open until evidence establishes
 otherwise.
+
+
+Prepared-reference V4 methods are integrated as unqualified implementation: one
+required reference, fresh source-only SAM preparation per attempt, Python editing,
+independent reference/support-aware review, and exact-reference evidence before
+saving or reuse. Collections preserve fixed original PNG intake and original
+allowances, deadlines, quotas and separate delivery checks. Existing V1–V3 meaning
+is preserved; changing the reference requires a fresh reviewed example.
+
+Storage-only compatibility readers preserve inspectable V4 definitions, evidence
+and collection history without issuing live authority. A rollback after these
+records exist must retain compatible readers and cleanup; reverting to a parser
+that cannot read them is not a safe rollback. History does not restore reference
+registration, current support or permission to execute. The user guide now covers
+these distinctions alongside bounded before/after sheets and explicit individual
+editing that leaves the old collection outcome and charges intact.
+
+All additions since the qualified main baseline remain unqualified. Deferred
+combined suites and inspected live V4 results are still required. The actual API
+experiment waves using the earlier qualified harness are separate evidence and do
+not prove V4 execution, reference use or 500-photo quality. No new execution or
+spending is claimed by this documentation update.

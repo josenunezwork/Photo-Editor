@@ -22,6 +22,7 @@ below to find the chapter that now owns the topic.
 | Cloud backup (hosted builds only) | [The Project Hub](manual/project-hub.md#cloud-backup-hosted-builds-only) · [Hosted access](manual/hosted-access.md) |
 | Projects (Pro) | [The Project Hub](manual/project-hub.md#the-project-panel-pro-dock) |
 | Agent Run | [Agent Run](manual/agent-run.md) |
+| General Image Task · reusable methods · image collections (unqualified implementation) | [General image editing](manual/general-image-editing.md) |
 | Reviewed Procedure V1/V2/V3 and Procedure M | [Reviewed procedures](manual/reviewed-procedures.md) |
 | Local Review Tools For Agent Work | [Agent Run](manual/agent-run.md#local-review-tools-for-agent-work) · [AI & Automation](manual/ai-and-automation.md#local-segmentation-mask--and-the-download-it-triggers) · [Reviewed procedures](manual/reviewed-procedures.md) (Skill Library) |
 | Project batch automation (Pro workspace) | [Automation, recipes, and batches](manual/automation-recipes.md#project-batch-automation-queue-to-jobs) · [AI & Automation](manual/ai-and-automation.md) |

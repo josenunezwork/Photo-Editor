@@ -43,6 +43,16 @@ A method records an approach that can be tried on another photo. It is not a pro
 
 At Start, descriptions of up to eight included project methods may go to the displayed model provider. If the agent chooses a method, its instructions and code are shared with that provider. Review observations can be retained as advisory hints for an exact saved version; they do not qualify another result.
 
+## Reuse a localized method with one reference
+
+A prepared reference method combines one required reference with fresh SAM target localization on each source photo. Add the reference through **Add Reference**, describe the target and result, and review the ordinary task’s sharing and allowance before **Start Task**. SAM finds the target on the source only; the reference supplies the Python edit and independent result review. It is not segmented as a second source.
+
+Inspect the located area, source, reference, and actual candidate before Keep or **Save Method to Project**. Reuse requires matching worker support and the exact reference bound to the reviewed example. A different reference needs a fresh reviewed example; it cannot inherit the old reference’s acceptance. Existing saved methods are not automatically upgraded or requalified. This prepared-reference method version is identified as V4 in method details.
+
+An ordinary task can prepare its reference from another supported image format; collections require their fixed original PNG. A compatible collection uses the same fixed reference with fresh source localization for each attempted photo, within the original allowance and deadline. Source protection and independent review still apply. This workflow does not establish placement, shading, texture, or occlusion quality.
+
+Saved method and target history may remain inspectable when a worker lacks matching support or a compatibility build disables use. Such history preserves records; it does not restore a current mask, reference registration, task permission, or qualification for a changed reference. Resume still requires the exact inputs and fresh preparation.
+
 ## Choose a set or a collection
 
 | Workflow | Use it for | First-result review | Output |
