@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
+import { TooltipProvider } from '@/ui/primitives';
+import { ProjectDetail } from './ProjectDetail';
+import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
+import { PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
+
+vi.mock('./SyncControls', () => ({
+  CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null,
+}));
+vi.mock('@/lib/library/projectDocuments', async (original) => ({
+  ...(await original<typeof import('@/lib/library/projectDocuments')>()), snapshotBytesForRefs: vi.fn(async () => 0),
+}));
+vi.mock('@/lib/library/storageUsage', async (original) => ({
+  ...(await original<typeof import('@/lib/library/storageUsage')>()), estimateBrowserStorage: vi.fn(async () => null),
+}));
+
+const initialLibrary = useLibraryStore.getState();
+const initialEditor = useEditorStore.getState();
+const project: LibraryProject = {
+  id: 'project-1', name: 'Portrait project', createdAt: 1, updatedAt: 20,
+  documents: [{ id: 'ref-1', title: 'Portrait', width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: 'head', fidelity: 'editable' }, storageBytes: 80, revisionAtAdd: 3,
+    versions: [{ id: 'older', tileDocumentId: 'older-tile', savedAt: 10, estimatedBytes: 70, revisionAtSave: 2, fidelity: 'editable' }],
+  }],
+};
+
+function mount(onBack = vi.fn()) {
+  function Detail() {
+    const current = useLibraryStore(state => state.projects.find(item => item.id === project.id));
+    return current ? <ProjectDetail project={current} onBack={onBack} onDialogOpenChange={() => undefined} /> : null;
+  }
+  render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
+  return onBack;
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  await saveProject(project);
+  useEditorStore.setState({ hubOpen: true });
+  useLibraryStore.setState({ projects: [project], hubSection: 'projects', hubProjectId: project.id, cullRequest: null, projectAutomationProjectId: null });
+});
+afterEach(() => {
+  cleanup();
+  useLibraryStore.setState(initialLibrary);
+  useEditorStore.setState(initialEditor);
+  vi.unstubAllGlobals();
+});
+
+describe('Project Detail saved recovery', () => {
+  it('leaves the saved head unchanged on cancel, then restores the chosen version while retaining the outgoing head', async () => {
+    const user = userEvent.setup();
+    mount();
+    const description = projectVersionDescription(project.documents[0].versions![0], 1, 1);
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
+    const dialog = screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle });
+    expect(dialog.textContent).toContain(PROJECT_DETAIL_COPY.restoreVersionBody(description, 'Portrait'));
+    await user.click(within(dialog).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionCancel }));
+    expect(await loadProjectStrict(project.id)).toEqual(project);
+
+    await user.click(screen.getByRole('button', { name: 'Versions of Portrait (1)' }));
+    await user.click(screen.getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersion(description) }));
+    await user.click(within(screen.getByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).getByRole('button', { name: PROJECT_DETAIL_COPY.restoreVersionTitle }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: PROJECT_DETAIL_COPY.restoreVersionTitle })).toBeNull());
+    const saved = (await loadProjectStrict(project.id))!.documents[0];
+    expect(saved.source).toEqual({ kind: 'snapshot', tileDocumentId: 'older-tile', fidelity: 'editable' });
+    expect(saved.storageBytes).toBe(70);
+    expect(saved.versions).toHaveLength(1);
+    expect(saved.versions![0]).toMatchObject({ tileDocumentId: 'head', estimatedBytes: 80, revisionAtSave: 3 });
+    expect(useLibraryStore.getState().projects[0].documents[0]).toEqual(saved);
+  });
+
+  it('requires confirmation before deleting the saved project and navigates back only after deletion', async () => {
+    const user = userEvent.setup();
+    const onBack = mount();
+    await user.click(screen.getByRole('button', { name: 'Delete project' }));
+    let dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
+    expect(dialog.textContent).toContain('Portrait project');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await loadProjectStrict(project.id)).toEqual(project);
+    expect(onBack).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete project' }));
+    dialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Project' }));
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+    expect(await loadProjectStrict(project.id)).toBeNull();
+    expect(useLibraryStore.getState().projects).toHaveLength(0);
+  });
+
+  it('retains an actionable archive receipt when snapshot pixels are missing and allows a fresh export', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole('button', { name: 'Export project' }));
+    let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
+    expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
+    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(within(delivery).queryByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.request })).toBeNull();
+    await user.click(within(delivery).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.close }));
+
+    await user.click(screen.getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.view }));
+    const details = await screen.findByRole('dialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.title });
+    const excluded = await within(details).findByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.excluded });
+    expect(excluded.textContent).toContain('Portrait');
+    expect(excluded.textContent).toContain('Its pixels are not on this device.');
+    expect(details.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.detached);
+    await user.click(within(details).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.exportAgain }));
+    delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
+    expect(within(delivery).getByRole('region', { name: 'Excluded documents' }).textContent).toContain('Portrait');
+    expect(await loadProjectStrict(project.id)).toEqual(project);
+  });
+
+});

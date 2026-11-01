@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+import { PropertiesPanel } from './PropertiesPanel';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, createTextContent, type TextContent } from '@/model/Layer';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { SELECTED_TEXT_FORMAT_COPY } from './properties/selectedTextFormattingCopy';
+import { TEXT_FORMAT_COPY } from './text-format-lazy/textFormatCopy';
+
+vi.mock('@/lib/text/text', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/text/text')>(),
+  renderTextToPixels: vi.fn((_text: TextContent, width: number, height: number) => new Uint8Array(width * height * 4)),
+}));
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
+  persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
+  useEditorStore.getState().setDocument(null);
+});
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setResourceBridge(null);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  useEditorStore.getState().newDocument(40, 30, 'transparent');
+  useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+  useEditorStore.getState().addEffectToActiveLayer('vibrance');
+  const doc = useEditorStore.getState().document!;
+  const layerId = doc.activeLayerId!;
+  const [brightness, vibrance] = doc.layers.find(layer => layer.id === layerId)!.effects;
+  useEditorStore.getState().clearHistory();
+  render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+  const effect = (id: string) => useEditorStore.getState().document!.layers
+    .find(layer => layer.id === layerId)!.effects.find(node => node.id === id)!;
+  return { brightnessId: brightness!.id, vibranceId: vibrance!.id, effect };
+}
+
+const history = () => useEditorStore.getState().history.undoStack;
+
+describe('PropertiesPanel effect edit safety', () => {
+  it('previews a parameter keyboard gesture, commits once, and restores exact values on undo and redo', () => {
+    const fixture = setup();
+    const slider = screen.getByRole('slider', { name: 'Vibrance' });
+    const original = fixture.effect(fixture.vibranceId).params.vibrance;
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight', repeat: true });
+    const changed = fixture.effect(fixture.vibranceId).params.vibrance;
+    expect(changed).not.toBe(original);
+    expect(history()).toHaveLength(0);
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(history()).toHaveLength(1);
+    expect(history()[0]?.label).toBe('Change effect parameter');
+    expect(fixture.effect(fixture.brightnessId).params.brightness).toBe(0);
+    act(() => useEditorStore.getState().undo());
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(original);
+    act(() => useEditorStore.getState().redo());
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(changed);
+  });
+
+  it('cancels a live parameter preview with Escape without creating history', () => {
+    const fixture = setup();
+    const slider = screen.getByRole('slider', { name: 'Vibrance' });
+    const original = fixture.effect(fixture.vibranceId).params.vibrance;
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).not.toBe(original);
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(original);
+    expect(history()).toHaveLength(0);
+  });
+
+  it('discards an uncommitted numeric value on Escape without changing the document or history', () => {
+    const fixture = setup();
+    const input = screen.getByRole('spinbutton', { name: 'Vibrance value' }) as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '0.8' } });
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
+    expect(input.value).toBe('0');
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
+    expect(history()).toHaveLength(0);
+  });
+  it('commits a typed effect value on Enter as one reversible change', () => {
+    const fixture = setup();
+    const input = screen.getByRole('spinbutton', { name: 'Vibrance value' }) as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '0.35' } });
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
+    expect(history()).toHaveLength(0);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0.35);
+    expect(history()).toHaveLength(1);
+    act(() => useEditorStore.getState().undo());
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
+    act(() => useEditorStore.getState().redo());
+    expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0.35);
+  });
+
+  it('formats a selected text span in one undoable history command', async () => {
+    const layer = createRasterLayer({ id: 'text', name: 'Text', width: 80, height: 40 });
+    layer.text = { ...createTextContent(80, 40), content: 'Hello world', runs: [{ start: 0, end: 11, style: { color: '#ff0000' } }] };
+    useEditorStore.getState().setDocument(createDocument({ name: 'Text', width: 80, height: 40, layers: [layer], activeLayerId: layer.id }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    useEditorStore.getState().setHubOpen(false);
+    useEditorStore.getState().focusPanel('properties');
+    const install = vi.fn(() => true);
+    useEditorStore.getState().setResourceBridge({ replaceLayerPixelsChecked: install, captureHistogram: () => null } as unknown as LayerResourceBridge);
+    useEditorStore.getState().clearHistory();
+    render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    const input = screen.getByRole('textbox', { name: 'Text layer content' }) as HTMLTextAreaElement;
+    input.focus();
+    input.setSelectionRange(0, 5);
+    fireEvent.pointerDown(screen.getByRole('button', { name: SELECTED_TEXT_FORMAT_COPY.launch }));
+    fireEvent.click(screen.getByRole('button', { name: SELECTED_TEXT_FORMAT_COPY.launch }));
+    fireEvent.click(await screen.findByRole('button', { name: TEXT_FORMAT_COPY.bold }));
+    fireEvent.click(screen.getByRole('button', { name: TEXT_FORMAT_COPY.apply }));
+    const text = () => useEditorStore.getState().document!.layers[0]!.text!;
+    expect(text().content).toBe('Hello world');
+    expect(text().runs).toEqual([
+      { start: 0, end: 5, style: { color: '#ff0000', fontWeight: 700 } },
+      { start: 5, end: 11, style: { color: '#ff0000' } },
+    ]);
+    expect(history()).toHaveLength(1);
+    act(() => useEditorStore.getState().undo());
+    expect(text().runs).toEqual([{ start: 0, end: 11, style: { color: '#ff0000' } }]);
+    act(() => useEditorStore.getState().redo());
+    expect(text().runs?.[0]?.style.fontWeight).toBe(700);
+    expect(install).toHaveBeenCalledTimes(3);
+  });
+});
