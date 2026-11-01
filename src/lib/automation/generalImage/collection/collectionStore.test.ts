@@ -10,7 +10,7 @@ import type { GeneralImageCollectionManifest } from './collectionTypes';
 import { generalImageCollectionStore as store } from './collectionStore';
 
 const listing = vi.hoisted(() => ({ value: null as unknown, onRead: null as (() => void) | null }));
-vi.mock('../methodLibrary', () => ({ listProjectMethods: async () => { listing.onRead?.(); return listing.value; } }));
+vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: async () => { listing.onRead?.(); return listing.value; } }));
 beforeEach(() => {
   listing.onRead = null;
   vi.stubGlobal('indexedDB', new IDBFactory());

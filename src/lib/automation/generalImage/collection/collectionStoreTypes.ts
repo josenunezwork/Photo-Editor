@@ -1,5 +1,8 @@
 import type { GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import type { GeneralImageCollectionPreparedReference } from './collectionReferencePrepare';
+import type { GeneralImageCollectionReferenceIdentity, GeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceTypes';
+import type { GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
 import type { GeneralImageCollectionStoredSelection } from './collectionSampleStorage';
 import type { GeneralImageCollectionSelectionResult } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
@@ -26,6 +29,7 @@ export interface GeneralImageCollectionCounts {
 export interface GeneralImageCollectionSnapshot {
   readonly fence: GeneralImageCollectionFence; readonly revision: number; readonly manifest: GeneralImageCollectionManifest;
   readonly manifestDigest: string; readonly createdAt: number; readonly stopped: boolean; readonly counts: GeneralImageCollectionCounts;
+  readonly reference?: GeneralImageCollectionStoredReference;
   readonly selection?: GeneralImageCollectionStoredSelection;
   readonly parentReceipt: GeneralImageCollectionReceipt | null; readonly retainedBudget: GeneralImageCollectionBudgets;
   readonly ledgerRevision: number;
@@ -43,6 +47,7 @@ export interface GeneralImageCollectionCreateInput {
   readonly projectId: string; readonly projectTicket: GeneralImageCollectionProjectTicket;
   readonly manifest: GeneralImageCollectionManifest; readonly manifestDigest: string;
   readonly names: readonly Readonly<{ memberId: string; name: string }>[];
+  readonly preparedReference?: GeneralImageCollectionPreparedReference; readonly stillAuthorized?: () => boolean;
 }
 export interface GeneralImageCollectionItemWrite {
   readonly fence: GeneralImageCollectionFence; readonly memberId: string; readonly expectedRevision: number; readonly stillAuthorized: () => boolean;
@@ -68,6 +73,10 @@ export interface GeneralImageCollectionCheckedResult {
 export interface GeneralImageCollectionCanaryPreviewToken extends GeneralImageCollectionCheckedResult {
   readonly source: Blob; readonly result: Blob; readonly preparation?: GeneralImageMethodRegionPreparationSummary; readonly overlay: Blob | null;
 }
+export interface GeneralImageCollectionCheckedReference {
+  readonly fence: GeneralImageCollectionFence; readonly revision: number; readonly referenceSetDigest: string;
+  readonly identity: GeneralImageCollectionReferenceIdentity; readonly png: Blob; readonly thumbnail: Blob;
+}
 export interface GeneralImageCollectionWriteIntent {
   readonly fence: GeneralImageCollectionFence; readonly memberId: string; readonly revision: number;
   readonly intent: GeneralImageCollectionDeliveryIntent;
@@ -83,6 +92,10 @@ export interface GeneralImageCollectionStorePort {
   list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]>;
   readPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionItemSnapshot[]>;
   recordParentReceipt(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; receipt: GeneralImageCollectionReceipt; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
+  readReference(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number }>): Promise<GeneralImageCollectionCheckedReference | null>;
+  isReferenceCurrent(reference: GeneralImageCollectionCheckedReference): Promise<boolean>;
+  reattachReference(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; preparedReference: GeneralImageCollectionPreparedReference; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
+  recordReferenceRegistration(input: Readonly<{ reference: GeneralImageCollectionCheckedReference; receipt: GeneralImageCollectionReferenceRegistrationReceipt; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   reserveSampleSelection(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   recordSampleSelection(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; result: GeneralImageCollectionSelectionResult; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   reserveStage(input: GeneralImageCollectionItemWrite & Readonly<{ sourceIdentity: GeneralImageCollectionSourceIdentity }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;

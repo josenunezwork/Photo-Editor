@@ -22,12 +22,18 @@ function checkedItem(state: CollectionStoreState, input: GeneralImageCollectionI
 }
 function authorized(state: CollectionStoreState, item: StoredCollectionItem): void {
   const parent = state.header.parentReceipt;
+  if (state.header.manifest.sharedReference) {
+    const reference = state.header.reference; const registration = reference?.lastRegistration;
+    if (reference?.state !== 'ready' || !registration || !parent || registration.collectionId !== parent.collectionId || registration.manifestDigest !== parent.manifestDigest
+      || registration.ledgerId !== parent.ledgerId || registration.admissionId !== parent.admissionId || registration.executionEpoch !== parent.executionEpoch || registration.referenceSetDigest !== reference.referenceSetDigest) throw new Error('Current epoch reference registration required.');
+  }
   if (!parent || state.header.manifest.canaryPolicy.kind === 'sample-trial' && (state.header.selection?.status !== 'selected' || parent.selection?.state !== 'selected') || !parent.authorizedMemberIds.includes(item.memberId) || item.memberId !== parent.canaryMemberId && !parent.continued) throw new Error('Collection member is not authorized.');
 }
 function changed(state: CollectionStoreState, item: StoredCollectionItem) { return { items: [item], result: () => detached(collectionItemSnapshot(state.header, item)) }; }
 function stoppedMutation(state: CollectionStoreState) {
   const header = { ...state.header, fence: { ...state.header.fence, generation: state.header.fence.generation + 1 }, stopped: true,
-    ...(state.header.selection ? { selection: interruptedCollectionSelection(state.header.selection) } : {}) };
+    ...(state.header.selection ? { selection: interruptedCollectionSelection(state.header.selection) } : {}),
+    ...(state.header.reference?.state === 'reserved' ? { reference: { ...state.header.reference, revision: state.header.reference.revision + 1, state: 'missing' as const, reservedBytes: 0 } } : {}) };
   const items = state.items.map(item => ({ ...item, revision: item.revision + 1, active: false, reservedBytes: 0, metadataHoldBytes: 0,
     sourceRequired: item.executionState === 'unattempted' ? true : item.sourceRequired,
     executionState: item.active ? 'unresolved' as const : item.executionState,
@@ -119,7 +125,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
           || receipt.admissionId !== parent.admissionId || receipt.executionEpoch !== parent.executionEpoch || receipt.ledgerId !== parent.ledgerId || receipt.memberId !== item.memberId
           || receipt.attemptId !== item.attemptId || receipt.taskId !== item.taskId || receipt.deadlineAt !== item.deadlineAt || receipt.deadlineAt <= Date.now()
           || !equal(receipt.sourceIdentity, member.source) || !equal(receipt.budgets, item.budget)
-          || receipt.methodContentDigest !== state.header.manifest.method.contentDigest || receipt.invocationDigest !== member.invocationDigest || receipt.visualRequirementsDigest !== requirementsDigest
+          || receipt.referenceSetDigest !== state.header.reference?.referenceSetDigest || receipt.methodContentDigest !== state.header.manifest.method.contentDigest || receipt.invocationDigest !== member.invocationDigest || receipt.visualRequirementsDigest !== requirementsDigest
           || receipt.isCanary !== (parent.canaryMemberId === item.memberId)) throw new Error('Collection item receipt mismatch.');
         const updated = { ...item, revision: item.revision + 1, admission: receipt, attempts: item.attempts.map(attempt => attempt.attemptId === item.attemptId ? { ...attempt, ledgerRevision: receipt.ledgerRevision } : attempt) };
         return { ...changed(state, updated), header: { ...state.header, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision) } };

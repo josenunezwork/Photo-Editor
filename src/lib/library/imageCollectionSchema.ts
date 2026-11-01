@@ -6,6 +6,8 @@ export const IMAGE_COLLECTION_STORE_NAMES = Object.freeze(Object.values(IMAGE_CO
 export const IMAGE_COLLECTION_METADATA_LIMIT_BYTES = 4 * 1024 * 1024;
 export const IMAGE_COLLECTION_DEVICE_METADATA_LIMIT_BYTES = 16 * 1024 * 1024;
 export const IMAGE_COLLECTION_ERASE_ID = 'lifecycle';
+export const IMAGE_COLLECTION_REFERENCE_STORAGE_TAG = 'general-image-collection-reference-storage-v1' as const;
+export const IMAGE_COLLECTION_REFERENCE_SPOOL_TAG = 'general-image-collection-reference-spool-v1' as const;
 export const collectionHeaderKey = (projectId: string, collectionId: string) => JSON.stringify(['image-collection', projectId, collectionId]);
 export const collectionItemKey = (projectId: string, collectionId: string, memberId: string) => JSON.stringify(['image-collection-item', projectId, collectionId, memberId]);
 export const collectionSourceKey = (projectId: string, collectionId: string, memberId: string) => JSON.stringify(['image-collection-source', projectId, collectionId, memberId]);
@@ -88,6 +90,11 @@ export function imageCollectionUsage(rows: ImageCollectionRows): { committedByte
     }
     if (kind === 'headers') {
       if (!isRecord(value.data) || !Number.isSafeInteger(value.data.metadataReservedBytes) || (value.data.metadataReservedBytes as number) < 0) throw new Error('Invalid collection metadata reservation.');
+      if (Object.hasOwn(value.data, 'reference')) {
+        const reference = value.data.reference;
+        if (!isRecord(reference) || reference.storageTag !== IMAGE_COLLECTION_REFERENCE_STORAGE_TAG || !Number.isSafeInteger(reference.reservedBytes) || (reference.reservedBytes as number) < 0) throw new Error('Invalid collection reference reservation.');
+        reservedBytes += reference.reservedBytes as number;
+      }
       usage.reserved += value.data.metadataReservedBytes as number;
       metadataReservedBytes += value.data.metadataReservedBytes as number;
       metadata = { ...metadata, data: { ...value.data, metadataReservedBytes: Number.MAX_SAFE_INTEGER } };
