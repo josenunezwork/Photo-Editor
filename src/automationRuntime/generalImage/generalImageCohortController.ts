@@ -3,7 +3,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COHORT_LIMITS, type GeneralImageCohortBudgets, type GeneralImageCohortManifestItem, type GeneralImageCohortReceipt, type GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
-import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
+import { digestGeneralImageCohortManifest, parseGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortLease, GeneralImageCohortReadyResult, GeneralImageCohortSnapshot, GeneralImageCohortStorePort } from '@/lib/automation/generalImage/cohortStoreTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS, runGeneralImageMethodItem, type GeneralImageCohortCallBudget } from './generalImageMethodItemRunner';
@@ -76,6 +76,8 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
   const runItem = async (item: GeneralImageCohortManifestItem) => {
     const initial = view.snapshot, currentLease = lease, currentReceipt = receipt, signal = abort?.signal;
     if (!initial || !currentLease || !currentReceipt || !signal || signal.aborted) return;
+    const manifest = parseGeneralImageCohortManifest(initial.manifest);
+    if (!manifest) return;
     let reserved = false, committed = false;
     let revision = initial.items.find(row => row.itemId === item.itemId)?.revision;
     if (revision === undefined) return;
@@ -122,7 +124,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
         itemAbort.signal.addEventListener('abort', wakeAbort, { once: true });
         if (itemAbort.signal.aborted) wakeAbort();
       });
-      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest: initial.manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget }), interrupted]);
+      let result = await Promise.race([runGeneralImageMethodItem(worker, { manifest, manifestDigest: initial.manifestDigest, receipt: currentReceipt, item, taskId, source, signal: itemAbort.signal, budget }), interrupted]);
       itemAbort.signal.removeEventListener('abort', wakeAbort);
       if (signal.aborted) return;
       if (itemAbort.signal.aborted) result = { status: 'unresolved', taskId, reason: 'The item deadline was reached.' };
@@ -168,6 +170,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
       void store.withLease(input.manifest.cohortId, async ownedLease => {
         lease = ownedLease;
         try {
+          if (!parseGeneralImageCohortManifest(input.manifest)) throw new Error('Set worker unavailable.');
           const status = await worker.status(signal);
           if (signal.aborted || status.runtime !== 'ready' || !status.providerReady || !status.cohortCapabilities?.ready || status.cohortCapabilities.version !== 'general-image-cohort-v1' || status.modelRouting.policyId !== input.manifest.routingPolicy.policyId || await digestGeneralImageCohortManifest(input.manifest) !== input.manifestDigest) throw new Error('Set worker unavailable.');
           const snapshot = await store.create(input, ownedLease);

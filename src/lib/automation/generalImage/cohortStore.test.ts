@@ -8,8 +8,8 @@ import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { generalImageCohortStore as store, minimumGeneralImageCohortOutputBytes } from './cohortStore';
 import { cohortRecordKey, cohortQuotaUsage, cohortStoredUsage, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_STORE } from '@/lib/library/imageCohortSchema';
-import type { CheckedGeneralImageCohortOriginals, GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot } from './cohortStoreTypes';
-import type { GeneralImageCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
+import type { CheckedGeneralImageCohortOriginals, GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot, GeneralImageCohortStoredItem } from './cohortStoreTypes';
+import type { GeneralImageCohortManifest, GeneralImageStoredCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from './cohortProtocol';
 import { listProjectMethods, saveProjectMethod } from './methodLibrary';
 import { digestGeneralImageImageServiceContext } from './imageServiceContext';
@@ -17,8 +17,11 @@ import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation 
 import type { GeneralImageMethodDefinition } from './methodTypes';
 import { digestGeneralImagePixelBytes } from './pixelDigest';
 import { digestGeneralImageMethodQualificationScope, issueGeneralImageMethodQualification } from './methodQualification';
+import { parseGeneralImageCohortAdmission } from './cohortProtocol';
+import { parseGeneralImageStoredCohortManifest, readGeneralImageCohortPolicyIdentity } from './cohortHistory';
+import { GENERAL_IMAGE_PROTOCOL } from './types';
 
-const policy = { policyId: 'a'.repeat(64), routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'Photo suitable', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 const sourceBytes = new Uint8Array([240, 130, 20, 1, 120, 45, 200, 0]);
 const resultBytes = new Uint8Array([140, 30, 20, 1, 20, 145, 200, 0]);
@@ -92,6 +95,119 @@ async function subsetInput(originals: CheckedGeneralImageCohortOriginals, cohort
   return { ...fresh, checkedOriginals: originals, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest),
     sources: originals.sources.map((source, index) => ({ itemId: manifest.items[index]!.itemId, name: source.name, sourcePng: source.png, thumbnail: null })) };
 }
+
+async function retainHistoricalPolicy(row: GeneralImageCohortSnapshot): Promise<GeneralImageCohortSnapshot> {
+  const { plannerProvider: _provider, plannerAdapterRevision: _revision, ...historicalPolicy } = row.manifest.routingPolicy;
+  const manifest = { ...row.manifest, routingPolicy: historicalPolicy };
+  return rewriteStoredManifest(row, manifest);
+}
+async function rewriteStoredManifest(row: GeneralImageCohortSnapshot, manifest: GeneralImageStoredCohortManifest): Promise<GeneralImageCohortSnapshot> {
+  const manifestDigest = await digestGeneralImageCohortManifest(manifest);
+  await runImageCohortTransaction(row.fence.projectId, 'readwrite', (_incarnation, rows, objectStore) => {
+    const value = rows.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey(row.fence.projectId, row.fence.cohortId)) as
+      GeneralImageCohortSnapshot & { id: string; storageVersion: 1; ownerLeaseEpoch: string; items: readonly (GeneralImageCohortStoredItem & { sourcePng: Blob; resultPng: Blob | null; leaseEpoch: string | null })[] };
+    const changed = { ...value, manifest, manifestDigest,
+      items: value.items.map(item => ({ ...item, identity: item.identity ? { ...item.identity, manifestDigest } : null })) };
+    const actual = cohortStoredUsage(changed);
+    const stored = { ...changed, committedBytes: actual.committedBytes, reservedBytes: actual.reservedBytes };
+    objectStore.put(stored);
+    objectStore.put({ id: 'quota', ...cohortQuotaUsage([...rows.filter(value => typeof value !== 'object' || value === null || !('id' in value) || value.id !== stored.id), stored]) });
+  });
+  return { ...row, manifest, manifestDigest, items: row.items.map(item => ({ ...item, identity: item.identity ? { ...item.identity, manifestDigest } : null })) };
+}
+
+describe('historical cohort storage compatibility', () => {
+  it('lists mixed policies and opens exact historical sources/results without rewriting their manifest or charges', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      row = await store.commitItem(await accepted(row), lease);
+      const historical = await retainHistoricalPolicy(row);
+      const encodedManifest = JSON.stringify(historical.manifest);
+      await store.withLease('cohort-current', async currentLease => store.create(await fixture('cohort-current'), currentLease));
+      const rows = await store.list('project');
+      expect(rows).toHaveLength(2);
+      expect(rows.map(row => readGeneralImageCohortPolicyIdentity(row.manifest).kind)).toEqual(['historical-openai', 'current']);
+      const read = (await store.read('project', 'cohort-1'))!;
+      expect(JSON.stringify(read.manifest)).toBe(encodedManifest);
+      expect(await digestGeneralImageCohortManifest(read.manifest)).toBe(historical.manifestDigest);
+      expect(read.manifest.routingPolicy).not.toHaveProperty('plannerProvider');
+      expect(read.manifest.routingPolicy).not.toHaveProperty('plannerAdapterRevision');
+      expect(read.reservedBudget).toEqual(row.reservedBudget);
+      const source = await store.readSource(read.fence, 'item-1');
+      const result = await store.readReadyResult('project', 'cohort-1', 'item-1');
+      expect((await decodeRgba8Png(new Uint8Array(await source.arrayBuffer()))).data).toEqual(sourceBytes);
+      expect((await decodeRgba8Png(new Uint8Array(await result!.png.arrayBuffer()))).data).toEqual(resultBytes);
+      expect(result!.identity.manifestDigest).toBe(historical.manifestDigest);
+      expect(await store.isReadyResultCurrent(result!)).toBe(true);
+      await store.markOpened(result!, lease);
+      expect((await store.read('project', 'cohort-1'))?.reservedBudget).toEqual(row.reservedBudget);
+      await runImageCohortTransaction('project', 'readonly', (_incarnation, values) => {
+        const stored = values.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey('project', 'cohort-1')) as { storageVersion: number; manifest: unknown };
+        expect(stored.storageVersion).toBe(1); expect(JSON.stringify(stored.manifest)).toBe(encodedManifest);
+      });
+    });
+  });
+
+  it('allows checked historical repair/subset sources but creates only fresh current-policy sets', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      row = await store.commitItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'needs-repair' }, lease);
+      const historical = await retainHistoricalPolicy(row);
+      const source = await store.readRepairSource({ fence: historical.fence, itemId: 'item-1', expectedRevision: historical.items[0]!.revision });
+      expect(source).not.toBeNull(); expect(await store.isRepairSourceCurrent(source!)).toBe(true);
+      const originals = await store.readSubsetOriginals(subsetRequest(historical)); expect(originals).not.toBeNull();
+      const freshInput = await subsetInput(originals!);
+      expect(parseGeneralImageCohortAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest: historical.manifest, manifestDigest: historical.manifestDigest })).toBeNull();
+      await store.withLease('cohort-fresh', async freshLease => {
+        await expect(store.create({ ...freshInput, manifest: historical.manifest as GeneralImageCohortManifest, manifestDigest: historical.manifestDigest }, freshLease)).rejects.toMatchObject({ reason: 'invalid' });
+        const fresh = await store.create(freshInput, freshLease);
+        expect(readGeneralImageCohortPolicyIdentity(fresh.manifest).kind).toBe('current');
+        expect(fresh.items[0]?.state).toBe('queued'); expect(fresh.reservedBudget.totalMicros).toBe(0);
+      });
+      expect((await store.read('project', 'cohort-1'))?.reservedBudget).toEqual(historical.reservedBudget);
+    });
+  });
+
+  it('rejects reservation, dispatch and execution settlement under an old policy even with the live owner lease', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const queued = await store.create(await fixture(), lease);
+      const historical = await retainHistoricalPolicy(queued);
+      await expect(store.reserveItem({ fence: historical.fence, itemId: 'item-1', expectedRevision: 1, budget, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('queued');
+    });
+    await store.withLease('cohort-2', async lease => {
+      const workingRow = await working(await fixture('cohort-2'), lease, false);
+      const historical = await retainHistoricalPolicy(workingRow);
+      const request = { fence: historical.fence, itemId: 'item-1', expectedRevision: historical.items[0]!.revision };
+      await expect(store.markDispatched(request, lease)).rejects.toMatchObject({ reason: 'stale' });
+      await expect(store.commitItem({ ...request, state: 'unresolved' }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect((await store.read('project', 'cohort-2'))?.items[0]?.state).toBe('working');
+    });
+  });
+
+  it('quarantines historical inflight work with its original uncertainty and permits explicit deletion', async () => {
+    let historical!: GeneralImageCohortSnapshot;
+    await store.withLease('cohort-1', async lease => { historical = await retainHistoricalPolicy(await working(await fixture(), lease)); });
+    await store.withLease('cohort-1', async lease => {
+      const quarantined = (await store.quarantineInflight('project', 'cohort-1', lease))!;
+      expect(quarantined.stopped).toBe(true); expect(quarantined.items[0]?.state).toBe('unresolved');
+      expect(quarantined.manifestDigest).toBe(historical.manifestDigest);
+      expect(JSON.stringify(quarantined.manifest)).toBe(JSON.stringify(historical.manifest));
+      expect(quarantined.reservedBudget).toEqual(historical.reservedBudget);
+      await store.delete(quarantined.fence, lease); expect(await store.list('project')).toEqual([]);
+    });
+  });
+
+  it('treats a partially recorded planner identity as corruption rather than legacy history', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const historical = await retainHistoricalPolicy(await store.create(await fixture(), lease));
+      const malformed = { ...historical.manifest, routingPolicy: { ...historical.manifest.routingPolicy, plannerProvider: 'openai' } };
+      expect(parseGeneralImageStoredCohortManifest(malformed)).toBeNull();
+      await rewriteStoredManifest(historical, malformed as GeneralImageCohortManifest);
+      await expect(store.list('project')).rejects.toMatchObject({ reason: 'corrupt' });
+    });
+  });
+});
 
 describe('checked retained-original subsets', () => {
   it('creates a fresh queued set without carrying outcomes, acceptance or spent allowance', async () => {

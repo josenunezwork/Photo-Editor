@@ -15,7 +15,7 @@ const definition: GeneralImageMethodVersion['definition'] = { schema: 'general-i
   appliesWhen: 'A photo is present', excludes: '', guidance: '', referenceSlots: [],
   parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test',
-  providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
+  providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 afterEach(() => vi.restoreAllMocks());
 
@@ -30,7 +30,7 @@ async function fixture() {
       sourcePixelDigest: await digestGeneralImagePixelBytes(pixels), sourcePngDigest: await sha256Blob(png),
       invocation: { parameters: [{ name: 'strength', value: 0.2 + index / 10 }], referenceBindings: [] } };
   }));
-  const originals = { fence, manifestDigest: 'a'.repeat(64), goal: 'Warm the originals',
+  const originals = { fence, manifestDigest: 'a'.repeat(64), goal: 'Warm the originals', sourceMethodDigest: method.contentDigest,
     items: sources.map(source => ({ itemId: source.itemId, expectedRevision: 4, sourcePixelDigest: source.sourcePixelDigest, sourcePngDigest: source.sourcePngDigest })), sources } as CheckedGeneralImageCohortOriginals;
   const snapshot: GeneralImageCohortSnapshot = { fence, manifestDigest: originals.manifestDigest, createdAt: 1, stopped: true,
     committedBytes: 100, reservedBytes: 0, reservedBudget: budgets,
@@ -55,6 +55,7 @@ describe('fresh intake from retained originals', () => {
     const draft = await readCohortSubsetDraft({ ...readInput, selectedItemIds: [...readInput.selectedItemIds].reverse() });
     expect(store.readSubsetOriginals).toHaveBeenCalledWith({ fence: originals.fence, manifestDigest: originals.manifestDigest, items: originals.items });
     expect(draft?.goal).toBe(originals.goal);
+    expect(draft?.sourceMethodDigest).toBe(originals.sourceMethodDigest);
     expect(draft?.values).toEqual(originals.sources.map(source => ({ strength: source.invocation.parameters[0]!.value })));
     for (const [index, source] of draft!.sources.entries()) {
       expect(source.itemId).not.toBe(originals.sources[index]!.itemId);
@@ -76,6 +77,19 @@ describe('fresh intake from retained originals', () => {
     expect(store.readSubsetOriginals).not.toHaveBeenCalled();
     store.readSubsetOriginals.mockResolvedValueOnce(null);
     expect(await readCohortSubsetDraft(readInput)).toBeNull();
+  });
+
+  it('prepares historical originals with a fresh current worker policy and the exact source method digest as draft metadata', async () => {
+    const { originals, snapshot, readInput, prepareInput } = await fixture();
+    const { plannerProvider: _provider, plannerAdapterRevision: _revision, ...oldPolicy } = snapshot.manifest.routingPolicy;
+    const historical = { ...snapshot, manifest: { ...snapshot.manifest, routingPolicy: oldPolicy } };
+    const draft = (await readCohortSubsetDraft({ ...readInput, snapshot: historical }))!;
+    expect(draft.sourceMethodDigest).toBe(originals.sourceMethodDigest);
+    const prepared = await prepareCohortSubsetInput({ ...prepareInput, draft, sources: draft.sources, values: draft.values });
+    expect(prepared?.manifest.routingPolicy).toBe(prepareInput.status.modelRouting);
+    expect(prepared?.manifest.routingPolicy).toHaveProperty('plannerProvider');
+    expect(prepared?.manifest.routingPolicy).toHaveProperty('plannerAdapterRevision');
+    expect(prepared?.manifest.cohortId).not.toBe(historical.manifest.cohortId);
   });
 
   it('rejects a source deleted or changed while retained files are being prepared', async () => {

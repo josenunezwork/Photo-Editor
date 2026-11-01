@@ -7,6 +7,7 @@ import { prepareCohortInput } from './cohortPrepare';
 type SubsetStore = Pick<GeneralImageCohortStorePort, 'readSubsetOriginals' | 'isSubsetOriginalsCurrent'>;
 export interface CohortSubsetDraft {
   readonly goal: string;
+  readonly sourceMethodDigest: string;
   readonly sources: readonly CohortPreparedSource[];
   readonly values: readonly Readonly<Record<string, GeneralImageMethodScalar>>[];
   readonly checkedOriginals: CheckedGeneralImageCohortOriginals;
@@ -28,7 +29,7 @@ export async function readCohortSubsetDraft(input: Readonly<{
   if (!checkedOriginals || !await store.isSubsetOriginalsCurrent(checkedOriginals)) return null;
   const prepared = await preflightCohortFiles(checkedOriginals.sources.map(source => new File([source.png], source.name, { type: 'image/png' })));
   if (!await store.isSubsetOriginalsCurrent(checkedOriginals)) return null;
-  const draft: CohortSubsetDraft = Object.freeze({ goal: checkedOriginals.goal, checkedOriginals,
+  const draft: CohortSubsetDraft = Object.freeze({ goal: checkedOriginals.goal, sourceMethodDigest: checkedOriginals.sourceMethodDigest, checkedOriginals,
     sources: Object.freeze(prepared.map(source => Object.freeze({ ...source }))),
     values: Object.freeze(checkedOriginals.sources.map(source => Object.freeze(Object.fromEntries(source.invocation.parameters.map(parameter => [parameter.name, parameter.value]))))) });
   issuedDrafts.add(draft);

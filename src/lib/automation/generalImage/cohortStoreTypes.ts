@@ -1,7 +1,7 @@
 import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import type { GeneralImageMethodInvocation } from './methodTypes';
-import type { GeneralImageCohortBudgets, GeneralImageCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
+import type { GeneralImageCohortBudgets, GeneralImageCohortManifest, GeneralImageStoredCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 
 declare const projectTicketBrand: unique symbol;
 /** Captured before source preprocessing and never reconstructed from persisted metadata. */
@@ -23,8 +23,8 @@ export interface GeneralImageCohortStoredItem {
   readonly reservedBytes: number; readonly reservedBudget: GeneralImageCohortBudgets;
   readonly dispatched: boolean; readonly opened: boolean; readonly reason: string | null;
 }
-export interface GeneralImageCohortSnapshot {
-  readonly fence: GeneralImageCohortFence; readonly manifest: GeneralImageCohortManifest; readonly manifestDigest: string;
+export interface GeneralImageCohortSnapshot<Manifest extends GeneralImageStoredCohortManifest = GeneralImageStoredCohortManifest> {
+  readonly fence: GeneralImageCohortFence; readonly manifest: Manifest; readonly manifestDigest: string;
   readonly createdAt: number; readonly stopped: boolean; readonly items: readonly GeneralImageCohortStoredItem[];
   readonly committedBytes: number; readonly reservedBytes: number;
   readonly reservedBudget: GeneralImageCohortBudgets;
@@ -43,6 +43,7 @@ declare const checkedOriginalsBrand: unique symbol;
 export interface CheckedGeneralImageCohortOriginals extends GeneralImageCohortSubsetRequest {
   readonly [checkedOriginalsBrand]: true;
   readonly goal: string;
+  readonly sourceMethodDigest: string;
   readonly sources: readonly Readonly<{
     itemId: string; name: string; width: number; height: number; png: Blob;
     sourcePixelDigest: string; sourcePngDigest: string; invocation: GeneralImageMethodInvocation;
@@ -77,7 +78,7 @@ export interface GeneralImageCohortStorePort {
   captureProjectTicket(projectId: string, methodFence: GeneralImageMethodFence): Promise<GeneralImageCohortProjectTicket | null>;
   withLease<T>(cohortId: string, work: (lease: GeneralImageCohortLease) => Promise<T>): Promise<T | null>;
   quarantineInflight(projectId: string, cohortId: string, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot | null>;
-  create(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
+  create(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot<GeneralImageCohortManifest>>;
   read(projectId: string, cohortId: string): Promise<GeneralImageCohortSnapshot | null>;
   list(projectId: string): Promise<readonly GeneralImageCohortSnapshot[]>;
   readSubsetOriginals(request: GeneralImageCohortSubsetRequest): Promise<CheckedGeneralImageCohortOriginals | null>;

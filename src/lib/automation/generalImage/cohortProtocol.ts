@@ -1,52 +1,29 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation } from './methodProtocol';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from './methodProtocol';
 import { digestGeneralImageImageServiceContext } from './imageServiceContext';
 import { parseGeneralImageModelRoutingPolicy } from './modelRouting';
-import { parseGeneralImageAsset, parseGeneralImageImageServiceDescriptor } from './protocol';
+import { parseGeneralImageAsset } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
-import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortContinue, type GeneralImageCohortAdmission, type GeneralImageCohortBudgets, type GeneralImageCohortItemAdmission, type GeneralImageCohortItemReceipt, type GeneralImageCohortManifest, type GeneralImageCohortManifestItem, type GeneralImageCohortReceipt, type GeneralImageCohortResultIdentity, type GeneralImageCohortStop, type GeneralImageComputeSourceBinding } from './cohortTypes';
+import { COHORT_MANIFEST_JSON_BUDGET, parseCohortManifestShape, parseGeneralImageCohortBudgets } from './cohortManifestShape';
+import { GENERAL_IMAGE_COHORT_LIMITS as LIMIT, type GeneralImageCohortContinue, type GeneralImageCohortAdmission, type GeneralImageCohortBudgets, type GeneralImageCohortItemAdmission, type GeneralImageCohortItemReceipt, type GeneralImageCohortManifest, type GeneralImageStoredCohortManifest, type GeneralImageCohortReceipt, type GeneralImageCohortResultIdentity, type GeneralImageCohortStop, type GeneralImageComputeSourceBinding } from './cohortTypes';
 
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const count = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
-const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
-const budget = { maxDepth: 16, maxNodes: 8000, maxStringCodeUnits: 140000, maxUtf8Bytes: 400000 };
+const budget = COHORT_MANIFEST_JSON_BUDGET;
 
 /** Child request envelopes retain the general-task per-call budget ceiling. */
 export function cohortChildAllowance(micros: number): number {
   if (!Number.isSafeInteger(micros) || micros < 0 || micros > 1_000_000_000) throw new Error('Invalid cohort allowance.');
   return Math.min(micros, 100_000_000);
 }
-export function parseGeneralImageCohortBudgets(value: unknown): GeneralImageCohortBudgets | null {
-  const v = readExactDataRecord(value, { required: ['modelMicros', 'imageMicros', 'totalMicros'] });
-  return v && count(v.modelMicros, 1_000_000_000) && v.modelMicros > 0 && count(v.imageMicros, 1_000_000_000) && count(v.totalMicros, 1_000_000_000) && v.totalMicros > 0 ? { modelMicros: v.modelMicros, imageMicros: v.imageMicros, totalMicros: v.totalMicros } : null;
-}
 export function parseGeneralImageCohortManifest(value: unknown): GeneralImageCohortManifest | null {
-  try { canonicalStableJson(value, budget); } catch { return null; }
-  const v = readExactDataRecord(value, { required: ['cohortId', 'items', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets'] });
-  const method = v ? parseGeneralImageMethodVersion(v.method) : null;
-  const routingPolicy = v ? parseGeneralImageModelRoutingPolicy(v.routingPolicy) : null;
-  const budgets = v ? parseGeneralImageCohortBudgets(v.budgets) : null;
-  const imageService = v?.imageService === null ? null : parseGeneralImageImageServiceDescriptor(v?.imageService);
-  const items = v ? readDenseDataArray(v.items, LIMIT.maxItems) : null;
-  const requirements = v ? readDenseDataArray(v.visualRequirements, 6) : null;
-  if (!v || !id(v.cohortId) || !method || !routingPolicy || !budgets || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !items || items.length === 0 || !requirements || requirements.length === 0 || method.definition.referenceSlots.length !== 0) return null;
-  const artifact = method.definition.artifact;
-  if (artifact.kind === 'composition' || (artifact.kind === 'image-service' && (artifact.target !== 'task-allowed-area' || v.shareImageService !== true || !imageService || !hash(v.serviceContextDigest))) || (artifact.kind === 'python' && (v.shareImageService !== false || v.imageService !== null || v.serviceContextDigest !== null))) return null;
-  const parsedItems = items.map(item => {
-    const x = readExactDataRecord(item, { required: ['itemId', 'sourcePixelDigest', 'width', 'height', 'invocation', 'invocationDigest'] });
-    const invocation = x ? parseGeneralImageMethodInvocation(x.invocation) : null;
-    return x && id(x.itemId) && hash(x.sourcePixelDigest) && count(x.width, LIMIT.maxPixelsPerItem) && x.width > 0 && count(x.height, LIMIT.maxPixelsPerItem) && x.height > 0 && x.width * x.height <= LIMIT.maxPixelsPerItem && invocation && invocation.referenceBindings.length === 0 && invocation.targetRegionId === undefined && validateGeneralImageMethodInvocation(method.definition, invocation, []) && hash(x.invocationDigest) ? { itemId: x.itemId, sourcePixelDigest: x.sourcePixelDigest, width: x.width, height: x.height, invocation, invocationDigest: x.invocationDigest } : null;
-  });
-  const parsedRequirements = requirements.map(value => { const x = readExactDataRecord(value, { required: ['id', 'text'] }); return x && id(x.id) && !x.id.startsWith('method-req-') && text(x.text, 300) ? { id: x.id, text: x.text } : null; });
-  if (parsedItems.some(item => !item) || parsedRequirements.some(item => !item)) return null;
-  const validItems = parsedItems as GeneralImageCohortManifestItem[]; const validRequirements = parsedRequirements as NonNullable<typeof parsedRequirements[number]>[];
-  if (new Set(validItems.map(item => item.itemId)).size !== validItems.length || new Set(validItems.map(item => item.sourcePixelDigest)).size !== validItems.length || validItems.reduce((sum, item) => sum + item.width * item.height, 0) > LIMIT.maxTotalPixels || new Set(validRequirements.map(item => item.id)).size !== validRequirements.length) return null;
-  return { cohortId: v.cohortId, items: validItems, method, goal: v.goal, visualRequirements: validRequirements, sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets };
+  return parseCohortManifestShape(value, parseGeneralImageModelRoutingPolicy);
 }
-export function digestGeneralImageCohortManifest(manifest: GeneralImageCohortManifest): Promise<string> { return sha256Text(canonicalStableJson(manifest, budget), { domain: 'general-image-cohort-manifest-v1' }); }
+export { parseGeneralImageCohortBudgets } from './cohortManifestShape';
+export function digestGeneralImageCohortManifest(manifest: GeneralImageStoredCohortManifest): Promise<string> { return sha256Text(canonicalStableJson(manifest, budget), { domain: 'general-image-cohort-manifest-v1' }); }
 export function digestGeneralImageCohortVisualRequirements(value: GeneralImageCohortManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, budget), { domain: 'general-image-cohort-visual-requirements-v1' }); }
 export function parseGeneralImageCohortAdmission(value: unknown): GeneralImageCohortAdmission | null {
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest'] }); const manifest = v ? parseGeneralImageCohortManifest(v.manifest) : null;

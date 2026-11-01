@@ -4,6 +4,7 @@ import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -14,27 +15,40 @@ import { createGeneralImageCohortController } from './generalImageCohortControll
 vi.mock('./generalImageMethodItemRunner', async importOriginal => ({ ...(await importOriginal<typeof import('./generalImageMethodItemRunner')>()), runGeneralImageMethodItem: vi.fn() }));
 
 async function fixture(count = 3, allowance = 100_000_000, policy: GeneralImageModelRoutingPolicy = GENERAL_IMAGE_TEST_POLICY) {
-  const data = new Uint8Array([20, 30, 40, 1]);
-  const png = new Blob([new Uint8Array(encodeRgba8Png({ width: 1, height: 1, data }))]);
-  const sourcePixelDigest = await sha256Bytes(data);
-  const sourcePngDigest = await sha256Bytes(new Uint8Array(await png.arrayBuffer()));
-  const items = Array.from({ length: count }, (_, index) => index + 1).map(n => ({ itemId: `item-${n}`, sourcePixelDigest, width: 1, height: 1, invocation: { parameters: [], referenceBindings: [] }, invocationDigest: 'a'.repeat(64) }));
+  const sourceRows = await Promise.all(Array.from({ length: count }, async (_value, index) => {
+    const data = new Uint8Array([20 + index, 30, 40, 1]);
+    const png = new Blob([new Uint8Array(encodeRgba8Png({ width: 1, height: 1, data }))]);
+    return { itemId: `item-${index + 1}`, png, sourcePixelDigest: await digestGeneralImagePixelBytes(data),
+      sourcePngDigest: await sha256Bytes(new Uint8Array(await png.arrayBuffer())) };
+  }));
+  const items = sourceRows.map(source => ({ itemId: source.itemId, sourcePixelDigest: source.sourcePixelDigest, width: 1, height: 1,
+    invocation: { parameters: [], referenceBindings: [] }, invocationDigest: 'a'.repeat(64) }));
   const manifest = { cohortId: 'cohort-1', items, method: { methodId: 'method-1', version: 1, contentDigest: 'b'.repeat(64), parentDigest: null, definition: { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'pass' } }, provenance: { model: 'sol', route: 'repair' as const } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: allowance, imageMicros: 0, totalMicros: allowance } };
   manifest.method.contentDigest = await digestGeneralImageMethodDefinition(manifest.method.definition);
   for (const item of items) item.invocationDigest = await digestGeneralImageMethodInvocation(item.invocation);
   const manifestDigest = await digestGeneralImageCohortManifest(manifest);
   const fence = { projectId: 'project', cohortId: 'cohort-1', cohortEpoch: 'epoch', projectIncarnation: 'incarnation', forgetEpoch: null, eraseEpoch: null, generation: 1 };
-  let snapshot: GeneralImageCohortSnapshot = { fence, manifest, manifestDigest, createdAt: 1, stopped: false, committedBytes: 0, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, items: items.map(item => ({ itemId: item.itemId, revision: 0, state: 'queued', sourcePixelDigest, sourcePngDigest, width: 1, height: 1, name: 'Photo', thumbnail: null, resultThumbnail: null, identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, dispatched: false, opened: false, reason: null })) };
+  let snapshot: GeneralImageCohortSnapshot = { fence, manifest, manifestDigest, createdAt: 1, stopped: false, committedBytes: 0, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, items: sourceRows.map(item => ({ itemId: item.itemId, revision: 0, state: 'queued', sourcePixelDigest: item.sourcePixelDigest, sourcePngDigest: item.sourcePngDigest, width: 1, height: 1, name: 'Photo', thumbnail: null, resultThumbnail: null, identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, dispatched: false, opened: false, reason: null })) };
   const change = (itemId: string, state: 'working' | 'ready' | 'needs-repair' | 'unresolved') => { snapshot = { ...snapshot, items: snapshot.items.map(item => item.itemId === itemId ? { ...item, revision: item.revision + 1, state } : item) }; return snapshot; };
-  const store: GeneralImageCohortStorePort = { captureProjectTicket: vi.fn(), withLease: async (_id, cb) => cb({} as never), quarantineInflight: vi.fn(), create: vi.fn().mockImplementation(async () => snapshot), read: vi.fn().mockImplementation(async () => snapshot), list: vi.fn(), readSubsetOriginals: vi.fn(), isSubsetOriginalsCurrent: vi.fn(), readRepairSource: vi.fn(), isRepairSourceCurrent: vi.fn(), readSource: vi.fn().mockResolvedValue(png), reserveItem: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), markDispatched: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), commitItem: vi.fn().mockImplementation(async ({ itemId, state }) => change(itemId, state)), stop: vi.fn().mockImplementation(async () => { snapshot = { ...snapshot, stopped: true }; return snapshot; }), readReadyResult: vi.fn(), isReadyResultCurrent: vi.fn(), markOpened: vi.fn(), delete: vi.fn() };
+  const store: GeneralImageCohortStorePort = { captureProjectTicket: vi.fn(), withLease: async (_id, cb) => cb({} as never), quarantineInflight: vi.fn(), create: vi.fn().mockImplementation(async () => snapshot), read: vi.fn().mockImplementation(async () => snapshot), list: vi.fn(), readSubsetOriginals: vi.fn(), isSubsetOriginalsCurrent: vi.fn(), readRepairSource: vi.fn(), isRepairSourceCurrent: vi.fn(), readSource: vi.fn().mockImplementation(async (_fence, itemId) => sourceRows.find(source => source.itemId === itemId)!.png), reserveItem: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), markDispatched: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), commitItem: vi.fn().mockImplementation(async ({ itemId, state }) => change(itemId, state)), stop: vi.fn().mockImplementation(async () => { snapshot = { ...snapshot, stopped: true }; return snapshot; }), readReadyResult: vi.fn(), isReadyResultCurrent: vi.fn(), markOpened: vi.fn(), delete: vi.fn() };
   const worker: GeneralImageCohortWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, runtime: 'ready', providerReady: true, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true }, modelRouting: policy }), admitCohort: vi.fn().mockResolvedValue({ cohortId: manifest.cohortId, manifestDigest, admissionId: 'admission' }), admitItem: vi.fn(), continueCohort: vi.fn().mockResolvedValue(undefined), stopCohort: vi.fn().mockResolvedValue(undefined), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
-  const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, sources: items.map(item => ({ itemId: item.itemId, name: 'Photo', sourcePng: png, thumbnail: null })) };
+  const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, sources: sourceRows.map(item => ({ itemId: item.itemId, name: 'Photo', sourcePng: item.png, thumbnail: null })) };
   const ready = { status: 'ready' as const, taskId: 'task', pixels: encodeGeneralImagePixels(1, 1, new Uint8Array([50, 40, 30, 2]))!, candidateDigest: 'c'.repeat(64), measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 0 }, summary: 'Accepted', reviewReceiptId: 'd'.repeat(64) };
   const controller = createGeneralImageCohortController(worker, store, (() => { let n = 0; return () => `task-${++n}`; })());
   return { controller, worker, store, input, ready };
 }
 describe('cohort canary and stop', () => {
   beforeEach(() => { vi.mocked(runGeneralImageMethodItem).mockReset(); });
+  it('does not admit a historical policy as a live set even when its policy id and digest match', async () => {
+    const { controller, worker, store, input } = await fixture(1);
+    const { plannerProvider: _provider, plannerAdapterRevision: _revision, ...oldPolicy } = input.manifest.routingPolicy;
+    const historical = { ...input.manifest, routingPolicy: oldPolicy };
+    const attempted = { ...input, manifest: historical, manifestDigest: await digestGeneralImageCohortManifest(historical) };
+    expect(await controller.start(attempted as typeof input)).toBe(false);
+    expect(worker.status).not.toHaveBeenCalled(); expect(worker.admitCohort).not.toHaveBeenCalled();
+    expect(store.create).not.toHaveBeenCalled(); expect(store.reserveItem).not.toHaveBeenCalled();
+    expect(runGeneralImageMethodItem).not.toHaveBeenCalled();
+  });
   it('explains a storage quota refusal without exposing the raw error', async () => {
     const { controller, store, input } = await fixture();
     const failure = Object.assign(new Error('private database detail'), { name: 'GeneralImageCohortStoreError', reason: 'quota' });
