@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Reusable regional methods can include a bounded SAM target-discovery recipe. Each use prepares a fresh source-bound mask; image-set canaries show checked target support before continuation.
 - Exact saved method versions can retain bounded local observations through explicit actions. Planner reuse receives only structural outcome hints; local summaries and qualification evidence stay separate.
 - Image sets provide state filters, full-size source/result inspection, and fresh set drafts from explicitly selected retained originals. Previous outcomes and charges stay intact; the new set requires fresh method selection, sharing and first-photo review.
 - The paired worker can explicitly select Gemini for all planner/critic stages while keeping OpenAI as the default. Planner recipient and reviewed adapter revision are bound into task policy identity.
@@ -37,7 +38,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Changed
 - Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.
-- Image worker peers use V12 recipient-bound policies. Existing OpenAI set history remains readable without retroactively inventing adapter identity or execution authority.
+- Image worker peers use V13 recipient-bound policies and closed fresh-region preparation. Existing OpenAI set history remains readable without retroactively inventing adapter identity or execution authority.
 - Image tasks favor structure-preserving operations for appearance edits and independently check object identity inside the edited area. Repeated reviewed failures inform the next planning turn; automatic method trials check required review capacity before computing.
 - Settled set items retain bounded negative critic findings, and stopped or interrupted items show readable states without automatic repair.
 - Task-created masked adjustments retain their captured edit area independently of the live selection. Native projects containing this setting use format version 6; ordinary documents retain their previous format version.

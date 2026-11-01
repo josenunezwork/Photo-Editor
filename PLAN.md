@@ -874,7 +874,10 @@ Integrated WIP covers mask-completeness guidance, truthful service availability,
 failed-invocation normalization, structural method selection, fresh selected-item
 set drafts, richer set/recovery review, recipient-bound peer V12, historical set
 compatibility and an optional fixed Gemini planner/critic adapter. Bounded method
-learning and reusable SAM preparation are the next implementation packages.
+learning and reusable SAM preparation are integrated as unqualified WIP. Source
+review identified support-inspection round-trip and legacy-alpha/provenance issues;
+their bounded follow-ups are being integrated before further feature work lands.
+Closed contact-sheet representative selection is the next implementation package.
 Regression source is written alongside code; one frozen combined qualification
 pass is planned after the deferral. Existing live-image and scaling limitations
 remain open until evidence establishes otherwise.
