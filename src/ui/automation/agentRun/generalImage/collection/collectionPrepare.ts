@@ -1,3 +1,5 @@
+import { createGeneralImageCollectionRepairPolicy } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
+import { hasCollectionNumericRepairCapability } from './collectionNumericRepair';
 import type { CollectionCensusEntry } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
 import type { GeneralImageCollectionBudgets, GeneralImageCollectionManifest, GeneralImageCollectionMember } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { parseGeneralImageCollectionManifest, digestGeneralImageCollectionManifest } from '@/lib/automation/generalImage/collection/collectionProtocol';
@@ -22,10 +24,12 @@ export function isCollectionMethodEligible(method: GeneralImageMethodVersion, st
 export async function prepareCollectionManifest(input: Readonly<{
   census: readonly CollectionCensusEntry[]; method: GeneralImageMethodVersion; status: GeneralImageWorkerStatus;
   values: Readonly<Record<string, GeneralImageMethodScalar>>; goal: string; criteria: readonly string[];
-  sharePreviews: boolean; shareImageService: boolean; budgets: GeneralImageCollectionBudgets;
+  sharePreviews: boolean; shareImageService: boolean; numericRepair?: boolean; budgets: GeneralImageCollectionBudgets;
 }>) {
   const { method, status } = input;
   if (!input.sharePreviews || !isCollectionMethodEligible(method, status) || !isCollectionExecutionReady(status)) return null;
+  const numericRepair = input.numericRepair ? createGeneralImageCollectionRepairPolicy(method.definition) : null;
+  if (input.numericRepair && (!numericRepair || !hasCollectionNumericRepairCapability(status))) return null;
   const image = method.definition.artifact.kind === 'image-service';
   if (image && (!input.shareImageService || !status.imageService)) return null;
   const invocation = { parameters: method.definition.parameters.map(parameter => ({ name: parameter.name, value: input.values[parameter.name] ?? parameter.default })), referenceBindings: [] };
@@ -38,7 +42,7 @@ export async function prepareCollectionManifest(input: Readonly<{
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: `collection-${crypto.randomUUID()}`, members, method,
     goal: input.goal.trim(), visualRequirements: input.criteria.map((text, index) => ({ id: `req-${index + 1}`, text })),
     sharePreviews: true, shareImageService: image, imageService, serviceContextDigest: imageService ? await digestGeneralImageImageServiceContext(imageService) : null,
-    routingPolicy: status.modelRouting, budgets: input.budgets, canaryPolicy: { kind: 'first-eligible' } };
+    routingPolicy: status.modelRouting, budgets: input.budgets, canaryPolicy: { kind: 'first-eligible' }, ...(numericRepair ? { numericRepair } : {}) };
   const parsed = parseGeneralImageCollectionManifest(manifest);
   return parsed ? { manifest: parsed, manifestDigest: await digestGeneralImageCollectionManifest(parsed), names: input.census.map(entry => ({ memberId: entry.memberId, name: entry.name })) } : null;
 }

@@ -1,0 +1,21 @@
+import { createGeneralImageCollectionRepairPolicy } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { hasCollectionNumericRepairCapability } from './collectionNumericRepair';
+import { COLLECTION_NUMERIC_REPAIR_COPY as COPY } from './collectionNumericRepairCopy';
+
+export function CollectionNumericRepairOption({ method, status, value, disabled, onChange }: Readonly<{
+  method: GeneralImageMethodVersion | null; status: GeneralImageWorkerStatus | null;
+  value: boolean; disabled: boolean; onChange: (value: boolean) => void;
+}>) {
+  if (!method) return null;
+  const policy = createGeneralImageCollectionRepairPolicy(method.definition);
+  if (!policy) return <p className="text-secondary">{COPY.ineligible}</p>;
+  const available = hasCollectionNumericRepairCapability(status);
+  return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border p-2">
+    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={value} disabled={disabled || (!value && !available)} onChange={event => onChange(event.target.checked)} />{COPY.option}</label>
+    {!available ? <p className="text-secondary">{COPY.unavailable}</p> : null}
+    {status ? <p className="text-secondary">{COPY.sharing(status.provider, status.modelRouting.routine.model)}</p> : null}
+    <p className="text-secondary">{COPY.frozenNames(policy.numericParameters)}</p><p className="text-secondary">{COPY.meaning}</p><p className="text-secondary">{COPY.allowance}</p><p className="text-secondary">{COPY.canary}</p>
+  </section>;
+}

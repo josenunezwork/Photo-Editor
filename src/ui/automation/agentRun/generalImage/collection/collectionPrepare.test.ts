@@ -16,9 +16,22 @@ const census: readonly CollectionCensusEntry[] = [
 const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, collection: { version: 'general-image-collection-v1', ready: true } };
 
 describe('complete collection manifest preparation', () => {
+  it('freezes explicit numeric adjustment policy inside the same original allowance and refuses unavailable support', async () => {
+    const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } };
+    const budgets = { modelMicros: 20_000_000, imageMicros: 0, totalMicros: 20_000_000 };
+    const base = { census, method, status, values: { strength: 0.8 }, goal: 'Warm these photos', criteria: ['Preserve the shadows'], sharePreviews: true, shareImageService: false, budgets, numericRepair: true };
+    expect(await prepareCollectionManifest(base)).toBeNull();
+    const prepared = await prepareCollectionManifest({ ...base, status: { ...status, collectionRepair: { version: 'general-image-collection-numeric-repair-v1', ready: true } } });
+    expect(prepared?.manifest.numericRepair).toEqual({ version: 'general-image-collection-numeric-repair-v1', numericParameters: ['strength'] });
+    expect(prepared?.manifest.budgets).toEqual(budgets);
+    expect(prepared?.manifest.method.contentDigest).toBe(method.contentDigest);
+    expect(prepared?.manifest.members[0]).toMatchObject({ invocation: { parameters: [{ name: 'strength', value: 0.8 }] } });
+  });
+
   it('preserves duplicate and unsupported members while keeping filenames out of the worker manifest', async () => {
     const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } };
     const prepared = await prepareCollectionManifest({ census, method, status, values: { strength: 0.8 }, goal: 'Warm these photos', criteria: ['Preserve the shadows'], sharePreviews: true, shareImageService: false, budgets: { modelMicros: 20_000_000, imageMicros: 0, totalMicros: 20_000_000 } });
+    expect(Object.prototype.hasOwnProperty.call(prepared!.manifest, 'numericRepair')).toBe(false);
     expect(prepared?.manifest.members.map(member => member.memberId)).toEqual(['first', 'duplicate', 'unsupported']);
     expect(prepared?.manifest.members[1]).toMatchObject({ kind: 'image', duplicateOfMemberId: 'first', invocation: { parameters: [{ name: 'strength', value: 0.8 }] } });
     expect(prepared?.manifest.members[2]).toMatchObject({ kind: 'unsupported', reason: 'unsupported-format' });

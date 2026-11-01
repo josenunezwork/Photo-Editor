@@ -18,7 +18,7 @@ export async function readCollectionReattachmentCandidates(store: GeneralImageCo
       const member = before.manifest.members[offset + index];
       if (!member || item.memberId !== member.memberId || item.member.index !== offset + index) return null;
       if (member.kind !== 'image' || item.member.kind !== 'image' || item.executionState !== 'unattempted'
-        || item.attemptId !== null || item.taskId !== null || item.deadlineAt !== null || item.result !== null) continue;
+        || item.reason === 'worker-ledger-not-authorized' || item.attemptId !== null || item.taskId !== null || item.deadlineAt !== null || item.result !== null) continue;
       const source = member.source; const checked = item.member.source;
       if (source.originalSha256 !== checked.originalSha256 || source.sourcePixelDigest !== checked.sourcePixelDigest
         || source.width !== checked.width || source.height !== checked.height || source.encodedBytes !== checked.encodedBytes || source.decodeRevision !== checked.decodeRevision) return null;

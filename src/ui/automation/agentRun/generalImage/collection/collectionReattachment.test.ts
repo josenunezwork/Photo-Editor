@@ -5,7 +5,7 @@ import { collectionReattachmentReadiness, readCollectionReattachmentCandidates }
 const source = { originalSha256: 'a'.repeat(64), sourcePixelDigest: 'b'.repeat(64), width: 1, height: 1, encodedBytes: 80, decodeRevision: 'general-image-raster-decode-v1' as const };
 const members = Array.from({ length: 30 }, (_, index) => ({ memberId: `member-${index}`, index, kind: 'image' as const, source }));
 const snapshot = { revision: 2, manifestDigest: 'c'.repeat(64), fence: { projectId: 'project', collectionId: 'collection', generation: 1 }, counts: { total: members.length }, manifest: { members } } as unknown as GeneralImageCollectionSnapshot;
-const rows = members.map(member => ({ member, memberId: member.memberId, executionState: member.index === 0 ? 'ready' : member.index === 1 ? 'unresolved' : 'unattempted', attemptId: member.index < 2 ? 'attempted' : null, taskId: member.index < 2 ? 'task' : null, deadlineAt: member.index < 2 ? 1 : null, result: null }));
+const rows = members.map(member => ({ member, memberId: member.memberId, executionState: member.index === 0 ? 'ready' : member.index === 1 ? 'unresolved' : 'unattempted', attemptId: member.index < 2 ? 'attempted' : null, taskId: member.index < 2 ? 'task' : null, deadlineAt: member.index < 2 ? 1 : null, result: null, reason: null as string | null }));
 function store() {
   const read = vi.fn(async () => snapshot);
   const page = vi.fn(async ({ offset, limit }: { offset: number; limit: number }) => rows.slice(offset, offset + limit));
@@ -19,6 +19,13 @@ describe('collection reattachment eligibility', () => {
     expect(expected?.map(item => item.memberId)).toEqual(members.slice(2).map(item => item.memberId));
     expect(expected?.some(item => item.memberId === 'member-0' || item.memberId === 'member-1')).toBe(false);
     expect(current.page.mock.calls.map(call => call[0])).toEqual([{ fence: snapshot.fence, offset: 0, limit: 25 }, { fence: snapshot.fence, offset: 25, limit: 5 }]);
+  });
+
+  it('does not offer source replacement for worker-ledger uncertainty even when no local attempt marker exists', async () => {
+    const current = store();
+    current.page.mockResolvedValueOnce(rows.slice(0, 25).map(row => row.memberId === 'member-2' ? { ...row, reason: 'worker-ledger-not-authorized' } : row));
+    const expected = await readCollectionReattachmentCandidates(current.port, snapshot, () => true);
+    expect(expected?.some(item => item.memberId === 'member-2')).toBe(false);
   });
 
   it('refuses a census that changes while metadata is being read', async () => {
