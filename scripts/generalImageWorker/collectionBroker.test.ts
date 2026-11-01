@@ -1,3 +1,5 @@
+import { supportsGeneralImageCollectionSampleTrialBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { digestGeneralImageCollectionSelectionPolicy, parseGeneralImageCollectionSelectionResult, verifyGeneralImageCollectionSelectionResult } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
@@ -208,4 +210,22 @@ it('never offers numeric repair to a rejected nonfirst sample canary',async()=>{
  const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async model=>({decision:{kind:'chosen',chosenIndex:2,reason:'Visible variation'},receipt:f.modelReceipt(model.selectionId)})},f.signal,async()=>true);
  const admitted=(await f.broker.admitItem(f.item(2),f.signal))!,child=admitted.child;expect(child.isCanary).toBe(true);expect(await f.broker.allowExperiment(child,{version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.item(2).source],collectionBinding:child.binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}})).toBe(true);expect(await f.broker.candidate(child,f.candidate)).toBe(true);
  await f.broker.reviewed(child,{proposal:{kind:'critique',verdict:'revise',summary:'Tint needs revision',issues:['Tint is too strong'],metRequirementIds:[],unmetRequirementIds:['req-1']},receipt:{taskId:child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'expert-critic',model:'expert',reservedMicros:20,usage:null}});expect(child.repair).toBeNull();expect(child.terminal).toBe(true);expect(await f.broker.startRepair({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:child.binding,taskId:child.taskId,originalCandidateDigest:child.candidateDigest!,originalReviewReceiptId:child.reviewReceiptId!},f.signal)).toBeNull();expect(f.events.some(event=>event.kind==='repair-start')).toBe(false);
+});
+
+it('requires selection plus the complete canary hold before any sample parent is admitted',async()=>{
+ const f=await sampleFixture(),before=f.events.length;
+ const tooSmall={...f.manifest,collectionId:'sample-budget-too-small',budgets:{modelMicros:40,imageMicros:0,totalMicros:40}};
+ expect(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest:tooSmall,manifestDigest:await digestGeneralImageCollectionManifest(tooSmall)},f.status,f.signal)).toBeNull();expect(f.events).toHaveLength(before);
+ const exact={...tooSmall,collectionId:'sample-budget-exact',budgets:{modelMicros:50,imageMicros:0,totalMicros:50}};
+ expect(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest:exact,manifestDigest:await digestGeneralImageCollectionManifest(exact)},f.status,f.signal)).not.toBeNull();
+ expect(supportsGeneralImageCollectionSampleTrialBudget(exact,{modelMicros:1,imageMicros:0,totalMicros:1})).toBe(false);
+ const {numericRepair:_numericRepair,...plain}=f.manifest;
+ const definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Apply a tint'}]}};
+ const imageService={provider:'gemini',model:'image-model',executionRevision:'gemini-png-v1',maxCostMicrosPerCall:30};
+ const imageBase={...plain,method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService)};
+ for(const [index,budgets] of [{modelMicros:49,imageMicros:30,totalMicros:80},{modelMicros:50,imageMicros:29,totalMicros:80},{modelMicros:50,imageMicros:30,totalMicros:79},{modelMicros:50,imageMicros:30,totalMicros:80}].entries()){
+  const manifest={...imageBase,collectionId:`sample-image-budget-${index}`,budgets};const admitted=await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)},{...f.status,imageService},f.signal);
+  expect(admitted!==null).toBe(index===3);
+ }
+ expect(f.events.some(event=>event.kind==='selection-dispatch')).toBe(false);
 });

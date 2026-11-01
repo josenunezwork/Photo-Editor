@@ -8,7 +8,7 @@ import { collectionSelectionReason } from './collectionSelectionCopy';
 import { boundCollectionSelectionModelResult, observedCollectionSelectionCost, verifyCollectionSelectionSheet } from './collectionSelection';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { CollectionRepairVariants } from './collectionRepair';
-import { collectionAttemptBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
+import { collectionAttemptBudget, supportsGeneralImageCollectionSampleTrialBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
 import { deriveGeneralImageCollectionRepairNegative, digestGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProposal, summarizeGeneralImageCollectionRepairVariant, parseGeneralImageCollectionRepairVariantReceipt, verifyGeneralImageCollectionRepairProof, projectGeneralImageCollectionRepairModelRequest } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairNegative, type GeneralImageCollectionRepairVariantReceipt, type GeneralImageCollectionRepairTrace, type GeneralImageCollectionRepairProposeRequest, type GeneralImageCollectionRepairProposeResult, type GeneralImageCollectionRepairExecuteRequest, type GeneralImageCollectionRepairModelRequest, type GeneralImageCollectionRepairModelResult, type GeneralImageCollectionRepairDeclineReason } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { randomBytes } from 'node:crypto';
@@ -121,7 +121,7 @@ export class GeneralImageCollectionBroker {
   async admit(request:GeneralImageCollectionAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
     if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);
     const canary=request.manifest.members.find((member):member is GeneralImageCollectionImageMember=>member.kind==='image');if(!canary)return null;
-    if(request.manifest.canaryPolicy.kind==='sample-trial'&&(!status.collectionSelection?.ready||status.collectionSelection.version!==GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA))return null;
+    if(request.manifest.canaryPolicy.kind==='sample-trial'&&(!status.collectionSelection?.ready||status.collectionSelection.version!==GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA||!supportsGeneralImageCollectionSampleTrialBudget(request.manifest)))return null;
     const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
     return await this.exclusive(async()=>{live(signal);if(!this.healthy||this.ledgers.has(request.manifest.collectionId))return null;await this.journal.reserveCapacity(request.manifest.collectionId,request.manifest.members.length);live(signal);const capacity=collectionJournalCapacityForMembers(request.manifest.members.length),ledgerId=unique();await this.record({eventId:unique(),kind:'admission',collectionId:request.manifest.collectionId,ledgerId,manifestDigest:request.manifestDigest,memberCount:request.manifest.members.length,...request.manifest.budgets,canaryMemberId:request.manifest.canaryPolicy.kind==='sample-trial'?null:canary.memberId,reservedEvents:capacity.events,reservedBytes:capacity.bytes});live(signal);return await this.issueEpoch(request.manifest,request.manifestDigest,request.manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId),criteriaDigest,signal);});
   }
@@ -179,7 +179,7 @@ export class GeneralImageCollectionBroker {
       if(!await currentPolicy()||!active())return await block(active()?'policy-changed':'stopped');
       const reserved=await this.exclusive(async()=>{
         const retained=this.retained(ledger);
-        if(!active()||!this.healthy||retained.modelMicros+policy.modelCeilingMicros>manifest.budgets.modelMicros||retained.totalMicros+policy.modelCeilingMicros>manifest.budgets.totalMicros)return false;
+        if(!active()||!this.healthy||!supportsGeneralImageCollectionSampleTrialBudget(manifest,retained))return false;
         await start(policy.modelCeilingMicros);if(!active())return false;
         // A failed dispatch write is uncertain and retains the complete durable parent hold.
         dispatched=true;await this.record({eventId:unique(),kind:'selection-dispatch',collectionId:manifest.collectionId,selectionId});return active();
