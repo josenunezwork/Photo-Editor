@@ -295,7 +295,7 @@ export class GeneralImageCollectionBroker {
     await this.exclusive(async()=>{if(!this.current(child)||child.terminal)return;await this.record({eventId:unique(),kind:'repair-start',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,repairId:repair.repairId!,negativeDigest:repair.negativeDigest});});live(signal);if(!this.current(child)||child.terminal)return null;
     const manifest=child.session.manifest;
     const [source,rejectedResult]=await Promise.all([createGeneralImagePreview(child.source,'source','source'),createGeneralImagePreview(child.candidate,'candidate','candidate')]);live(signal);if(!this.current(child)||child.terminal)return null;
-    const model=projectGeneralImageCollectionRepairModelRequest(manifest,child.member.memberId,child.taskId,repair.negative,{source,rejectedResult});return model?{child,model}:null;
+    const model=projectGeneralImageCollectionRepairModelRequest(manifest,child.member.memberId,child.taskId,repair.negative,{source,rejectedResult},this.receipt(child.session));return model?{child,model}:null;
   }
   async repairDecision(child:CollectionChild,result:GeneralImageCollectionRepairModelResult,signal:AbortSignal):Promise<GeneralImageCollectionRepairProposeResult|null>{
     const repair=child.repair;if(!repair||repair.phase!=='proposing-repair'||!repair.repairId||!this.current(child)||child.terminal||!child.source)return null;live(signal);repair.phase='deciding-repair';
@@ -352,7 +352,7 @@ export class GeneralImageCollectionBroker {
     const child=this.children.get(request.taskId);if(child&&same(child.binding,request.collectionBinding)&&child.repair?.phase==='original-negative'&&request.outcome!=='ready')this.finish(child);if(!child||!same(child.binding,request.collectionBinding)||!child.terminal)return null;
     if(child.settled)return child.settled.outcome===request.outcome&&same(child.settled.result,request.result)?child.settled:null;
     const result=this.identity(child),ready=request.outcome==='ready';
-    if(ready&&child.repair?.variant&&!await verifyGeneralImageCollectionRepairProof(this.repairProof(child.repair.variant),child.session.manifest,child.member.memberId))return null;
+    if(ready&&child.repair?.variant&&!await verifyGeneralImageCollectionRepairProof(this.repairProof(child.repair.variant),child.session.manifest,child.member.memberId,this.receipt(child.session)))return null;
     if(ready&&(!this.current(child)||!child.conclusive||!result||!same(request.result,result))||!ready&&request.result!==null)return null;
     return await this.exclusive(async()=>{live(signal);if(child.settled||ready&&!this.current(child))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;
       const conclusive=child.conclusive&&child.reviewReceiptId!==null&&this.current(child);

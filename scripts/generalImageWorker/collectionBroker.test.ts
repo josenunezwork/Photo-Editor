@@ -39,12 +39,13 @@ async function fixture(count=3,numericRepair=false,sample=false) {
   const item=(index:number,grant=parent)=>({...grant,memberId:members[index]!.memberId,attemptId:`attempt-${index}`,taskId:`task-${index}`,source:sources[index]!,sourceIdentity:members[index]!.source,deadlineAt:Date.now()+599000});
   return{events,journal,reserveCapacity,capacity,broker,signal,source,candidate,manifest,status,admission,receipt,parent,item,policy,sheetBytes};
 }
-async function acceptedCanary(f:Awaited<ReturnType<typeof fixture>>) {
-  const admitted=(await f.broker.admitItem(f.item(0),f.signal))!,child=admitted.child;
+async function acceptedCanary(f:Awaited<ReturnType<typeof fixture>>,index=0) {
+  const source=f.item(index).source;
+  const admitted=(await f.broker.admitItem(f.item(index),f.signal))!,child=admitted.child;
   const binding:GeneralImageCollectionExecutionBinding={collectionId:child.binding.collectionId,manifestDigest:child.binding.manifestDigest,admissionId:child.binding.admissionId,executionEpoch:child.binding.executionEpoch,memberId:child.binding.memberId,attemptId:child.binding.attemptId};
-  const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.source],collectionBinding:binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}};
+  const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[source],collectionBinding:binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}};
   expect(await f.broker.allowExperiment(child,execution)).toBe(true);expect(await f.broker.candidate(child,f.candidate)).toBe(true);
-  const request:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,role:'critic',routingPolicyId:f.policy.policyId,routing:{route:'expert-critic',reason:'collection-canary'},maxModelCostMicros:admitted.receipt.budgets.modelMicros,planAllowed:false,goal:f.manifest.goal,assets:[{id:'source',name:'Source',role:'source',width:1,height:1}],journal:[],previews:[await createGeneralImagePreview(f.source,'source','source'),await createGeneralImagePreview(f.candidate,'candidate','candidate')],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:0,remainingInspections:0,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:f.manifest.visualRequirements,step:1,collectionBinding:{...binding,candidatePixelDigest:await digestGeneralImagePixels(f.candidate)}};
+  const request:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,role:'critic',routingPolicyId:f.policy.policyId,routing:{route:'expert-critic',reason:'collection-canary'},maxModelCostMicros:admitted.receipt.budgets.modelMicros,planAllowed:false,goal:f.manifest.goal,assets:[{id:'source',name:'Source',role:'source',width:1,height:1}],journal:[],previews:[await createGeneralImagePreview(source,'source','source'),await createGeneralImagePreview(f.candidate,'candidate','candidate')],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:0,remainingInspections:0,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:f.manifest.visualRequirements,step:1,collectionBinding:{...binding,candidatePixelDigest:await digestGeneralImagePixels(f.candidate)}};
   expect(await f.broker.criticRequest(child,request)).not.toBeNull();
   const reservation=(await f.broker.reserve(child,'model',20,f.signal))!;
   const turn:GeneralImageModelTurnResult={proposal:{kind:'critique',verdict:'accept',summary:'Visible tint',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]},receipt:{taskId:child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'expert-critic',model:'expert',reservedMicros:20,usage:null}};
@@ -107,9 +108,12 @@ describe('durable collection broker',()=>{
   });
 });
 
-async function negativeRepairFixture(){
- const f=await fixture(3,true),canary=await acceptedCanary(f);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
- const admitted=(await f.broker.admitItem(f.item(1),f.signal))!,child=admitted.child;
+async function negativeRepairFixture(sample=false){
+ const f=await fixture(3,true,sample);
+ if(sample){const policy=f.manifest.canaryPolicy;if(policy.kind!=='sample-trial')throw Error('sample');const request={...f.parent,selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(policy),sheetDigest:policy.sheetDigest,sheetPngBase64:Buffer.from(f.sheetBytes!).toString('base64')},handle=f.broker.beginTrial(request)!;await f.broker.selectTrial(handle,request,{selectRepresentative:async model=>({decision:{kind:'chosen',chosenIndex:2,reason:'Visible variation'},receipt:{taskId:model.selectionId,intentEpoch:0,policyId:f.policy.policyId,route:'routine',model:'routine',reservedMicros:10,usage:{inputTokens:10,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:4}}})},f.signal,async()=>true);}
+ const canary=await acceptedCanary(f,sample?2:0);await f.broker.continue(canary.continueInput,f.signal);await f.broker.retire({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:canary.binding,taskId:canary.child.taskId},f.signal);
+ const admitted=(await f.broker.admitItem(f.item(sample?0:1),f.signal))!,child=admitted.child;
+ expect(child.isCanary).toBe(false);expect(canary.child.isCanary).toBe(true);expect(canary.child.repair).toBeNull();
  expect(admitted.receipt.budgets.modelMicros).toBe(170);
  expect(await f.broker.allowExperiment(child,{version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.source],collectionBinding:child.binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}})).toBe(true);
  expect(await f.broker.candidate(child,f.candidate)).toBe(true);expect(await f.broker.reserve(child,'model',10,f.signal)).not.toBeNull();
@@ -120,8 +124,8 @@ async function negativeRepairFixture(){
 }
 function repairReceipt(f:Awaited<ReturnType<typeof negativeRepairFixture>>){return{taskId:f.child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'routine' as const,model:'routine',reservedMicros:10,usage:{inputTokens:10,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:10}};}
 describe('one collection numeric repair within the original attempt',()=>{
- it('durably records rejection and privately consumes one variant under unchanged identity and deadline',async()=>{
-  const f=await negativeRepairFixture(),deadline=f.child.deadlineAt;
+ it.each([false,true])('durably repairs and settles a noncanary under immutable canary selection (sample=%s)',async sample=>{
+  const f=await negativeRepairFixture(sample),deadline=f.child.deadlineAt;
   expect(await f.broker.startRepair({...f.propose,originalReviewReceiptId:'f'.repeat(64)},f.signal)).toBeNull();
   const started=(await f.broker.startRepair(f.propose,f.signal))!;expect(started.model).not.toHaveProperty('program');expect(started.model.method).not.toHaveProperty('guidance');expect(await f.broker.startRepair(f.propose,f.signal)).toBeNull();
   await f.broker.reserve(f.child,'model',10,f.signal);
@@ -198,4 +202,10 @@ describe('one durable parent collection sample trial',()=>{
     const replay=new GeneralImageCollectionBroker(f.journal,new GeneralImageChildCapacity());const resumed=await replay.resume({...f.admission,ledgerId:selected.ledgerId,expectedExecutionEpoch:1,expectedLedgerRevision:selected.ledgerRevision,memberIds:['member-2']},f.status,f.signal);
     expect(resumed?.canaryMemberId).toBe('member-2');expect(resumed?.selection).toEqual(selected.selection);expect(resumed?.executionEpoch).toBe(2);expect(resumed?.retained.modelMicros).toBe(10);expect(f.events.filter(event=>event.kind==='selection-start')).toHaveLength(1);
   });
+});
+
+it('never offers numeric repair to a rejected nonfirst sample canary',async()=>{
+ const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async model=>({decision:{kind:'chosen',chosenIndex:2,reason:'Visible variation'},receipt:f.modelReceipt(model.selectionId)})},f.signal,async()=>true);
+ const admitted=(await f.broker.admitItem(f.item(2),f.signal))!,child=admitted.child;expect(child.isCanary).toBe(true);expect(await f.broker.allowExperiment(child,{version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.item(2).source],collectionBinding:child.binding,method:{definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:child.member.invocation,invocationDigest:child.member.invocationDigest}})).toBe(true);expect(await f.broker.candidate(child,f.candidate)).toBe(true);
+ await f.broker.reviewed(child,{proposal:{kind:'critique',verdict:'revise',summary:'Tint needs revision',issues:['Tint is too strong'],metRequirementIds:[],unmetRequirementIds:['req-1']},receipt:{taskId:child.taskId,intentEpoch:0,policyId:f.policy.policyId,route:'expert-critic',model:'expert',reservedMicros:20,usage:null}});expect(child.repair).toBeNull();expect(child.terminal).toBe(true);expect(await f.broker.startRepair({version:GENERAL_IMAGE_PROTOCOL,collectionBinding:child.binding,taskId:child.taskId,originalCandidateDigest:child.candidateDigest!,originalReviewReceiptId:child.reviewReceiptId!},f.signal)).toBeNull();expect(f.events.some(event=>event.kind==='repair-start')).toBe(false);
 });
