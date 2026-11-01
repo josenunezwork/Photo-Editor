@@ -28,7 +28,7 @@ function proposalResponse(value: unknown): Response {
   return new Response(JSON.stringify({ status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-type SchemaNode = { additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[] };
+type SchemaNode = { additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[]; items?: SchemaNode; enum?: readonly string[] };
 function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
   return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: SchemaNode & { properties: { proposal: SchemaNode & { anyOf: SchemaNode[] } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
@@ -94,6 +94,7 @@ describe('general image provider backend', () => {
     expect(metadata(fetcher).requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
     expect(metadata(fetcher).browserMeasurement).toEqual({ changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 });
     expect(metadata(fetcher)).toMatchObject({ journal: [], observations: [], previousProgram: null });
+    expect(metadata(fetcher)).not.toHaveProperty('experimentContract');
     expect(body).not.toContain('"status"');
   });
 
@@ -139,6 +140,31 @@ describe('general image provider backend', () => {
     expect(guidance).toContain('Pillow GaussianBlur does not support F-mode float images');
   });
 
+  it('advertises only admitted crop IDs, including retained region overlays without thumbnails', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose({ ...request, shareEvidence: true,
+      assets: [...request.assets, { ...request.assets[0]!, id: 'private-mask', role: 'mask' }],
+      previews: [{ assetId: 'previous-candidate', role: 'candidate', dataUrl: 'data:image/png;base64,AAAA', width: 1, height: 1 }],
+      regions: [{ id: 'older-region', taskId: request.taskId, intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'derived', modelId: 'derived', checkpointSha256: null, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['parent-region'], overlayPreviewId: 'old-overlay', score: null, scoreKind: null }],
+    }, signal);
+    const ids = ['source', 'previous-candidate', 'old-overlay'];
+    expect(metadata(fetcher).inspectionAssetIds).toEqual(ids);
+    const inspect = outbound(fetcher).text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
+    expect(inspect?.properties?.views?.items?.properties?.assetId?.enum).toEqual(ids);
+  });
+
+  it.each([{ shareEvidence: false, remainingInspections: 4 }, { shareEvidence: true, remainingInspections: 0 }])('removes inspection when unavailable: %j', async limits => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose({ ...request, ...limits }, signal);
+    expect(metadata(fetcher).inspectionAssetIds).toEqual([]);
+    expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('inspect'))).toBe(false);
+  });
+
+  it('rejects a crop ID outside its advertised inspection grammar', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'inspect', views: [{ assetId: 'unadmitted', rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
+    await expect(provider(fetcher).propose({ ...request, shareEvidence: true }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+  });
+
   it('retains the complete planner program independently of evidence sharing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
     const previousProgram = 'x'.repeat(32_768);
@@ -160,7 +186,7 @@ describe('general image provider backend', () => {
 
   it('uses a strict root envelope with closed planner proposals and nullable attribution arrays', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'question', question: 'Which color?', options: [] }));
-    await provider(fetcher).propose(request, signal);
+    await provider(fetcher).propose({ ...request, shareEvidence: true }, signal);
     const schema = outbound(fetcher).text.format.schema;
     expect(outbound(fetcher).text.format.strict).toBe(true);
     expect(schema.additionalProperties).toBe(false);
@@ -210,7 +236,7 @@ describe('general image provider backend', () => {
 
   it('omits plan proposals after the task admits a plan', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
-    await provider(fetcher).propose({ ...request, planAllowed: false }, signal);
+    await provider(fetcher).propose({ ...request, planAllowed: false, shareEvidence: true }, signal);
     expect(metadata(fetcher).planAllowed).toBe(false);
     expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf).toHaveLength(7);
     expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf.some(choice => choice.required.includes('requirements'))).toBe(false);
@@ -218,7 +244,7 @@ describe('general image provider backend', () => {
 
   it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
-    await provider(fetcher).propose({ ...request, role: 'critic' }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: true }, signal);
     const choices = outbound(fetcher).text.format.schema.properties.proposal.anyOf;
     expect(choices).toHaveLength(2);
     expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);

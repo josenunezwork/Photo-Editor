@@ -135,3 +135,20 @@ tokens at $0.50/M, cost at most 8,524 microUSD. Eight such reservations plus the
 existing 420,000 remain within the original 500,000-microUSD allowance. Physical
 call admission is recorded prospectively in its own immutable local test receipt;
 application task limits remain unchanged.
+
+The corrected-mask canary at `3682f0639` generated a real normalized blur and
+reached independent criticism in six calls. The critic requested fringe repair;
+its next planner action exposed a retained-overlay inspection bug. Four SAM
+alternatives plus a derived mask pushed the selected thumbnail out of the preview
+cache, despite the raw region remaining admitted. Inspection now resolves only
+requested registered overlays independently of that cache, keeping the two-view,
+sharing, currentness and crop limits. Provider grammar and metadata advertise
+exact inspectable IDs and withhold inspection when sharing or capacity is absent.
+
+The remaining two one-cent reservations may test a recorded-history continuation:
+replay the real earlier decisions against freshly verified matching source, mask
+and candidate hashes, then permit at most two fresh Luna responses. A replayed
+critic verdict is admitted only for its exact prior candidate digest. This is
+explicitly a continuation replay, not a new autonomous end-to-end success. Its
+prospective receipt retains the prior 480,000-microUSD reservation; two calls
+cannot exceed the existing 500,000 ceiling. Final verification follows after it.
