@@ -5,6 +5,7 @@ import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automatio
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionIdFromKey, imageCollectionMetadataBytes,
   imageCollectionProjectIdFromKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
+import { parseStoredCollectionReference, type GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
 import { parseStoredCollectionSelection, type GeneralImageCollectionStoredSelection } from './collectionSampleStorage';
 import { parseGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProposal, parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
@@ -21,6 +22,7 @@ export const GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING = 'general-image-collectio
 export interface StoredCollectionHeader extends Omit<GeneralImageCollectionSnapshot, 'counts' | 'committedBytes' | 'reservedBytes' | 'metadataBytes' | 'heldBudget' | 'remainingBudget'> {
   readonly ownerLeaseEpoch: string; readonly metadataReservedBytes: number; readonly balanceRevision: number;
   readonly selection?: GeneralImageCollectionStoredSelection;
+  readonly reference?: GeneralImageCollectionStoredReference;
 }
 export interface CollectionAttemptTombstone {
   readonly attemptId: string; readonly taskId: string; readonly executionEpoch: number;
@@ -117,7 +119,7 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   const raw = findRow(rows.headers, collectionHeaderKey(projectId, collectionId));
   if (raw === undefined) return null;
   const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'] });
-  const data = envelope ? readExactDataRecord(envelope.data, { required: ['fence', 'revision', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'parentReceipt', 'retainedBudget', 'ledgerRevision', 'ownerLeaseEpoch', 'metadataReservedBytes', 'balanceRevision'], optional: ['selection'] }) : null;
+  const data = envelope ? readExactDataRecord(envelope.data, { required: ['fence', 'revision', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'parentReceipt', 'retainedBudget', 'ledgerRevision', 'ownerLeaseEpoch', 'metadataReservedBytes', 'balanceRevision'], optional: ['selection', 'reference'] }) : null;
   if (!envelope || envelope.storageVersion !== 1 || !data) throw new Error('Corrupt collection header.');
   imageCollectionMetadataBytes(raw);
   const manifest = parseGeneralImageCollectionManifest(data.manifest); const fence = parseFence(data.fence);
@@ -130,6 +132,10 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   const sampled = manifest.canaryPolicy.kind === 'sample-trial'; const hasSelection = Object.hasOwn(data, 'selection');
   const selection = hasSelection ? parseStoredCollectionSelection(data.selection, manifest, parent) : null;
   if ((sampled ? !selection : hasSelection || parent?.selection !== undefined) || selection?.status === 'blocked' && !data.stopped) throw new Error('Corrupt collection selection history.');
+  const hasReference = Object.hasOwn(data, 'reference');
+  const reference = hasReference && manifest.sharedReference ? parseStoredCollectionReference(data.reference, manifest.sharedReference, parent) : null;
+  if (manifest.sharedReference ? !reference : hasReference) throw new Error('Corrupt collection reference history.');
+  if (reference?.lastRegistration && (reference.lastRegistration.collectionId !== collectionId || reference.lastRegistration.manifestDigest !== data.manifestDigest)) throw new Error('Corrupt collection reference registration binding.');
   if (parent) {
     const eligible = manifest.members.filter(member => member.kind === 'image');
     if (parent.collectionId !== collectionId || parent.manifestDigest !== data.manifestDigest || parent.ledgerRevision > data.ledgerRevision
@@ -140,7 +146,7 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   } else if (data.ledgerRevision !== 0 || data.balanceRevision !== 0 || !sameData(retained, ZERO_COLLECTION_BUDGET)) throw new Error('Corrupt collection accounting origin.');
   return { fence, revision: data.revision, manifest, manifestDigest: data.manifestDigest, createdAt: data.createdAt, stopped: data.stopped,
     parentReceipt: parent, retainedBudget: retained, ledgerRevision: data.ledgerRevision, balanceRevision: data.balanceRevision,
-    ownerLeaseEpoch: data.ownerLeaseEpoch, metadataReservedBytes: data.metadataReservedBytes, ...(selection ? { selection } : {}) };
+    ownerLeaseEpoch: data.ownerLeaseEpoch, metadataReservedBytes: data.metadataReservedBytes, ...(selection ? { selection } : {}), ...(reference ? { reference } : {}) };
 }
 function parseExecutionState(value: unknown): GeneralImageCollectionExecutionState | null {
   switch (value) { case 'unattempted': case 'admitted': case 'preparing': case 'executing': case 'reviewing': case 'ready': case 'needs-repair': case 'unresolved': case 'unsupported': return value; default: return null; }
@@ -206,6 +212,9 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
   } else {
     if (executionState === 'unsupported') throw new Error('Corrupt eligible collection member.');
     const parent = header.parentReceipt;
+    const referenceSetDigest = header.manifest.sharedReference ? header.reference?.referenceSetDigest : undefined;
+    if (header.manifest.sharedReference && !referenceSetDigest || admission && admission.referenceSetDigest !== referenceSetDigest
+      || terminal && terminal.collectionBinding.referenceSetDigest !== referenceSetDigest || terminal?.result && terminal.result.referenceSetDigest !== referenceSetDigest) throw new Error('Corrupt collection reference binding.');
     if (header.manifest.canaryPolicy.kind === 'sample-trial' && (header.selection?.status !== 'selected' || parent?.selection?.state !== 'selected' || parent.canaryMemberId === null)
       && (item.active || hasAttempt || admission || terminal || parsedAttempts.length || repair || item.reservedBytes > 0
         || item.sourcePngDigest !== null || item.previewPngDigest !== null || item.overlayPngDigest !== null)) throw new Error('Unselected collection cannot contain child attempts.');
@@ -216,10 +225,10 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
       || !sameSource(admission.sourceIdentity, member.source) || admission.methodContentDigest !== header.manifest.method.contentDigest || admission.invocationDigest !== member.invocationDigest
       || !sameData(admission.budgets, budget) || admission.isCanary !== (parent.canaryMemberId === member.memberId))) throw new Error('Corrupt collection admission binding.');
     if (terminal && (!admission || terminal.taskId !== item.taskId || terminal.ledgerId !== admission.ledgerId || terminal.ledgerRevision < admission.ledgerRevision || terminal.ledgerRevision > header.ledgerRevision
-      || !sameData(terminal.collectionBinding, { collectionId: admission.collectionId, manifestDigest: admission.manifestDigest, admissionId: admission.admissionId, executionEpoch: admission.executionEpoch, memberId: admission.memberId, attemptId: admission.attemptId }))) throw new Error('Corrupt collection terminal binding.');
+      || !sameData(terminal.collectionBinding, { collectionId: admission.collectionId, manifestDigest: admission.manifestDigest, admissionId: admission.admissionId, executionEpoch: admission.executionEpoch, memberId: admission.memberId, attemptId: admission.attemptId, ...(referenceSetDigest ? { referenceSetDigest } : {}) }))) throw new Error('Corrupt collection terminal binding.');
     if (repair) {
       const policy = header.manifest.numericRepair; const definition = header.manifest.method.definition;
-      if (!policy || definition.schema === 'general-image-method-v3' || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
+      if (!policy || header.manifest.sharedReference || definition.schema === 'general-image-method-v3' || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
         || member.invocation.targetRegionId !== undefined || member.invocation.referenceBindings.length !== 0 || !admission || admission.isCanary
         || parent?.canaryMemberId === member.memberId || preparation) throw new Error('Ineligible collection repair history.');
       const negative = repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.negative : repair.negative;

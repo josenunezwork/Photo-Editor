@@ -3,6 +3,8 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionMetadataBytes, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { isIssuedGeneralImageCollectionItemResultReceipt, isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
 import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA } from './collectionReferenceTypes';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, type GeneralImageCollectionStoredReference } from './collectionReferenceStorage';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from './collectionSelectionTypes';
 import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
@@ -79,6 +81,23 @@ function sampleFixture(selected = false) {
   const firstItem: StoredCollectionItem = { ...fixture().item, memberId: 'canary', name: 'first.png' };
   const rows = (currentHeader: StoredCollectionHeader = header, currentItem: StoredCollectionItem = item, currentFirst: StoredCollectionItem = firstItem): ImageCollectionRows => ({ headers: [headerEnvelope(currentHeader)], items: [itemEnvelope(currentHeader, currentFirst), itemEnvelope(currentHeader, currentItem)], sources: [], spool: [] });
   return { header, item, firstItem, rows, settlement, policy, base };
+}
+
+
+function referenceFixture(ready = true) {
+  const base = fixture(ready);
+  const policy = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,
+    source: { originalSha256: hash('4'), sourcePixelDigest: hash('5'), width: 2, height: 1, encodedBytes: 64, decodeRevision: 'general-image-raster-decode-v1' as const }, canonicalPngDigest: hash('6'), canonicalPngBytes: 64,
+    bindings: [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] };
+  const manifest = { ...base.header.manifest, method: { ...base.header.manifest.method, definition: { ...base.header.manifest.method.definition, referenceSlots: [{ name: 'logo', required: true }] } }, sharedReference: policy,
+    members: base.header.manifest.members.map(member => member.kind === 'image' ? { ...member, invocation: { ...member.invocation, referenceBindings: policy.bindings.map(binding => ({ ...binding })) } } : member) };
+  const reference: GeneralImageCollectionStoredReference = { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'ready', referenceSetDigest: hash('7'), reservedBytes: 0, thumbnailPngDigest: hash('8'),
+    lastRegistration: { version: 'general-image-v13', schema: GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, collectionId: 'collection', manifestDigest: base.header.manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1, referenceSetDigest: hash('7'), registrationId: 'registration' } };
+  const header: StoredCollectionHeader = { ...base.header, manifest, reference };
+  const item: StoredCollectionItem = { ...base.item, admission: ready ? { ...base.admission, referenceSetDigest: reference.referenceSetDigest } : null,
+    terminal: ready ? { ...base.terminal, collectionBinding: { ...base.terminal.collectionBinding, referenceSetDigest: reference.referenceSetDigest }, result: { ...base.result, referenceSetDigest: reference.referenceSetDigest } } : null };
+  const rows = (nextHeader: StoredCollectionHeader = header, nextItem: unknown = item): ImageCollectionRows => ({ headers: [headerEnvelope(nextHeader)], items: [{ id: collectionItemKey('project', 'collection', 'member'), storageVersion: 1, data: nextItem }], sources: [], spool: [] });
+  return { header, item, reference, rows };
 }
 
 const readHeader = (rows: ImageCollectionRows) => readStoredCollectionHeader(rows, 'project', 'collection');
@@ -427,5 +446,51 @@ describe('sampled trial collection history', () => {
       result: { ...f.base.item.terminal!.result!, memberId: 'canary', attemptId: 'first-attempt', sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, repair: proof } };
     const first: StoredCollectionItem = { ...f.base.item, memberId: 'canary', index: 0, attemptId: 'first-attempt', taskId: 'first-task', admission, terminal, repair };
     expect(readStoredCollectionItems(f.rows(f.header, f.item, first), f.header)[0]!.repair).toEqual(repair);
+  });
+});
+
+
+describe('shared reference collection record identity', () => {
+  it('preserves source-only header/item bytes and field absence', () => {
+    const f = fixture(true); const before = JSON.stringify(f.rows());
+    const header = readHeader(f.rows())!; const item = readStoredCollectionItems(f.rows(), header)[0]!;
+    expect(header).not.toHaveProperty('reference'); expect(header.manifest).not.toHaveProperty('sharedReference');
+    expect(item.admission).not.toHaveProperty('referenceSetDigest'); expect(item.terminal!.collectionBinding).not.toHaveProperty('referenceSetDigest'); expect(item.terminal!.result).not.toHaveProperty('referenceSetDigest');
+    expect(JSON.stringify(f.rows())).toBe(before);
+  });
+
+  it('requires tagged metadata exactly when the manifest freezes a reference policy', () => {
+    const f = referenceFixture(); const loaded = readHeader(f.rows())!;
+    expect(loaded.reference).toEqual(f.reference);
+    expect(readStoredCollectionItems(f.rows(), loaded)[0]!.terminal!.result!.referenceSetDigest).toBe(f.reference.referenceSetDigest);
+    const { reference: _reference, ...missing } = f.header;
+    expect(() => readHeader(f.rows(missing))).toThrow();
+    const plain = fixture(); expect(() => readHeader(plain.rows({ ...plain.header, reference: f.reference }))).toThrow();
+    expect(() => readHeader(f.rows({ ...f.header, reference: { ...f.reference, storageTag: 'old' } as unknown as GeneralImageCollectionStoredReference }))).toThrow();
+  });
+
+  it('rejects missing or substituted reference digests on admission, terminal binding and accepted result', () => {
+    const f = referenceFixture(); const admission = f.item.admission!; const terminal = f.item.terminal!; const result = terminal.result!;
+    for (const digest of [undefined, hash('0')]) {
+      expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, admission: { ...admission, referenceSetDigest: digest } }), f.header)).toThrow();
+      expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, terminal: { ...terminal, collectionBinding: { ...terminal.collectionBinding, referenceSetDigest: digest } } }), f.header)).toThrow();
+      expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, terminal: { ...terminal, result: { ...result, referenceSetDigest: digest } } }), f.header)).toThrow();
+    }
+    const { referenceSetDigest: _admissionDigest, ...withoutAdmission } = admission;
+    const { referenceSetDigest: _bindingDigest, ...withoutBinding } = terminal.collectionBinding;
+    const { referenceSetDigest: _resultDigest, ...withoutResult } = result;
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, admission: withoutAdmission }), f.header)).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, terminal: { ...terminal, collectionBinding: withoutBinding } }), f.header)).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(f.header, { ...f.item, terminal: { ...terminal, result: withoutResult } }), f.header)).toThrow();
+    const plain = fixture(true);
+    expect(() => readStoredCollectionItems(plain.rows(plain.header, { ...plain.item, admission: { ...plain.admission, referenceSetDigest: hash('7') } }), plain.header)).toThrow();
+  });
+
+  it('keeps old registration and accepted result attribution across a newer parent epoch and Stop', () => {
+    const f = referenceFixture(); const header: StoredCollectionHeader = { ...f.header, stopped: true, ledgerRevision: 10, balanceRevision: 10,
+      parentReceipt: { ...f.header.parentReceipt!, admissionId: 'renewed-parent', executionEpoch: 2, ledgerRevision: 10, stopped: true, authorizedMemberIds: [] } };
+    const loaded = readHeader(f.rows(header))!;
+    expect(loaded.reference!.lastRegistration!.executionEpoch).toBe(1);
+    expect(readStoredCollectionItems(f.rows(header), loaded)[0]!.terminal!.result!.referenceSetDigest).toBe(f.reference.referenceSetDigest);
   });
 });
