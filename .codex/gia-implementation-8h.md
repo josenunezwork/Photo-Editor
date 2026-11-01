@@ -526,3 +526,32 @@ external campaign guard still require the first image canary. The campaign uses
 2400 x 1600 logical sheets, within existing 4,194,304 pixels, before the private
 2528 x 1696 carrier pads/crops. Final native product bytes come from the frozen
 working originals, not from the generated carrier.
+
+
+## Salsbury native review and evidence-scope correction
+
+The first nine-image contemporary canary completed two overlapping Gemini image
+requests using the optional 2K adapter. All 2,836,235 protected pixels and original
+alpha passed exact comparisons, while Astra independently found four visual passes
+and five revisions. The misses included old-background fringes, omitted equipment
+and counter details, and invented background signage. Both grouped routine critics
+had accepted their sheets; those judgments were triage, not individual acceptance.
+The full report is retained under the external campaign reviews/astra-canary/.
+
+Provider-private source-comparison-v2 is integrated in ea427eef8 and 375795f75.
+It adds individual/sheet/unclear scope and applicable edge-evidence declarations,
+source-first goal-relative inventory, and matte/contact checks without new calls
+or canonical wire changes. Limited evidence takes precedence over a reported
+regression, so sheet triage cannot silently trigger automatic repair. Independent
+source review closed the precedence finding; authored focused cases remain unrun
+until the deferred qualification window. Actual model visual reliability is unproven.
+
+Five semantic mask refinements restore missing fixtures and remove conservative
+background guards. Retained-plate repair refused insufficient support. Two explicit
+reserved repair image calls regenerated the canary with those masks; the native
+composer is being recovered from retained paid sheets with exact foreground/alpha
+checks and bounded generated-background support. No extra image requests are needed
+for that local recovery. Current conservative original-ledger reservations are
+$98.45 OpenAI and $27.00 Gemini; routine repaired-canary reviews are not yet included.
+Original sources, first canary, failed receipts and mask lineage remain retained.
+The eight folders and full Astra review are still in progress, not delivered.
