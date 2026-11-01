@@ -86,6 +86,7 @@ describe('general image canvas host', () => {
   it.each<readonly [GeneralImageCompositionPlan, boolean]>([
     [{ kind: 'source-cutout', regionId: 'subject', name: 'Cutout' }, true],
     [{ kind: 'masked-adjustment', regionId: 'subject', adjustment: 'brightness-contrast', values: { brightness: 0.1, contrast: 0 }, name: 'Tone' }, true],
+    [{ kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed: [0, 0.5, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, -0.5, 0], preserveLuminosity: true }, name: 'Color' }, true],
     [{ kind: 'text-behind-subject', regionId: 'subject', text: 'A', color: '#ffffff', fontSize: 12, x: 0, y: 0, name: 'Text' }, false],
     [{ kind: 'layer-transform', regionId: 'subject', x: 0, y: 0, scale: 1, rotation: 0, name: 'Frame' }, false],
   ])('maps source alpha into native mask rows for $kind', async (plan, restrictToProtection) => {
@@ -231,6 +232,7 @@ describe('general image canvas host', () => {
 
   it.each<readonly [string, Extract<GeneralImageCompositionPlan, { kind: 'masked-adjustment' }>]>([
     ['hue arrays', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'hue-saturation', values: { hue: [0, 0.1, 0, 0, 0, 0, 0], saturation: [0, 0.2, 0, 0, 0, 0, 0], lightness: [0, 0, -0.1, 0, 0, 0, 0], overlap: 0.25 }, name: 'Hue range' }],
+    ['color balance channels', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed: [-1, 0.2, 1], magentaGreen: [0.3, -0.4, 0.5], yellowBlue: [-0.6, 0.7, -0.8], preserveLuminosity: true }, name: 'Balanced subject' }],
     ['gaussian axes', { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 2.5, stdDevY: 1.25 }, name: 'Soft subject' }],
   ])('stages native %s adjustment params without rasterizing them', async (_label, plan) => {
     const source = createDocument({ id: `native-${plan.adjustment}`, name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
@@ -246,6 +248,71 @@ describe('general image canvas host', () => {
     await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published' });
     expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(plan.values);
     expect(useEditorStore.getState().document?.layers[1]?.adjustmentSelection).toBe('ignore');
+  });
+
+
+  it('detaches Color Balance before waiting for staging and keeps editable channels through Undo and Redo', async () => {
+    const source = createDocument({ id: 'native-color-balance', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn(); const uploadMask = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 128]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 30 });
+    const signal = new AbortController().signal;
+    const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition || !port.publishComposition) throw new Error('Expected composition-capable capture.');
+    const cyanRed: [number, number, number] = [-1, 0.2, 1];
+    const magentaGreen: [number, number, number] = [0.3, -0.4, 0.5];
+    const yellowBlue: [number, number, number] = [-0.6, 0.7, -0.8];
+    const plan: GeneralImageCompositionPlan = { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed, magentaGreen, yellowBlue, preserveLuminosity: true }, name: 'Balanced subject' };
+    const regions = [await sourceBoundRegion(capture.asset, [255])];
+    let release!: () => void; let entered!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const blocker = automationExecutionGate.runExclusive(async () => { entered(); await held; });
+    await started;
+    const pending = port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions, protectionMask: null, signal });
+    cyanRed[1] = 0.9; magentaGreen[0] = 0.9; yellowBlue[2] = 0.9;
+    release(); await blocker;
+    const staged = await pending;
+    if (!staged || !('stagedId' in staged) || staged.plan.kind !== 'masked-adjustment' || staged.plan.adjustment !== 'color-balance') throw new Error('Expected staged Color Balance.');
+    expect(staged.plan.values.cyanRed).toEqual([-1, 0.2, 1]);
+    expect(staged.plan.values.magentaGreen).toEqual([0.3, -0.4, 0.5]);
+    expect(staged.plan.values.yellowBlue).toEqual([-0.6, 0.7, -0.8]);
+    expect(staged.plan.values.cyanRed).not.toBe(cyanRed);
+    expect(Object.isFrozen(staged.plan.values.cyanRed)).toBe(true);
+    expect(staged.pixels.rgbaBase64).toBe(capture.asset.rgbaBase64);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publishComposition({ stagedId: staged.stagedId, signal })).resolves.toMatchObject({ status: 'published', form: 'overlay' });
+    const adjustment = useEditorStore.getState().document?.layers[1];
+    expect(adjustment).toMatchObject({ type: 'adjustment', hasMask: true, adjustmentSelection: 'ignore', effects: [{ type: 'color-balance', params: { cyanRed: [-1, 0.2, 1], magentaGreen: [0.3, -0.4, 0.5], yellowBlue: [-0.6, 0.7, -0.8], preserveLuminosity: true } }] });
+    expect(adjustment?.effects[0]?.params.cyanRed).not.toBe(staged.plan.values.cyanRed);
+    expect(uploadMask.mock.calls[0]?.[3]).toEqual(new Float32Array([1]));
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers[1]?.effects[0]?.params).toMatchObject(staged.plan.values);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { cyanRed: [0, 0, 1.001] }, { magentaGreen: [-1.001, 0, 0] }, { yellowBlue: [0, NaN, 0] },
+    { cyanRed: [0, Infinity, 0] }, { cyanRed: [0, 0] }, { cyanRed: [0, 0, 0, 0] },
+    { cyanRed: [, 0, 0] }, { yellowBlue: Object.assign([0, 0, 0], { extra: true }) }, { preserveLuminosity: false },
+  ])('refuses malformed or unsupported Color Balance values before allocating native resources', async override => {
+    const source = createDocument({ id: 'native-color-refusal', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const createMask = vi.fn(); const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn(), createMask, uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 31 });
+    const signal = new AbortController().signal; const capture = await port.capture(signal);
+    if (!capture || !port.stageComposition) throw new Error('Expected composition-capable capture.');
+    const plan = { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed: [0, 0, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true, ...override }, name: 'Invalid color' } as unknown as GeneralImageCompositionPlan;
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal })).resolves.toBeNull();
+    expect(createMask).not.toHaveBeenCalled(); expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('publishes an isolated transformed subject while preserving hidden source layers for Undo', async () => {
@@ -328,7 +395,30 @@ describe('general image canvas host', () => {
     const region = await sourceBoundRegion(capture.asset, [255]);
     await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'source-cutout', regionId: 'subject', name: 'Empty' }, regions: [region], protectionMask, signal })).resolves.toBeNull();
     await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'gaussian-blur', values: { stdDevX: 1, stdDevY: 1 }, name: 'Empty blur' }, regions: [region], protectionMask, signal })).resolves.toBeNull();
+    await expect(port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed: [0, 0.5, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true }, name: 'Empty color' }, regions: [region], protectionMask, signal })).resolves.toBeNull();
     expect(install).not.toHaveBeenCalled();
+  });
+
+  it.each(['stop', 'source-change', 'release'] as const)('refuses Color Balance Keep after %s and releases staged resources', async boundary => {
+    const source = createDocument({ id: 'native-color-stale', name: 'Source', width: 1, height: 1, layers: [createRasterLayer({ id: 'base', name: 'Base', width: 1, height: 1 })], activeLayerId: 'base' });
+    useEditorStore.getState().setDocument(source);
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: vi.fn(() => true), disposeLayer: dispose, createMask: vi.fn(), uploadMask: vi.fn() } as unknown as LayerResourceBridge });
+    const compositor = compositorWithPixels(1, 1, new Uint8Array([20, 30, 40, 255]));
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 32 });
+    const controller = new AbortController(); const capture = await port.capture(controller.signal);
+    if (!capture || !port.stageComposition || !port.publishComposition || !port.releaseComposition) throw new Error('Expected composition-capable capture.');
+    const staged = await port.stageComposition({ binding: capture.binding, source: capture.asset, plan: { kind: 'masked-adjustment', regionId: 'subject', adjustment: 'color-balance', values: { cyanRed: [0, 0.5, 0], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: true }, name: 'Balanced subject' }, regions: [await sourceBoundRegion(capture.asset, [255])], protectionMask: null, signal: controller.signal });
+    if (!staged || !('stagedId' in staged)) throw new Error('Expected staged adjustment.');
+    if (boundary === 'stop') controller.abort();
+    else if (boundary === 'source-change') useEditorStore.setState({ document: { ...source } });
+    else await port.releaseComposition(staged.stagedId);
+    const result = await port.publishComposition({ stagedId: staged.stagedId, signal: controller.signal });
+    expect(result.status).toBe(boundary === 'stop' ? 'cancelled' : 'stale');
+    await port.releaseComposition(staged.stagedId);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('never publishes a released or source-stale staged composition', async () => {

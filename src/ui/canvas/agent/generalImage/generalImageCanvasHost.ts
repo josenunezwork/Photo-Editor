@@ -2,6 +2,7 @@ import { Compositor } from '@/engine/Compositor';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCompositionPlan, GeneralImageCompositionRefusal, GeneralImageStagedComposition } from '@/lib/automation/generalImage/compositionTypes';
@@ -130,6 +131,14 @@ function clonePlan(plan: GeneralImageCompositionPlan): GeneralImageCompositionPl
         overlap: plan.values.overlap,
       }) });
     }
+    if (plan.adjustment === 'color-balance') {
+      return Object.freeze({ kind: 'masked-adjustment', regionId: plan.regionId, adjustment: plan.adjustment, name: plan.name, values: Object.freeze({
+        cyanRed: Object.freeze([plan.values.cyanRed[0], plan.values.cyanRed[1], plan.values.cyanRed[2]] as const),
+        magentaGreen: Object.freeze([plan.values.magentaGreen[0], plan.values.magentaGreen[1], plan.values.magentaGreen[2]] as const),
+        yellowBlue: Object.freeze([plan.values.yellowBlue[0], plan.values.yellowBlue[1], plan.values.yellowBlue[2]] as const),
+        preserveLuminosity: plan.values.preserveLuminosity,
+      }) });
+    }
     if (plan.adjustment === 'brightness-contrast') {
       return Object.freeze({ kind: 'masked-adjustment', regionId: plan.regionId, adjustment: plan.adjustment, name: plan.name, values: Object.freeze({ brightness: plan.values.brightness, contrast: plan.values.contrast }) });
     }
@@ -139,6 +148,12 @@ function clonePlan(plan: GeneralImageCompositionPlan): GeneralImageCompositionPl
 }
 
 function adjustmentValuesAreNative(plan: Extract<GeneralImageCompositionPlan, { kind: 'masked-adjustment' }>): boolean {
+  if (plan.adjustment === 'color-balance') {
+    return plan.values.preserveLuminosity === true && [plan.values.cyanRed, plan.values.magentaGreen, plan.values.yellowBlue].every(value => {
+      const range = readDenseDataArray(value, 3);
+      return range?.length === 3 && range.every(channel => typeof channel === 'number' && Number.isFinite(channel) && channel >= -1 && channel <= 1);
+    });
+  }
   if (plan.adjustment === 'brightness-contrast') return Number.isFinite(plan.values.brightness) && Number.isFinite(plan.values.contrast);
   if (plan.adjustment === 'gaussian-blur') return Number.isFinite(plan.values.stdDevX) && Number.isFinite(plan.values.stdDevY) && plan.values.stdDevX >= 0 && plan.values.stdDevY >= 0;
   const ranges = [plan.values.hue, plan.values.saturation, plan.values.lightness];
@@ -267,11 +282,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     if (plan.kind === 'masked-adjustment') {
       const node = createAdjustmentNode(plan.adjustment);
       if (!adjustmentValuesAreNative(plan)) return null;
-      const values: Record<string, AdjustmentParamValue> = plan.adjustment === 'hue-saturation'
-        ? { hue: [...plan.values.hue], saturation: [...plan.values.saturation], lightness: [...plan.values.lightness], overlap: plan.values.overlap }
-        : plan.adjustment === 'brightness-contrast'
-          ? { brightness: plan.values.brightness, contrast: plan.values.contrast }
-          : { stdDevX: plan.values.stdDevX, stdDevY: plan.values.stdDevY };
+      const values: Record<string, AdjustmentParamValue> = plan.adjustment === 'color-balance'
+        ? { cyanRed: [...plan.values.cyanRed], magentaGreen: [...plan.values.magentaGreen], yellowBlue: [...plan.values.yellowBlue], preserveLuminosity: true }
+        : plan.adjustment === 'hue-saturation'
+          ? { hue: [...plan.values.hue], saturation: [...plan.values.saturation], lightness: [...plan.values.lightness], overlap: plan.values.overlap }
+          : plan.adjustment === 'brightness-contrast'
+            ? { brightness: plan.values.brightness, contrast: plan.values.contrast }
+            : { stdDevX: plan.values.stdDevX, stdDevY: plan.values.stdDevY };
       const layer = createAdjustmentLayer({
         name: sanitizeFileName(plan.name.trim() || 'Masked adjustment'), width: source.width, height: source.height,
         adjustmentSelection: 'ignore',
@@ -492,6 +509,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     stageComposition: async ({ binding, source, plan, regions, protectionMask, signal }: Parameters<NonNullable<GeneralImageCanvasPort['stageComposition']>>[0]): Promise<GeneralImageStagedComposition | GeneralImageCompositionRefusal | null> => {
       if (!generalImageSignalIsLive(signal)
         || (protectionMask !== null && (source.width !== protectionMask.width || source.height !== protectionMask.height))) return null;
+      let stagedPlan: GeneralImageCompositionPlan;
+      try {
+        if (plan.kind === 'masked-adjustment' && plan.adjustment === 'color-balance' && !adjustmentValuesAreNative(plan)) return null;
+        stagedPlan = clonePlan(plan);
+      } catch { return null; }
       return automationExecutionGate.runExclusive(async () => {
         if (!generalImageSignalIsLive(signal)) return null;
         const current = useEditorStore.getState();
@@ -502,7 +524,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         if (!target || !bridge || !capture || !compositor || source.role !== 'source'
           || !sourceIsCurrent(capture, current, compositor, environment.generation())
           || !generalImageBindingMatches(binding, target, environment.generation())) return null;
-        const stagedPlan = clonePlan(plan);
         const regionId = stagedPlan.regionId;
         const region = regions.find(candidate => candidate.id === regionId) ?? null;
         if (!region || regions.some(candidate => candidate.taskId !== region.taskId || candidate.intentEpoch !== region.intentEpoch)) return null;
