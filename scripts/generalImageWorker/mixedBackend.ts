@@ -19,6 +19,7 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
       return { ...status, ...(status.cohortSelection ? { cohortSelection: { ...status.cohortSelection, ready: status.cohortSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService };
     },
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),
+    ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),
     propose: (request, signal, deadlineAt) => options.planner.propose(request, signal, deadlineAt),
     imageEdit: (request, signal) => options.imageService.imageEdit(request, signal),
   };

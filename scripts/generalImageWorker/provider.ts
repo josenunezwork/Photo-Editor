@@ -1,3 +1,4 @@
+import { collectionRepairUsageOverage, prepareGeneralImageCollectionRepairModelContract, validateGeneralImageCollectionRepairModelDecision, type GeneralImageCollectionRepairBackend } from './collectionRepairModelContract';
 import { prepareGeneralImageCohortSelectionModelContract, validateGeneralImageCohortSelectionModelDecision } from './cohortSelectionModelContract';
 import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
@@ -39,7 +40,7 @@ const PNG_SIGNATURE = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const OPENAI_IMAGE_MAX_WIDTH = 3840;
 const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 
-export interface GeneralImageProviderBackend extends Partial<GeneralImageCohortSelectionBackend> {
+export interface GeneralImageProviderBackend extends Partial<GeneralImageCohortSelectionBackend>, Partial<GeneralImageCollectionRepairBackend> {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
@@ -386,6 +387,51 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const decision = validateGeneralImageCohortSelectionModelDecision(parsed, request);
       active();
       return { decision, receipt };
+    },
+    async proposeCollectionRepair(request, signal, deadlineAt) {
+      const active = () => { if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError'); };
+      active();
+      if (!key) throw new GeneralImageModelTurnError('provider-refused');
+      const contract = prepareGeneralImageCollectionRepairModelContract(request);
+      const policy = await routing(signal);
+      active();
+      const selected = policy.routine;
+      if (request.routingPolicyId !== policy.policyId || request.model !== selected.model || request.modelCeilingMicros !== selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      const content: Array<Record<string, string>> = [{ type: 'input_text', text: contract.metadata }];
+      for (const preview of contract.previews) content.push({ type: 'input_text', text: preview.metadata }, { type: 'input_image', image_url: preview.dataUrl, detail: 'high' });
+      const body = { model: selected.model, instructions: contract.instructions, input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_collection_repair', strict: true, schema: contract.schema } }, max_output_tokens: policy.maxOutputTokens, service_tier: 'default', store: false };
+      const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+      const countResponse = await fetcher(`${OPENAI_RESPONSES_ENDPOINT}/input_tokens`, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(60_000, deadlineAt - Date.now())))]), redirect: 'error', headers, body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }) });
+      active();
+      if (!countResponse.ok) { await countResponse.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused'); }
+      const count = await boundedJson(countResponse, 65_536);
+      active();
+      if (!isRecord(count) || !finiteInteger(count.input_tokens, 0, policy.maxInputTokens) || upperModelCostMicros(selected.model, count.input_tokens, policy.maxOutputTokens) > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused');
+      const hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage: null };
+      let payload: unknown;
+      try {
+        const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(90_000, deadlineAt === undefined ? 90_000 : deadlineAt - Date.now())))]), redirect: 'error', headers, body: JSON.stringify(body) });
+        if (!response.ok) { await response.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused', hold); }
+        payload = await boundedJson(response);
+      } catch (error) {
+        if (error instanceof GeneralImageModelTurnError) throw error;
+        throw new GeneralImageModelTurnError(error instanceof SyntaxError ? 'invalid-json' : 'provider-refused', hold);
+      }
+      if (!isRecord(payload) || payload.model !== selected.model || payload.service_tier !== 'default') throw new GeneralImageModelTurnError('provider-refused', hold);
+      const usage = parseProviderUsage(payload.usage, selected.model, policy.maxInputTokens, policy.maxOutputTokens) ?? collectionRepairUsageOverage(payload.usage, 'openai', (input, output) => upperModelCostMicros(selected.model, input, output));
+      const receipt: GeneralImageModelReceipt = { ...hold, usage };
+      if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      if (!usage || usage.inputTokens > policy.maxInputTokens || usage.outputTokens > policy.maxOutputTokens || usage.estimatedCostMicros > selected.maxCostMicrosPerCall) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      const failure = responseFailureReason(payload);
+      if (failure !== null) throw new GeneralImageModelTurnError(failure, receipt);
+      if (!closedSelectionOutput(payload)) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      const output = extractOutputText(payload);
+      if (output === null) throw new GeneralImageModelTurnError('output-incomplete', receipt);
+      let parsed: unknown;
+      try { parsed = JSON.parse(output) as unknown; } catch { return { proposal: null, receipt }; }
+      const decision = validateGeneralImageCollectionRepairModelDecision(parsed, request);
+      if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new GeneralImageModelTurnError('provider-refused', receipt);
+      return { proposal: decision, receipt };
     },
     async imageEdit(request, signal) {
       if (!key || imageService === null) throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');

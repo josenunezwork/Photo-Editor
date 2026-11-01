@@ -43,3 +43,15 @@ describe('selected image service backend', () => {
     await expect(mixed.status(abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
+
+it('forwards numeric collection repair only to the selected planner', async () => {
+  const { planner, imageService } = fixture();
+  const result = { proposal: null, receipt: { taskId: 'task', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'planner', reservedMicros: 1, usage: null } };
+  planner.proposeCollectionRepair = vi.fn(async () => result);
+  const mixed = createGeneralImageMixedBackend({ planner, imageService });
+  const request = {} as Parameters<NonNullable<GeneralImageWorkerBackend['proposeCollectionRepair']>>[0];
+  const signal = new AbortController().signal;
+  expect(await mixed.proposeCollectionRepair!(request, signal, 123)).toBe(result);
+  expect(planner.proposeCollectionRepair).toHaveBeenCalledWith(request, signal, 123);
+  expect(imageService.imageEdit).not.toHaveBeenCalled();
+});
