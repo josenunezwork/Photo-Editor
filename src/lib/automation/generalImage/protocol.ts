@@ -368,7 +368,7 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
   const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['regionCapabilities', 'cohortCapabilities'] });
   if (!v || v.version !== VERSION || !id(v.workerId) || (v.runtime !== 'ready' && v.runtime !== 'unavailable') || !text(v.provider, 100) || !text(v.model, 100) || typeof v.providerReady !== 'boolean') return null;
   const modelRouting = parseGeneralImageModelRoutingPolicy(v.modelRouting);
-  if (!modelRouting || v.model !== modelRouting.routine.model) return null;
+  if (!modelRouting || v.provider !== modelRouting.plannerProvider || v.model !== modelRouting.routine.model) return null;
   const imageService = v.imageService === null ? null : parseGeneralImageImageServiceDescriptor(v.imageService);
   if (v.imageService !== null && imageService === null) return null;
   const cohort = v.cohortCapabilities === undefined ? null : readExactDataRecord(v.cohortCapabilities, { required: ['version', 'ready'] });

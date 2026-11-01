@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createPlannerRoutingPolicy } from './policyIdentity';
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageModelRoutingPolicy, GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 
@@ -40,6 +40,8 @@ function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol')
 }
 export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = 'gpt-6-luna', expertCritic = repair): GeneralImageModelRoutingPolicy {
   const policy = {
+    plannerProvider: 'openai' as const,
+    plannerAdapterRevision: 'openai-responses-v1' as const,
     routine: { model: routine, maxCostMicrosPerCall: ceiling(routine, upperModelCostMicros(routine, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     repair: { model: repair, maxCostMicrosPerCall: ceiling(repair, upperModelCostMicros(repair, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     critic: { model: critic, maxCostMicrosPerCall: ceiling(critic, upperModelCostMicros(critic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
@@ -49,8 +51,7 @@ export function createRoutingPolicy(routine: string, repair: string, configurati
     maxInputTokens: DEFAULT_MAX_INPUT,
     maxOutputTokens: DEFAULT_MAX_OUTPUT,
   };
-  const policyId = createHash('sha256').update(JSON.stringify(policy)).digest('hex');
-  return Object.freeze({ policyId, ...policy, routine: Object.freeze(policy.routine), repair: Object.freeze(policy.repair), critic: Object.freeze(policy.critic), 'expert-critic': Object.freeze(policy['expert-critic']) });
+  return createPlannerRoutingPolicy(policy);
 }
 export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
   if (!key || signal.aborted) throw new DOMException('Model catalog unavailable.', 'AbortError');

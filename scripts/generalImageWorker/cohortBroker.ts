@@ -47,7 +47,7 @@ export class GeneralImageCohortBroker {
   async admit(admission:GeneralImageCohortAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCohortReceipt|null> {
     if (!await verifyGeneralImageCohortAdmission(admission)) return null;
     live(signal); const manifest=admission.manifest;
-    if (!this.healthy || !status.providerReady || !same(manifest.routingPolicy,status.modelRouting) || (manifest.imageService && !same(manifest.imageService,status.imageService))) return null;
+    if (!this.healthy || !status.providerReady || status.provider!==status.modelRouting.plannerProvider || !same(manifest.routingPolicy,status.modelRouting) || (manifest.imageService && !same(manifest.imageService,status.imageService))) return null;
     const requirementsDigest=await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements); live(signal);
     return await this.exclusive(async()=>{
       live(signal);

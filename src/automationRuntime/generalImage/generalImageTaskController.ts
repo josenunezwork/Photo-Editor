@@ -614,7 +614,7 @@ export function createGeneralImageTaskController(
 
   const reserveModelCall = (request: GeneralImageModelRequest): Readonly<{ ceiling: number; assignmentId: string | null }> => {
     const policy = status?.modelRouting;
-    if (!policy || policy.policyId !== request.routingPolicyId || !input) throw new ModelAdmissionError(MODEL_COPY.unavailable);
+    if (!policy || status?.provider !== policy.plannerProvider || policy.policyId !== request.routingPolicyId || !input) throw new ModelAdmissionError(MODEL_COPY.unavailable);
     if (view.modelCalls >= GENERAL_IMAGE_LIMITS.maxModelCalls) throw new ModelAdmissionError(MODEL_COPY.limit);
     if (request.routing.route === 'expert-critic' && expertModelCalls >= GENERAL_IMAGE_QUALIFICATION_LIMITS.expertCallsPerTask) throw new ModelAdmissionError('The expert review limit was reached.');
     if (request.routing.route === 'repair' && repairModelCalls >= policy.maxRepairCallsPerTask) throw new ModelAdmissionError(MODEL_COPY.repairLimit);
@@ -1532,7 +1532,7 @@ export function createGeneralImageTaskController(
       status = checkedStatus;
       if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready') { set({ notice: { kind: 'worker-unavailable', text: 'The paired worker is unavailable.' } }); fail(runEpoch, 'The paired worker is unavailable.'); return; }
       if (!status.providerReady) { set({ notice: { kind: 'worker-unavailable', text: MODEL_COPY.providerUnavailable } }); fail(runEpoch, MODEL_COPY.providerUnavailable, 'partial'); return; }
-      if (!parseGeneralImageModelRoutingPolicy(status.modelRouting)) { fail(runEpoch, MODEL_COPY.unavailable, 'partial'); return; }
+      if (!parseGeneralImageModelRoutingPolicy(status.modelRouting) || status.provider !== status.modelRouting.plannerProvider) { fail(runEpoch, MODEL_COPY.unavailable, 'partial'); return; }
       const routingFingerprint = JSON.stringify(status.modelRouting);
       if (pairedStatus === null) { pairedStatus = status; pairedRoutingFingerprint = routingFingerprint; }
       else if (pairedRoutingFingerprint !== routingFingerprint || pairedStatus.workerId !== status.workerId || pairedStatus.provider !== status.provider || pairedStatus.model !== status.model

@@ -158,7 +158,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable');
-    if (!policy || status.model !== policy.routine.model) return null;
+    if (!policy || status.provider !== policy.plannerProvider || status.model !== policy.routine.model) return null;
     const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
     if (status.imageService !== null && imageService === null) return null;
     return pinPolicy(policy) ? { policy, imageService } : null;
@@ -266,7 +266,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!beforeDeadline()) throw new Error('cancelled');
         if (backendStatus) {
           const displayedPolicy = parseGeneralImageModelRoutingPolicy(backendStatus.modelRouting);
-          if (backendStatus.providerReady && (!displayedPolicy || backendStatus.model !== displayedPolicy.routine.model || !pinPolicy(displayedPolicy))) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+          if (!displayedPolicy || backendStatus.provider !== displayedPolicy.plannerProvider || backendStatus.model !== displayedPolicy.routine.model || (backendStatus.providerReady && !pinPolicy(displayedPolicy))) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
         }
         releaseSlot = await scheduler.acquireLocal(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
@@ -440,6 +440,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const status = await options.backend.status(controller.signal);
+      const currentPlannerPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
+      if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }

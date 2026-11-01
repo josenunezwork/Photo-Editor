@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageProviderBackend } from './provider';
 import { createRoutingPolicy, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
+import { createPlannerRoutingPolicy } from './policyIdentity';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
 const ids = [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }];
@@ -9,6 +10,16 @@ const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, tas
 const completed = (model: string) => new Response(JSON.stringify({ model, service_tier: 'default', status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 10, cache_write_tokens: 80 } } }));
 
 describe('model routing and provider admission', () => {
+  it('binds recipient and reviewed adapter revision even when models and prices match', () => {
+    const { policyId: _id, ...body } = policy;
+    const otherRecipient = createPlannerRoutingPolicy({ ...body, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' });
+    expect(otherRecipient.policyId).not.toBe(policy.policyId);
+    expect(createPlannerRoutingPolicy({ ...body }).policyId).toBe(policy.policyId);
+    expect(createPlannerRoutingPolicy({ ...body, routine: { ...body.routine } })).toEqual(policy);
+    expect(Object.isFrozen(otherRecipient)).toBe(true);
+    expect(Object.isFrozen(otherRecipient.routine)).toBe(true);
+    expect(() => createPlannerRoutingPolicy({ ...body, plannerAdapterRevision: 'gemini-generate-content-v1' })).toThrow();
+  });
   it('prices worst-case long-retention inputs within advertised ceilings', () => {
     expect(upperModelCostMicros('gpt-6-luna', 64000, 8192)).toBe(20096);
     expect(upperModelCostMicros('gpt-6.1-terra', 64000, 8192)).toBe(200960);
@@ -17,6 +28,14 @@ describe('model routing and provider admission', () => {
     expect(policy.routine.maxCostMicrosPerCall).toBe(210000);
     expect(policy.repair.maxCostMicrosPerCall).toBe(410000);
     expect(policy['expert-critic'].maxCostMicrosPerCall).toBe(410000);
+  });
+  it('refuses a receipt-bearing request issued under a different recipient policy', async () => {
+    const { policyId: _id, ...body } = policy;
+    const other = createPlannerRoutingPolicy({ ...body, plannerProvider: 'gemini', plannerAdapterRevision: 'gemini-generate-content-v1' });
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: ids })));
+    const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker' });
+    await expect(backend.propose({ ...request, routingPolicyId: other.policyId }, new AbortController().signal)).rejects.toMatchObject({ reason: 'provider-refused' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it('fails closed when a newer catalog family has unknown pricing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: [...ids, { id: 'gpt-7-luna' }] })));

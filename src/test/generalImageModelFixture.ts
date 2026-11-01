@@ -2,6 +2,8 @@ import type { GeneralImageModelRequest, GeneralImageModelRoutingPolicy, GeneralI
 
 export const GENERAL_IMAGE_TEST_POLICY: GeneralImageModelRoutingPolicy = Object.freeze({
   policyId: 'a'.repeat(64),
+  plannerProvider: 'openai',
+  plannerAdapterRevision: 'openai-responses-v1',
   routine: Object.freeze({ model: 'test-routine', maxCostMicrosPerCall: 21_000 }),
   repair: Object.freeze({ model: 'test-repair', maxCostMicrosPerCall: 210_000 }),
   critic: Object.freeze({ model: 'test-critic', maxCostMicrosPerCall: 21_000 }),

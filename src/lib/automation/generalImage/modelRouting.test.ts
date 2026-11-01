@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { isRepairableGeneralImageModelTurnFailure } from './errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
-import { parseGeneralImageModelTurnResult } from './protocol';
+import { parseGeneralImageWorkerStatus, parseGeneralImageModelTurnResult } from './protocol';
 
-const policy = { policyId: 'a'.repeat(64), routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'repair', model: 'gpt-6.1-terra', reservedMicros: 41210, usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 10, cacheWriteTokens: 80, estimatedCostMicros: 350 } };
 
 describe('model routing wire contracts', () => {
@@ -24,6 +24,16 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxInputTokens: 64001 })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, policyId: 'arbitrary' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, repair: { ...policy.repair, extra: true } })).toBeNull();
+  });
+  it('rejects missing recipients and unreviewed or mismatched adapter revisions', () => {
+    const { plannerProvider: _provider, ...missing } = policy;
+    expect(parseGeneralImageModelRoutingPolicy(missing)).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerProvider: 'other' })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerAdapterRevision: 'openai-responses-v2' })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerProvider: 'gemini' })).toBeNull();
+    const status = { version: 'general-image-v11', workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
+    expect(parseGeneralImageWorkerStatus(status)?.provider).toBe('openai');
+    expect(parseGeneralImageWorkerStatus({ ...status, provider: 'gemini' })).toBeNull();
   });
   it('rejects malformed receipts and extra authority in a model turn', () => {
     expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);

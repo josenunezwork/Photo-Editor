@@ -7,7 +7,7 @@ import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/autom
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 
-const policy = { policyId: 'a'.repeat(64), routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const definition: GeneralImageMethodDefinition = { schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 async function fixture() {
   const events: CohortJournalEvent[] = [];
@@ -23,12 +23,22 @@ async function fixture() {
   const item2 = { ...item, itemId:'item-2', sourcePixelDigest:await digestGeneralImagePixels(source2), invocation:{parameters:[],referenceBindings:[]} };
   const manifest = { cohortId: 'cohort-1', items: [item,item2], method, goal: 'Tint photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: 10, imageMicros: 0, totalMicros: 10 } };
   const admission = { version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
-  const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'routine', providerReady: true, modelRouting: policy, imageService: null };
+  const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null };
   const receipt = (await broker.admit(admission,status,signal))!;
   const child = (await broker.admitItem({ version: GENERAL_IMAGE_PROTOCOL, ...receipt, itemId: item.itemId, taskId: 'task-1', source },signal))!.child;
-  return { broker, signal, source, source2, candidate, manifest, receipt, child, events, invocation, invocationDigest };
+  return { broker, signal, source, source2, candidate, manifest, admission, status, receipt, child, events, invocation, invocationDigest };
 }
 describe('cohort broker', () => {
+  it('refuses an old cohort grant for a different planner recipient with identical routes and prices', async () => {
+    const f = await fixture();
+    const events: CohortJournalEvent[] = [];
+    const broker = new GeneralImageCohortBroker({ status: 'ready', events: () => events, record: async event => { events.push(event); }, close: async () => {} });
+    const switched = { ...f.status, provider: 'gemini', modelRouting: { ...policy, plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const } };
+    expect(await broker.admit(f.admission, switched, f.signal)).toBeNull();
+    expect(await broker.admit(f.admission, { ...f.status, provider: 'gemini' }, f.signal)).toBeNull();
+    expect(events).toEqual([]);
+    expect(await broker.admit(f.admission, f.status, f.signal)).not.toBeNull();
+  });
   it('admits only the frozen source and exact saved method', async () => {
     const f = await fixture();
     const method = { definition, contentDigest: f.manifest.method.contentDigest, invocation: f.invocation, invocationDigest: f.invocationDigest };
@@ -76,7 +86,7 @@ describe('cohort broker', () => {
   });
   it('limits retained active sources across independent cohorts', async () => {
     const f = await fixture();
-    const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId:'worker', runtime:'ready', provider:'test', model:'routine', providerReady:true, modelRouting:policy, imageService:null };
+    const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId:'worker', runtime:'ready', provider:'openai', model:'routine', providerReady:true, modelRouting:policy, imageService:null };
     const second = { ...f.manifest, cohortId:'cohort-2' };
     const secondReceipt = (await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest:second,manifestDigest:await digestGeneralImageCohortManifest(second)},status,f.signal))!;
     expect(await f.broker.admitItem({version:GENERAL_IMAGE_PROTOCOL,...secondReceipt,itemId:'item-1',taskId:'task-2',source:f.source},f.signal)).not.toBeNull();
