@@ -1,3 +1,4 @@
+import { parseGeneralImageExperimentRequest } from './protocol';
 import { createGeneralImageWorkerClient } from './client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, generalImageMethodMetadata, parseGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion, parseGeneralImageMethodExecution, parseGeneralImageMethodMetadata, validateGeneralImageMethodPreparationInvocation, validateGeneralImageMethodInvocation } from './methodProtocol';
@@ -96,4 +97,25 @@ describe('prepared reference V4 contracts', () => {
     expect(matchesGeneralImageMethodQualification(qualification, { ...expected, referenceWitnessDigest: summary.referenceWitnessDigest }, capability)).toBe(true);
     expect(matchesGeneralImageMethodQualification(qualification, { ...expected, referenceWitnessDigest: 'b'.repeat(64) }, capability)).toBe(false);
   });
+});
+
+
+it('admits only the optional original protection mask on ordinary V4 execution', async () => {
+  const { version, receipt, resolved, summary } = await fixture();
+  const source = { ...reference, id: 'source', name: 'Source', role: 'source' as const };
+  const mask = { ...reference, id: 'original-mask', name: 'Mask', role: 'mask' as const, rgbaBase64: '/////w==' };
+  const method = { definition, contentDigest: version.contentDigest, invocation: resolved, invocationDigest: summary.resolvedInvocationDigest, preparation: receipt };
+  const request = { version: 'general-image-v13', taskId: 'task', intentEpoch: 0, program: definition.artifact.program, targetRegionId: 'region', assets: [source, reference], method };
+  expect(parseGeneralImageExperimentRequest(request, capability)).not.toBeNull();
+  expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, mask] }, capability)?.assets).toEqual([source, reference, mask]);
+  expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, mask] })).toBeNull();
+  expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, { ...reference, id: 'extra-reference' }] }, capability)).toBeNull();
+  expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, mask, { ...mask, id: 'extra-mask' }] }, capability)).toBeNull();
+  expect(parseGeneralImageExperimentRequest({ ...request, assets: [source, reference, { ...mask, width: 2, rgbaBase64: 'AAAAAAAAAAA=' }] }, capability)).toBeNull();
+  const boundInvocation = { ...resolved, referenceBindings: [{ name: 'logo', assetId: 'collection-reference' }] };
+  const invocationDigest = await digestGeneralImageMethodInvocation(boundInvocation);
+  const collectionMethod = { ...method, invocation: boundInvocation, invocationDigest, preparation: { ...receipt, originalInvocationDigest: await digestGeneralImageMethodInvocation({ ...invocation, referenceBindings: boundInvocation.referenceBindings }), resolvedInvocationDigest: invocationDigest } };
+  const collection = { ...request, collectionBinding: { collectionId: 'collection', manifestDigest: hash, admissionId: 'admission', executionEpoch: 1, memberId: 'member', attemptId: 'attempt', referenceSetDigest: hash }, assets: [source, { ...reference, id: 'collection-reference' }], method: collectionMethod };
+  expect(parseGeneralImageExperimentRequest(collection, capability)).not.toBeNull();
+  expect(parseGeneralImageExperimentRequest({ ...collection, assets: [...collection.assets, mask] }, capability)).toBeNull();
 });
