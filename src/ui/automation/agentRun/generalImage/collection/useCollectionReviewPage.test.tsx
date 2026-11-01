@@ -30,3 +30,21 @@ describe('checked collection review page lifecycle', () => {
     expect(result.current.failed).toBe(false);
   });
 });
+
+it('clears in-flight state after an initial page failure', async () => {
+  const store = { readReviewPage: vi.fn().mockRejectedValue(new Error('unavailable')) } as unknown as GeneralImageCollectionStorePort;
+  const { result } = renderHook(() => useCollectionReviewPage(snapshot, store, 0));
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  expect(result.current.refreshing).toBe(false);
+  expect(result.current.items).toBeNull();
+});
+
+it('settles a failed new page without showing the preceding page as current', async () => {
+  const store = { readReviewPage: vi.fn().mockResolvedValueOnce([entry('first')]).mockRejectedValueOnce(new Error('unavailable')), isReviewPreviewCurrent: vi.fn().mockResolvedValue(true) } as unknown as GeneralImageCollectionStorePort;
+  const { result, rerender } = renderHook(({ page }) => useCollectionReviewPage(snapshot, store, page), { initialProps: { page: 0 } });
+  await waitFor(() => expect(result.current.refreshing).toBe(false));
+  rerender({ page: 1 });
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  expect(result.current.refreshing).toBe(false);
+  expect(result.current.items).toBeNull();
+});

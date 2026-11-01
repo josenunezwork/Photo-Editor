@@ -40,3 +40,12 @@ it('offers individual edit only for inactive image exceptions and keeps explicit
   rerender(<CollectionStoredPage {...props} busy snapshot={snapshot} />);
   expect(screen.queryByRole('button', { name: REVIEW_COPY.editIndividually })).toBeNull();
 });
+
+it('shows a settled page error without permanent loading or aria-busy', async () => {
+  const snapshot = { manifestDigest: 'a'.repeat(64), fence: { projectId: 'project', collectionId: 'collection', generation: 1 }, counts: { total: 1, active: 0 }, manifest: { visualRequirements: [] } } as unknown as GeneralImageCollectionSnapshot;
+  const store = { readReviewPage: vi.fn().mockRejectedValue(new Error('unavailable')) } as unknown as GeneralImageCollectionStorePort;
+  render(<CollectionStoredPage snapshot={snapshot} store={store} busy={false} onInspect={vi.fn()} onDownload={vi.fn()} onRetry={vi.fn()} onReconcile={vi.fn()} />);
+  await screen.findByText(COPY.error);
+  expect(screen.getByRole('region', { name: COPY.results }).getAttribute('aria-busy')).toBe('false');
+  expect(screen.queryByText(COPY.loading)).toBeNull();
+});

@@ -6,5 +6,5 @@ export const COLLECTION_REVIEW_COPY = {
   unavailable: 'Review preview unavailable',
   legacy: 'Only the result preview was retained',
   editIndividually: 'Edit Individually',
-  fullSizeUnavailable: 'Full-size image unavailable. This retained preview is for display only.',
+  fullSizeUnavailable: 'Full-size result unavailable for inspection.',
 };

@@ -26,7 +26,7 @@ export function CollectionInspection({ snapshot, item, store }: Readonly<{ snaps
   const current = loaded?.snapshot === snapshot && loaded.item.memberId === item.memberId ? loaded : null;
   return <section aria-label={COPY.inspection} className="grid gap-2 rounded border border-border p-2"><h4 className="break-words font-medium">{item.name}</h4><p className="text-secondary">{current ? `${COPY.executionStates[current.item.executionState]} · ${COPY.deliveryStates[current.item.deliveryState]}` : COPY.loading}</p>
     {failed || current && !current.source && !current.result ? <p role="status">{COPY.retainedPreviewUnavailable}</p> : current ? <div className="grid gap-2 sm:grid-cols-2">{current.source ? <figure><figcaption>{COPY.original}</figcaption><CollectionBlobImage blob={current.source} alt={COPY.original} /></figure> : null}{current.result ? <figure><figcaption>{COPY.result}</figcaption><CollectionBlobImage blob={current.result} alt={COPY.result} /></figure> : null}</div> : <p role="status">{COPY.loading}</p>}
-    {current && !current.result ? <p role="status" className="text-secondary">{REVIEW_COPY.fullSizeUnavailable}</p> : null}
+    {current && current.item.executionState === 'ready' && current.item.deliveryState === 'written' && current.item.result !== null && !current.result ? <p role="status" className="text-secondary">{REVIEW_COPY.fullSizeUnavailable}</p> : null}
     {current ? <CollectionNumericRepairHistory item={current.item} requirements={snapshot.manifest.visualRequirements} /> : null}
     {current?.item.reason ? <p className="whitespace-pre-wrap break-words text-secondary">{collectionOutcomeReason(current.item.reason)}</p> : null}
   </section>;

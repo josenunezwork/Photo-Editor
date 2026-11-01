@@ -7,10 +7,10 @@ const EMPTY_PREVIEWS: ReadonlyMap<string, CollectionReviewDisplay> = new Map();
 /** Metadata retains keyed controls during refresh; preview bytes require the exact current header. */
 export function useCollectionReviewPage(snapshot: GeneralImageCollectionSnapshot, store: GeneralImageCollectionStorePort, page: number) {
   const [loaded, setLoaded] = useState<Readonly<{ snapshot: GeneralImageCollectionSnapshot; page: number; items: readonly GeneralImageCollectionItemSnapshot[]; previews: ReadonlyMap<string, CollectionReviewDisplay> }> | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [requestState, setRequestState] = useState<Readonly<{ snapshot: GeneralImageCollectionSnapshot; page: number; status: 'loading' | 'ready' | 'failed' }> | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setFailed(false);
+    setRequestState({ snapshot, page, status: 'loading' });
     void (async () => {
       const entries = (await store.readReviewPage({ fence: snapshot.fence, offset: page * 25, limit: 25 })).slice(0, 25);
       if (cancelled) return;
@@ -25,9 +25,11 @@ export function useCollectionReviewPage(snapshot: GeneralImageCollectionSnapshot
       const previews = new Map<string, CollectionReviewDisplay>();
       for (const token of checked) if (token) previews.set(token.memberId, { png: token.png, width: token.width, height: token.height, before: token.beforeRect, after: token.afterRect });
       setLoaded({ snapshot, page, items, previews });
-    })().catch(() => { if (!cancelled) setFailed(true); });
+      setRequestState({ snapshot, page, status: 'ready' });
+    })().catch(() => { if (!cancelled) setRequestState({ snapshot, page, status: 'failed' }); });
     return () => { cancelled = true; };
   }, [snapshot, store, page]);
   const current = loaded && sameCollectionUiContext(loaded.snapshot, snapshot) && loaded.page === page ? loaded : null;
-  return { items: current?.items ?? null, previews: current?.snapshot === snapshot ? current.previews : EMPTY_PREVIEWS, failed, refreshing: !loaded || loaded.snapshot !== snapshot || loaded.page !== page };
+  const state = requestState?.snapshot === snapshot && requestState.page === page ? requestState.status : 'loading';
+  return { items: current?.items ?? null, previews: current?.snapshot === snapshot ? current.previews : EMPTY_PREVIEWS, failed: state === 'failed', refreshing: state === 'loading' };
 }
