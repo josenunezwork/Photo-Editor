@@ -1,3 +1,8 @@
+import { supportsGeneralImageCollectionModelHolds } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
+import { prepareGeneralImageCollectionSelectionSheet, type GeneralImageCollectionPreparedSelectionSheet } from '@/lib/automation/generalImage/collection/collectionSelectionPrepare';
+import type { CollectionSourceRegistry } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
+import type { CollectionSourceCurrentness } from '@/lib/automation/generalImage/collection/collectionSourceDecode';
+import { hasCollectionSampleCapability, canAffordCollectionSample } from './collectionSampleUi';
 import { createGeneralImageCollectionRepairPolicy } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
 import { hasCollectionNumericRepairCapability } from './collectionNumericRepair';
 import type { CollectionCensusEntry } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
@@ -25,6 +30,8 @@ export async function prepareCollectionManifest(input: Readonly<{
   census: readonly CollectionCensusEntry[]; method: GeneralImageMethodVersion; status: GeneralImageWorkerStatus;
   values: Readonly<Record<string, GeneralImageMethodScalar>>; goal: string; criteria: readonly string[];
   sharePreviews: boolean; shareImageService: boolean; numericRepair?: boolean; budgets: GeneralImageCollectionBudgets;
+  sampleTrial?: boolean; sampleRegistry?: Pick<CollectionSourceRegistry, 'readSamplePixels'>; current?: CollectionSourceCurrentness;
+  onSamplePrepared?: (asset: GeneralImageCollectionPreparedSelectionSheet) => void;
 }>) {
   const { method, status } = input;
   if (!input.sharePreviews || !isCollectionMethodEligible(method, status) || !isCollectionExecutionReady(status)) return null;
@@ -43,6 +50,25 @@ export async function prepareCollectionManifest(input: Readonly<{
     goal: input.goal.trim(), visualRequirements: input.criteria.map((text, index) => ({ id: `req-${index + 1}`, text })),
     sharePreviews: true, shareImageService: image, imageService, serviceContextDigest: imageService ? await digestGeneralImageImageServiceContext(imageService) : null,
     routingPolicy: status.modelRouting, budgets: input.budgets, canaryPolicy: { kind: 'first-eligible' }, ...(numericRepair ? { numericRepair } : {}) };
-  const parsed = parseGeneralImageCollectionManifest(manifest);
-  return parsed ? { manifest: parsed, manifestDigest: await digestGeneralImageCollectionManifest(parsed), names: input.census.map(entry => ({ memberId: entry.memberId, name: entry.name })) } : null;
+  if (!supportsGeneralImageCollectionModelHolds(manifest)) return null;
+  let sample: GeneralImageCollectionPreparedSelectionSheet | null = null;
+  let transferred = false;
+  try {
+    if (input.sampleTrial) {
+      if (!hasCollectionSampleCapability(status) || !canAffordCollectionSample(status, method, input.budgets) || !input.sampleRegistry || !input.current) return null;
+      sample = await prepareGeneralImageCollectionSelectionSheet(input.sampleRegistry, members, input.current);
+      if (!sample) return null;
+      input.onSamplePrepared?.(sample);
+    }
+    const frozen = sample ? { ...manifest, canaryPolicy: { kind: 'sample-trial' as const, version: 'general-image-collection-sample-trial-v1' as const,
+      recipeVersion: 'general-image-collection-metadata-strata-v1' as const, memberIds: sample.sampleMembers.map(member => member.memberId), sheet: sample.identity,
+      sheetDigest: sample.sheetDigest, routingPolicyId: status.modelRouting.policyId, model: status.modelRouting.routine.model, modelCeilingMicros: status.modelRouting.routine.maxCostMicrosPerCall } } : manifest;
+    const parsed = parseGeneralImageCollectionManifest(frozen);
+    if (!parsed || !supportsGeneralImageCollectionModelHolds(parsed) || input.current && (input.current.signal?.aborted || !input.current.isCurrent())) return null;
+    const manifestDigest = await digestGeneralImageCollectionManifest(parsed);
+    if (input.current && (input.current.signal?.aborted || !input.current.isCurrent())) return null;
+    const prepared = { manifest: parsed, manifestDigest, names: input.census.map(entry => ({ memberId: entry.memberId, name: entry.name })), ...(sample ? { selectionSheetPng: sample.png } : {}) };
+    transferred = true;
+    return prepared;
+  } finally { if (!transferred) sample?.release(); }
 }

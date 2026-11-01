@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { isCollectionSampleSettled } from './collectionSampleUi';
 import { CollectionBlobImage } from './CollectionBlobImage';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
 
@@ -15,11 +16,11 @@ export function CollectionCanary({ snapshot, store, busy, onContinue }: Readonly
   const memberId = snapshot.parentReceipt?.canaryMemberId;
   const member = snapshot.manifest.members.find(item => item.memberId === memberId);
   const preview = loaded?.snapshot === snapshot ? loaded.preview : null;
-  const usable = preview && (snapshot.manifest.method.definition.schema !== 'general-image-method-v3' || preview.overlay !== null);
+  const usable = isCollectionSampleSettled(snapshot) && preview && (snapshot.manifest.method.definition.schema !== 'general-image-method-v3' || preview.overlay !== null);
   useEffect(() => {
     let cancelled = false;
     setLoaded(null); setError(false);
-    if (!member) return;
+    if (!member || !isCollectionSampleSettled(snapshot)) return;
     void (async () => {
       const [item] = await store.readPage({ fence: snapshot.fence, offset: member.index, limit: 1 });
       if (item?.memberId !== member.memberId) throw new Error('stale');

@@ -1,0 +1,27 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const COLLECTION_SAMPLE_COPY = {
+  option: 'Choose a Trial From a Sample',
+  meaning: 'After you submit, one additional model call chooses the trial photo from a fixed preview sample. This uses the same collection allowance.',
+  sharing: (provider: string, model: string) => `The paired model (${provider} / ${model}) receives only the bounded sample previews and the current task and method descriptions.`,
+  limits: 'The sample contains between two and twelve distinct eligible photos within the sample pixel limit. Metadata differences help choose the sample; they do not establish visual coverage.',
+  coverage: 'The sample does not cover every collection photo. Every result still receives its own checks and review.',
+  capabilityUnavailable: 'Sample trial selection needs an advertised ready worker. Leave this option off to use the first eligible photo.',
+  sampleUnavailable: 'Too few distinct eligible photos fit the sample. The first eligible photo remains available as the trial.',
+  methodUnavailable: 'The selected method needs its paired image service before a sample trial can start.',
+  allowanceUnavailable: 'The current allowance cannot cover sample selection and the trial photo. Leave this option off or review the existing allowance before submitting.',
+  holdUnsupported: 'The worker setup cannot admit this collection’s required review hold. Check the worker and method before starting.',
+  selecting: 'Choosing a trial photo from the sample…',
+  pending: 'Sample trial selection is pending. No photo is authorized to run yet.',
+  interrupted: 'The sample trial selection was interrupted. Start a new collection for a new selection; this saved collection cannot select again.',
+  blocked: 'Sample trial selection did not finish conclusively. No trial photo can run from this selection.',
+  retained: 'Recorded selection charges and reservations stay with the original collection allowance.',
+  title: 'Sample Trial Selection',
+  noRetry: 'This saved view does not repeat selection. Start a new collection for a new selection.',
+  preparationFailed: 'The fixed sample could not be prepared from the selected originals. Check those sources or leave sample selection off before submitting a new collection.',
+  sampledForFallback: (count: number) => `The trial sample contained ${countNoun(count, 'sampled photo')}`,
+  selectedFrom: (count: number) => `Trial selected from ${countNoun(count, 'sampled photo')}`,
+  chosenCell: (index: number) => `Chosen sample cell: ${index}`,
+  fallback: 'The worker recorded a first-eligible fallback after a conclusive selection outcome.',
+  history: 'Only sample and choice metadata are retained. The original contact sheet is not available in saved history.',
+} as const;

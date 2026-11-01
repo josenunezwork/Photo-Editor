@@ -10,15 +10,23 @@ const png = new Blob(['png'], { type: 'image/png' });
 const token = { source: png, result: png, overlay: png };
 beforeEach(() => vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:checked'), revokeObjectURL: vi.fn() }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-function setup(overlay: Blob | null = png) {
+function setup(overlay: Blob | null = png, selectedSnapshot = snapshot) {
   const current = vi.fn(async () => true);
-  const store = { readPage: vi.fn(async () => [{ memberId: 'first-eligible', revision: 2 }]), readCanary: vi.fn(async () => ({ ...token, overlay })), isCanaryCurrent: current } as unknown as GeneralImageCollectionStorePort;
+  const store = { readPage: vi.fn(async () => [{ memberId: selectedSnapshot.parentReceipt!.canaryMemberId, revision: 2 }]), readCanary: vi.fn(async () => ({ ...token, overlay })), isCanaryCurrent: current } as unknown as GeneralImageCollectionStorePort;
   const proceed = vi.fn(async () => {});
-  render(<CollectionCanary snapshot={snapshot} store={store} busy={false} onContinue={proceed} />);
+  render(<CollectionCanary snapshot={selectedSnapshot} store={store} busy={false} onContinue={proceed} />);
   return { store, current, proceed };
 }
 
 describe('collection expert canary checkpoint', () => {
+  it('reviews the settled worker-selected sample member instead of choosing the first member in the browser', async () => {
+    const selected = { ...snapshot, manifest: { ...snapshot.manifest, members: [{ memberId: 'first', index: 0 }, { memberId: 'second', index: 1 }], canaryPolicy: { kind: 'sample-trial', memberIds: ['first', 'second'] } }, selection: { status: 'selected' }, parentReceipt: { canaryMemberId: 'second', selection: { state: 'selected', settlement: { chosenMemberId: 'second', chosenIndex: 1 } } } } as unknown as GeneralImageCollectionSnapshot;
+    const { store, proceed } = setup(png, selected);
+    await screen.findByRole('img', { name: COPY.result });
+    expect(store.readCanary).toHaveBeenCalledWith({ fence: selected.fence, memberId: 'second', expectedRevision: 2 });
+    expect(proceed).not.toHaveBeenCalled();
+  });
+
   it('reads the actual first eligible member and requires explicit Continue over current checked support', async () => {
     const { store, proceed } = setup();
     await screen.findByRole('img', { name: COPY.support });

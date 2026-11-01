@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { CollectionTask } from './CollectionTask';
+import { COLLECTION_SAMPLE_COPY as SAMPLE_COPY } from './collectionSampleCopy';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
 
 const mocks = vi.hoisted(() => {
@@ -23,9 +24,31 @@ const status = { runtime: 'ready', providerReady: true, provider: 'openai', mode
 const descriptor = { memberId: 'first', ordinal: 0, sourceIdentity: { originalSha256: 'a'.repeat(64), sourcePixelDigest: 'b'.repeat(64), width: 1, height: 1, encodedBytes: 80, decodeRevision: 'general-image-raster-decode-v1' } };
 beforeEach(() => { vi.clearAllMocks(); mocks.library.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'project', epoch: 'epoch' } }); mocks.list.mockResolvedValue([]); mocks.ticket.mockResolvedValue({}); mocks.census.mockImplementation(async (_files, options) => { const entry = { memberId: 'first', ordinal: 0, name: 'private.png', status: 'ready', descriptor }; options.onProgress(entry, 1, 1); return [entry]; }); mocks.prepare.mockResolvedValue({ manifest: { collectionId: 'collection' }, manifestDigest: 'c'.repeat(64), names: [{ memberId: 'first', name: 'private.png' }] }); });
 afterEach(cleanup);
-function panel() { return render(<CollectionTask initialGoal="Warm these photos" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" onClose={vi.fn()} />); }
+function panel(initialStatus = status) { return render(<CollectionTask initialGoal="Warm these photos" initialStatus={initialStatus as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" onClose={vi.fn()} />); }
 
 describe('collection explicit submission', () => {
+  it('prepares a sample only after explicit submit and releases caller preview bytes after selection Start settles', async () => {
+    const sampleStatus = { ...status, collectionSelection: { version: 'general-image-collection-sample-trial-v1', ready: true } };
+    mocks.census.mockImplementationOnce(async (_files, options) => {
+      const entries = [0, 1].map(ordinal => ({ memberId: `member-${ordinal}`, ordinal, name: `private-${ordinal}.png`, status: 'ready', descriptor: { ...descriptor, memberId: `member-${ordinal}`, ordinal, sourceIdentity: { ...descriptor.sourceIdentity, sourcePixelDigest: String(ordinal + 1).repeat(64) } } }));
+      entries.forEach((entry, index) => options.onProgress(entry, index + 1, 2)); return entries;
+    });
+    panel(sampleStatus);
+    await screen.findByRole('option', { name: /Warm/ });
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['first'], 'first.png', { type: 'image/png' }), new File(['second'], 'second.png', { type: 'image/png' })] } });
+    await screen.findByText('private-1.png');
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByLabelText(SAMPLE_COPY.option));
+    expect(mocks.prepare).not.toHaveBeenCalled(); expect(mocks.controller.start).not.toHaveBeenCalled();
+    const png = new Uint8Array([1, 2, 3]); const release = vi.fn(() => png.fill(0));
+    mocks.prepare.mockImplementationOnce(async (input: { onSamplePrepared: (asset: { release: () => void }) => void }) => { input.onSamplePrepared({ release }); return { manifest: {}, manifestDigest: 'c'.repeat(64), names: [], selectionSheetPng: png }; });
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalled());
+    await waitFor(() => expect(release).toHaveBeenCalled()); expect([...png]).toEqual([0, 0, 0]);
+    expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ sampleTrial: true }));
+  });
+
   it('performs sequential local intake without executing, then submits only through the trial gesture', async () => {
     panel();
     await screen.findByRole('option', { name: /Warm/ });
