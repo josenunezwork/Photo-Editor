@@ -48,13 +48,21 @@ At Start, descriptions of up to eight included project methods may go to the dis
 | Workflow | Use it for | First-result review | Output |
 | --- | --- | --- | --- |
 | **Edit a Set** | A small group using a saved method, up to 12 photos and 12 megapixels total | **Test First Photo**, or optional representative selection before the trial | Open an accepted result as a new raster document; no automatic file export |
-| **Edit a Collection** | Explicitly selected files using one saved method, up to 500 entries | **Test Trial Photo** uses the first eligible photo | Verified PNGs with separately tracked delivery |
+| **Edit a Collection** | Explicitly selected files using one saved method, up to 500 entries | **Test Trial Photo** uses the first eligible photo by default, or an optional sample choice | Verified PNGs with separately tracked delivery |
 
 Both accept supported PNG, JPEG, and WebP photos within the intake limits. Each photo is limited to 2 megapixels and an encoded size of 32 MiB; unsupported variants may need conversion. A collection checks files sequentially and stages bounded groups instead of holding every decoded photo at once. It processes the selected files; it does not watch a folder for future additions.
 
 For a set, **Choose a representative photo automatically** adds a model selection call within the same allowance. The model examines previews and selects a trial photo; hints and groups are advisory. Every remaining photo still needs its own checks and review. Inspect **Trial Photo Review**, including the located area when present, before **Continue With This Method**.
 
-For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Collection representative sampling is not part of this workflow.
+For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Leave **Choose a Trial From a Sample** off to use the first eligible photo, or enable it before submitting as described below.
+
+## Choose a collection trial from a sample
+
+**Choose a Trial From a Sample** is optional and off by default. With a compatible ready worker, enable it before **Test Trial Photo** to add one model call that chooses from a fixed preview sample. The displayed model receives only those sample previews and the current task and method descriptions. The same original collection allowance must cover selection and the mandatory trial photo; selection does not replace trial processing or your **Continue With This Method** review.
+
+The sample contains between two and twelve distinct eligible photos, totaling at most twelve megapixels of source images. Metadata differences help form the sample; they do not establish coverage of the collection’s subjects or visual difficulties. If too few distinct photos fit, use the first eligible photo instead. Every subsequent result still receives independent checks and review.
+
+**Sample Trial Selection** records the choice and its reason. An uncertain or interrupted choice cannot be retried from that saved collection; start a new collection for a new selection. Original charges and reservations remain recorded. A conclusive outcome may show an explicit first-eligible fallback. Saved history retains sample and choice metadata, without the original contact sheet pixels.
 
 ## Optional collection settings adjustment
 
