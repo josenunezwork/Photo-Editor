@@ -7,7 +7,9 @@ Owner authorization: the eight-hour autonomous implementation campaign ending
 $100 OpenAI and $50 Gemini across the campaign. No push/deployment or automatic
 export is authorized. Baseline `b2a1e82ee3654217b1e9df135a7ffcc916a64ee4` contains
 V9 generative methods and fixed JPEG decoding; its live/provider and dependency
-qualification remain separate. This integration is `/private/tmp/photo-editor-gia-cohort`.
+qualification remain separate. That implementation baseline used
+`/private/tmp/photo-editor-gia-cohort`. Current integration and qualification are
+recorded in [Model-Created Image Skills](gia-model-skills.md).
 Each writer uses an exclusive checkout. Preserve other worktrees and main.
 
 Read AGENTS.md, PLAN.md, ADRs 0093/0096, `gia-generative-methods.md` and the

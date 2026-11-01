@@ -4,10 +4,12 @@
 
 Read AGENTS.md, PLAN.md, docs/agents/automation-contracts.md,
 docs/agents/e2e-discipline.md and docs/agents/bundle-audit.md first.
-Owner-authorized on 2026-10-31. Baseline main is
-`d210cf394cac2b494843ae5e936cc815ee60aa46`; tracked clean, unrelated
-`.artifacts/` retained. Integration branch is `codex/general-image-skills` in
-`/private/tmp/photo-editor-skill-engine`. No push or deployment is authorized.
+Owner-authorized on 2026-10-31. Baseline main was
+`d210cf394cac2b494843ae5e936cc815ee60aa46`; unrelated `.artifacts/` remain
+preserved. The implementation is integrated into local main. Its reviewed
+implementation worktree is `/private/tmp/photo-editor-gia-qualified`, branch
+`codex/gia-qualified`; the application qualified at `58cf64e5a`. Final local
+results and remaining work are recorded below. No push or deployment is authorized.
 Root owns this spec, ADR amendments, integration, PLAN and qualification.
 Each implementation lane has a separate checkout and exclusive file ownership.
 
@@ -31,7 +33,13 @@ single edits can use existing operations without creating a skill.
 
 ## Contract
 
-The visual-proof baseline uses general-image-v8; [reusable generative methods](gia-generative-methods.md) advances the current implementation to general-image-v9 while preserving saved V1 definitions and their digests. [Visual and host method proof](gia-method-proof.md) amends the original v7 design below after the retained real trial.
+The current strict peer protocol is `general-image-v11`; older workers require
+update/restart and re-pairing. [Visual and host method proof](gia-method-proof.md),
+[generative methods](gia-generative-methods.md), [image sets](gia-image-cohorts.md)
+and [expert qualification](gia-method-qualification.md) amend the original V7
+design below and take precedence where they change it. Saved V1 definitions and
+their digest domains remain compatible. The final local qualification record
+below distinguishes current implementation from historical proposal baselines.
 
 1. V7 is a strict peer boundary. Add a separate `methodTypes` and `methodProtocol`
    family alongside existing General Image contracts. Never parse Markdown as

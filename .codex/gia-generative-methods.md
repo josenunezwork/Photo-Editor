@@ -7,9 +7,10 @@ fixtures and parallel specialist work, from 2026-11-01 06:44 UTC until 14:44 UTC
 Cumulative API ceilings are $100 OpenAI and $50 Gemini, including prior calls.
 Keep historical and uncertain charges; no push or deployment is authorized.
 
-Baseline: `3b94ac9fc22f02efd36015e2b8a553ee15bce320`. The frozen V8 checkout
-`/private/tmp/photo-editor-skill-engine` receives its live Gemini qualification
-and foundation gate separately. V9 integrates at `/private/tmp/photo-editor-gia-v9`.
+Historical baseline: `3b94ac9fc22f02efd36015e2b8a553ee15bce320`. V8 used
+`/private/tmp/photo-editor-skill-engine`; that temporary checkout is no longer
+the integration entry point. V9 integrated at `/private/tmp/photo-editor-gia-v9`.
+Current integration and results are in [Model-Created Image Skills](gia-model-skills.md).
 Each writer uses a separate checkout; preserve unrelated main `.artifacts/`.
 Read AGENTS.md, PLAN.md, ADRs 0093/0096 and `gia-model-skills.md` first.
 

@@ -5,7 +5,9 @@
 Owner authorization is the current eight-hour implementation campaign, ending
 2026-11-01 14:44 UTC with feature freeze by 13:10. API ceilings remain $100
 OpenAI and $50 Gemini. Baseline `210907d99` contains reviewed image sets and
-independent remote-image concurrency. Main is unchanged at `d210cf394`.
+independent remote-image concurrency. At that proposal baseline, main was
+`d210cf394`; current integrated results are in
+[Model-Created Image Skills](gia-model-skills.md).
 
 Real trial `1793523613814-73108` created a material prompt recipe, received a valid
 image-service output, and revised it after Luna identified edge artifacts. A
