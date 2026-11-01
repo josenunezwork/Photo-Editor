@@ -85,7 +85,7 @@ describe('paired worker HTTP boundary', () => {
   f.backend.selectRepresentative=vi.fn(async()=>{throw Error('Unexpected sample dispatch.');});
   expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true},cohortSelection:{ready:false}});
   vi.mocked(f.backend.status).mockResolvedValue({...status,model:'foreign',collectionSelection:{version:'general-image-collection-sample-trial-v1',ready:true}});
-  expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(events).toHaveLength(0);
+  const refused=await f.call('status');expect(refused.status).toBe(409);expect(await refused.json()).toEqual({code:'routing-policy-changed'});expect(f.backend.selectRepresentative).not.toHaveBeenCalled();expect(events).toHaveLength(0);
  });
  it('does not advertise provider sample support without the durable collection broker',async()=>{
   const f=await fixture(),status=await f.backend.status(new AbortController().signal);vi.mocked(f.backend.status).mockResolvedValue({...status,collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:true}});f.backend.selectRepresentative=vi.fn(async()=>{throw Error('Unexpected sample dispatch.');});expect(await(await f.call('status')).json()).toMatchObject({collectionSelection:{ready:false}});
