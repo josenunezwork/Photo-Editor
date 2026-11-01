@@ -10,6 +10,7 @@ import {
   type GeneralImageProposal,
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
@@ -193,7 +194,8 @@ describe('general image requirement continuation boundaries', () => {
     expect(service.controller.getSnapshot()).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-2' });
     await expect(service.controller.keep()).resolves.toMatchObject({ status: 'published' });
     await service.controller.continueAssignment(null);
-    expect(vi.mocked(service.worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', previousProgram: null });
+    expect(vi.mocked(service.worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', previousProgram: null, imageServicesAllowed: false, maxImageCostMicros: 0 });
+    expect(vi.mocked(service.worker.propose).mock.calls.at(-1)![0].feedback).toContain(generalImageServiceAvailabilityFeedback('allowance-exhausted'));
   });
 
   it('forces a fresh critic for identical pixels after intent revision', async () => {
@@ -278,7 +280,7 @@ describe('general image requirement continuation boundaries', () => {
     expect(worker.propose).toHaveBeenCalledTimes(2);
     const nextPlanner = vi.mocked(worker.propose).mock.calls[1]![0];
     expect(nextPlanner).toMatchObject({ role: 'planner', shareEvidence: false, previews: [], observations: [], previousProgram: 'privacy-noop' });
-    expect(nextPlanner.feedback).toBe('Correction: Make the next pass precise.');
+    expect(nextPlanner.feedback).toBe(`${generalImageServiceAvailabilityFeedback('not-opted-in')}\nCorrection: Make the next pass precise.`);
     expect(nextPlanner.feedback).not.toContain('0 changed pixels');
     expect(nextPlanner.feedback).not.toContain('no-change');
     expect(nextPlanner.feedback).not.toContain('OFF_LEDGER_REPORT_7654321');
@@ -372,5 +374,6 @@ describe('general image requirement continuation boundaries', () => {
     expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 0 });
     expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(4);
     expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(4);
+    expect(plannerRequests.at(-1)?.feedback).toContain(generalImageServiceAvailabilityFeedback('allowance-exhausted'));
   });
 });

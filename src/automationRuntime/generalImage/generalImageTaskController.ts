@@ -1,3 +1,4 @@
+import { generalImageServiceAvailability, generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
 import { GeneralImageProgress } from './generalImageProgress';
 import { digestGeneralImageMethodQualificationScope, parseGeneralImageMethodQualificationScope, GENERAL_IMAGE_QUALIFICATION_LIMITS } from '@/lib/automation/generalImage/methodQualification';
 import {
@@ -323,13 +324,14 @@ export function createGeneralImageTaskController(
   const continuationAvailable = () => !disposed && input !== null && !publicationUncertain && !modelReceiptInvalid && !keeping && transition === null
     && ['published', 'stopped', 'expired'].includes(view.phase) && assignmentTasks < GENERAL_IMAGE_LIMITS.maxAssignmentTasks
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
-  const imageServiceCapacity = () => {
-    const ceiling = status?.runtime === 'ready' ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
-    return imageServiceBlocked === null && Number.isSafeInteger(ceiling) && ceiling > 0 && input !== null
-      && taskImageCalls < GENERAL_IMAGE_LIMITS.maxExperiments
-      && assignmentAllowance - assignmentReserved >= ceiling
-      && input.maxImageCostMicros - taskImageCeilings >= ceiling;
-  };
+  const serviceAvailability = () => generalImageServiceAvailability({
+    runtimeReady: status?.runtime === 'ready',
+    priceCeiling: status?.imageService?.maxCostMicrosPerCall ?? null,
+    providerBlocked: imageServiceBlocked !== null,
+    assignmentAllowance, assignmentReserved, taskAllowance: input?.maxImageCostMicros ?? null,
+    taskImageCeilings, taskImageCalls, callLimit: GENERAL_IMAGE_LIMITS.maxExperiments,
+  });
+  const imageServiceCapacity = () => serviceAvailability() === 'available';
   const hasWorkCapacity = () => view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments || imageServiceCapacity();
   const currentIncumbent = () => {
     if (view.incumbentCandidateId === null || pendingDirection !== null) return null;
@@ -726,7 +728,7 @@ export function createGeneralImageTaskController(
       return `${status}${program !== null && program !== undefined && lastProgram.length > 0 ? program === lastProgram ? ' Method matches previousProgram.' : ' Method differs from previousProgram.' : ''}`;
     })();
     const repairContext = input.sharePreviews && input.repairContext ? `Prior set item context (advisory): ${JSON.stringify({ failureReason: input.repairContext.failureReason, methodHint: input.repairContext.methodHint ?? null })}` : '';
-    const parts = [referenceText, repairContext, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const parts = [generalImageServiceAvailabilityFeedback(serviceAvailability()), referenceText, repairContext, plannerBrief(), plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
@@ -1156,7 +1158,7 @@ export function createGeneralImageTaskController(
         let serviceContextDigest: string | undefined;
         let servicePrompt: string | null = null;
         if (version.definition.artifact.kind === 'image-service') {
-          if (!imageServiceCapacity() || !pairedStatus?.imageService) { feedback = 'The image service is not enabled or its allowance is exhausted.'; syncMethods(); continue; }
+          if (!imageServiceCapacity() || !pairedStatus?.imageService) { feedback = generalImageServiceAvailabilityFeedback(serviceAvailability()); syncMethods(); continue; }
           servicePrompt = renderGeneralImageMethodPrompt(version.definition, proposed.invocation);
           if (!servicePrompt) { feedback = 'The image method prompt or parameters are invalid.'; syncMethods(); continue; }
           serviceContextDigest = await digestGeneralImageImageServiceContext(pairedStatus.imageService);
@@ -1406,7 +1408,7 @@ export function createGeneralImageTaskController(
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision || pendingDirection !== null) { if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); } feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
-        if (!imageServiceCapacity()) { feedback = 'Image-service allowance cannot cover this call. Use local work or finish.'; continue; }
+        if (!imageServiceCapacity()) { feedback = generalImageServiceAvailabilityFeedback(serviceAvailability()); continue; }
         const reserved = serviceCeiling;
         assignmentReserved += reserved; taskImageCeilings += reserved; taskImageCalls += 1;
         const reservationAssignment = view.assignmentId; const reservationTask = view.taskId;
