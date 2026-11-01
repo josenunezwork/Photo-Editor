@@ -6,7 +6,8 @@ import { sha256Text } from '@/lib/automation/core/digest';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion } from './methodProtocol';
 import { digestGeneralImageMethodReferenceWitness } from './methodReferenceWitness';
 import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification } from './methodQualification';
-import { isIssuedGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import { isIssuedGeneralImageMethodRegionPreparationSummary, issueGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from './methodRegionPreparationTypes';
 import { listProjectMethods, saveProjectMethod, verifyProjectMethodEvidence } from './methodLibrary';
 import type { GeneralImageMethodEvidence, GeneralImageMethodVersion } from './methodTypes';
 
@@ -62,6 +63,50 @@ describe('prepared-reference storage-only rollback reader', () => {
     const stored = await runImageMethodTransaction('project', 'readonly', (_identity, rows) => rows.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === prepared.id));
     expect(JSON.stringify(stored)).toBe(JSON.stringify(prepared));
   });
+  it('exposes V4 selection evidence only for an explicit exact ready capability', async () => {
+    const prepared = await storedPreparedReference(); await put(prepared);
+    const capability = { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [prepared.evidence.preparation.model] };
+    for (const unsupported of [undefined, { ...capability, ready: false }, { ...capability, models: [{ ...capability.models[0], executionRevision: 'different' }] }]) {
+      const loaded = await listProjectMethods('project', unsupported);
+      if (loaded.status !== 'ready') throw new Error('Stored V4 should remain readable.');
+      expect(loaded.methods).toEqual([]); expect(loaded.selectedEvidence).toEqual([]); expect(loaded.readOnlyHistory).toHaveLength(1);
+    }
+    const loaded = await listProjectMethods('project', capability);
+    if (loaded.status !== 'ready') throw new Error('Matching capability should expose V4.');
+    expect(loaded.methods).toEqual([prepared.version]); expect(loaded.readOnlyHistory).toEqual([]);
+    expect(loaded.selectedEvidence).toHaveLength(1); expect(verifyProjectMethodEvidence(loaded.selectedEvidence)).toBe(true);
+    expect(isIssuedGeneralImageMethodQualification(loaded.selectedEvidence[0]!.qualification)).toBe(true);
+    expect(isIssuedGeneralImageMethodRegionPreparationSummary(loaded.selectedEvidence[0]!.preparation)).toBe(false);
+  });
+
+  it('requires original issued reference preparation and qualification in addition to the capability', async () => {
+    const prepared = await storedPreparedReference(); const initial = await ready();
+    const capability = { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [prepared.evidence.preparation.model] };
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, prepared.evidence, capability)).toEqual({ status: 'invalid' });
+    const preparation = issueGeneralImageMethodRegionPreparationSummary(prepared.evidence.preparation, capability);
+    const qualification = issueGeneralImageMethodQualification(prepared.evidence.qualification, capability);
+    if (!preparation || !qualification) throw new Error('Expected issued prepared-reference proof fixtures.');
+    const evidence = { ...prepared.evidence, preparation, qualification };
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, evidence)).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, { ...evidence, preparation: { ...preparation } }, capability)).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, { ...evidence, qualification: { ...qualification } }, capability)).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => false, evidence, capability)).toEqual({ status: 'stale' });
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, evidence, capability)).toEqual({ status: 'saved' });
+    const rollbackView = await ready(); expect(rollbackView.methods).toEqual([]); expect(rollbackView.readOnlyHistory).toHaveLength(1);
+  });
+
+  it('refuses fresh preparation for a changed reference paired with the old qualification', async () => {
+    const prepared = await storedPreparedReference(); const initial = await ready();
+    const capability = { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [prepared.evidence.preparation.model] };
+    const referenceWitness = { ...prepared.evidence.preparation.referenceWitness, pixelDigest: hash('8') };
+    const changed = { ...prepared.evidence.preparation, referenceWitness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(referenceWitness) };
+    const preparation = issueGeneralImageMethodRegionPreparationSummary(changed, capability);
+    const qualification = issueGeneralImageMethodQualification(prepared.evidence.qualification, capability);
+    if (!preparation || !qualification) throw new Error('Expected structurally valid issued fixtures.');
+    expect(await saveProjectMethod('project', initial.fence, prepared.version, () => true, { ...prepared.evidence, preparation, qualification }, capability)).toEqual({ status: 'invalid' });
+    expect((await ready()).methods).toEqual([]);
+  });
+
   it('rejects reference substitution even when the evidence hash is recomputed', async () => {
     const prepared = await storedPreparedReference();
     const referenceWitness = { ...prepared.evidence.preparation!.referenceWitness, slotName: 'different-slot' };
