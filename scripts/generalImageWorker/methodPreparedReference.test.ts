@@ -9,13 +9,36 @@ vi.mock('@/lib/automation/generalImage/methodReferenceWitness', () => ({
   verifyGeneralImageMethodReferenceWitness: vi.fn(async () => true),
 }));
 const reference = { id: 'logo', name: 'Brand', role: 'reference' as const, width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
+const collectionReference = { ...reference, id: 'collection-reference' };
 function request(kind: 'task-reference' | 'collection-reference' = 'task-reference'): GeneralImageMethodRegionPreparationRequest {
-  // This fixture isolates the private reference seam; the shared request verifier owns method grammar.
+  const selectedReference = kind === 'task-reference' ? reference : collectionReference;
+  // Content digests are inert fixture data; this suite isolates the private reference seam.
   return {
-    method: { definition: { schema: 'general-image-method-v4', referenceSlots: [{ name: 'logo', required: true }] } },
-    invocation: { referenceBindings: [{ name: 'logo', assetId: reference.id }] },
+    version: 'general-image-v13', taskId: 'task-1', intentEpoch: 0,
+    source: { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAA/w==' },
+    protectionMask: null,
+    method: {
+      methodId: 'method-1', version: 1, contentDigest: 'e'.repeat(64), parentDigest: null,
+      provenance: { model: 'routine', route: 'routine' },
+      definition: {
+        schema: 'general-image-method-v4', name: 'Replace mark', purpose: 'Replace the selected mark',
+        appliesWhen: 'One mark is visible', excludes: '', guidance: '', parameters: [],
+        referenceSlots: [{ name: 'logo', required: true }],
+        artifact: { kind: 'python', program: 'def edit(images, context): return {}' },
+        regionPreparation: {
+          kind: 'sam-text', model: { modelId: 'sam-model', checkpointSha256: 'f'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' },
+          queryParts: [{ kind: 'literal', text: 'mark' }], matches: 'exactly-one', target: 'inside',
+        },
+      },
+    },
+    invocation: { parameters: [], referenceBindings: [{ name: 'logo', assetId: selectedReference.id }] },
+    invocationDigest: 'a'.repeat(64),
     referencePreparation: kind === 'task-reference' ? { kind, reference } : { kind, referenceSetDigest: 'd'.repeat(64) },
-  } as GeneralImageMethodRegionPreparationRequest;
+    ...(kind === 'collection-reference' ? { collectionBinding: {
+      collectionId: 'collection-1', manifestDigest: 'b'.repeat(64), admissionId: 'admission-1', executionEpoch: 1,
+      memberId: 'member-1', attemptId: 'attempt-1', referenceSetDigest: 'd'.repeat(64),
+    } } : {}),
+  };
 }
 
 describe('private prepared method reference', () => {
@@ -26,9 +49,9 @@ describe('private prepared method reference', () => {
     expect(result?.witnessDigest).toBe('c'.repeat(64));
   });
   it('requires current private registration for the collection branch', async () => {
-    expect(await prepareMethodReference(request('collection-reference'), [reference], undefined, () => true)).toBeNull();
-    const resolve = vi.fn(async () => reference);
-    expect(await prepareMethodReference(request('collection-reference'), [reference], resolve, () => true)).not.toBeNull();
+    expect(await prepareMethodReference(request('collection-reference'), [collectionReference], undefined, () => true)).toBeNull();
+    const resolve = vi.fn(async () => collectionReference);
+    expect(await prepareMethodReference(request('collection-reference'), [collectionReference], resolve, () => true)).not.toBeNull();
     expect(resolve).toHaveBeenCalledOnce();
   });
   it('refuses substituted pixels, an extra reference and a mismatched invocation asset', async () => {
