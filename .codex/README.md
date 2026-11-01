@@ -77,6 +77,7 @@ organize related records and do not determine implementation status.
 | [`gia-implementation-8h.md`](gia-implementation-8h.md) | Parallel implementation packages and deferred combined qualification |
 | [`gia-representative-selection.md`](gia-representative-selection.md) | Closed contact-sheet selection of a representative under one existing set grant and allowance |
 | [`gia-collections.md`](gia-collections.md) | Streaming collection membership, durable shared allowance, bounded staging and explicit browser delivery |
+| [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
@@ -711,4 +712,3 @@ Single investigations and repairs that did not belong to a numbered series.
 |---|---|
 | [`autopilot1-one-prompt-mode.md`](autopilot1-one-prompt-mode.md) | AUTOPILOT1 — one prompt to an editable result |
 
-| [`gia-sam-support-reuse.md`](gia-sam-support-reuse.md) | Bounded same-task SAM support reuse with fresh execution receipts and unchanged logical allowances |
