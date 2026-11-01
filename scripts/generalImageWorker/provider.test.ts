@@ -12,6 +12,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 
 import { createGeneralImageProviderBackend } from './provider';
 import { createRoutingPolicy } from './providerRouting';
+import { prepareGeneralImageModelContract } from './modelContract';
 const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
@@ -57,6 +58,22 @@ function outputPng(width: number, height: number, firstPixel: readonly number[],
 }
 
 describe('general image provider backend', () => {
+  it('maps the shared contract to the existing Responses wire content without drift', async () => {
+    const preview = { assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,cHJldmlldw==', width: 1, height: 1 };
+    const sharedRequest = { ...request, shareEvidence: true, previews: [preview] };
+    const contract = prepareGeneralImageModelContract(sharedRequest);
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
+    await provider(fetcher).propose(sharedRequest, signal);
+    const body = outbound(fetcher);
+    expect(body.instructions).toBe(contract.instructions);
+    expect(body.text.format.schema).toEqual(contract.schema);
+    expect(body.input[0]?.content).toEqual([
+      { type: 'input_text', text: contract.metadata },
+      { type: 'input_text', text: contract.previews[0]?.metadata },
+      { type: 'input_image', image_url: preview.dataUrl, detail: 'high' },
+    ]);
+  });
+
   it('does not send pixels when preview sharing is omitted', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: ['replacement asset'] }));
     const result = await provider(fetcher).propose(request, signal);

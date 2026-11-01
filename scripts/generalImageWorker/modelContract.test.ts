@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+
+const request: GeneralImageModelRequest = {
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'policy', routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'replace the old logo',
+  assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [],
+  feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Replace the old logo.', status: 'open' }], step: 1,
+};
+
+const experiment = { proposal: { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure.', targetRegionId: null, requirementIds: null } };
+
+describe('provider-neutral admitted model contract', () => {
+  it('keeps preview bytes separate and omits them entirely without sharing', () => {
+    const previews = [{ assetId: 'source', role: 'source' as const, dataUrl: 'data:image/png;base64,cHJldmlldw==', width: 1, height: 1 }];
+    const hidden = prepareGeneralImageModelContract({ ...request, previews });
+    expect(hidden.previews).toEqual([]);
+    expect(JSON.stringify(hidden)).not.toContain(previews[0]!.dataUrl);
+    const shared = prepareGeneralImageModelContract({ ...request, shareEvidence: true, previews });
+    expect(shared.previews[0]?.dataUrl).toBe(previews[0]!.dataUrl);
+    expect(shared.metadata).not.toContain(previews[0]!.dataUrl);
+    expect(shared).not.toHaveProperty('input');
+    expect(shared).not.toHaveProperty('text');
+  });
+
+  it('projects critic context without planner history or programs', () => {
+    const contract = prepareGeneralImageModelContract({ ...request, role: 'critic', shareEvidence: true, feedback: 'private feedback', previousProgram: 'private program' });
+    const metadata = JSON.parse(contract.metadata);
+    expect(metadata.journal).toEqual([]);
+    expect(metadata.observations).toEqual([]);
+    expect(metadata.previousProgram).toBeNull();
+    expect(contract.metadata).not.toContain('private');
+    expect(metadata).not.toHaveProperty('methods');
+    expect(metadata.requirements).toEqual([{ id: 'req-1', text: 'Replace the old logo.' }]);
+  });
+
+  it('normalizes nullable target regions and preserves role admission', () => {
+    expect(validateGeneralImageModelProposal(experiment, request)).not.toHaveProperty('targetRegionId');
+    expect(() => validateGeneralImageModelProposal(experiment, { ...request, role: 'critic' })).toThrow(expect.objectContaining({ reason: 'wrong-role' }));
+  });
+
+  it('enforces required-plan and closed inspection admission after parsing', () => {
+    expect(() => validateGeneralImageModelProposal(experiment, { ...request, planRequired: true })).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
+  });
+
+  it('retains mask-completeness guidance independently of transport', () => {
+    expect(prepareGeneralImageModelContract(request).instructions).toContain('Semantic-class membership does not establish edit support');
+    expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).toContain('Exact outside-mask preservation also does not establish mask completeness');
+  });
+});
