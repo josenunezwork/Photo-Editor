@@ -3,7 +3,7 @@ import type { GeneralImageCollectionImageMember, GeneralImageCollectionMember } 
 export const GENERAL_IMAGE_COLLECTION_SAMPLE_RECIPE = 'general-image-collection-metadata-strata-v1' as const;
 
 function pixelIdentity(member: GeneralImageCollectionImageMember): string {
-  return JSON.stringify([member.source.sourcePixelDigest, member.source.width, member.source.height, member.source.decodeRevision]);
+  return member.source.sourcePixelDigest;
 }
 function strata(member: GeneralImageCollectionImageMember): readonly string[] {
   const { width, height, encodedBytes } = member.source;
@@ -13,7 +13,7 @@ function strata(member: GeneralImageCollectionImageMember): readonly string[] {
     encodedBytes <= 256 * 1024 ? 'compact' : encodedBytes <= 2 * 1024 * 1024 ? 'medium' : 'large'];
 }
 
-/** Metadata diversity describes this bounded sample; it makes no semantic coverage claim. */
+/** Metadata diversity describes this bounded sample; the shared sheet grammar requires distinct pixel digests. */
 export function selectGeneralImageCollectionSample(members: readonly GeneralImageCollectionMember[]): readonly GeneralImageCollectionImageMember[] | null {
   if (members.length > 500 || members.some((member, index) => member.index !== index)) throw new Error('Invalid sample manifest order.');
   const seen = new Set<string>();

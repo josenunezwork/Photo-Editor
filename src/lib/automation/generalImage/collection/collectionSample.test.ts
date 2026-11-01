@@ -31,6 +31,11 @@ describe('deterministic collection metadata sample', () => {
     expect(sample.some(value => value.memberId === duplicate.memberId)).toBe(false);
     expect(sample.reduce((total, value) => total + value.source.width * value.source.height, 0)).toBe(12_000_000);
   });
+  it('conservatively omits identical RGBA byte digests arranged in different dimensions', () => {
+    const first = member(0, 200, 100);
+    const rearranged = { ...member(1, 100, 200), source: { ...first.source, width: 100, height: 200 } };
+    expect(selectGeneralImageCollectionSample([first, rearranged])).toBeNull();
+  });
   it('returns unavailable for fewer than two distinct eligible identities', () => {
     const first = member(0);
     expect(selectGeneralImageCollectionSample([])).toBeNull();
