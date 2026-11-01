@@ -261,3 +261,27 @@ evidence remains readable; explicit human acceptance remains distinct. Routine
 compatible reuse retains independent inexpensive review. Strict peerV11 carries
 truthful review reasons; model text cannot waive the host minimum. Existing
 budgets, Stop, lifecycle, checked publication and source fences remain unchanged.
+
+## Efficient repair and failed-set handoff amendment — 2026-11-01
+
+The owner-authorized [efficient repair continuation](../../.codex/gia-efficient-repair.md)
+adds planner-only progress guidance and a pure action-specific affordability check
+for mandatory method qualification before computation. Neither adds calls, reserves
+funds, changes review evidence, nor widens any grant. Appearance-only guidance
+distinguishes editable support from permission to change internal object identity.
+
+An explicit Repair Individually gesture may read the checked original source of a
+settled needs-repair or unresolved set item and open it as a new raster document.
+The closed request binds the project lifecycle, set/item revision, source digests
+and dimensions. It cannot open arbitrary paths or accept a current-tab substitute.
+The browser returns the exact newly opened document witness and, when ready, its
+genuine source capture. A successful open followed by failed or cancelled capture
+retains an honest opened-document outcome; it does not undo or close user work.
+
+The resulting ephemeral setup carries the unchanged goal and visual criteria,
+plus bounded advisory method/failure context. Ordinary explicit Start supplies a
+new individual task, current sharing choices and allowances. Opening starts no
+provider call and grants no Keep authority. The old set row, compute grant and
+charges remain unchanged. Stale lifecycle, revision, bytes or capture refuse.
+Ready-result opening keeps its existing independent contract. Local receipts and
+tests distinguish not-opened, opened-without-capture and ready-with-capture.

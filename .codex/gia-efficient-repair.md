@@ -1,0 +1,63 @@
+# Efficient Image Repair
+
+## Scope and baseline
+
+Owner-authorized continuation on 2026-11-01 after the eight-hour campaign.
+Baseline is `1b6daa865ddd86d5c152599441e5d317a2e72ee2`; tracked main is clean
+and unrelated `.artifacts/` remain untouched. Implementation uses independent
+worktrees, integrated in `/private/tmp/photo-editor-gia-next-20261101`.
+The prior qualified sources and mixed visual results remain historical evidence.
+This document does not claim the next implementation has passed qualification.
+
+Root owns this spec, ADR amendments, integration and final gates. One builder
+owns provider guidance; another owns controller progress and method affordability;
+the repair handoff has a separate owner after its document-identity contract is
+settled. Read AGENTS.md and the automation, browser and bundle playbooks first.
+
+## Required behavior
+
+1. Appearance edits preserve object identity, geometry, topology, lettering and
+   parts unless the request changes them. Prefer applicable existing masked
+   adjustments, then bounded local processing; synthesis remains available when
+   appropriate. A mask bounds editable support, not permission to redesign.
+   Independent criticism checks internal identity separately from exact exterior
+   preservation. Saved method content remains immutable; no extra model turn.
+2. Two unsuccessful reviewed candidates for the same unmet criteria and observed
+   operation family inform the next ordinary planner turn. Method/version changes
+   do not reset this evidence. Guidance is advisory and sharing-gated, never sent
+   to the independent critic. Only strict incumbent coverage improvement without
+   regression or genuinely changed intent clears the relevant plateau. No new
+   advisor request, grant, allowance, automatic restart or operation ban.
+3. Immediately before computing an automatically reviewed unqualified method,
+   check current capacity for one mandatory expert review after asynchronous
+   preparation and malformed-response repair. Use a pure qualification lookup;
+   candidate-bound qualificationRoute still runs only after computation. Include
+   task/model slots, expert limits, task and assignment allowances. Preserve
+   qualified ordinary review, manual review, no-preview and one-off paths. This
+   check neither reserves funds nor guarantees a later provider response.
+4. A settled failed set item can open its checked original source into a new
+   document and stage an individual repair. Original goal and visual criteria
+   remain unchanged; previous failure/method hints are advisory planner context.
+   Opening alone makes no provider request. Ordinary Start creates a fresh grant;
+   the old set grant cannot publish or fund the repair. Preserve exact newly
+   opened document identity across asynchronous capture. If opening succeeds but
+   capture fails, retain and disclose the document and start nothing. No automatic
+   retry, export, old-row mutation or fabricated document witness.
+
+## Verification and accounting
+
+Run focused behavioral tests and verify:quick for each coherent change. Review
+the combined patch independently, freeze it for the unchanged product gate and
+affected built-browser/privacy checks, then boot the actual delivered checkout.
+Do not widen byte, coverage, retry, time or privacy gates to force success.
+Provider visual quality, exact protected pixels and local behavior remain separate.
+
+API limits remain cumulative: $100 OpenAI and $50 Gemini. Retain earlier policy
+holds ($89.19 and $4.50 respectively), all errors and the unknown OpenAI outcome.
+No budget reset follows this continuation. Provider calls require current ledger
+admission; no API work is needed for source implementation. The project-specific
+Gemini credential remains in Keychain, with no shared-key fallback.
+
+## Status
+
+Implementation in progress. Prior campaign results do not qualify these changes.

@@ -132,3 +132,16 @@ another existing operation slot. No coordinates are inferred, and errors,
 partial results, stale intent, Stop or exhausted limits cannot trigger it.
 Image-service method templates may require a fresh region or inherit the task's
 allowed area; they never widen original protection or native publication rights.
+
+## Individual repair source boundary — 2026-11-01
+
+The owner-authorized [efficient repair continuation](../../.codex/gia-efficient-repair.md)
+allows the explicit failed-set handoff in ADR 0093 to create a new source document.
+Its capture must retain the exact host-issued document identity from publication,
+never infer the target from matching pixels or whichever tab later becomes active.
+Capture readiness does not create task, region or publication authority. A fresh
+individual Start and current-task SAM handles are required for subsequent work;
+Keep remains bound to that new document and its existing revision/history fences.
+Opening followed by capture failure leaves the opened document visible and starts
+no task. Original source documents, cohort records and successful results remain
+untouched. No file-path, cross-document mutation or automatic retry is admitted.
