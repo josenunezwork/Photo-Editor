@@ -271,8 +271,9 @@ The optional one-adjustment collection path is integrated as WIP across contract
 provider, worker, runtime, compact metadata persistence and UI. A private variant
 stays inside one original attempt and deadline; the initial shared hold funds the
 whole possible sequence. Independent source review found no reopened-attempt or
-parent allowance bypass, while two eligibility/request-envelope edge fixes remain
-in progress. Known token overages now retain accounting evidence without accepting
+parent allowance bypass. Eligibility now excludes fixed numeric controls, and live
+admission refuses per-item holds above the existing request envelope without
+clamping allowances or changing historical manifest parsing. Known token overages now retain accounting evidence without accepting
 invalid model decisions. No source review establishes execution or visual quality.
 
 The derivative external guard is staged, uninstalled, at
@@ -282,3 +283,19 @@ the ready-only credential protocol. The installed old helper lacks that protocol
 and the staged worker still requires separate collection-journal integration. No
 actual ledger bootstrap, credential migration, helper restart or paid call has run.
 Qualification must resolve those explicit prerequisites without resetting holds.
+
+
+## Sampled collection trial implementation wave
+
+The [sampled trial scope](gia-collection-sample-trial.md) is admitted at 882b377fc.
+Eight parallel Sol owners now cover contracts, provider primitives, source sample
+preparation, durable broker/journal accounting, service integration, persistence,
+runtime and UI. Each writes a separate checkout. The existing data owner may
+partition record, read-proof and accounting work into separate leaf checkouts.
+
+First-eligible remains the default. The optional initial choice compares two to
+twelve unique sources within twelve summed megapixels, then issues one immutable
+trial selection under the original collection allowance. Pending selection carries
+no executable provisional trial; uncertainty retains its hold and blocks further
+work. Every processed image still receives fresh independent review. This wave is
+source implementation only and carries no demonstrated selection-quality claim.

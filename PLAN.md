@@ -885,9 +885,11 @@ identified and corrected lifecycle, unknown-hold accounting, duplicate-reattachm
 write-recovery, historical-proof and asynchronous-cancellation gaps. None of these
 source closures establishes execution or visual quality.
 
-The next active package is [one bounded numeric repair](.codex/gia-collection-parameter-repair.md)
-inside a live collection attempt and its initial allowance. Separate Sol lanes own
-contracts, provider, worker, runtime, data and UI. Regression source is written
+The [one bounded numeric repair](.codex/gia-collection-parameter-repair.md) is now
+integrated inside a live collection attempt and its initial allowance. The next
+active package is [sampled collection trial selection](.codex/gia-collection-sample-trial.md):
+eight parallel Sol owners cover contracts, provider primitives, source sampling,
+broker/journal accounting, service, data, runtime and UI in separate checkouts. Regression source is written
 alongside code; the frozen combined qualification starts after the deferral. No
 migration, browser delivery, native throughput or 500-image quality result is claimed.
 Existing live-image and scaling limitations remain open until evidence establishes
