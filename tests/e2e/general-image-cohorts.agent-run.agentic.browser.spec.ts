@@ -104,7 +104,7 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
   await panel.getByRole('button', { name: COPY.start, exact: true }).click();
   await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
   await panel.getByRole('button', { name: METHODS.save, exact: true }).click();
-  await expect(panel.getByText(METHODS.saved, { exact: true })).toBeVisible();
+  await expect(panel.getByRole('status').filter({ hasText: METHODS.saved })).toBeVisible();
   await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
   const original = await page.evaluate(() => window.gimpshopAutomation!.getStatus().document!);
