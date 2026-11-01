@@ -1,8 +1,7 @@
-import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import type { CollectionStoreState } from './collectionStoreInternals';
 import { collectionRowsFor, ZERO_COLLECTION_BUDGET } from './collectionStoredRecords';
-import type { GeneralImageCollectionManifest, GeneralImageCollectionBudgets } from './collectionTypes';
+import type { GeneralImageCollectionBudgets } from './collectionTypes';
 import type { GeneralImageCollectionSnapshot } from './collectionStoreTypes';
 
 export function addCollectionBudgets(a: GeneralImageCollectionBudgets, b: GeneralImageCollectionBudgets): GeneralImageCollectionBudgets {
@@ -40,14 +39,4 @@ export function collectionSnapshot(state: CollectionStoreState): GeneralImageCol
 }
 export const emptyCollectionBudget = () => ({ ...ZERO_COLLECTION_BUDGET });
 
-/** The finite runner permits a bounded inspection pass and at most one expert escalation. */
-export function collectionAttemptBudget(manifest: GeneralImageCollectionManifest, isCanary: boolean): GeneralImageCollectionBudgets {
-  const expert = manifest.routingPolicy['expert-critic'].maxCostMicrosPerCall;
-  const critic = manifest.routingPolicy.critic.maxCostMicrosPerCall;
-  const inspections = GENERAL_IMAGE_LIMITS.maxInspections;
-  const modelMicros = isCanary ? 2 * expert : Math.max((inspections + 1) * critic + expert, inspections * critic + 2 * expert);
-  const imageMicros = manifest.method.definition.artifact.kind === 'image-service' ? manifest.imageService?.maxCostMicrosPerCall ?? 0 : 0;
-  const result = { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };
-  if (Object.values(result).some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('Invalid collection attempt ceiling.');
-  return result;
-}
+export { collectionAttemptBudget } from './collectionRepairBudget';

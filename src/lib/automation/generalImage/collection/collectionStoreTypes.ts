@@ -1,5 +1,6 @@
 import type { GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import type { GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import type { GeneralImageCollectionBudgets, GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryObservation,
   GeneralImageCollectionDeliveryState, GeneralImageCollectionExecutionState, GeneralImageCollectionItemReceipt,
   GeneralImageCollectionItemResultReceipt, GeneralImageCollectionManifest, GeneralImageCollectionMember,
@@ -32,7 +33,7 @@ export interface GeneralImageCollectionItemSnapshot {
   readonly member: GeneralImageCollectionMember; readonly memberId: string; readonly name: string; readonly revision: number;
   readonly executionState: GeneralImageCollectionExecutionState; readonly deliveryState: GeneralImageCollectionDeliveryState;
   readonly sourceRequired: boolean; readonly attemptId: string | null; readonly taskId: string | null; readonly deadlineAt: number | null;
-  readonly result: GeneralImageCollectionResultIdentity | null; readonly preparation?: GeneralImageMethodRegionPreparationSummary;
+  readonly result: GeneralImageCollectionResultIdentity | null; readonly repair?: GeneralImageCollectionRepairTrace; readonly preparation?: GeneralImageMethodRegionPreparationSummary;
   readonly reason: string | null; readonly deliveryIntent: GeneralImageCollectionDeliveryIntent | null;
 }
 export interface GeneralImageCollectionCreateInput {
@@ -84,6 +85,7 @@ export interface GeneralImageCollectionStorePort {
   stageItem(input: GeneralImageCollectionStageInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   reserveAttempt(input: GeneralImageCollectionAttemptReservation, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   recordItemReceipt(input: GeneralImageCollectionItemWrite & Readonly<{ receipt: GeneralImageCollectionItemReceipt }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
+  recordRepairTrace(input: GeneralImageCollectionItemWrite & Readonly<{ trace: GeneralImageCollectionRepairTrace }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   markDispatched(input: GeneralImageCollectionItemWrite, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   commitAttempt(input: GeneralImageCollectionAttemptCommit, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   releaseStagedSource(input: GeneralImageCollectionItemWrite, lease: GeneralImageCollectionLease): Promise<void>;

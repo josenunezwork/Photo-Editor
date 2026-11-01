@@ -132,6 +132,10 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
       const before = await ports.load(input.fence); const item = checkedItem(before, input, epoch, false); const member = before.header.manifest.members[item.index]!;
       if (member.kind !== 'image' || !item.admission) throw new Error('Collection admission acknowledgement required.');
       const preparation = input.preparation; const ready = receipt.outcome === 'ready';
+      if (ready ? receipt.repair !== undefined || (item.repair === undefined ? receipt.result?.repair !== undefined
+        : item.repair.phase !== 'repair-executed' || !equal(receipt.result?.repair, item.repair.variant)
+          || receipt.result?.candidatePixelDigest === item.repair.variant.negative.candidatePixelDigest)
+        : !equal(receipt.repair, item.repair)) throw new Error('Final repair trace mismatch.');
       if (preparation && (!isIssuedGeneralImageMethodRegionPreparationSummary(preparation) || preparation.methodContentDigest !== before.header.manifest.method.contentDigest
         || preparation.sourceDigest !== member.source.sourcePixelDigest || preparation.sourceSha256 !== member.source.sourcePixelDigest || preparation.protectionDigest !== null
         || preparation.originalInvocationDigest !== member.invocationDigest || before.header.manifest.method.definition.schema !== 'general-image-method-v3'
@@ -150,6 +154,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
           || binding.memberId !== current.memberId || binding.attemptId !== current.attemptId || receipt.ledgerRevision <= admission.ledgerRevision
           || !receipt.conclusive && receipt.dispatch === 'never-dispatched') throw new Error('Terminal collection binding changed.');
         if (receipt.ledgerRevision === state.header.balanceRevision && !equal(receipt.retained, state.header.retainedBudget)) throw new Error('Conflicting collection ledger revision.');
+        if (!equal(item.repair, current.repair)) throw new Error('Repair trace changed during terminal settlement.');
         const advanceBalance = receipt.ledgerRevision > state.header.balanceRevision;
         if (advanceBalance && !receipt.conclusive && !collectionBudgetWithin(collectionHeldBudget(state, false, receipt.ledgerRevision), receipt.retained)) throw new Error('Uncertain receipt cannot release aggregate holds.');
         const header = { ...state.header, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),

@@ -20,6 +20,7 @@ import type { GeneralImageCollectionCreateInput, GeneralImageCollectionFence, Ge
 import { createCollectionReadPorts } from './collectionReadPorts';
 import { createCollectionDeliveryPersistence } from './collectionDeliveryPersistence';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';
+import { createCollectionRepairPersistence } from './collectionRepairPersistence';
 export type * from './collectionStoreTypes';
 
 export class GeneralImageCollectionStoreError extends Error {
@@ -176,7 +177,7 @@ const execution = createCollectionExecutionPorts(internals, assertLease, read);
 const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease, create, read, list,
   async readPage(input) { if (!Number.isSafeInteger(input.offset) || input.offset < 0 || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 25) throw new Error('Invalid collection page.');
     const state = await internals.load(input.fence); return immutable(state.items.slice(input.offset, input.offset + input.limit).map(item => collectionItemSnapshot(state.header, item))); },
-  ...execution, readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
+  ...execution, ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
   readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,
   async delete(fence, lease) { assertLease(lease, fence.collectionId); await internals.load(fence);
     await runImageCollectionTransaction(fence.projectId, 'readwrite', view => { requireState(fence, view); assertLease(lease, fence.collectionId);
