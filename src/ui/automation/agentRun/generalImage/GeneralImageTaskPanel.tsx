@@ -16,6 +16,7 @@ import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
+import { COLLECTION_COPY } from './collection/collectionCopy';
 import { COHORT_COPY } from './cohort/cohortCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { latestProjectMethods } from './generalImageMethodsSelection';
@@ -37,6 +38,7 @@ export interface GeneralImageTaskPanelProps {
   readonly projectId?: string | null;
   readonly projects?: readonly Readonly<{ id: string; name: string }>[];
   readonly onClose: () => void;
+  readonly onEditCollection?: (pairingAddress: string, projectId: string | null, goal: string, worker?: GeneralImageWorkerStatus) => void;
   readonly onEditSet?: (pairingAddress: string, projectId: string | null, goal: string, worker: GeneralImageWorkerStatus) => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
@@ -82,7 +84,7 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, projectId: initialProjectId = null, projects = [], onClose, onEditSet, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -509,6 +511,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         <div className="grid gap-3">
           {!view?.taskId && repairDraft ? <p role="status" className="text-[12px] text-secondary">{COHORT_COPY.repairReady}</p> : null}
           {!view?.taskId && onEditSet ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COHORT_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset || !state.worker?.cohortCapabilities?.ready || state.worker.cohortCapabilities.version !== 'general-image-cohort-v1'} onClick={() => { if (state.worker) onEditSet(pairingAddress, projectId, goal, state.worker); }}>{COHORT_COPY.entry}</button></section> : null}
+          {!view?.taskId && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
           {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={starting} /> : null}
           {!view?.taskId && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
           {!view?.taskId ? (<section className="grid gap-1 border-t border-border py-2">

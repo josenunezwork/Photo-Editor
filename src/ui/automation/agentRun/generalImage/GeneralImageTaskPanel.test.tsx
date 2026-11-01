@@ -11,6 +11,7 @@ import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './general
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { COLLECTION_COPY } from './collection/collectionCopy';
 import { COHORT_COPY } from './cohort/cohortCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
@@ -59,6 +60,30 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('opens local collection history without pairing or starting execution', () => {
+    const onEditCollection = vi.fn(); const pairWorker = vi.fn();
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Local history" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: COLLECTION_COPY.entry }));
+    expect(onEditCollection).toHaveBeenCalledWith('', null, 'Local history', undefined);
+    expect(pairWorker).not.toHaveBeenCalled();
+  });
+
+  it('opens collection intake through the explicit pretask entry and preserves the live goal draft', async () => {
+    const task = controller();
+    const ready = { ...worker, collection: { version: 'general-image-collection-v1' as const, ready: true } };
+    const onEditCollection = vi.fn();
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Initial draft" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={vi.fn(async () => ({ controller: task, status: ready }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect((screen.getByRole('button', { name: COLLECTION_COPY.entry }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'The current collection goal' } });
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect((screen.getByRole('button', { name: COLLECTION_COPY.entry }) as HTMLButtonElement).disabled).toBe(false));
+    expect(onEditCollection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COLLECTION_COPY.entry }));
+    expect(onEditCollection).toHaveBeenCalledWith('pair', 'project-1', 'The current collection goal', ready);
+    expect(task.start).not.toHaveBeenCalled();
+  });
+
   it('fills the submitted request as an answer draft without answering or changing task authority', async () => {
     const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Keep the blue lettering', question: { text: 'Which lettering should stay?', options: [] }, summary: 'Waiting for direction', unmet: ['Lettering is unclear'] };
     const task = controller(view);

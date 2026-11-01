@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { CollectionTask } from './CollectionTask';
+import { COLLECTION_COPY as COPY } from './collectionCopy';
+
+const mocks = vi.hoisted(() => {
+  const controller = { getSnapshot: vi.fn(() => ({ phase: 'idle', snapshot: null, error: null, pauseReason: null })), subscribe: vi.fn(() => () => {}), start: vi.fn(async () => true), stop: vi.fn(async () => {}), resume: vi.fn(), resumePending: vi.fn(), continue: vi.fn() };
+  const actions = { revoke: vi.fn(), canDeliver: vi.fn(async () => false), inspectDestination: vi.fn(async () => 'missing'), chooseDestination: vi.fn(), renewDestination: vi.fn(), prepareRetry: vi.fn(), retryUncertain: vi.fn(), requestDownload: vi.fn() };
+  return { controller, actions, status: vi.fn(), library: vi.fn(), list: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
+});
+vi.mock('@/automationRuntime/generalImage/generalImageCollectionController', () => ({ createGeneralImageCollectionController: mocks.factory }));
+vi.mock('@/lib/automation/generalImage/collection/collectionClient', () => ({ createGeneralImageCollectionWorkerClient: () => ({ status: mocks.status }) }));
+vi.mock('@/lib/automation/generalImage/collection/collectionStore', () => ({ generalImageCollectionStore: { list: mocks.list, captureProjectTicket: mocks.ticket } }));
+vi.mock('@/lib/automation/generalImage/collection/collectionSourceRegistry', () => ({ CollectionSourceRegistry: class { clear = mocks.clear; census = mocks.census; } }));
+vi.mock('@/lib/automation/generalImage/collection/collectionFilesystem', () => ({ createCollectionFilesystem: () => ({ supported: false }) }));
+vi.mock('@/lib/automation/generalImage/collection/collectionDeliveryActions', () => ({ createCollectionDeliveryActions: () => mocks.actions }));
+vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: mocks.library }));
+vi.mock('./collectionPrepare', () => ({ isCollectionExecutionReady: () => true, isCollectionMethodEligible: () => true, prepareCollectionManifest: mocks.prepare }));
+const method = { methodId: 'method', contentDigest: 'a'.repeat(64), version: 1, definition: { name: 'Warm', parameters: [], referenceSlots: [], artifact: { kind: 'python' } } };
+const status = { runtime: 'ready', providerReady: true, provider: 'openai', modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, collection: { version: 'general-image-collection-v1', ready: true } };
+const descriptor = { memberId: 'first', ordinal: 0, sourceIdentity: { originalSha256: 'a'.repeat(64), sourcePixelDigest: 'b'.repeat(64), width: 1, height: 1, encodedBytes: 80, decodeRevision: 'general-image-raster-decode-v1' } };
+beforeEach(() => { vi.clearAllMocks(); mocks.library.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'project', epoch: 'epoch' } }); mocks.list.mockResolvedValue([]); mocks.ticket.mockResolvedValue({}); mocks.census.mockImplementation(async (_files, options) => { const entry = { memberId: 'first', ordinal: 0, name: 'private.png', status: 'ready', descriptor }; options.onProgress(entry, 1, 1); return [entry]; }); mocks.prepare.mockResolvedValue({ manifest: { collectionId: 'collection' }, manifestDigest: 'c'.repeat(64), names: [{ memberId: 'first', name: 'private.png' }] }); });
+afterEach(cleanup);
+function panel() { return render(<CollectionTask initialGoal="Warm these photos" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" onClose={vi.fn()} />); }
+
+describe('collection explicit submission', () => {
+  it('performs sequential local intake without executing, then submits only through the trial gesture', async () => {
+    panel();
+    await screen.findByRole('option', { name: /Warm/ });
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['png'], 'private.png', { type: 'image/png' })] } });
+    await screen.findByText('private.png');
+    expect(mocks.ticket.mock.invocationCallOrder[0]).toBeLessThan(mocks.census.mock.invocationCallOrder[0]!);
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalledTimes(1));
+    expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ criteria: ['Warm these photos'], sharePreviews: true }));
+    expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
+  });
+
+  it('refuses stale project lifecycle intake before reading selected files', async () => {
+    mocks.ticket.mockResolvedValue(null);
+    panel();
+    await screen.findByRole('option', { name: /Warm/ });
+    fireEvent.change(screen.getByLabelText(COPY.method), { target: { value: `method:${method.contentDigest}` } });
+    fireEvent.change(screen.getByLabelText(COPY.files), { target: { files: [new File(['png'], 'private.png', { type: 'image/png' })] } });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(mocks.census).not.toHaveBeenCalled();
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+  });
+});

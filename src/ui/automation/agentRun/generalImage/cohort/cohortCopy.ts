@@ -78,5 +78,5 @@ export const COHORT_COPY = Object.freeze({
   loading: 'Preparing…', projectMethodsUnavailable: 'Saved methods could not be loaded for this project.',
   previousSet: (goal: string) => `Open Previous Set: ${goal}`, newSet: 'Start Another Set',
   activeElsewhere: 'This set may be active in another tab. Results are read-only here.',
-  phase: { selecting: 'Choosing a representative photo', idle: 'Ready', starting: 'Starting set', canary: 'Testing first photo', held: 'First result ready for review', running: 'Working through the set', complete: 'Set complete', stopped: 'Stopped', failed: 'Needs attention' },
+  phase: { selecting: 'Choosing a representative photo', idle: 'Ready', starting: 'Starting set', canary: 'Testing trial photo', held: 'First result ready for review', running: 'Working through the set', complete: 'Set complete', stopped: 'Stopped', failed: 'Needs attention' },
 });

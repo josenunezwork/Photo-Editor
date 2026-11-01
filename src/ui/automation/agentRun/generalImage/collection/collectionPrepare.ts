@@ -1,0 +1,44 @@
+import type { CollectionCensusEntry } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
+import type { GeneralImageCollectionBudgets, GeneralImageCollectionManifest, GeneralImageCollectionMember } from '@/lib/automation/generalImage/collection/collectionTypes';
+import { parseGeneralImageCollectionManifest, digestGeneralImageCollectionManifest } from '@/lib/automation/generalImage/collection/collectionProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { digestGeneralImageMethodInvocation, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { matchesGeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+
+export function isCollectionExecutionReady(status: GeneralImageWorkerStatus | null): boolean {
+  return status?.runtime === 'ready' && status.providerReady && status.collection?.version === 'general-image-collection-v1' && status.collection.ready;
+}
+
+export function isCollectionMethodEligible(method: GeneralImageMethodVersion, status: GeneralImageWorkerStatus | null): boolean {
+  if (method.definition.referenceSlots.length || method.definition.artifact.kind === 'composition') return false;
+  if (method.definition.schema === 'general-image-method-v3') return status?.runtime === 'ready'
+    && matchesGeneralImageMethodRegionPreparationCapability(method.definition, status.methodRegionPreparation);
+  return method.definition.artifact.kind === 'python' || method.definition.artifact.target === 'task-allowed-area';
+}
+
+/** Local labels remain outside the immutable worker manifest. All census entries retain their identity. */
+export async function prepareCollectionManifest(input: Readonly<{
+  census: readonly CollectionCensusEntry[]; method: GeneralImageMethodVersion; status: GeneralImageWorkerStatus;
+  values: Readonly<Record<string, GeneralImageMethodScalar>>; goal: string; criteria: readonly string[];
+  sharePreviews: boolean; shareImageService: boolean; budgets: GeneralImageCollectionBudgets;
+}>) {
+  const { method, status } = input;
+  if (!input.sharePreviews || !isCollectionMethodEligible(method, status) || !isCollectionExecutionReady(status)) return null;
+  const image = method.definition.artifact.kind === 'image-service';
+  if (image && (!input.shareImageService || !status.imageService)) return null;
+  const invocation = { parameters: method.definition.parameters.map(parameter => ({ name: parameter.name, value: input.values[parameter.name] ?? parameter.default })), referenceBindings: [] };
+  if (!(method.definition.schema === 'general-image-method-v3' ? validateGeneralImageMethodPreparationInvocation(method.definition, invocation) : validateGeneralImageMethodInvocation(method.definition, invocation, []))) return null;
+  const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const members: GeneralImageCollectionMember[] = input.census.map(entry => entry.status === 'failed'
+    ? { memberId: entry.memberId, index: entry.ordinal, kind: 'unsupported', originalSha256: entry.originalSha256, encodedBytes: entry.encodedBytes, reason: entry.reason === 'type' ? 'unsupported-format' : entry.reason === 'file-size' ? 'file-too-large' : entry.reason === 'dimensions' ? 'pixel-limit' : 'decode-failed' }
+    : { memberId: entry.memberId, index: entry.ordinal, kind: 'image', source: entry.descriptor.sourceIdentity, invocation, invocationDigest, ...(entry.status === 'duplicate' ? { duplicateOfMemberId: entry.duplicateOf } : {}) });
+  const imageService = image ? status.imageService : null;
+  const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: `collection-${crypto.randomUUID()}`, members, method,
+    goal: input.goal.trim(), visualRequirements: input.criteria.map((text, index) => ({ id: `req-${index + 1}`, text })),
+    sharePreviews: true, shareImageService: image, imageService, serviceContextDigest: imageService ? await digestGeneralImageImageServiceContext(imageService) : null,
+    routingPolicy: status.modelRouting, budgets: input.budgets, canaryPolicy: { kind: 'first-eligible' } };
+  const parsed = parseGeneralImageCollectionManifest(manifest);
+  return parsed ? { manifest: parsed, manifestDigest: await digestGeneralImageCollectionManifest(parsed), names: input.census.map(entry => ({ memberId: entry.memberId, name: entry.name })) } : null;
+}
