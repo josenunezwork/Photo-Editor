@@ -25,6 +25,12 @@ Alternatively, **Add Mask** supplies a source-sized mask: transparent pixels sta
 
 Region-aware requests can use the paired worker’s available SAM localization to find an object. Describe the intended object clearly; inspect **Object regions** and any **Located Editing Area** before accepting the result. A plausible mask does not prove that the requested object was found. Where a saved method includes **Target Localization**, it finds its target again on each original photo; a region from one photo is not reused as another photo’s region. Check **Target description** and **Inspect Localization Details** when available.
 
+## Recolor a neutral object with Color Balance
+
+For a gray, white, or otherwise neutral object, describe the desired tint and what should stay unchanged. The agent can propose a local **Color Balance** adjustment over the original source, limited by the located region and your permitted editing area. It preserves luminosity and remains editable after Keep. Use the same source capture, mask protection, candidate comparison, **Keep Selected Candidate**, and Undo workflow described above.
+
+Inspect the actual color, edges, shading, and texture before keeping. Luminosity preservation does not guarantee an exact target color or unchanged texture, and this capability has not yet received visual qualification. A saved native Color Balance method currently reuses fixed color settings; only its layer name can vary through method settings. Each reuse still needs a fresh result review.
+
 ## Create, test, save, and reuse a method
 
 A method records an approach that can be tried on another photo. It is not a promise that every future photo will work.
