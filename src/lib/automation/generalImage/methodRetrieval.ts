@@ -1,9 +1,12 @@
+import { matchesGeneralImageMethodRegionPreparationCapability } from './methodRegionPreparationProtocol';
+import type { GeneralImageMethodRegionPreparationCapability } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
 export interface GeneralImageMethodRetrievalContext {
   readonly goal: string;
   readonly referenceCount?: number;
   readonly supportsRegions?: boolean;
+  readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability;
 }
 
 const COMMON_WORDS = new Set([
@@ -48,6 +51,10 @@ function overlap(goal: ReadonlySet<string>, field: string): number {
 export function hasKnownImageMethodStructuralIncompatibility(method: GeneralImageMethodVersion, context: GeneralImageMethodRetrievalContext): boolean {
   if (context.referenceCount === 0 && method.definition.referenceSlots.some(slot => slot.required)) return true;
   const artifact = method.definition.artifact;
+  if (method.definition.regionPreparation) {
+    return context.methodRegionPreparation !== undefined
+      && !matchesGeneralImageMethodRegionPreparationCapability(method.definition, context.methodRegionPreparation);
+  }
   return context.supportsRegions === false && (artifact.kind === 'composition'
     || (artifact.kind === 'image-service' && artifact.target === 'region-required'));
 }

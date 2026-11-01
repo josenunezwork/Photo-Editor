@@ -73,6 +73,27 @@ describe('local image-method retrieval', () => {
     expect(hasKnownImageMethodStructuralIncompatibility(excluded, { goal: 'Recolor truck' })).toBe(false);
   });
 
+  it('uses fresh V3 preparation instead of requiring an existing region, but rejects known incompatible preparation', () => {
+    const model = { modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' };
+    const prepared: GeneralImageMethodVersion = { ...method('prepared', 'Recolor truck'), definition: {
+      ...method('prepared', '').definition, schema: 'general-image-method-v3', referenceSlots: [],
+      artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Recolor the truck.' }] },
+      regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' },
+    } };
+    const capability = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [model] };
+    expect(hasKnownImageMethodStructuralIncompatibility(prepared, { goal: '', supportsRegions: false })).toBe(false);
+    expect(hasKnownImageMethodStructuralIncompatibility(prepared, { goal: '', supportsRegions: false, methodRegionPreparation: capability })).toBe(false);
+    for (const incompatible of [
+      { ...capability, ready: false }, { ...capability, models: [] },
+      { ...capability, models: [{ ...model, checkpointSha256: 'b'.repeat(64) }] },
+      { ...capability, models: [{ ...model, executionRevision: 'different' }] },
+    ]) {
+      expect(hasKnownImageMethodStructuralIncompatibility(prepared, { goal: '', supportsRegions: true, methodRegionPreparation: incompatible })).toBe(true);
+      // Direct ranking remains advisory; manual selection does not use the structural filter.
+      expect(rankImageMethods([prepared], { goal: '', methodRegionPreparation: incompatible })).toEqual([prepared]);
+    }
+  });
+
   it('uses method IDs to break ties deterministically', () => {
     const a = method('a', 'Some method');
     const b = method('b', 'Another method');

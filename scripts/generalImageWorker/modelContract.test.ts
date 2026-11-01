@@ -57,6 +57,18 @@ describe('provider-neutral admitted model contract', () => {
     expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } }, request)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
   });
 
+  it('shares only planner preparation capability metadata and preserves independent critic privacy', () => {
+    const methodRegionPreparation = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
+    const planner = prepareGeneralImageModelContract({ ...request, methodRegionPreparation });
+    expect(JSON.parse(planner.metadata).methodRegionPreparation).toEqual(methodRegionPreparation);
+    const critic = prepareGeneralImageModelContract({ ...request, role: 'critic', methodRegionPreparation });
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodRegionPreparation');
+    expect(critic.instructions).not.toContain('general-image-method-v3');
+    expect(planner.instructions).toContain('The host performs fresh preparation');
+    expect(planner.instructions).toContain('never permission to use the whole image');
+    expect(planner.instructions).toContain('ordinary one-off edits retain their existing fast path');
+  });
+
   it('retains mask-completeness guidance independently of transport', () => {
     expect(prepareGeneralImageModelContract(request).instructions).toContain('Semantic-class membership does not establish edit support');
     expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).toContain('Exact outside-mask preservation also does not establish mask completeness');
