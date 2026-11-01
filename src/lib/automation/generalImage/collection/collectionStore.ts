@@ -116,7 +116,11 @@ const internals: CollectionStoreInternals = {
     if (await digestGeneralImageCollectionManifest(state.header.manifest) !== state.header.manifestDigest
       || state.header.selection && !await verifyStoredCollectionSelection(state.header.manifest, state.header.selection, state.header.parentReceipt)
       || state.header.manifest.sharedReference && state.header.reference?.referenceSetDigest !== await digestGeneralImageCollectionReferenceSet(state.header.manifest.sharedReference)) throw new Error('Corrupt collection manifest digest.');
-    return runImageCollectionTransaction(fence.projectId, 'readonly', view => { const fresh = requireState(fence, view); if (JSON.stringify(fresh.header) !== JSON.stringify(state.header)) throw new Error('Collection changed during read.'); return fresh; });
+    return runImageCollectionTransaction(fence.projectId, 'readonly', view => {
+      const fresh = requireState(fence, view);
+      if (fresh.header.manifestDigest !== state.header.manifestDigest || JSON.stringify(fresh.header.manifest) !== JSON.stringify(state.header.manifest)) throw new Error('Collection manifest changed during read.');
+      return fresh;
+    });
   },
   async mutate<T>(value: GeneralImageCollectionFence, work: (state: CollectionStoreState) => CollectionStoreMutation<T>): Promise<T> {
     if (!validCollectionFence(value)) throw new Error('Invalid collection fence.');
