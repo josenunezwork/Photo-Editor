@@ -163,3 +163,14 @@ Learning uses its own explicit sharing, allowance and existing proof-checked Sav
 Method action. Returning refreshes methods; final collection submission remains
 a fresh reviewed grant with original census sources. No ordinary visual success
 qualifies the collection, and no old budget or execution authority transfers.
+
+
+## Compact original Python transport — implementation pending
+
+The [compact execution scope](../../.codex/gia-collection-compact-execution.md)
+adds a binding-only request for the identical original Python attempt. The worker
+derives existing admitted inputs and uses the same once-only sandbox, mask,
+budget, deadline and result gates as the full request path. Explicit capability
+negotiation freezes the route per attempt; uncertainty never triggers fallback
+or another execution. No manifest/result semantics, storage version, paid
+operation or execution authority changes. Payload savings remain unmeasured.

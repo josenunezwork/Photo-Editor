@@ -83,6 +83,7 @@ organize related records and do not determine implementation status.
 | [`gia-native-color-balance.md`](gia-native-color-balance.md) | Closed editable masked Color Balance using the existing native adjustment |
 | [`gia-collection-shared-reference.md`](gia-collection-shared-reference.md) | One fixed quota-counted PNG reference for saved Python collection methods |
 | [`gia-collection-method-learning.md`](gia-collection-method-learning.md) | Explicit checked learning-source handoff while retaining an unsubmitted collection draft |
+| [`gia-collection-compact-execution.md`](gia-collection-compact-execution.md) | Binding-only original Python execution derived from worker-owned collection inputs |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
