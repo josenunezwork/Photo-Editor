@@ -1,9 +1,12 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { isExactDataRecord } from '@/lib/automation/guards';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionIdFromKey, imageCollectionMetadataBytes,
   imageCollectionProjectIdFromKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
+import { parseGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProposal, parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
+import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import { parseGeneralImageCollectionBudgets, parseGeneralImageCollectionDeliveryIntent, parseGeneralImageCollectionItemReceipt,
   parseGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionReceipt } from './collectionProtocol';
 import type { GeneralImageCollectionBudgets, GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryState,
@@ -13,6 +16,7 @@ import type { GeneralImageCollectionFence, GeneralImageCollectionItemSnapshot, G
 
 export const ZERO_COLLECTION_BUDGET: GeneralImageCollectionBudgets = Object.freeze({ modelMicros: 0, imageMicros: 0, totalMicros: 0 });
 export const META_ATTEMPT_BYTES = 64 * 1024;
+export const GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING = 'general-image-collection-repair-compact-v1' as const;
 export interface StoredCollectionHeader extends Omit<GeneralImageCollectionSnapshot, 'counts' | 'committedBytes' | 'reservedBytes' | 'metadataBytes' | 'heldBudget' | 'remainingBudget'> {
   readonly ownerLeaseEpoch: string; readonly metadataReservedBytes: number; readonly balanceRevision: number;
 }
@@ -25,6 +29,7 @@ export interface StoredCollectionItem extends Omit<GeneralImageCollectionItemSna
   readonly budget: GeneralImageCollectionBudgets; readonly admission: GeneralImageCollectionItemReceipt | null;
   readonly terminal: GeneralImageCollectionItemResultReceipt | null; readonly attempts: readonly CollectionAttemptTombstone[];
   readonly deliveryHistory: readonly GeneralImageCollectionDeliveryIntent[]; readonly leaseEpoch: string | null;
+  readonly repair?: GeneralImageCollectionRepairTrace;
   readonly sourcePngDigest: string | null; readonly previewPngDigest: string | null; readonly overlayPngDigest: string | null;
 }
 export interface StoredCollectionSpool { readonly id: string; readonly storageVersion: 1; readonly sourcePng: Blob | null; readonly resultPng: Blob | null; readonly previewPng: Blob | null; readonly overlayPng: Blob | null }
@@ -66,7 +71,42 @@ export function collectionEpoch(rows: readonly unknown[], key: string): string |
   return v.epoch;
 }
 export function headerEnvelope(header: StoredCollectionHeader) { return { id: collectionHeaderKey(header.fence.projectId, header.fence.collectionId), storageVersion: 1, data: header }; }
-export function itemEnvelope(header: StoredCollectionHeader, item: StoredCollectionItem) { return { id: collectionItemKey(header.fence.projectId, header.fence.collectionId, item.memberId), storageVersion: 1, data: item }; }
+function checkedCompactRepair(value: unknown, ready = false): GeneralImageCollectionRepairTrace {
+  const repair = parseGeneralImageCollectionRepairTrace(value);
+  const stored = ready && repair?.phase === 'repair-executed' ? repair.variant : repair;
+  if (!repair || imageCollectionMetadataBytes({ repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, repair: stored }) > GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.metadataBytes) throw new Error('Corrupt collection repair metadata.');
+  return repair;
+}
+function resultRepair(value: unknown): boolean {
+  return isExactDataRecord(value) && isExactDataRecord(value.result) && Object.hasOwn(value.result, 'repair');
+}
+function inlineRepair(value: unknown): boolean {
+  return isExactDataRecord(value) && (Object.hasOwn(value, 'repair') || resultRepair(value));
+}
+/** Compact storage retains one proof; the item inspection trace is derived in memory for accepted results. */
+export function itemEnvelope(header: StoredCollectionHeader, item: StoredCollectionItem) {
+  const envelope = { id: collectionItemKey(header.fence.projectId, header.fence.collectionId, item.memberId), storageVersion: 1 };
+  if (!Object.hasOwn(item, 'repair')) {
+    if (inlineRepair(item.terminal)) throw new Error('Collection repair trace is missing.');
+    return { ...envelope, data: item };
+  }
+  const terminal = item.terminal;
+  const repair = checkedCompactRepair(item.repair, terminal?.result !== null && terminal?.result !== undefined);
+  if (!terminal) return { ...envelope, repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, data: { ...item, repair } };
+  if (terminal.result) {
+    if (Object.hasOwn(terminal, 'repair') || repair.phase !== 'repair-executed' || !terminal.result.repair || !sameData(terminal.result.repair, repair.variant)) throw new Error('Conflicting collection result repair.');
+    const { repair: _itemRepair, ...data } = item;
+    return { ...envelope, repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, data };
+  }
+  if (!terminal.repair || !sameData(terminal.repair, repair)) throw new Error('Conflicting collection repair copies.');
+  const { repair: _terminalRepair, ...receipt } = terminal;
+  return { ...envelope, repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, data: { ...item, repair, terminal: receipt } };
+}
+function expandedRepairTerminal(value: unknown, repair: GeneralImageCollectionRepairTrace): unknown {
+  if (value === null) return null;
+  if (!isExactDataRecord(value) || inlineRepair(value) || value.result !== null) throw new Error('Duplicate stored collection repair.');
+  return { ...value, repair };
+}
 export function collectionRowsFor(rows: ImageCollectionRows, projectId: string, collectionId: string): ImageCollectionRows {
   const owned = (values: readonly unknown[]) => values.filter(value => imageCollectionProjectIdFromKey(rowId(value)) === projectId && imageCollectionIdFromKey(rowId(value)) === collectionId);
   return { headers: owned(rows.headers), items: owned(rows.items), sources: owned(rows.sources), spool: owned(rows.spool) };
@@ -113,14 +153,24 @@ function sameSource(a: GeneralImageCollectionSourceIdentity, b: GeneralImageColl
 const itemKeys = ['memberId', 'name', 'revision', 'executionState', 'deliveryState', 'sourceRequired', 'attemptId', 'taskId', 'deadlineAt', 'reason', 'deliveryIntent', 'index', 'active', 'reservedBytes', 'metadataHoldBytes', 'budget', 'admission', 'terminal', 'attempts', 'deliveryHistory', 'leaseEpoch', 'sourcePngDigest', 'previewPngDigest', 'overlayPngDigest'] as const;
 function parseItem(raw: unknown, header: StoredCollectionHeader, index: number): StoredCollectionItem {
   const member = header.manifest.members[index]!;
-  const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'] });
-  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation'] }) : null;
+  const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'], optional: ['repairEncoding'] });
+  const item = envelope ? readExactDataRecord(envelope.data, { required: itemKeys, optional: ['preparation', 'repair'] }) : null;
   if (!envelope || envelope.storageVersion !== 1 || !item) throw new Error('Corrupt collection item.');
   imageCollectionMetadataBytes(raw);
   const executionState = parseExecutionState(item.executionState); const deliveryState = parseDeliveryState(item.deliveryState);
   const budget = parseGeneralImageCollectionBudgets(item.budget);
   const admission = item.admission === null ? null : parseGeneralImageCollectionItemReceipt(item.admission);
-  const terminal = item.terminal === null ? null : parseGeneralImageCollectionItemResultReceipt(item.terminal);
+  const hasTrace = Object.hasOwn(item, 'repair'); const hasResultProof = resultRepair(item.terminal);
+  const tagged = Object.hasOwn(envelope, 'repairEncoding');
+  if (tagged ? envelope.repairEncoding !== GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING || hasTrace === hasResultProof : hasTrace || inlineRepair(item.terminal)) throw new Error('Corrupt collection repair encoding.');
+  let repair: GeneralImageCollectionRepairTrace | null = null;
+  let terminalValue = item.terminal;
+  if (hasTrace) { repair = checkedCompactRepair(item.repair); terminalValue = expandedRepairTerminal(item.terminal, repair); }
+  else if (hasResultProof) {
+    if (!isExactDataRecord(item.terminal) || Object.hasOwn(item.terminal, 'repair') || !isExactDataRecord(item.terminal.result)) throw new Error('Duplicate stored collection repair.');
+    repair = checkedCompactRepair({ phase: 'repair-executed', variant: item.terminal.result.repair }, true);
+  }
+  const terminal = terminalValue === null ? null : parseGeneralImageCollectionItemResultReceipt(terminalValue);
   const deliveryIntent = item.deliveryIntent === null ? null : parseGeneralImageCollectionDeliveryIntent(item.deliveryIntent);
   const preparation = Object.hasOwn(item, 'preparation') ? parseGeneralImageMethodRegionPreparationSummary(item.preparation) : null;
   // Metadata capacity bounds history cardinality; no compact outcome or uncertain write is evicted to make room.
@@ -145,7 +195,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
     || deliveryIntent && ['not-ready', 'awaiting-destination'].includes(deliveryState)) throw new Error('Corrupt collection item state.');
   if (member.kind === 'unsupported') {
     if (executionState !== 'unsupported' || hasAttempt || admission || terminal || preparation || deliveryIntent || parsedAttempts.length || parsedHistory.length
-      || item.active || item.reservedBytes !== 0 || deliveryState !== 'not-ready') throw new Error('Corrupt unsupported collection member.');
+      || item.active || item.reservedBytes !== 0 || repair || deliveryState !== 'not-ready') throw new Error('Corrupt unsupported collection member.');
   } else {
     if (executionState === 'unsupported') throw new Error('Corrupt eligible collection member.');
     const parent = header.parentReceipt;
@@ -157,6 +207,25 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
       || !sameData(admission.budgets, budget) || admission.isCanary !== (parent.canaryMemberId === member.memberId))) throw new Error('Corrupt collection admission binding.');
     if (terminal && (!admission || terminal.taskId !== item.taskId || terminal.ledgerId !== admission.ledgerId || terminal.ledgerRevision < admission.ledgerRevision || terminal.ledgerRevision > header.ledgerRevision
       || !sameData(terminal.collectionBinding, { collectionId: admission.collectionId, manifestDigest: admission.manifestDigest, admissionId: admission.admissionId, executionEpoch: admission.executionEpoch, memberId: admission.memberId, attemptId: admission.attemptId }))) throw new Error('Corrupt collection terminal binding.');
+    if (repair) {
+      const policy = header.manifest.numericRepair; const definition = header.manifest.method.definition;
+      if (!policy || definition.schema === 'general-image-method-v3' || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
+        || member.invocation.targetRegionId !== undefined || member.invocation.referenceBindings.length !== 0 || !admission || admission.isCanary
+        || parent?.canaryMemberId === member.memberId || preparation) throw new Error('Ineligible collection repair history.');
+      const negative = repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.negative : repair.negative;
+      if (!parseGeneralImageCollectionRepairNegative(negative, header.manifest.visualRequirements)) throw new Error('Corrupt collection repair negative criteria.');
+      const proposal = repair.phase === 'declined' ? repair.proposalReceipt : repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.proposalReceipt : null;
+      if (proposal && (proposal.taskId !== item.taskId || proposal.policyId !== header.manifest.routingPolicy.policyId || proposal.model !== header.manifest.routingPolicy.routine.model
+        || proposal.reservedMicros !== header.manifest.routingPolicy.routine.maxCostMicrosPerCall)) throw new Error('Corrupt collection repair proposal binding.');
+      if (repair.phase === 'variant-issued' || repair.phase === 'repair-executed') {
+        const proof = repair.variant;
+        const changes = parseGeneralImageCollectionRepairProposal({ kind: 'adjust', changes: proof.changes, reason: null }, policy, definition, member.invocation);
+        if (proof.sourcePixelDigest !== member.source.sourcePixelDigest || proof.methodContentDigest !== header.manifest.method.contentDigest || proof.originalInvocationDigest !== member.invocationDigest
+          || proof.deadlineAt !== item.deadlineAt || changes?.kind !== 'adjust') throw new Error('Corrupt collection repair variant binding.');
+      }
+      if (terminal && (terminal.outcome === 'ready' && repair.phase !== 'repair-executed'
+        || repair.phase === 'variant-issued' && terminal.outcome !== 'unresolved')) throw new Error('Corrupt collection repair terminal phase.');
+    }
     const result = terminal?.result;
     if (result && (result.sourceOriginalSha256 !== member.source.originalSha256 || result.sourcePixelDigest !== member.source.sourcePixelDigest
       || result.methodContentDigest !== header.manifest.method.contentDigest || result.invocationDigest !== member.invocationDigest
@@ -176,7 +245,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
     sourceRequired: item.sourceRequired, attemptId: item.attemptId, taskId: item.taskId, deadlineAt: item.deadlineAt, reason: item.reason, deliveryIntent,
     active: item.active, reservedBytes: item.reservedBytes, metadataHoldBytes: item.metadataHoldBytes, budget, admission, terminal, attempts: parsedAttempts,
     deliveryHistory: parsedHistory, leaseEpoch: item.leaseEpoch, sourcePngDigest: item.sourcePngDigest as string | null, previewPngDigest: item.previewPngDigest as string | null,
-    overlayPngDigest: item.overlayPngDigest as string | null, ...(preparation ? { preparation } : {}) };
+    overlayPngDigest: item.overlayPngDigest as string | null, ...(preparation ? { preparation } : {}), ...(repair ? { repair } : {}) };
 }
 export function readStoredCollectionItems(rows: ImageCollectionRows, header: StoredCollectionHeader): readonly StoredCollectionItem[] {
   let bytes = imageCollectionMetadataBytes(headerEnvelope(header));
@@ -204,5 +273,5 @@ export function readCollectionSpool(rows: ImageCollectionRows, header: StoredCol
 export function collectionItemSnapshot(header: StoredCollectionHeader, item: StoredCollectionItem): GeneralImageCollectionItemSnapshot {
   return { member: header.manifest.members[item.index]!, memberId: item.memberId, name: item.name, revision: item.revision, executionState: item.executionState,
     deliveryState: item.deliveryState, sourceRequired: item.sourceRequired, attemptId: item.attemptId, taskId: item.taskId, deadlineAt: item.deadlineAt,
-    result: item.terminal?.result ?? null, ...(item.preparation ? { preparation: item.preparation } : {}), reason: item.reason, deliveryIntent: item.deliveryIntent };
+    result: item.terminal?.result ?? null, ...(item.preparation ? { preparation: item.preparation } : {}), ...(item.repair ? { repair: item.repair } : {}), reason: item.reason, deliveryIntent: item.deliveryIntent };
 }

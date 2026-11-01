@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionMetadataBytes, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { isIssuedGeneralImageCollectionItemResultReceipt, isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
+import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
+import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
 import { collectionEpoch, collectionRowsFor, headerEnvelope, itemEnvelope, readCollectionSpool, readStoredCollectionHeader,
-  readStoredCollectionItems, sameCollectionFence, validCollectionFence, ZERO_COLLECTION_BUDGET, type StoredCollectionHeader, type StoredCollectionItem } from './collectionStoredRecords';
+  readStoredCollectionItems, GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, sameCollectionFence, validCollectionFence, ZERO_COLLECTION_BUDGET, type StoredCollectionHeader, type StoredCollectionItem } from './collectionStoredRecords';
 
 const hash = (digit: string) => digit.repeat(64);
 const budget = { modelMicros: 100, imageMicros: 0, totalMicros: 100 };
@@ -28,6 +30,26 @@ function fixture(ready = false) {
     attempts: [], deliveryHistory: [], leaseEpoch: ready ? 'lease' : null, sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null };
   const rows = (nextHeader: StoredCollectionHeader = header, nextItem: unknown = item): ImageCollectionRows => ({ headers: [headerEnvelope(nextHeader)], items: [{ id: collectionItemKey('project', 'collection', 'member'), storageVersion: 1, data: nextItem }], sources: [], spool: [] });
   return { header, item, rows, admission, terminal, result };
+}
+
+
+function repairFixture() {
+  const base = fixture(true); const sourceMember = base.header.manifest.members[0]!;
+  if (sourceMember.kind !== 'image') throw new Error('Expected image fixture.');
+  const member = { ...structuredClone(sourceMember), index: 1, invocation: { parameters: [{ name: 'amount', value: 1 }], referenceBindings: [] } };
+  const canary = { ...structuredClone(member), memberId: 'canary', index: 0 };
+  const definition = { ...base.header.manifest.method.definition, parameters: [{ name: 'amount', type: 'number' as const, min: 0, max: 5, default: 1 }] };
+  const header: StoredCollectionHeader = { ...base.header, manifest: { ...base.header.manifest, members: [canary, member], method: { ...base.header.manifest.method, definition }, numericRepair: { version: GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, numericParameters: ['amount'] } },
+    parentReceipt: { ...base.header.parentReceipt!, canaryMemberId: 'canary', authorizedMemberIds: ['canary', 'member'], continued: true } };
+  const negative = { candidatePixelDigest: hash('4'), reviewReceiptId: hash('5'), verdict: 'reject' as const, summary: 'Tint is too weak', issues: ['Increase the tint'], metRequirementIds: [], unmetRequirementIds: ['req'] };
+  const proof = { schema: GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, variantId: 'variant', sourcePixelDigest: hash('b'), methodContentDigest: hash('d'), originalInvocationDigest: hash('c'), variantInvocationDigest: hash('6'), negative, negativeDigest: hash('7'),
+    changes: [{ name: 'amount', value: 2 }], proposalReceipt: { taskId: 'task', intentEpoch: 0, policyId: GENERAL_IMAGE_TEST_POLICY.policyId, route: 'routine' as const, model: GENERAL_IMAGE_TEST_POLICY.routine.model, reservedMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
+      usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } }, deadlineAt: 100 };
+  const repair: GeneralImageCollectionRepairTrace = { phase: 'repair-executed', variant: proof };
+  const item: StoredCollectionItem = { ...base.item, index: 1, admission: { ...base.admission, isCanary: false }, repair, terminal: { ...base.terminal, result: { ...base.result, repair: proof } } };
+  const canaryItem: StoredCollectionItem = { ...fixture().item, memberId: 'canary', name: 'canary.png' };
+  const rows = (raw: unknown = itemEnvelope(header, item), currentHeader: StoredCollectionHeader = header): ImageCollectionRows => ({ headers: [headerEnvelope(currentHeader)], items: [itemEnvelope(currentHeader, canaryItem), raw], sources: [], spool: [] });
+  return { header, item, rows, proof, repair, negative };
 }
 
 const readHeader = (rows: ImageCollectionRows) => readStoredCollectionHeader(rows, 'project', 'collection');
@@ -192,5 +214,106 @@ describe('closed collection storage readers', () => {
     let reads = 0; const value = Object.defineProperty({}, 'id', { enumerable: true, get: () => { reads++; return collectionHeaderKey('project', 'collection'); } });
     expect(collectionRowsFor({ ...rows(), headers: [value] }, 'project', 'collection').headers).toEqual([]); expect(reads).toBe(0);
     expect(itemEnvelope(fixture().header, fixture().item).storageVersion).toBe(1);
+  });
+});
+
+
+describe('single-copy collection repair storage', () => {
+  it('keeps legacy envelopes and manifest bytes unchanged when repair is absent', () => {
+    const { header, item } = fixture(true);
+    const legacy = { id: collectionItemKey('project', 'collection', 'member'), storageVersion: 1, data: item };
+    expect(JSON.stringify(itemEnvelope(header, item))).toBe(JSON.stringify(legacy));
+    expect(itemEnvelope(header, item)).not.toHaveProperty('repairEncoding');
+    expect(header.manifest).not.toHaveProperty('numericRepair');
+  });
+
+  it('stores ready proof once and derives the item trace in memory without issuing authority', () => {
+    const f = repairFixture(); const raw = itemEnvelope(f.header, f.item); const before = JSON.stringify(raw);
+    expect(raw.repairEncoding).toBe(GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING);
+    expect(raw.data).not.toHaveProperty('repair'); expect(raw.data.terminal).not.toHaveProperty('repair');
+    expect(raw.data.terminal?.result?.repair).toEqual(f.proof);
+    expect(before.match(/"variantId"/g)).toHaveLength(1);
+    const loaded = readStoredCollectionItems(f.rows(raw), f.header)[1]!;
+    expect(loaded.repair).toEqual(f.repair); expect(loaded.terminal!.result!.repair).toEqual(f.proof);
+    expect(loaded.terminal).not.toHaveProperty('repair');
+    expect(loaded.terminal!.result!.invocationDigest).toBe(hash('c'));
+    expect(isIssuedGeneralImageCollectionItemResultReceipt(loaded.terminal)).toBe(false);
+    expect(JSON.stringify(raw)).toBe(before);
+    expect(JSON.stringify(itemEnvelope(f.header, loaded))).toBe(before);
+  });
+
+  it('stores failed trace once, rehydrates the terminal trace, and retains no candidate result', () => {
+    const f = repairFixture(); const repair: GeneralImageCollectionRepairTrace = { phase: 'declined', negative: f.negative, declineReason: 'unavailable', proposalReceipt: null };
+    const failed: StoredCollectionItem = { ...f.item, repair, executionState: 'needs-repair', deliveryState: 'not-ready', terminal: { ...f.item.terminal!, outcome: 'needs-repair', result: null, repair } };
+    const raw = itemEnvelope(f.header, failed);
+    expect(raw.data.repair).toEqual(repair); expect(raw.data.terminal).not.toHaveProperty('repair');
+    expect(raw.data.terminal?.result).toBeNull();
+    const loaded = readStoredCollectionItems(f.rows(raw), f.header)[1]!;
+    expect(loaded.repair).toEqual(repair); expect(loaded.terminal!.repair).toEqual(repair); expect(loaded.terminal!.result).toBeNull();
+  });
+
+  it('retains original-negative intermediate history under the same admitted attempt', () => {
+    const f = repairFixture(); const repair: GeneralImageCollectionRepairTrace = { phase: 'original-negative', negative: f.negative };
+    const intermediate: StoredCollectionItem = { ...f.item, repair, executionState: 'reviewing', active: true, deliveryState: 'not-ready', terminal: null };
+    const raw = itemEnvelope(f.header, intermediate);
+    expect(raw.data.repair).toEqual(repair); expect(raw.data.terminal).toBeNull();
+    expect(readStoredCollectionItems(f.rows(raw), f.header)[1]!.repair).toEqual(repair);
+  });
+
+  it('requires the encoding tag and exactly one stored trace or ready proof', () => {
+    const f = repairFixture(); const raw = itemEnvelope(f.header, f.item);
+    const withoutTag = { id: raw.id, storageVersion: 1, data: raw.data };
+    const variants = [withoutTag, { ...raw, repairEncoding: 'unknown' }, { ...raw, data: { ...raw.data, repair: f.repair } },
+      { ...raw, data: { ...raw.data, terminal: { ...raw.data.terminal, repair: f.repair } } },
+      { ...itemEnvelope(f.header, fixture().item), repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING }];
+    for (const value of variants) expect(() => readStoredCollectionItems(f.rows(value), f.header)).toThrow();
+    const repair = { phase: 'original-negative' as const, negative: f.negative };
+    const intermediate: StoredCollectionItem = { ...f.item, repair, executionState: 'reviewing', active: true, deliveryState: 'not-ready', terminal: null };
+    const traceRaw = itemEnvelope(f.header, intermediate);
+    expect(() => readStoredCollectionItems(f.rows({ ...traceRaw, repairEncoding: undefined }), f.header)).toThrow();
+  });
+
+  it('rejects conflicting in-memory copies before projecting them into one stored proof', () => {
+    const f = repairFixture();
+    expect(() => itemEnvelope(f.header, { ...f.item, repair: { phase: 'repair-executed', variant: { ...f.proof, variantId: 'different' } } })).toThrow();
+    expect(() => itemEnvelope(f.header, { ...f.item, terminal: { ...f.item.terminal!, repair: f.repair } })).toThrow();
+    const { repair: _repair, ...missing } = f.item;
+    expect(() => itemEnvelope(f.header, missing)).toThrow();
+  });
+
+  it('rejects source, task, deadline, proposal policy and numeric-parameter substitutions', () => {
+    const f = repairFixture(); const raw = itemEnvelope(f.header, f.item);
+    for (const patch of [{ sourcePixelDigest: hash('0') }, { methodContentDigest: hash('0') }, { originalInvocationDigest: hash('0') }, { deadlineAt: 101 },
+      { proposalReceipt: { ...f.proof.proposalReceipt, taskId: 'foreign' } }, { proposalReceipt: { ...f.proof.proposalReceipt, policyId: hash('0') } },
+      { changes: [{ name: 'amount', value: 9 }] }, { changes: [{ name: 'amount', value: 1 }] }, { changes: [{ name: 'other', value: 2 }] }]) {
+      const changed = { ...raw, data: { ...raw.data, terminal: { ...raw.data.terminal, result: { ...raw.data.terminal?.result, repair: { ...f.proof, ...patch } } } } };
+      expect(() => readStoredCollectionItems(f.rows(changed), f.header)).toThrow();
+    }
+    const unopted = { ...f.header, manifest: (({ numericRepair: _policy, ...manifest }) => manifest)(f.header.manifest) };
+    expect(() => readStoredCollectionItems(f.rows(raw, unopted), unopted)).toThrow();
+    const canary = { ...f.header, parentReceipt: { ...f.header.parentReceipt!, canaryMemberId: 'member' } };
+    expect(() => readStoredCollectionItems(f.rows(raw, canary), canary)).toThrow();
+  });
+
+  it('allows unresolved variant issuance but never turns it into a known negative final execution', () => {
+    const f = repairFixture(); const repair: GeneralImageCollectionRepairTrace = { phase: 'variant-issued', variant: f.proof };
+    const unresolved: StoredCollectionItem = { ...f.item, repair, executionState: 'unresolved', deliveryState: 'not-ready', terminal: { ...f.item.terminal!, outcome: 'unresolved', dispatch: 'unknown', conclusive: false, result: null, repair } };
+    expect(readStoredCollectionItems(f.rows(itemEnvelope(f.header, unresolved)), f.header)[1]!.repair).toEqual(repair);
+    const failed: StoredCollectionItem = { ...unresolved, executionState: 'needs-repair', terminal: { ...unresolved.terminal!, outcome: 'needs-repair', dispatch: 'dispatched', conclusive: true } };
+    expect(() => readStoredCollectionItems(f.rows(itemEnvelope(f.header, failed)), f.header)).toThrow();
+  });
+
+  it('includes encoding and property overhead in the hard 4 KiB member bound', () => {
+    const f = repairFixture(); let boundary: GeneralImageCollectionRepairTrace | null = null;
+    for (let count = 1; count <= 1040; count++) {
+      const remaining = Math.max(0, count - 400); const issues = Array.from({ length: Math.ceil(remaining / 160) }, (_, index) => '漢'.repeat(Math.min(160, remaining - index * 160)));
+      const candidate = { phase: 'repair-executed', variant: { ...f.proof, negative: { ...f.negative, summary: '漢'.repeat(Math.min(400, count)), issues } } };
+      const parsed = parseGeneralImageCollectionRepairTrace(candidate);
+      if (parsed && parsed.phase === 'repair-executed' && imageCollectionMetadataBytes({ repairEncoding: GENERAL_IMAGE_COLLECTION_REPAIR_ENCODING, repair: parsed.variant }) > 4096) { boundary = parsed; break; }
+    }
+    expect(boundary).not.toBeNull();
+    if (!boundary || boundary.phase !== 'repair-executed') throw new Error('Missing boundary fixture.');
+    const tooLarge: StoredCollectionItem = { ...f.item, repair: boundary, terminal: { ...f.item.terminal!, result: { ...f.item.terminal!.result!, repair: boundary.variant } } };
+    expect(() => itemEnvelope(f.header, tooLarge)).toThrow();
   });
 });
