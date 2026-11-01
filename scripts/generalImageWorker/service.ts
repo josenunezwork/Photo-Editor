@@ -7,9 +7,9 @@ import { GENERAL_IMAGE_COLLECTION_SCHEMA } from '@/lib/automation/generalImage/c
 import { parseGeneralImageCollectionAdmission, parseGeneralImageCollectionResume, parseGeneralImageCollectionParentRequest, parseGeneralImageCollectionItemAdmission, parseGeneralImageCollectionContinue, parseGeneralImageCollectionItemResultRequest, parseGeneralImageCollectionRetireRequest } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { parseGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
-import { GeneralImageMethodRegionPreparations, METHOD_REGION_PREPARATION_EXECUTION_REVISION } from './methodRegionPreparation';
+import { GeneralImageMethodRegionPreparations } from './methodRegionPreparation';
 import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
-import type { GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, type GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageCohortBroker, type CohortJournal } from './cohortBroker';
 import { cohortChildAllowance, parseGeneralImageCohortAdmission, parseGeneralImageCohortContinue, parseGeneralImageCohortItemAdmission, parseGeneralImageCohortStop } from '@/lib/automation/generalImage/cohortProtocol';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -257,7 +257,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   };
   const preparationCapability = (status: Sam31Status | null): GeneralImageMethodRegionPreparationCapability => {
     const ready=!!status && status.state==='ready' && status.modelId===SAM31_MODEL_ID && status.checkpointSha256===SAM31_CHECKPOINT_SHA256 && status.capabilities.includes('text');
-    return { version:'general-image-method-region-preparation-v1',ready,executionRevision:METHOD_REGION_PREPARATION_EXECUTION_REVISION,models:ready ? [{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:METHOD_REGION_PREPARATION_EXECUTION_REVISION}] : [] };
+    return { version:GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA,ready,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION,models:ready ? [{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION}] : [] };
   };
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
@@ -537,6 +537,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const result=await grant.preparations.prepare(parsed,{
             registry,signal:controller.signal,
             current:()=>beforeDeadline(grant) && liveGrant(parsed.taskId)===grant && grant.intentEpoch===parsed.intentEpoch && (!child || child.current() && !child.terminal),
+            reserveReusedOperations:count=>{
+              if (!Number.isSafeInteger(count) || count<1 || count>3 || controller.signal.aborted || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant || grant.intentEpoch!==parsed.intentEpoch || (child && (!child.current() || child.terminal)) || grant.regionCalls+count>8) return false;
+              grant.regionCalls+=count; return true;
+            },
             capability:async()=>preparationCapability(options.sam31 ? await options.sam31.status(controller.signal) : null),
             region:async operation=>region({version:parsed.version,taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,assets:[parsed.source,...(parsed.protectionMask ? [parsed.protectionMask] : [])],operation},grant,controller.signal,true),
           });
