@@ -22,12 +22,12 @@ interface PreparationLineage {
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly signal: AbortSignal;
-  readonly capability: string;
+  capability: string;
   readonly onAbort: () => void;
   readonly supports: Map<string, ObservedSupport>;
   readonly preparationIds: Set<string>;
+  readonly invocationAttempts: Set<string>;
   busy: boolean;
-  closed: boolean;
 }
 // Only current worker observations establish origin lineage; stored summaries never enter this map.
 const observed = new WeakMap<object, PreparationLineage>();
@@ -110,40 +110,48 @@ export async function prepareGeneralImageMethodRegion(
   signal: AbortSignal,
   stillCurrent: () => boolean,
 ): Promise<VerifiedGeneralImageMethodPreparation | null> {
-  const invalidate = () => {
-    const previous = observed.get(worker);
-    if (previous) { previous.signal.removeEventListener('abort', previous.onAbort); previous.supports.clear(); previous.preparationIds.clear(); }
+  const invalidate = (previous: PreparationLineage | undefined) => {
+    if (!previous || observed.get(worker) !== previous) return;
+    previous.signal.removeEventListener('abort', previous.onAbort);
+    previous.supports.clear(); previous.preparationIds.clear(); previous.invocationAttempts.clear();
     observed.delete(worker);
   };
-  const retire = () => { const previous = observed.get(worker); if (previous) { previous.closed = true; previous.supports.clear(); } };
+  const clearOrigins = (previous: PreparationLineage) => { if (observed.get(worker) === previous) previous.supports.clear(); };
   const request = parseGeneralImageMethodRegionPreparationRequest(requestValue);
-  if (!request || !worker.prepareMethodRegion || signal.aborted || !stillCurrent()) { retire(); return null; }
+  if (!request || !worker.prepareMethodRegion || signal.aborted || !stillCurrent()) return null;
   freeze(request);
   const ready = parseGeneralImageMethodRegionPreparationCapability(capability);
   const recipe = request.method.definition.regionPreparation;
-  if (!ready?.ready || !recipe || !ready.models.some(model => JSON.stringify(model) === JSON.stringify(recipe.model))) { retire(); return null; }
+  if (!ready?.ready || !recipe || !ready.models.some(model => JSON.stringify(model) === JSON.stringify(recipe.model))) {
+    const previous = observed.get(worker);
+    if (previous?.taskId === request.taskId && previous.intentEpoch === request.intentEpoch && previous.signal === signal) clearOrigins(previous);
+    return null;
+  }
   const capabilityIdentity = JSON.stringify(ready);
   let lineage = observed.get(worker);
   if (lineage?.busy) return null;
   if (!lineage || lineage.taskId !== request.taskId || lineage.intentEpoch !== request.intentEpoch || lineage.signal !== signal) {
-    invalidate();
-    lineage = { taskId: request.taskId, intentEpoch: request.intentEpoch, signal, capability: capabilityIdentity, supports: new Map(), preparationIds: new Set(), busy: false, closed: false, onAbort: () => { if (observed.get(worker) === currentLineage) invalidate(); } };
+    invalidate(lineage);
+    lineage = { taskId: request.taskId, intentEpoch: request.intentEpoch, signal, capability: capabilityIdentity, supports: new Map(), preparationIds: new Set(), invocationAttempts: new Set(), busy: false, onAbort: () => invalidate(currentLineage) };
     observed.set(worker, lineage);
     const currentLineage = lineage;
     signal.addEventListener('abort', currentLineage.onAbort, { once: true });
   }
-  if (lineage.closed || lineage.capability !== capabilityIdentity) { retire(); return null; }
+  if (lineage.capability !== capabilityIdentity) { clearOrigins(lineage); lineage.capability = capabilityIdentity; }
   const currentLineage = lineage;
-  const current = () => !signal.aborted && stillCurrent() && observed.get(worker) === currentLineage && !currentLineage.closed;
+  const current = () => !signal.aborted && stillCurrent() && observed.get(worker) === currentLineage;
+  const attempt = `${request.method.contentDigest}:${request.invocationDigest}`;
+  if (currentLineage.invocationAttempts.size >= 8 || currentLineage.invocationAttempts.has(attempt)) return null;
+  currentLineage.invocationAttempts.add(attempt);
   currentLineage.busy = true;
   try {
-    if (!await verifyGeneralImageMethodRegionPreparationRequest(request) || !current()) { retire(); return null; }
+    if (!await verifyGeneralImageMethodRegionPreparationRequest(request) || !current()) { clearOrigins(currentLineage); return null; }
     const result = await worker.prepareMethodRegion(request, signal);
-    if (!current()) { retire(); return null; }
+    if (!current()) { clearOrigins(currentLineage); return null; }
     const verified = await verifyPreparation(request, result, capability, current, currentLineage);
-    if (!verified || !current()) { retire(); return null; }
+    if (!verified || !current()) { clearOrigins(currentLineage); return null; }
     return verified;
-  } catch { retire(); return null; }
+  } catch { clearOrigins(currentLineage); return null; }
   finally { currentLineage.busy = false; }
 }
 
