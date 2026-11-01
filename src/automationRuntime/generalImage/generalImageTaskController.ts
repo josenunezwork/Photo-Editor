@@ -707,8 +707,9 @@ export function createGeneralImageTaskController(
     const admitted = new Map<string, Readonly<{ pixels: GeneralImagePixels; role: GeneralImagePreview['role'] }>>();
     input.assets.filter(asset => asset.role === 'source' || asset.role === 'reference').forEach(asset => admitted.set(asset.id, { pixels: asset, role: asset.role as 'source' | 'reference' }));
     if (candidate !== null && candidateAssetId !== undefined) admitted.set(candidateAssetId, { pixels: candidate.pixels, role: 'candidate' });
+    const requestedIds = new Set(proposal.views.map(({ assetId }) => assetId));
     for (const region of regionState.resources.values()) {
-      if (region.overlayPreviewId === null || !regionPreviews.some(preview => preview.assetId === region.overlayPreviewId)) continue;
+      if (region.overlayPreviewId === null || !requestedIds.has(region.overlayPreviewId)) continue;
       const overlay = regionOverlayPixels(sourceAsset(input.assets)!, region);
       if (overlay !== null) admitted.set(region.overlayPreviewId, { pixels: overlay, role: 'region' });
     }

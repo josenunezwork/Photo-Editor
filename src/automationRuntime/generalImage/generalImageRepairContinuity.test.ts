@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImagePreviewCrop } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -76,6 +77,43 @@ function critique(verdict: 'accept' | 'revise' | 'reject', summary: string, issu
 }
 
 describe('general image repair continuity boundaries', () => {
+  it('inspects an admitted region after its thumbnail ages out alongside the candidate', async () => {
+    const { controller, worker, source } = fixture();
+    const base = { taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: '85b0134ceffc9fbba06039e7645b449c566f4379bd4a1770e1beefeb919e9e8d', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: '/w==' };
+    const regions = Array.from({ length: 4 }, (_, index) => ({ ...base, id: `region-${index + 1}`, version: index + 1 }));
+    const derived = { ...base, id: 'derived', version: 5, provenance: 'derived' as const, modelId: 'derived' as const, checkpointSha256: null, score: null, scoreKind: null, parentIds: ['region-1'] };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    worker.region = vi.fn().mockResolvedValueOnce({ regions, outcome: { kind: 'alternatives', matchedCount: 4, returnedCount: 4, hasMore: false } }).mockResolvedValueOnce({ regions: [derived], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } });
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find subjects.' })
+      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: ['region-1'] }, explanation: 'Derive.' })
+      .mockResolvedValueOnce(experiment('candidate'))
+      .mockResolvedValueOnce(critique('revise', 'Repair.', ['Refine edge.']))
+      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'region-1', rect: { x: 0, y: 0, width: 1, height: 1 } }, { assetId: 'previous-candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
+      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
+    const crop = vi.mocked(createGeneralImagePreviewCrop);
+    crop.mockClear();
+    cropGate.next = async () => ({ assetId: 'crop', role: 'region', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' });
+    try {
+      await controller.start(input(source));
+      expect(controller.getSnapshot().regionPreviews?.map(preview => preview.assetId)).toEqual(['derived']);
+      expect(controller.getSnapshot().regions).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'region-1', overlayPreviewId: 'region-1' })]));
+      expect(controller.getSnapshot().inspections).toBe(1);
+      expect(crop.mock.calls.map(([, id]) => id)).toEqual(['region-1', 'previous-candidate']);
+      expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].previews.filter(preview => preview.assetId === 'crop')).toHaveLength(2);
+    } finally { cropGate.next = null; }
+  });
+
+  it.each([true, false])('refuses an unregistered region inspection with sharing %s', async sharePreviews => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'unknown-region', rect: { x: 0, y: 0, width: 1, height: 1 } }] });
+    const crop = vi.mocked(createGeneralImagePreviewCrop);
+    crop.mockClear();
+    await controller.start(input(source, { sharePreviews }));
+    expect(crop).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().inspections).toBe(0);
+  });
+
   it('retains one critic issue through two inspections, an observation, and a refusal within fixed budgets', async () => {
     const { controller, worker, source } = fixture();
     const issue = 'ISSUE_SENTINEL: preserve the fine grain exactly';
