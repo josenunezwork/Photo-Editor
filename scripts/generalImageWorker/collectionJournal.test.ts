@@ -92,3 +92,74 @@ describe('durable collection authority journal', () => {
     await expect(openCollectionJournal(path)).rejects.toThrow(); expect(await readFile(path, 'utf8')).toBe(content + '{incomplete');
   });
 });
+
+const negative: Extract<CollectionJournalEvent, { kind: 'original-negative' }> = { kind: 'original-negative', eventId: 'negative-1', collectionId: 'collection-1', attemptId: 'attempt-1', negativeDigest: hash('3'), candidatePixelDigest: hash('4'), reviewReceiptId: hash('5'), verdict: 'revise' };
+const repairStart: Extract<CollectionJournalEvent, { kind: 'repair-start' }> = { kind: 'repair-start', eventId: 'repair-start-1', collectionId: 'collection-1', attemptId: 'attempt-1', repairId: 'repair-1', negativeDigest: hash('3') };
+const repairDecision: Extract<CollectionJournalEvent, { kind: 'repair-decision' }> = { kind: 'repair-decision', eventId: 'repair-decision-1', collectionId: 'collection-1', attemptId: 'attempt-1', repairId: 'repair-1', outcome: 'variant', proposalReceiptDigest: hash('6'), variantId: 'variant-1', variantInvocationDigest: hash('2'), changedParametersDigest: hash('7') };
+const repairExecution: Extract<CollectionJournalEvent, { kind: 'repair-execution' }> = { kind: 'repair-execution', eventId: 'repair-execution-1', collectionId: 'collection-1', attemptId: 'attempt-1', repairId: 'repair-1', variantId: 'variant-1', variantInvocationDigest: hash('2') };
+const modelCharge = (ordinal: number, amountMicros = 1): CollectionJournalEvent => ({ kind: 'charge', eventId: `repair-charge-${ordinal}`, collectionId: 'collection-1', attemptId: 'attempt-1', reservationId: `repair-reservation-${ordinal}`, category: 'model', amountMicros });
+async function negativeAttempt(journal: CollectionJournal): Promise<void> {
+  await admitted(journal); await journal.record(attempt(0, 5, 0)); await journal.record(charge(0, 'model', 1)); await journal.record(terminal(0, 1, 0)); await journal.record(continueEvent);
+  await journal.record(attempt(1, 60, 0)); await journal.record(modelCharge(0, 3)); await journal.record(negative);
+}
+
+describe('collection numeric repair journal', () => {
+  it('records one ordered repair without adding capacity or retaining findings and pixels', async () => {
+    const path = await location(), journal = await opened(path); await negativeAttempt(journal);
+    await journal.record(repairStart); await journal.record(modelCharge(1, 2)); await journal.record(repairDecision); await journal.record(repairExecution); await journal.record(modelCharge(2, 4)); await journal.record(terminal(1, 9, 0));
+    expect(journal.events().filter(event => ['original-negative', 'repair-start', 'repair-decision', 'repair-execution'].includes(event.kind))).toEqual([negative, repairStart, repairDecision, repairExecution]);
+    const records = (await readFile(path, 'utf8')).trim().split('\n');
+    expect(records.every(line => Buffer.byteLength(line) + 1 <= 2048)).toBe(true);
+    const header = journal.events()[0]; expect(header.kind === 'admission' && header.reservedEvents).toBe(3 * 64 + 16);
+    for (const field of ['program', 'pixels', 'findings', 'summary', 'parameters']) await expect(journal.record({ ...negative, eventId: `hidden-${field}`, [field]: 'private content' } as CollectionJournalEvent)).rejects.toThrow();
+  });
+  it('rejects duplicate or substituted repair stages and unchanged variants', async () => {
+    const journal = await opened(await location()); await negativeAttempt(journal);
+    await expect(journal.record({ ...negative, eventId: 'negative-again' })).rejects.toThrow();
+    await expect(journal.record({ ...repairStart, negativeDigest: hash('8') })).rejects.toThrow(); await journal.record(repairStart);
+    await expect(journal.record({ ...repairStart, eventId: 'repair-start-again', repairId: 'repair-2' })).rejects.toThrow();
+    await expect(journal.record(repairDecision)).rejects.toThrow(); await journal.record(modelCharge(1));
+    await expect(journal.record({ ...repairDecision, variantInvocationDigest: hash('e') })).rejects.toThrow(); await journal.record(repairDecision);
+    await expect(journal.record({ ...repairDecision, eventId: 'repair-decision-again' })).rejects.toThrow();
+    await expect(journal.record({ ...repairExecution, variantId: 'foreign-variant' })).rejects.toThrow(); await journal.record(repairExecution);
+    await expect(journal.record({ ...repairExecution, eventId: 'repair-execution-again' })).rejects.toThrow();
+  });
+  it('requires fresh post-repair review and never accepts the original failed candidate', async () => {
+    const journal = await opened(await location()); await negativeAttempt(journal); await journal.record(repairStart); await journal.record(modelCharge(1)); await journal.record(repairDecision); await journal.record(repairExecution);
+    await expect(journal.record(terminal(1, 4, 0))).rejects.toThrow(); await journal.record(modelCharge(2));
+    await expect(journal.record({ ...terminal(1, 5, 0), candidatePixelDigest: negative.candidatePixelDigest })).rejects.toThrow();
+    await expect(journal.record({ ...terminal(1, 5, 0), reviewReceiptId: negative.reviewReceiptId })).rejects.toThrow(); await journal.record(terminal(1, 5, 0));
+  });
+  it('retains full unknown repair holds and cannot execute an unavailable decision', async () => {
+    const journal = await opened(await location()); await negativeAttempt(journal); await journal.record(repairStart); await journal.record(modelCharge(1));
+    const unavailable: CollectionJournalEvent = { ...repairDecision, outcome: 'unavailable', proposalReceiptDigest: null, variantId: null, variantInvocationDigest: null, changedParametersDigest: null };
+    await journal.record(unavailable); await expect(journal.record(repairExecution)).rejects.toThrow();
+    await expect(journal.record({ ...terminal(1, 4, 0), outcome: 'needs-repair', candidatePixelDigest: null, reviewReceiptId: negative.reviewReceiptId })).rejects.toThrow();
+    await journal.record(terminal(1, 60, 0, false));
+  });
+  it('settles a declared decline against the original negative without issuing execution', async () => {
+    const journal = await opened(await location()); await negativeAttempt(journal); await journal.record(repairStart); await journal.record(modelCharge(1));
+    await journal.record({ ...repairDecision, outcome: 'declined', variantId: null, variantInvocationDigest: null, changedParametersDigest: null });
+    await expect(journal.record(repairExecution)).rejects.toThrow(); await expect(journal.record(modelCharge(2))).rejects.toThrow();
+    await journal.record({ ...terminal(1, 4, 0), outcome: 'needs-repair', candidatePixelDigest: null, reviewReceiptId: negative.reviewReceiptId });
+  });
+  it('caps a repair attempt at thirteen charged model calls', async () => {
+    const journal = await opened(await location()); await negativeAttempt(journal); await journal.record(repairStart); await journal.record(modelCharge(1)); await journal.record(repairDecision); await journal.record(repairExecution);
+    for (let ordinal = 2; ordinal < 13; ordinal += 1) await journal.record(modelCharge(ordinal));
+    await expect(journal.record(modelCharge(13))).rejects.toThrow();
+    expect(journal.events().filter(event => event.kind === 'charge' && event.attemptId === 'attempt-1')).toHaveLength(13);
+  });
+  it('replay stops an issued variant and preserves all original and repair charges', async () => {
+    const path = await location(), journal = await opened(path); await negativeAttempt(journal); await journal.record(repairStart); await journal.record(modelCharge(1)); await journal.record(repairDecision); await journal.close();
+    const replay = await opened(path); expect(replay.events().at(-1)).toMatchObject({ kind: 'stop', executionEpoch: 1 });
+    await expect(replay.record(repairExecution)).rejects.toThrow(); await replay.record(epoch(2)); await expect(replay.record(repairExecution)).rejects.toThrow();
+    await expect(replay.record({ ...attempt(1, 0, 0, 2), eventId: 'replay-repair', attemptId: 'new-attempt', taskId: 'new-task' })).rejects.toThrow();
+    expect(replay.events().filter(event => event.kind === 'charge' && event.attemptId === 'attempt-1')).toHaveLength(2);
+  });
+  it('refuses repair on the canary and after Stop', async () => {
+    const journal = await opened(await location()); await admitted(journal); await journal.record(attempt(0, 5, 0)); await journal.record(charge(0, 'model', 1));
+    await expect(journal.record({ ...negative, attemptId: 'attempt-0' })).rejects.toThrow();
+    const stopped = await opened(await location()); await negativeAttempt(stopped); await stopped.record({ kind: 'stop', eventId: 'stop-1', collectionId: 'collection-1', executionEpoch: 1 });
+    await expect(stopped.record(repairStart)).rejects.toThrow();
+  });
+});

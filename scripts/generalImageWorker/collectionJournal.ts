@@ -14,6 +14,10 @@ export type CollectionJournalEvent = Identity & (
   | Readonly<{ kind: 'epoch'; executionEpoch: number; admissionId: string; authorizedMemberIdsDigest: string }>
   | Readonly<{ kind: 'attempt'; executionEpoch: number; memberId: string; index: number; attemptId: string; taskId: string; sourcePixelDigest: string; originalSha256: string; invocationDigest: string; deadlineAt: number; heldModelMicros: number; heldImageMicros: number }>
   | Readonly<{ kind: 'charge'; attemptId: string; reservationId: string; category: 'model' | 'image'; amountMicros: number }>
+  | Readonly<{ kind: 'original-negative'; attemptId: string; negativeDigest: string; candidatePixelDigest: string; reviewReceiptId: string; verdict: 'revise' | 'reject' }>
+  | Readonly<{ kind: 'repair-start'; attemptId: string; repairId: string; negativeDigest: string }>
+  | Readonly<{ kind: 'repair-decision'; attemptId: string; repairId: string; outcome: 'variant' | 'declined' | 'unavailable'; proposalReceiptDigest: string | null; variantId: string | null; variantInvocationDigest: string | null; changedParametersDigest: string | null }>
+  | Readonly<{ kind: 'repair-execution'; attemptId: string; repairId: string; variantId: string; variantInvocationDigest: string }>
   | Readonly<{ kind: 'terminal'; attemptId: string; outcome: 'ready' | 'needs-repair' | 'unresolved'; retainedModelMicros: number; retainedImageMicros: number; conclusive: boolean; candidatePixelDigest: string | null; reviewReceiptId: string | null }>
   | Readonly<{ kind: 'continue'; canaryAttemptId: string; candidatePixelDigest: string; reviewReceiptId: string }>
   | Readonly<{ kind: 'stop'; executionEpoch: number }>
@@ -66,6 +70,21 @@ function parseEvent(value: unknown): CollectionJournalEvent {
       break;
     case 'charge':
       if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'reservationId', 'category', 'amountMicros']) && opaque(value.attemptId) && opaque(value.reservationId) && (value.category === 'model' || value.category === 'image') && integer(value.amountMicros) && value.amountMicros > 0) return { ...base, kind: 'charge', attemptId: value.attemptId, reservationId: value.reservationId, category: value.category, amountMicros: value.amountMicros };
+      break;
+    case 'original-negative':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'negativeDigest', 'candidatePixelDigest', 'reviewReceiptId', 'verdict']) && opaque(value.attemptId) && digest(value.negativeDigest) && digest(value.candidatePixelDigest) && digest(value.reviewReceiptId) && (value.verdict === 'revise' || value.verdict === 'reject')) return { ...base, kind: 'original-negative', attemptId: value.attemptId, negativeDigest: value.negativeDigest, candidatePixelDigest: value.candidatePixelDigest, reviewReceiptId: value.reviewReceiptId, verdict: value.verdict };
+      break;
+    case 'repair-start':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'repairId', 'negativeDigest']) && opaque(value.attemptId) && opaque(value.repairId) && digest(value.negativeDigest)) return { ...base, kind: 'repair-start', attemptId: value.attemptId, repairId: value.repairId, negativeDigest: value.negativeDigest };
+      break;
+    case 'repair-decision': {
+      if (!keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'repairId', 'outcome', 'proposalReceiptDigest', 'variantId', 'variantInvocationDigest', 'changedParametersDigest']) || !opaque(value.attemptId) || !opaque(value.repairId) || (value.proposalReceiptDigest !== null && !digest(value.proposalReceiptDigest))) break;
+      if (value.outcome === 'variant' && digest(value.proposalReceiptDigest) && opaque(value.variantId) && digest(value.variantInvocationDigest) && digest(value.changedParametersDigest)) return { ...base, kind: 'repair-decision', attemptId: value.attemptId, repairId: value.repairId, outcome: 'variant', proposalReceiptDigest: value.proposalReceiptDigest, variantId: value.variantId, variantInvocationDigest: value.variantInvocationDigest, changedParametersDigest: value.changedParametersDigest };
+      if ((value.outcome === 'declined' || value.outcome === 'unavailable') && value.variantId === null && value.variantInvocationDigest === null && value.changedParametersDigest === null && (value.outcome === 'unavailable' || digest(value.proposalReceiptDigest))) return { ...base, kind: 'repair-decision', attemptId: value.attemptId, repairId: value.repairId, outcome: value.outcome, proposalReceiptDigest: value.proposalReceiptDigest, variantId: null, variantInvocationDigest: null, changedParametersDigest: null };
+      break;
+    }
+    case 'repair-execution':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'repairId', 'variantId', 'variantInvocationDigest']) && opaque(value.attemptId) && opaque(value.repairId) && opaque(value.variantId) && digest(value.variantInvocationDigest)) return { ...base, kind: 'repair-execution', attemptId: value.attemptId, repairId: value.repairId, variantId: value.variantId, variantInvocationDigest: value.variantInvocationDigest };
       break;
     case 'terminal':
       if (keys(value, ['eventId', 'collectionId', 'kind', 'attemptId', 'outcome', 'retainedModelMicros', 'retainedImageMicros', 'conclusive', 'candidatePixelDigest', 'reviewReceiptId']) && opaque(value.attemptId) && (value.outcome === 'ready' || value.outcome === 'needs-repair' || value.outcome === 'unresolved') && integer(value.retainedModelMicros) && integer(value.retainedImageMicros) && typeof value.conclusive === 'boolean' && (value.candidatePixelDigest === null || digest(value.candidatePixelDigest)) && (value.reviewReceiptId === null || digest(value.reviewReceiptId)) && (value.outcome !== 'ready' || value.conclusive && digest(value.candidatePixelDigest) && digest(value.reviewReceiptId))) return { ...base, kind: 'terminal', attemptId: value.attemptId, outcome: value.outcome, retainedModelMicros: value.retainedModelMicros, retainedImageMicros: value.retainedImageMicros, conclusive: value.conclusive, candidatePixelDigest: value.candidatePixelDigest, reviewReceiptId: value.reviewReceiptId };
@@ -134,7 +153,7 @@ interface Job {
 interface Attempt {
   readonly event: Extract<CollectionJournalEvent, { kind: 'attempt' }>;
   modelCharges: number; imageCharges: number; modelCalls: number; imageCalls: number;
-  retainedModel: number; retainedImage: number; terminal: Extract<CollectionJournalEvent, { kind: 'terminal' }> | null; retired: boolean;
+  retainedModel: number; retainedImage: number; negative: Extract<CollectionJournalEvent, { kind: 'original-negative' }> | null; repairStart: Readonly<{ event: Extract<CollectionJournalEvent, { kind: 'repair-start' }>; modelCalls: number }> | null; repairDecision: Extract<CollectionJournalEvent, { kind: 'repair-decision' }> | null; repairExecution: Readonly<{ event: Extract<CollectionJournalEvent, { kind: 'repair-execution' }>; modelCalls: number }> | null; terminal: Extract<CollectionJournalEvent, { kind: 'terminal' }> | null; retired: boolean;
 }
 function totals(job: Job): Readonly<{ model: number; image: number }> {
   let model = 0; let image = 0;
@@ -162,7 +181,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
     let byteLength = stat.size, previous = GENESIS, reservedEvents = 0, reservedBytes = 0;
     const events: CollectionJournalEvent[] = [], seen = new Map<string, string>(), jobs = new Map<string, Job>();
     const pendingCapacity = new Map<string, Readonly<{ memberCount: number; events: number; bytes: number }>>();
-    const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>();
+    const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>(), repairIds = new Set<string>(), variantIds = new Set<string>();
     function validate(event: CollectionJournalEvent, replay: boolean): void {
       if (event.kind === 'admission') {
         const pending = pendingCapacity.get(event.collectionId);
@@ -184,10 +203,28 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       const attemptId = event.kind === 'continue' ? event.canaryAttemptId : event.attemptId;
       const attempt = job.attempts.get(attemptId);
       if (!attempt) throw fault();
+      if (event.kind === 'original-negative' || event.kind === 'repair-start' || event.kind === 'repair-decision' || event.kind === 'repair-execution') {
+        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || attempt.event.memberId === job.admission.canaryMemberId || attempt.event.heldImageMicros !== 0) throw fault();
+        if (event.kind === 'original-negative') {
+          if (attempt.negative || attempt.modelCalls < 1 || attempt.modelCalls > 6 || attempt.imageCalls !== 0) throw fault();
+        } else if (event.kind === 'repair-start') {
+          if (!attempt.negative || attempt.repairStart || event.negativeDigest !== attempt.negative.negativeDigest || repairIds.has(event.repairId)) throw fault();
+        } else if (event.kind === 'repair-decision') {
+          const start = attempt.repairStart;
+          if (!start || attempt.repairDecision || event.repairId !== start.event.repairId || attempt.modelCalls > start.modelCalls + 1 || event.outcome !== 'unavailable' && attempt.modelCalls !== start.modelCalls + 1 || event.outcome === 'variant' && (variantIds.has(event.variantId!) || event.variantInvocationDigest === attempt.event.invocationDigest)) throw fault();
+        } else {
+          const decision = attempt.repairDecision;
+          if (!decision || decision.outcome !== 'variant' || attempt.repairExecution || event.repairId !== decision.repairId || event.variantId !== decision.variantId || event.variantInvocationDigest !== decision.variantInvocationDigest) throw fault();
+        }
+        return;
+      }
       if (event.kind === 'charge') {
-        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || reservationIds.has(event.reservationId) || event.category === 'model' && (attempt.modelCalls >= 24 || attempt.modelCharges + event.amountMicros > attempt.event.heldModelMicros) || event.category === 'image' && (attempt.imageCalls >= 1 || attempt.imageCharges + event.amountMicros > attempt.event.heldImageMicros)) throw fault();
+        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || reservationIds.has(event.reservationId) || event.category === 'model' && (attempt.modelCalls >= (attempt.repairStart ? 13 : 24) || attempt.modelCharges + event.amountMicros > attempt.event.heldModelMicros) || event.category === 'image' && (attempt.imageCalls >= 1 || attempt.imageCharges + event.amountMicros > attempt.event.heldImageMicros)) throw fault();
+        if (attempt.negative && (!attempt.repairStart || attempt.repairDecision && (attempt.repairDecision.outcome !== 'variant' || !attempt.repairExecution) || !attempt.repairDecision && attempt.modelCalls >= attempt.repairStart.modelCalls + 1 || event.category !== 'model')) throw fault();
       } else if (event.kind === 'terminal') {
         if (attempt.terminal || event.retainedModelMicros < attempt.modelCharges || event.retainedImageMicros < attempt.imageCharges || !event.conclusive && (event.retainedModelMicros < attempt.event.heldModelMicros || event.retainedImageMicros < attempt.event.heldImageMicros) || event.outcome === 'ready' && (job.stopped || attempt.modelCalls < 1 || !replay && Date.now() >= attempt.event.deadlineAt || attempt.event.executionEpoch !== job.epoch)) throw fault();
+        if (attempt.negative && event.outcome === 'ready' && (!attempt.repairExecution || attempt.modelCalls <= attempt.repairExecution.modelCalls || event.candidatePixelDigest === attempt.negative.candidatePixelDigest || event.reviewReceiptId === attempt.negative.reviewReceiptId)) throw fault();
+        if (attempt.repairStart && (!attempt.repairDecision || attempt.repairDecision.outcome === 'unavailable' && attempt.modelCalls > attempt.repairStart.modelCalls) && event.conclusive) throw fault();
       } else if (event.kind === 'retire') {
         if (!attempt.terminal || attempt.retired || event.taskId !== attempt.event.taskId) throw fault();
       } else {
@@ -213,11 +250,15 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       else if (event.kind === 'stop') job.stopped = true;
       else if (event.kind === 'attempt') {
         job.members.add(event.memberId); job.indexes.add(event.index); attemptIds.add(event.attemptId); taskIds.add(event.taskId);
-        job.attempts.set(event.attemptId, { event, modelCharges: 0, imageCharges: 0, modelCalls: 0, imageCalls: 0, retainedModel: event.heldModelMicros, retainedImage: event.heldImageMicros, terminal: null, retired: false });
+        job.attempts.set(event.attemptId, { event, modelCharges: 0, imageCharges: 0, modelCalls: 0, imageCalls: 0, retainedModel: event.heldModelMicros, retainedImage: event.heldImageMicros, negative: null, repairStart: null, repairDecision: null, repairExecution: null, terminal: null, retired: false });
       } else if (event.kind === 'continue') job.continued = true;
       else {
         const attempt = job.attempts.get(event.attemptId)!;
         if (event.kind === 'charge') { reservationIds.add(event.reservationId); if (event.category === 'model') { attempt.modelCharges += event.amountMicros; attempt.modelCalls += 1; } else { attempt.imageCharges += event.amountMicros; attempt.imageCalls += 1; } }
+        else if (event.kind === 'original-negative') attempt.negative = event;
+        else if (event.kind === 'repair-start') { repairIds.add(event.repairId); attempt.repairStart = { event, modelCalls: attempt.modelCalls }; }
+        else if (event.kind === 'repair-decision') { attempt.repairDecision = event; if (event.variantId) variantIds.add(event.variantId); }
+        else if (event.kind === 'repair-execution') attempt.repairExecution = { event, modelCalls: attempt.modelCalls };
         else if (event.kind === 'retire') attempt.retired = true;
         else { attempt.terminal = event; attempt.retainedModel = event.retainedModelMicros; attempt.retainedImage = event.retainedImageMicros; }
       }
