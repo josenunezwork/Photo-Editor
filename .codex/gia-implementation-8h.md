@@ -264,3 +264,21 @@ proof remains deferred.
 The draft [workflow guide](../docs/manual/general-image-editing.md) describes the
 implemented paths while explicitly identifying pending qualification. Neither
 source review nor this documentation establishes 500-photo quality or speed.
+
+## Numeric-repair integration and external guard staging
+
+The optional one-adjustment collection path is integrated as WIP across contracts,
+provider, worker, runtime, compact metadata persistence and UI. A private variant
+stays inside one original attempt and deadline; the initial shared hold funds the
+whole possible sequence. Independent source review found no reopened-attempt or
+parent allowance bypass, while two eligibility/request-envelope edge fixes remain
+in progress. Known token overages now retain accounting evidence without accepting
+invalid model decisions. No source review establishes execution or visual quality.
+
+The derivative external guard is staged, uninstalled, at
+`/private/tmp/photo-editor-gemini-numeric-repair-harness-20261101`. It scopes numeric
+proposals through the same original cumulative Gemini/OpenAI ledgers and requires
+the ready-only credential protocol. The installed old helper lacks that protocol,
+and the staged worker still requires separate collection-journal integration. No
+actual ledger bootstrap, credential migration, helper restart or paid call has run.
+Qualification must resolve those explicit prerequisites without resetting holds.

@@ -166,6 +166,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/modelContract.ts`, `generalImageWorker/modelContract.test.ts` | *(worker module and tests)* | Shares admitted planner/critic schema, privacy projection and final semantic validation across fixed recipients. |
+| `generalImageWorker/modelObservedCost.ts`, `generalImageWorker/modelObservedCost.test.ts` | *(worker accounting helper and tests)* | Retain identity-bound known usage costs beyond execution token limits without accepting the invalid decision. |
 | `generalImageWorker/cohortSelectionModelContract.ts`, `generalImageWorker/cohortSelectionModelContract.test.ts` | *(worker module and tests)* | Projects one disclosed contact sheet and declarative context into a closed representative-choice schema. |
 | `generalImageWorker/cohortSelection.ts`, `generalImageWorker/cohortSelection.test.ts` | *(worker module and tests)* | Bind representative accounting, exact sheet inputs and chosen members to a parent set grant. |
 | `generalImageWorker/policyIdentity.ts` | *(worker module)* | Canonically binds reviewed planner recipient and adapter revision into immutable routing policy identity. |
