@@ -1,0 +1,131 @@
+# Compute-Only Image Sets
+
+## Authority and baseline
+
+Owner authorization: the eight-hour autonomous implementation campaign ending
+2026-11-01 14:44 UTC, with feature freeze by 13:10 UTC. API ceilings remain
+$100 OpenAI and $50 Gemini across the campaign. No push/deployment or automatic
+export is authorized. Baseline `b2a1e82ee3654217b1e9df135a7ffcc916a64ee4` contains
+V9 generative methods and fixed JPEG decoding; its live/provider and dependency
+qualification remain separate. This integration is `/private/tmp/photo-editor-gia-cohort`.
+Each writer uses an exclusive checkout. Preserve other worktrees and main.
+
+Read AGENTS.md, PLAN.md, ADRs 0093/0096, `gia-generative-methods.md` and the
+root-reviewed design at `/private/tmp/photo-editor-cohort-design-20261101.md`.
+
+## Reachable pilot and authority boundary
+
+Add a lazy Edit a Set entry inside the existing General Image host. Admit at
+most twelve explicitly selected PNG/JPEG/WebP files, 2 MP each and 12 MP total,
+with two active items. Respect existing byte/dimension bounds and signatures.
+Choose one saved source-only Python method or task-allowed-area image recipe,
+one common visual outcome/criterion set and typed per-item parameters.
+No implicit reference images, imported masks, native compositions or carried
+region handles. A Python method may fail the canary if it needs unavailable
+inputs; do not infer compatibility from program text.
+
+Test First Photo freezes membership, canonical source identities, method and
+invocations, requirements, sharing, recipients/context and aggregate allowances.
+Run only the canary. Continue With This Method is an explicit taste checkpoint
+before the remaining queue. Each item needs its own candidate checks and review.
+States are queued, working, ready, needs-repair and unresolved. Good results
+remain available while exceptions stop. No automatic authoring/repair loop or
+automatic project-method save is included in this pilot.
+
+Never manufacture document IDs/revisions or weaken GeneralImageCanvasPort.
+Use a distinct compute-source binding and a finite method-item runner with no
+canvas capture, Keep, compose, continuation or arbitrary planning interface.
+Open Result is a new user gesture that opens the exact accepted PNG as a new
+editable raster document through structured openFileByMode(..., 'open'). It
+does not mutate the active document or export a file. The one-layer result
+scope is explicit; native text/layer composition remains single-image work.
+
+## Canonical identities and closed worker grants
+
+Use one canonical source-pixel fingerprint helper shared byte-for-byte with
+GeneralImageMethods and existing library evidence. Keep original-file SHA and
+region raw-RGBA SHA as separate provenance; never compare different digest
+domains to claim distinct-input reuse. Sequential preflight stores canonical
+source PNGs through pngWriter and releases full RGBA buffers. Queued sources
+are decoded/hash-checked again as slots open. Retain thumbnails, not every
+decoded image, in UI state.
+
+Peer protocol V10 introduces closed cohort admission and method-task grants.
+The manifest binds bounded members, source hashes/dimensions, exact method and
+invocations, visual requirements/goal, sharing, route policy, image recipient
+and aggregate model/image/total allowances. Method tasks require their exact
+method envelope, source, program/rendered prompt, context and requirement map.
+Permit only that execution plus fresh critic/inspection turns. Reject planner
+turns, omitted methods, other programs/prompts, regions and compositions.
+Return actual grant receipts, never fabricated model-use/acceptance receipts.
+
+Critics receive the current source/candidate and common visual criteria, without
+code, canary acceptance, other-item verdicts or method history. Ready requires
+local checks, perceptible change and complete current visual acceptance. A
+confident rejection is an exception; only the existing explicit uncertainty
+rule may request a single Sol review. Keep model calls and inspections bounded.
+
+## Budget, storage and ownership
+
+Browser and broker both enforce frozen aggregate allowances across all children,
+including the combined total when model/image requests use the same provider.
+Full conservative reservations suffice for this pilot. Retain dispatched
+failures/unknowns; release only proven never-dispatched reservations. Record an
+observed overage in full and stop; never clamp it to the reservation.
+Persist broker admission/reservation/dispatch metadata before paid requests in
+an operator-owned app-state journal, with exclusive ownership and bounded size.
+It contains identities/counters, not pixels, code, raw prompts or credentials.
+No journal path comes from a model or HTTP payload. Tests use an explicit temp
+path; default CLI setup may create its own scoped local app-state directory.
+
+Use a dedicated local cohort store, 128 MiB device-wide and two cohorts/project.
+Count source/result/thumbnail/metadata bytes plus reserved future output. Reserve
+storage before paid work and settle actual encoded size atomically. No eviction
+or Cloud backup. Delete/Forget/Erase atomically remove owned rows and advance
+epochs; commits recheck project incarnation, Forget epoch and cohort generation.
+
+Use an existing resourceScope-aware exclusive Web Lock. A second read-only tab
+must not quarantine another live owner's work. Only an owner that acquires the
+released lease may mark prior in-flight rows unresolved. Stop revokes current
+execution, queued work and pending open permits, cancels children and retains
+completed results. Reload never automatically resends. Initial recovery offers
+New Set with a fresh disclosed grant; prior charges stay recorded.
+
+Ready results remain openable after Stop through a fresh one-use permit that
+rechecks row/lifecycle, source/candidate/PNG digests and review immediately before
+opening. This never revives a worker task. Only structured opened:true marks an
+opening successful; legacy void callbacks cannot certify success. Verify alpha
+and low-alpha RGB through the reviewed PNG path, without a canvas2d round trip.
+
+## Actual provider failure recovery
+
+The captured Gemini HTTP 402 exposes a general recovery need. Add a closed,
+sanitized image-service failure classification, distinct from raw SDK text.
+Billing/auth/model-unavailable failures retain dispatched reservations and
+disable further image calls for that task/assignment while local planning can
+continue. Preserve the pinned recipient; never silently switch providers.
+Expose the actionable reason once. A new explicit task may retry after setup
+is fixed. A closed cohort's provider-blocked canary holds its queue; a later
+failure preserves already-ready outputs. Do not falsely refund failed requests.
+
+## Exclusive lanes and completion gates
+
+- Contracts owns cohort types/parsers/digests/client, canonical source helper,
+  V10 migration and closed image-failure vocabulary.
+- Worker owns admission/grant routing, aggregate budget journal, exact method
+  checks and classified adapter failures. One service.ts writer.
+- Data engineer owns browser store/quota/CAS/lease helpers and Library DB,
+  Delete/Forget/Erase integration. Coordinate frozen record shapes first.
+- Runtime owns finite item runner, canary/two-slot queue, cancellation and
+  ordinary task classified-failure handling. No canvas publication authority.
+- UI/host owns lazy entry, file intake, disclosure, canary comparison/contact
+  sheet and structured Open Result. Root owns specs/ADRs/integration/fences.
+
+Verify substitutions before charging; closed-grant restrictions; failed canary
+holding the queue; two accepted fresh uses plus an incompatible item; concurrent
+budget/storage caps; ownership/reload/Stop with no resend; stale/open/delete
+fences; original active document unchanged; and transparent result fidelity.
+Use a few attributed fixtures and actual receipts, not another large benchmark.
+Run required quick checks and final frozen project/browser/privacy gates. If
+source/grant contracts cannot be coherent within 45 minutes of implementation,
+cut scope to an honestly serial transient-document queue instead of fake ports.

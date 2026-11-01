@@ -209,6 +209,23 @@ segmentation. Existing source, protection, quota and Stop fences remain binding;
 there is no arbitrary action language or publication authority. General Image V9
 is a strict peer boundary with the specification's qualification obligations.
 
+## Compute-only image sets amendment
+
+The owner-authorized [image-set specification](../../.codex/gia-image-cohorts.md)
+admits a bounded explicitly selected raster set and one immutable saved method.
+A canary precedes reuse, with fresh review and pixel checks per item. Distinct
+compute bindings and closed cohort/method-task grants carry no active-document
+authority, generic planning, file path or publication access. Aggregate broker
+and browser reservations, durable uncertainty, local storage quotas and lifecycle
+fences remain mandatory. V10 is the strict peer boundary for these grants.
+
+Explicit Open Result creates a new raster document from an exact accepted row
+after current lifecycle and digest checks; it never targets the active source.
+Native compositions, region-required recipes, reference-rich sets, automatic
+resending/export and Cloud backup are outside the initial pilot. Classified
+provider failures preserve charges and recipient identity while disabling futile
+image calls. The specification owns implementation and qualification obligations.
+
 
 ## Visual and method proof amendment — 2026-10-31
 
