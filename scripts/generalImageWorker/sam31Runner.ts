@@ -27,15 +27,23 @@ export class Sam31Runner {
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
+  private modelReady = false;
   private shutdown: Promise<void> | null = null;
   constructor(private readonly options: Sam31RunnerOptions) {
     if (![options.python, options.checkpoint, options.codeRoot].every(value => value.startsWith('/') && !value.includes('\0'))) throw new TypeError('SAM requires absolute trusted configuration paths.');
     this.spawn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, [...args], { shell: false, stdio: 'pipe', env: spawnOptions.env }));
   }
-  async status(signal: AbortSignal = new AbortController().signal): Promise<Sam31Status> {
-    const ready = await this.available(signal);
+  /** Reads the last fixed child handshake without probing or taking cancellation authority. */
+  snapshot(): Sam31Status {
+    const ready = this.modelReady && !this.unavailable && !this.didExit && this.child !== null;
     return { version: SAM31_VERSION, state: ready ? 'ready' : 'unavailable', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: ready ? 'mps' : null, capabilities: ['interactive', 'text'] };
   }
+
+  async status(_signal?: AbortSignal): Promise<Sam31Status> { return this.snapshot(); }
+
+  /** Called only by the worker lifecycle while it holds the shared native permit. */
+  async warmup(signal: AbortSignal): Promise<void> { await this.available(signal); }
+
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
     const request = parseSam31Request(value);
     if (!request) throw new Error('sam31-invalid-request');
@@ -80,7 +88,8 @@ export class Sam31Runner {
         const timer = setTimeout(() => this.fail(new Error('sam31-startup-timeout')), 90_000);
         this.ready = { resolve: () => { clearTimeout(timer); resolveReady(); }, reject: error => { clearTimeout(timer); rejectReady(error); } };
       });
-      return !this.unavailable;
+      this.modelReady = !this.unavailable;
+      return this.modelReady;
     } catch { await this.stop(new Error('sam31-startup-failed')); return false; }
   }
   private async verifyRuntime(): Promise<void> {

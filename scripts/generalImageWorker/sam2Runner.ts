@@ -41,6 +41,7 @@ export class Sam2Runner {
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
+  private modelReady = false;
   private shutdown: Promise<void> | null = null;
 
   constructor(options: Sam2RunnerOptions) {
@@ -49,10 +50,16 @@ export class Sam2Runner {
     this.spawn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, [...args], { shell: false, stdio: 'pipe', env: spawnOptions.env }));
   }
 
-  async status(signal: AbortSignal = new AbortController().signal): Promise<Sam2Status> {
-    const ready = await this.available(signal);
+  /** Reads the last fixed child handshake without probing or taking cancellation authority. */
+  snapshot(): Sam2Status {
+    const ready = this.modelReady && !this.unavailable && !this.didExit && this.child !== null;
     return { version: SAM2_VERSION, state: ready ? 'ready' : 'unavailable', modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: ready ? 'mps' : null };
   }
+
+  async status(_signal?: AbortSignal): Promise<Sam2Status> { return this.snapshot(); }
+
+  /** Called only by the worker lifecycle while it holds the shared native permit. */
+  async warmup(signal: AbortSignal): Promise<void> { await this.available(signal); }
 
   async segment(value: Sam2Request, signal: AbortSignal): Promise<Sam2Response> {
     const request = parseSam2Request(value);
@@ -115,7 +122,8 @@ export class Sam2Runner {
           reject: error => { clearTimeout(timer); rejectReady(error); },
         };
       });
-      return !this.unavailable;
+      this.modelReady = !this.unavailable;
+      return this.modelReady;
     } catch {
       await this.stop(new Error('sam-startup-failed'));
       return false;

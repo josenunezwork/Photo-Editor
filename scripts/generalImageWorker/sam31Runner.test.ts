@@ -20,21 +20,36 @@ function request(mode: 'interactive' | 'text' = 'interactive'): Sam31Request {
 function response(input: Sam31Request) { return { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: 1, height: 1, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks: [{ alpha8Base64: '/w==', score: .7, scoreKind: input.mode === 'text' ? 'detector-confidence' : 'predicted-iou' }], detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }; }
 async function turn(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 describe('SAM 3.1 native runner lifecycle', () => {
+  it('status cancellation cannot initialize or kill worker warmup or inference', async () => {
+    const { runner, child, spawn } = fixture(); const caller = new AbortController();
+    caller.abort(); await expect(runner.status(caller.signal)).resolves.toMatchObject({ state: 'unavailable', backend: null });
+    expect(spawn).not.toHaveBeenCalled();
+    const warming = runner.warmup(new AbortController().signal); await turn();
+    expect(runner.snapshot()).toMatchObject({ state: 'unavailable' });
+    await runner.status(caller.signal); expect(child.killed).toBe(false);
+    ready(child); await warming; expect(runner.snapshot()).toMatchObject({ state: 'ready' });
+    const input = request(); const active = runner.segment(input, new AbortController().signal); await turn();
+    await runner.status(caller.signal); expect(child.killed).toBe(false);
+    child.stdout.write(JSON.stringify(response(input)) + '\n'); await active;
+    child.emit('close', null); expect(runner.snapshot()).toMatchObject({ state: 'unavailable', backend: null });
+    await runner.close();
+  });
+
   it('retains a cleanup failure when a killed child never confirms its exit', async () => {
-    const { runner, child } = fixture(); const status = runner.status(); ready(child); await status;
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
     vi.useFakeTimers(); const closing = runner.close(); const rejected = expect(closing).rejects.toBeInstanceOf(Sam2CleanupUncertainError);
     await vi.advanceTimersByTimeAsync(5000); await rejected; expect(child.killed).toBe(true); child.emit('close', null);
   });
   it('waits for the qualified handshake and preserves score kinds', async () => {
-    const { runner, child } = fixture(); const status = runner.status(); await turn(); ready(child); await expect(status).resolves.toMatchObject({ state: 'ready', capabilities: ['interactive', 'text'] });
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; expect(runner.snapshot()).toMatchObject({ state: 'ready', capabilities: ['interactive', 'text'] });
     const input = request('text'); const segment = runner.segment(input, new AbortController().signal); await turn(); child.stdout.write(JSON.stringify(response(input)) + '\n'); await expect(segment).resolves.toMatchObject({ mode: 'text', masks: [{ scoreKind: 'detector-confidence' }] });
     const close = runner.close(); child.emit('close', null); await close;
   });
   it('kills its only child after a malformed source-bound result', async () => {
-    const { runner, child } = fixture(); const status = runner.status(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status; const input = request(); const pending = runner.segment(input, new AbortController().signal); const rejected = expect(pending).rejects.toThrow('sam31-invalid-output'); await turn(); child.stdout.write(JSON.stringify({ ...response(input), sourceSha256: 'f'.repeat(64) }) + '\n'); await turn(); expect(child.killed).toBe(true); child.emit('close', null); await rejected;
   });
   it('aborts the exact owned child and refuses a late response', async () => {
-    const { runner, child } = fixture(); const status = runner.status(); ready(child); await status;
+    const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
     const controller = new AbortController(); const pending = runner.segment(request(), controller.signal); const rejected = expect(pending).rejects.toThrow('sam31-cancelled'); await turn(); controller.abort(); await turn(); expect(child.killed).toBe(true); child.stdout.write(JSON.stringify(response(request())) + '\n'); child.emit('close', null); await rejected;
   });
 });
