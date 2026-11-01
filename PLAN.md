@@ -886,10 +886,12 @@ write-recovery, historical-proof and asynchronous-cancellation gaps. None of the
 source closures establishes execution or visual quality.
 
 The [one bounded numeric repair](.codex/gia-collection-parameter-repair.md) is now
-integrated inside a live collection attempt and its initial allowance. The next
-active package is [sampled collection trial selection](.codex/gia-collection-sample-trial.md):
-eight parallel Sol owners cover contracts, provider primitives, source sampling,
-broker/journal accounting, service, data, runtime and UI in separate checkouts. Regression source is written
+integrated inside a live collection attempt and its initial allowance. [sampled collection trial selection](.codex/gia-collection-sample-trial.md) is
+integrated across contracts, provider, broker, storage, runtime and UI. Source
+review corrections cover selection-plus-trial affordability, selected-canary
+repair context, blocked receipt accounting and truthful history copy. Fixed shared
+PNG references and a retained-draft method-learning bridge are the next parallel
+implementation packages; neither is qualified by source completion. Regression source is written
 alongside code; the frozen combined qualification starts after the deferral. No
 migration, browser delivery, native throughput or 500-image quality result is claimed.
 Existing live-image and scaling limitations remain open until evidence establishes

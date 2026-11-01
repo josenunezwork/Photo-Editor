@@ -313,3 +313,19 @@ in parallel without touching the active sample integration files. Later sole
 collection owners will wire storage, execution and reference-aware critique.
 This enables the exact supplied logo in a saved Python method, without implying
 automatic localization or expanding image-service or SAM V3 method authority.
+
+
+## Sample integration checkpoint and learning bridge
+
+Sample selection is integrated through UI and persistence. Independent source
+review found and corrected accounted-uncertainty dispatch shape, selected-canary
+numeric-repair context, selection-plus-trial budget headroom, saved-history copy
+and the browser's prior blocked-cost floor. These are source corrections, not
+executed results. No contact-sheet quality or collection performance claim follows.
+
+Shared-reference contracts, intake and worker registration are integrated; data,
+service, runtime and UI completion remains active. A separate checked learning
+source and host/panel bridge is integrated ahead of its CollectionTask consumer.
+The feature remains incomplete until that owner wires method-independent census
+and returning to the retained draft. New source publication stays lazy and does
+not transfer task grants or method qualification.

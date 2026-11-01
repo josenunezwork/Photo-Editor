@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Large collections can optionally choose one trial photo from a bounded contact-sheet sample under the original allowance. Selection uncertainty keeps the collection stopped, and each processed image still receives independent review.
 - Ordinary image tasks can stage editable masked Color Balance with luminosity preservation, adding a local recoloring option for neutral objects.
 - Image sets can use one disclosed contact-sheet call to choose their trial photo under the existing allowance. The chosen photo receives expert review; advisory groups never skip individual checks.
 - Retained candidates open in an enlarged comparison dialog with synchronized inspection controls and honest image dimensions.
