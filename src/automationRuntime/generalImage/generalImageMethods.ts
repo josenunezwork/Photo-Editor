@@ -1,3 +1,5 @@
+import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { isVerifiedGeneralImageMethodPreparation, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, projectGeneralImageMethodLearning, type GeneralImageMethodLearningObservation, type GeneralImageMethodLearningConditions } from '@/lib/automation/generalImage/methodLearning';
 import { GENERAL_IMAGE_QUALIFICATION_LIMITS, GENERAL_IMAGE_QUALIFICATION_SCHEMA, matchesGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, type GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import type { GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
@@ -35,6 +37,8 @@ export class GeneralImageMethods {
   private invocationSequence = 0;
   private readonly trialConditions = new Map<string, GeneralImageMethodLearningConditions>();
   private readonly trialLearning = new Map<string, GeneralImageMethodLearningObservation>();
+  private readonly consumedPreparations = new WeakSet<object>();
+  private readonly preparationInputDigests = new Map<string, string>();
   private readonly namedTrialInputs = new Map<string, string>();
   constructor(private readonly id: () => string) {}
 
@@ -48,10 +52,14 @@ export class GeneralImageMethods {
     }
     if (evidence.length > values.length || evidence.some(item => !/^[a-f0-9]{64}$/.test(item.sourceDigest) || (item.serviceContextDigest !== undefined && !/^[a-f0-9]{64}$/.test(item.serviceContextDigest)) || !entries.some(entry => entry.version.methodId === item.methodId && entry.version.contentDigest === item.contentDigest)) || new Set(evidence.map(item => `${item.methodId}:${item.contentDigest}`)).size !== evidence.length) return false;
     for (const item of evidence) {
+      const selected = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
+      if (selected?.version.definition.regionPreparation && (!item.preparation || item.preparation.sourceDigest !== item.sourceDigest || item.preparation.methodContentDigest !== item.contentDigest || JSON.stringify(item.preparation.model) !== JSON.stringify(selected.version.definition.regionPreparation.model))) return false;
       if (!item.qualification) continue;
       const qualification = item.qualification;
       const entry = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
       if (!isIssuedGeneralImageMethodQualification(qualification) || !entry || qualification.methodContentDigest !== item.contentDigest || qualification.serviceContextDigest !== (item.serviceContextDigest ?? null)) return false;
+      const recipe = entry.version.definition.regionPreparation;
+      if (recipe && (!qualification.preparation || JSON.stringify(qualification.preparation.model) !== JSON.stringify(recipe.model))) return false;
       entry.qualifications.push(freezeValue(qualification));
     }
     if (learning.length > values.length || new Set(learning.map(item => `${item.methodId}:${item.contentDigest}`)).size !== learning.length) return false;
@@ -106,17 +114,17 @@ export class GeneralImageMethods {
     return entry?.trials.some(trial => trial.outcome === 'tested-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.candidateId !== null && eligible.has(trial.candidateId)) ? entry.version : null;
   }
 
-  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest: string; serviceContextDigest?: string; qualification?: GeneralImageMethodQualification }> | null {
+  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; serviceContextDigest?: string; qualification?: GeneralImageMethodQualification }> | null {
     const entry = this.entries.find(item => item.version.methodId === methodId && item.version.contentDigest === digest);
     const trial = entry ? [...entry.trials].reverse().find(item => item.outcome === 'tested-here' && item.taskId === taskId && item.intentEpoch === intentEpoch && item.candidateId !== null && eligible.has(item.candidateId)) : undefined;
     const binding = trial?.candidateId ? this.candidateTrials.get(candidateKey(taskId, trial.candidateId)) : undefined;
-    return trial?.review && binding?.qualification ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length, sourceDigest: trial.sourceDigest, ...(trial.serviceContextDigest ? { serviceContextDigest: trial.serviceContextDigest } : {}), qualification: binding.qualification } : null;
+    return trial?.review && binding?.qualification ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length, sourceDigest: trial.sourceDigest, ...(trial.preparation ? { preparation: trial.preparation } : {}), ...(trial.serviceContextDigest ? { serviceContextDigest: trial.serviceContextDigest } : {}), qualification: binding.qualification } : null;
   }
 
   proves(candidateId: string, taskId: string, intentEpoch: number, required: readonly string[], kind: 'method-tested' | 'method-reused'): boolean {
     const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
     const trial = binding?.entry.trials[binding.index];
-    if (!binding || !trial || trial.outcome !== 'tested-here' || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || !trial.review || required.length === 0 || required.some(id => !binding.requirementIds.includes(id) || !trial.review!.requirementIds.includes(id))) return false;
+    if (!binding || !trial || (binding.entry.version.definition.regionPreparation && !trial.preparation) || trial.outcome !== 'tested-here' || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || !trial.review || required.length === 0 || required.some(id => !binding.requirementIds.includes(id) || !trial.review!.requirementIds.includes(id))) return false;
     if (kind === 'method-tested') return true;
     const qualification = binding.qualification;
     if (!qualification) return false;
@@ -141,11 +149,14 @@ export class GeneralImageMethods {
     entry.learning = Object.freeze([...entry.learning.filter(item => item !== previous), observation].slice(-GENERAL_IMAGE_METHOD_LEARNING_LIMITS.observations));
   }
 
-  async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null, serviceContextDigest?: string): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
+  async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null, serviceContextDigest?: string, preparation?: VerifiedGeneralImageMethodPreparation): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
     const entry = this.entries.find(item => !item.retired && item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
     if (!entry) return null;
     version = entry.version;
     if (version.definition.artifact.kind === 'image-service' ? !serviceContextDigest || !/^[a-f0-9]{64}$/.test(serviceContextDigest) : serviceContextDigest !== undefined) return null;
+    const v3 = version.definition.regionPreparation !== undefined;
+    if (v3 ? (!isVerifiedGeneralImageMethodPreparation(preparation) || this.consumedPreparations.has(preparation)) : preparation !== undefined) return null;
+    if (preparation && (preparation.request.method.methodId !== version.methodId || preparation.request.method.contentDigest !== version.contentDigest || preparation.request.taskId !== taskId || preparation.request.intentEpoch !== intentEpoch || preparation.result.receipt.effectiveMaskSha256 !== regionDigest || JSON.stringify(preparation.result.invocation) !== JSON.stringify(value))) return null;
     const invocation = parseGeneralImageMethodInvocation(value);
     if (!entry || !invocation || entry.trials.length >= GENERAL_IMAGE_METHOD_LIMITS.trials || !validateGeneralImageMethodInvocation(version.definition, invocation, assets)) return null;
     const source = assets.find(asset => asset.role === 'source');
@@ -155,23 +166,27 @@ export class GeneralImageMethods {
       digestGeneralImageMethodInvocation(invocation), digestGeneralImagePixels(source), protection ? digestGeneralImagePixels(protection) : Promise.resolve(null),
       Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await digestGeneralImagePixels(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
+    if (preparation && (preparation.summary.sourceDigest !== sourceDigest || (preparation.request.protectionMask === null) !== (protection === undefined) || (preparation.request.protectionMask !== null && await digestGeneralImagePixels(preparation.request.protectionMask) !== protectionDigest))) return null;
+    const failedInvocationDigest = preparation ? preparation.result.receipt.originalInvocationDigest : invocationDigest;
     // Closed artifacts resolve parameters and references by name; Python observes dictionary insertion order.
     const namedInputs = version.definition.artifact.kind === 'python' ? null : JSON.stringify({
       parameters: [...invocation.parameters].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
       references: [...referenceDigests].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
-      targetRegionId: invocation.targetRegionId ?? null,
+      targetRegionId: preparation ? null : invocation.targetRegionId ?? null,
     });
     const sameInputs = (trial: GeneralImageMethodTrial) => namedInputs === null
-      ? trial.invocationDigest === invocationDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests)
+      ? (this.preparationInputDigests.get(trial.invocationId) ?? trial.invocationDigest) === failedInvocationDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests)
       : this.namedTrialInputs.get(trial.invocationId) === namedInputs;
     const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && sameInputs(trial) && trial.serviceContextDigest === serviceContextDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest);
     if (previousFailure) return null;
+    if (preparation && this.consumedPreparations.has(preparation)) return null;
     const invocationId = `${this.id()}-${++this.invocationSequence}`;
-    const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}), taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
+    const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}), taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, ...(preparation ? { preparation: preparation.summary } : {}), candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
     this.trialConditions.set(invocationId, freezeValue({ artifactKind: version.definition.artifact.kind, referenceCount: invocation.referenceBindings.length, targetMode: invocation.targetRegionId ? 'region' : version.definition.artifact.kind === 'image-service' ? 'task-allowed-area' : 'whole-image', protectedArea: protection !== undefined }));
     entry.trials.push(trial);
+    if (preparation) { this.preparationInputDigests.set(invocationId, failedInvocationDigest); this.consumedPreparations.add(preparation); }
     if (namedInputs !== null) this.namedTrialInputs.set(invocationId, namedInputs);
-    return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}) }, invocationId };
+    return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest, ...(preparation ? { preparation: preparation.result.receipt } : {}), ...(serviceContextDigest ? { serviceContextDigest } : {}) }, invocationId };
   }
   async attach(invocationId: string, candidateId: string, pixels: GeneralImagePixels, requirementIds: readonly string[]): Promise<void> {
     const entry = this.entries.find(item => item.trials.some(trial => trial.invocationId === invocationId));
@@ -230,8 +245,8 @@ export class GeneralImageMethods {
     const satisfies = accepted && binding.requirementIds.length > 0 && binding.requirementIds.every(id => met.includes(id));
     if (satisfies && scopeDigest && (basis === 'human' || (expertReceipt?.route === 'expert-critic' && expertReceipt.taskId === taskId && expertReceipt.intentEpoch === intentEpoch))) {
       const qualification: GeneralImageMethodQualification = basis === 'human'
-        ? { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, basis: 'human', expertReceipt: null }
-        : { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, basis: 'expert', expertReceipt: expertReceipt! };
+        ? { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, ...(trial.preparation ? { preparation: trial.preparation } : {}), basis: 'human', expertReceipt: null }
+        : { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest, sourceDigest: trial.sourceDigest, candidateDigest: trial.candidateDigest, ...(trial.preparation ? { preparation: trial.preparation } : {}), basis: 'expert', expertReceipt: expertReceipt! };
       const issued = issueGeneralImageMethodQualification(qualification);
       if (issued) { binding.qualification = issued; binding.entry.qualifications.push(issued); }
     }

@@ -1,3 +1,4 @@
+import { generalImageMethodPreparationOverlay, prepareGeneralImageMethodRegion, type VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { generalImageServiceAvailability, generalImageServiceAvailabilityFeedback } from './generalImageServiceAvailability';
 import { GeneralImageProgress } from './generalImageProgress';
 import { digestGeneralImageMethodQualificationScope, parseGeneralImageMethodQualificationScope, GENERAL_IMAGE_QUALIFICATION_LIMITS } from '@/lib/automation/generalImage/methodQualification';
@@ -50,7 +51,7 @@ import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } fr
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
-import { instantiateGeneralImageMethodComposition, renderGeneralImageMethodPrompt } from '@/lib/automation/generalImage/methodProtocol';
+import { instantiateGeneralImageMethodComposition, digestGeneralImageMethodInvocation, renderGeneralImageMethodPrompt } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodExecution } from '@/lib/automation/generalImage/methodTypes';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -744,6 +745,7 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.map(({ id, text, status, proof }) => ({ id, text, status, ...(proof ? { proof } : {}) }))),
       step: view.step,
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
+      ...(status?.methodRegionPreparation ? { methodRegionPreparation: status.methodRegionPreparation } : {}),
       ...(methods.metadata().length ? { methods: methods.metadata(), methodLearning: methods.plannerLearning() } : {}),
       ...(methods.loadedMethod() ? { loadedMethod: methods.loadedMethod()! } : {}),
     };
@@ -1150,8 +1152,34 @@ export function createGeneralImageTaskController(
         if (!live(runEpoch)) return;
         if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; syncMethods(); continue; }
         if (!version) { feedback = 'The method could not be admitted. Develop a valid method or use another task action.'; routingReason = 'method-development'; syncMethods(); continue; }
-        const region = proposed.invocation.targetRegionId === undefined ? null : regionState.resources.get(proposed.invocation.targetRegionId);
-        if (proposed.invocation.targetRegionId !== undefined && !region) { feedback = 'The method requires a fresh valid region.'; syncMethods(); continue; }
+        let methodInvocation = proposed.invocation;
+        let preparation: VerifiedGeneralImageMethodPreparation | undefined;
+        if (version.definition.regionPreparation) {
+          const operations = 1 + (version.definition.regionPreparation.matches === 'all-complete' ? 1 : 0) + (version.definition.regionPreparation.target === 'outside' ? 1 : 0);
+          if (!worker.prepareMethodRegion || !status?.methodRegionPreparation?.ready || regionState.operations + operations > GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.resources.size >= GENERAL_IMAGE_REGION_LIMITS.maxRegions || [...regionState.resources.values()].reduce((bytes, value) => bytes + value.width * value.height, 0) + source.width * source.height > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes) { feedback = 'The method target preparation is unavailable or its allowance is exhausted.'; syncMethods(); continue; }
+          const invocationDigest = await digestGeneralImageMethodInvocation(methodInvocation);
+          if (!live(runEpoch) || requestRevision !== view.intentRevision) continue;
+          for (let operation = 0; operation < operations; operation += 1) regionState = reserveGeneralImageTaskRegionOperation(regionState);
+          set({ phase: 'experimenting', experiments: view.experiments + 1 });
+          const activePreparation = beginRequest('region');
+          try {
+            const prepared = await prepareGeneralImageMethodRegion(worker, { version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, source, protectionMask: mask, method: version, invocation: methodInvocation, invocationDigest }, status.methodRegionPreparation, abort!.signal, () => live(runEpoch) && requestRevision === view.intentRevision && pendingDirection === null);
+            if (!live(runEpoch)) return;
+            if (!prepared) { feedback = 'The method target could not be prepared completely for this source.'; syncMethods(); continue; }
+            preparation = prepared; methodInvocation = prepared.result.invocation;
+            const overlay = generalImageMethodPreparationOverlay(source, prepared.result.effectiveMask);
+            if (!overlay) { feedback = 'The prepared target support could not be inspected.'; continue; }
+            const region = Object.freeze({ ...prepared.result.region, overlayPreviewId: prepared.result.region.id });
+            const preview = await makePreview(overlay, region.id, 'region');
+            if (!live(runEpoch)) return;
+            if (requestRevision !== view.intentRevision || pendingDirection !== null) continue;
+            regionState = addGeneralImageTaskRegions(regionState, [region]); regionPreviews = Object.freeze([preview]);
+            set({ regions: regionState.references, regionPreviews });
+          } catch { if (!live(runEpoch)) return; feedback = 'The method target preparation failed before execution.'; continue; }
+          finally { endRequest(activePreparation); }
+        }
+        const region = methodInvocation.targetRegionId === undefined ? null : regionState.resources.get(methodInvocation.targetRegionId);
+        if (methodInvocation.targetRegionId !== undefined && !region) { feedback = 'The method requires a fresh valid region.'; syncMethods(); continue; }
         const effective = region ? effectiveRegionMaskAsset(region, mask) : null;
         if (region && (!effective || !hasEditableMaskPixels(effective))) { feedback = 'The method has no editable pixels within the protected mask.'; syncMethods(); continue; }
         const regionDigest = effective ? await sha256Bytes(decodeGeneralImagePixels(effective)!) : null;
@@ -1159,24 +1187,24 @@ export function createGeneralImageTaskController(
         let servicePrompt: string | null = null;
         if (version.definition.artifact.kind === 'image-service') {
           if (!imageServiceCapacity() || !pairedStatus?.imageService) { feedback = generalImageServiceAvailabilityFeedback(serviceAvailability()); syncMethods(); continue; }
-          servicePrompt = renderGeneralImageMethodPrompt(version.definition, proposed.invocation);
+          servicePrompt = renderGeneralImageMethodPrompt(version.definition, methodInvocation);
           if (!servicePrompt) { feedback = 'The image method prompt or parameters are invalid.'; syncMethods(); continue; }
           serviceContextDigest = await digestGeneralImageImageServiceContext(pairedStatus.imageService);
         }
         const trialMethods = methods;
-        const allowedReferences = new Set(proposed.invocation.referenceBindings.map(binding => binding.assetId));
+        const allowedReferences = new Set(methodInvocation.referenceBindings.map(binding => binding.assetId));
         const admittedAssets = input!.assets.filter(asset => asset.role !== 'reference' || allowedReferences.has(asset.id));
-        const trial = await trialMethods.begin(version, proposed.invocation, admittedAssets, view.taskId!, requestRevision, regionDigest, serviceContextDigest);
+        const trial = await trialMethods.begin(version, methodInvocation, admittedAssets, view.taskId!, requestRevision, regionDigest, serviceContextDigest, preparation);
         if (!live(runEpoch) || trialMethods !== methods) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); return; }
         if (requestRevision !== view.intentRevision) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         if (!trial) { feedback = 'The method parameters or admitted references are invalid, the trial limit is exhausted, or the exact invocation has already failed. Change the inputs or choose another method.'; syncMethods(); continue; }
         pendingMethod = trial; manualMethodReview = false; syncMethods();
         if (version.definition.artifact.kind === 'python') {
-          proposal = { kind: 'experiment', program: version.definition.artifact.program, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(proposed.invocation.targetRegionId ? { targetRegionId: proposed.invocation.targetRegionId } : {}) };
+          proposal = { kind: 'experiment', program: version.definition.artifact.program, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(methodInvocation.targetRegionId ? { targetRegionId: methodInvocation.targetRegionId } : {}) };
         } else if (version.definition.artifact.kind === 'image-service') {
-          proposal = { kind: 'image-edit', prompt: servicePrompt!, sourceAssetId: source.id, maskAssetId: mask?.id ?? null, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(proposed.invocation.targetRegionId ? { targetRegionId: proposed.invocation.targetRegionId } : {}) };
+          proposal = { kind: 'image-edit', prompt: servicePrompt!, sourceAssetId: source.id, maskAssetId: mask?.id ?? null, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(methodInvocation.targetRegionId ? { targetRegionId: methodInvocation.targetRegionId } : {}) };
         } else {
-          const plan = instantiateGeneralImageMethodComposition(version.definition, proposed.invocation);
+          const plan = instantiateGeneralImageMethodComposition(version.definition, methodInvocation);
           if (!plan) { feedback = 'The method composition is invalid for this invocation.'; continue; }
           proposal = { kind: 'compose', plan, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds };
         }
@@ -1468,6 +1496,13 @@ export function createGeneralImageTaskController(
       }
       retainObservation({ report: result.report }, requestRevision);
       const candidateShape = requirementShape();
+      if (pendingMethod?.execution.preparation) {
+        const before = decodeGeneralImagePixels(source), after = decodeGeneralImagePixels(result.pixels);
+        if (!before || !after || before.length !== after.length || before.some((value, index) => index % 4 === 3 && value !== after[index])) {
+          methods.finish(pendingMethod.invocationId, 'failed-here', { reason: 'hard-check-failed', summary: 'The prepared method changed source transparency.' }); pendingMethod = null; syncMethods();
+          feedback = 'The prepared method changed source transparency.'; continue;
+        }
+      }
       const targetRegion = proposal.kind === 'experiment' || proposal.kind === 'image-edit' ? proposal.targetRegionId === undefined ? null : candidateRegions.get(proposal.targetRegionId) ?? regionState.resources.get(proposal.targetRegionId) ?? null : null;
       const candidateMask = targetRegion === null ? mask : effectiveRegionMaskAsset(targetRegion, mask);
       if (targetRegion !== null && candidateMask === null) {

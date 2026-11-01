@@ -1,10 +1,11 @@
+import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_COHORT_LIMITS, type GeneralImageCohortBudgets, type GeneralImageCohortManifestItem, type GeneralImageCohortReceipt, type GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
 import { digestGeneralImageCohortManifest, parseGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
-import type { GeneralImageCohortCreateInput, GeneralImageCohortLease, GeneralImageCohortReadyResult, GeneralImageCohortSnapshot, GeneralImageCohortStorePort } from '@/lib/automation/generalImage/cohortStoreTypes';
+import type { GeneralImageCohortPreparation, GeneralImageCohortCreateInput, GeneralImageCohortLease, GeneralImageCohortReadyResult, GeneralImageCohortSnapshot, GeneralImageCohortStorePort } from '@/lib/automation/generalImage/cohortStoreTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS, runGeneralImageMethodItem, type GeneralImageCohortCallBudget } from './generalImageMethodItemRunner';
 
@@ -13,7 +14,7 @@ export interface GeneralImageCohortController {
   getSnapshot(): GeneralImageCohortView;
   subscribe(listener: () => void): () => void;
   start(input: GeneralImageCohortCreateInput): Promise<boolean>;
-  continue(): Promise<boolean>;
+  continue(preparation?: GeneralImageCohortPreparation): Promise<boolean>;
   stop(): Promise<void>;
   markOpened(result: GeneralImageCohortReadyResult): Promise<boolean>;
 }
@@ -43,7 +44,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
   let lease: GeneralImageCohortLease | null = null;
   let receipt: GeneralImageCohortReceipt | null = null;
   let gate: (() => void) | null = null;
-  let canary: Readonly<{ itemId: string; taskId: string; candidatePixelDigest: string }> | null = null;
+  let canary: Readonly<{ itemId: string; taskId: string; candidatePixelDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; overlayPngDigest?: string | null; itemRevision?: number }> | null = null;
   const active = new Set<string>();
   let stopping: Promise<void> | null = null;
   let continuePending = false;
@@ -88,7 +89,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
     const timeout = setTimeout(revokeItem, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
     try {
       const reservedBudget = budgetFor(item, initial);
-      const reservedBytes = item.width * item.height * 4 + item.height + 65_536 + 272 * 1024;
+      const reservedBytes = item.width * item.height * 4 + item.height + 65_536 + 272 * 1024 + (manifest.method.definition.regionPreparation ? 272 * 1024 : 0);
       let snapshot = await store.reserveItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, reservedBytes, budget: reservedBudget }, currentLease);
       revision = snapshot.items.find(row => row.itemId === item.itemId)!.revision;
       reserved = true;
@@ -128,6 +129,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
       itemAbort.signal.removeEventListener('abort', wakeAbort);
       if (signal.aborted) return;
       if (itemAbort.signal.aborted) result = { status: 'unresolved', taskId, reason: 'The item deadline was reached.' };
+      const preparationFields = result.preparation ? { preparation: result.preparation, preparationOverlayThumbnail: result.preparationOverlayPixels ? resultThumbnail(result.preparationOverlayPixels.width, result.preparationOverlayPixels.height, decodeGeneralImagePixels(result.preparationOverlayPixels)!) : null } : {};
       if (result.status === 'ready') {
         const bytes = decodeGeneralImagePixels(result.pixels);
         if (!bytes) throw new Error('Invalid result pixels.');
@@ -139,13 +141,18 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
           if (!signal.aborted) { await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'unresolved', reason: 'The item deadline was reached.' }, currentLease); committed = true; await refresh(); }
           return;
         }
-        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'ready', stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed }, resultPng: new Blob([new Uint8Array(encoded)], { type: 'image/png' }), resultThumbnail: resultThumbnail(item.width, item.height, bytes), identity: { cohortId: initial.fence.cohortId, itemId: item.itemId, manifestDigest: initial.manifestDigest, sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: result.candidateDigest, candidatePngDigest, methodContentDigest: initial.manifest.method.contentDigest, invocationDigest: item.invocationDigest, ...(initial.manifest.serviceContextDigest ? { serviceContextDigest: initial.manifest.serviceContextDigest } : {}), visualRequirementsDigest }, reviewReceiptId: result.reviewReceiptId }, currentLease);
+        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: 'ready', ...preparationFields, stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed }, resultPng: new Blob([new Uint8Array(encoded)], { type: 'image/png' }), resultThumbnail: resultThumbnail(item.width, item.height, bytes), identity: { cohortId: initial.fence.cohortId, itemId: item.itemId, manifestDigest: initial.manifestDigest, sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: result.candidateDigest, candidatePngDigest, methodContentDigest: initial.manifest.method.contentDigest, invocationDigest: item.invocationDigest, ...(result.preparation ? { preparation: result.preparation } : {}), ...(initial.manifest.serviceContextDigest ? { serviceContextDigest: initial.manifest.serviceContextDigest } : {}), visualRequirementsDigest }, reviewReceiptId: result.reviewReceiptId }, currentLease);
         committed = true;
-        if (item.itemId === initial.manifest.items[0]?.itemId) canary = { itemId: item.itemId, taskId, candidatePixelDigest: result.candidateDigest };
+        if (item.itemId === initial.manifest.items[0]?.itemId) {
+          const saved = await store.read(initial.fence.projectId, initial.fence.cohortId);
+          if (signal.aborted || itemAbort.signal.aborted) return;
+          const row = saved?.items.find(value => value.itemId === item.itemId);
+          canary = { itemId: item.itemId, taskId, candidatePixelDigest: result.candidateDigest, ...(result.preparation ? { preparation: result.preparation, overlayPngDigest: row?.preparationOverlayPngDigest ?? null, itemRevision: row?.revision } : {}) };
+        }
       } else {
         await worker.cancel(taskId).catch(() => {});
         if (signal.aborted) return;
-        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: result.status, reason: result.reason, ...(result.status === 'needs-repair' && result.settlementEligible && dispatched ? { stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed } } : {}) }, currentLease);
+        await store.commitItem({ fence: initial.fence, itemId: item.itemId, expectedRevision: revision, state: result.status, reason: result.reason, ...preparationFields, ...(result.status === 'needs-repair' && result.settlementEligible && dispatched ? { stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, retainedBudget: { modelMicros: modelUsed, imageMicros: imageUsed, totalMicros: modelUsed + imageUsed } } : {}) }, currentLease);
         committed = true;
         if (result.providerBlocked) void stopAll();
       }
@@ -204,10 +211,16 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
       }).then(result => { if (result === null) { resolveStart(false); update({ phase: 'failed', error: 'This set is active in another tab.' }); } }).catch(() => { resolveStart(false); update({ phase: 'failed', error: 'The set could not be started.' }); });
       return started;
     },
-    async continue() {
+    async continue(preparation) {
       if (view.phase !== 'held' || !canary || !receipt || !gate || abort?.signal.aborted || continuePending) return false;
       continuePending = true;
-      try { await worker.continueCohort({ version: GENERAL_IMAGE_PROTOCOL, ...receipt, canaryItemId: canary.itemId, canaryTaskId: canary.taskId, candidatePixelDigest: canary.candidatePixelDigest }, abort!.signal); if (abort?.signal.aborted || !gate) return false; const resume = gate; gate = null; resume(); return true; } catch { return false; } finally { continuePending = false; }
+      try {
+        const currentCanary = canary;
+        if (view.snapshot?.manifest.method.definition.regionPreparation) {
+          if (!preparation || !preparation.overlayThumbnail || !preparation.overlayPngDigest || preparation.itemId !== currentCanary.itemId || JSON.stringify(preparation.fence) !== JSON.stringify(view.snapshot.fence) || preparation.expectedRevision !== currentCanary.itemRevision || JSON.stringify(preparation.preparation) !== JSON.stringify(currentCanary.preparation) || preparation.overlayPngDigest !== currentCanary.overlayPngDigest || !await store.isPreparationCurrent(preparation)) return false;
+          if (abort?.signal.aborted || canary !== currentCanary || !gate || view.phase !== 'held') return false;
+        }
+        await worker.continueCohort({ version: GENERAL_IMAGE_PROTOCOL, ...receipt, canaryItemId: canary.itemId, canaryTaskId: canary.taskId, candidatePixelDigest: canary.candidatePixelDigest }, abort!.signal); if (abort?.signal.aborted || !gate) return false; const resume = gate; gate = null; resume(); return true; } catch { return false; } finally { continuePending = false; }
     },
     async stop() { if (abort && !abort.signal.aborted) await stopAll(); else if (stopping) await stopping; },
     async markOpened(result) {

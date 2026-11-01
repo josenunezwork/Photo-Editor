@@ -1,3 +1,7 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageMethodQualificationScope } from '@/lib/automation/generalImage/methodQualification';
 import { IDBFactory } from 'fake-indexeddb';
 import { saveProject } from '@/lib/library/libraryDb';
@@ -26,6 +30,32 @@ const create: GeneralImageProposal = { kind: 'method-create', definition, invoca
 const accept: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Warmer', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
 
 describe('method controller integration', () => {
+  it('prepares an ordinary V3 trial before computation and binds expert proof to that actual preparation', async () => {
+    const model = { modelId: 'sam', checkpointSha256: 'e'.repeat(64), executionRevision: 'sam-revision' };
+    const preparedDefinition: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v3', referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } };
+    const { controller, worker } = fixture([{ ...create, kind: 'method-create', definition: preparedDefinition }, accept]);
+    const status = await worker.status(new AbortController().signal);
+    vi.mocked(worker.status).mockResolvedValue({ ...status, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [model] } });
+    worker.prepareMethodRegion = vi.fn(async request => {
+      const resolved = { ...request.invocation, targetRegionId: 'prepared-target' };
+      const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(request.source)!);
+      const support = new Uint8Array([0, 0, 0, 255]);
+      return { invocation: resolved, receipt: { schema: 'general-image-method-region-preparation-v1', preparationId: 'preparation-1', taskId: request.taskId, intentEpoch: request.intentEpoch, methodContentDigest: request.method.contentDigest, originalInvocationDigest: request.invocationDigest, resolvedInvocationDigest: await digestGeneralImageMethodInvocation(resolved), sourceDigest: await digestGeneralImagePixels(request.source), sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(support), model, targetRegionId: 'prepared-target', completedOperations: 1 }, region: { id: 'prepared-target', taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255])), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 1, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(1, 1, support)! } };
+    });
+    await controller.start(input);
+    expect(worker.prepareMethodRegion).toHaveBeenCalledOnce();
+    const prep = vi.mocked(worker.prepareMethodRegion).mock.calls[0]![0];
+    expect(prep.invocation).not.toHaveProperty('targetRegionId');
+    const execution = vi.mocked(worker.experiment).mock.calls[0]![0].method!;
+    expect(execution.preparation?.originalInvocationDigest).toBe(prep.invocationDigest);
+    expect(execution.invocation.targetRegionId).toBe('prepared-target');
+    const method = controller.getSnapshot().methods![0]!;
+    const evidence = controller.methodEvidence!(method.methodId, method.contentDigest)!;
+    expect(evidence.preparation?.sourceDigest).toBe(evidence.sourceDigest);
+    expect(evidence.qualification?.preparation).toEqual(evidence.preparation);
+    expect(vi.mocked(worker.propose).mock.calls.filter(call => call[0].role === 'critic')[0]![0].methodLearning).toBeUndefined();
+  });
+
   it('creates and tests a method, then uses the exact saved artifact with a fresh critic', async () => {
     const first = fixture([create, accept]);
     await first.controller.start(input);

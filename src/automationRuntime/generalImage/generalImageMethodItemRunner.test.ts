@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_METHOD_SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
@@ -11,9 +11,12 @@ import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage
 import { generalImageTestTurn, GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { runGeneralImageMethodItem } from './generalImageMethodItemRunner';
 
-async function fixture(canary = true) {
+async function fixture(canary = true, prepared = false) {
   const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([30, 40, 50, 1]))!, id: 'source', name: 'photo', role: 'source' as const };
   const definition: GeneralImageMethodDefinition = { schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
+  if (prepared) {
+    Object.assign(definition, { schema: 'general-image-method-v3', regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } });
+  }
   const invocation = { parameters: [], referenceBindings: [] };
   const item = { itemId: 'item-1', sourcePixelDigest: await digestGeneralImagePixels(source), width: 1, height: 1, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   const manifest = { cohortId: 'cohort-1', items: canary ? [item] : [{ ...item, itemId: 'other', invocation: { parameters: [], referenceBindings: [] } }, item], method: { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'sol', route: 'repair' as const } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint visible' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 5000000, imageMicros: 0, totalMicros: 5000000 } };
@@ -25,6 +28,27 @@ async function fixture(canary = true) {
   return { worker, input, controller };
 }
 describe('compute-only cohort item', () => {
+  it('refuses unavailable or invalid V3 preparation before execution or paid reservation', async () => {
+    const { worker, input } = await fixture(true, true);
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', provider: 'openai', model: 'planner', runtime: 'ready', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: false, executionRevision: 'sam-text-region-preparation-v1', models: [] } });
+    worker.prepareMethodRegion = vi.fn().mockRejectedValue(new Error('incomplete census'));
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'needs-repair', reason: 'The method target could not be prepared completely for this source.' });
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(input.budget.reserve).not.toHaveBeenCalled();
+    expect(input.item.invocation).not.toHaveProperty('targetRegionId');
+  });
+
+  it('stops a V3 item while preparation is awaiting its local worker', async () => {
+    const { worker, input, controller } = await fixture(true, true);
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', provider: 'openai', model: 'planner', runtime: 'ready', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] } });
+    worker.prepareMethodRegion = vi.fn(async () => { controller.abort(); throw new Error('cancelled'); });
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'unresolved' });
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(input.budget.reserve).not.toHaveBeenCalled();
+  });
+
   it('checks the fresh grant and independently reviews the actual candidate', async () => {
     const { worker, input } = await fixture();
     expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'ready', reviewReceiptId: expect.stringMatching(/^[a-f0-9]{64}$/) });
