@@ -11,7 +11,7 @@ export const COLLECTION_RUN_SUMMARY_COPY = {
   awaitingDelivery: 'Awaiting delivery',
   uncertainDelivery: 'Delivery uncertain',
   handoff: 'Download handoff requested',
-  verifiedCount: (ready: number, eligible: number) => `${countNoun(ready, 'photo')} of ${countNoun(eligible, 'eligible photo')}`,
+  verifiedCount: (ready: number, imageEntries: number) => `${countNoun(ready, 'verified entry', 'verified entries')} of ${countNoun(imageEntries, 'image entry', 'image entries')}`,
   photoCount: (count: number) => countNoun(count, 'photo'),
   exceptionCounts: (needsRepair: number, unresolved: number) => `${countNoun(needsRepair, 'photo')} needing repair · ${countNoun(unresolved, 'unresolved photo')}`,
   accounted: 'Accounted total including current holds',
@@ -25,7 +25,7 @@ export const COLLECTION_RUN_SUMMARY_COPY = {
   critic: 'Result review',
   expert: 'Trial review',
   routine: 'Sample selection',
-  repair: 'Numeric repair',
+  numericProposal: 'Numeric adjustment proposal',
   imageService: 'Image service',
   imageRecipient: (provider: string, model: string) => `${provider} / ${model}`,
 } as const;

@@ -18,7 +18,7 @@ export function collectionRunSummary({ snapshot, phase, pauseReason, readOnly }:
   return {
     status,
     pauseReason: !readOnly && !snapshot.stopped && phase === 'paused' ? pauseReason : null,
-    eligible: counts.images,
+    imageEntries: counts.images,
     verified: counts.ready,
     active: status === 'history' || status === 'stopped' || status === 'complete' ? null : counts.active,
     unattempted: counts.unattempted,
@@ -36,7 +36,7 @@ export function collectionRunSummary({ snapshot, phase, pauseReason, readOnly }:
       critic: manifest.routingPolicy.critic.model,
       expert: manifest.routingPolicy['expert-critic'].model,
       routine: manifest.canaryPolicy.kind === 'sample-trial' ? manifest.routingPolicy.routine.model : null,
-      repair: manifest.numericRepair ? manifest.routingPolicy.repair.model : null,
+      numericProposal: manifest.numericRepair ? manifest.routingPolicy.routine.model : null,
       imageService: manifest.imageService ? { provider: manifest.imageService.provider, model: manifest.imageService.model } : null,
     },
   };

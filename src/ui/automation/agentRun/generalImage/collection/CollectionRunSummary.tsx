@@ -6,7 +6,7 @@ import { COLLECTION_COPY } from './collectionCopy';
 export function CollectionRunSummary(props: Readonly<CollectionRunSummaryInput>) {
   const summary = collectionRunSummary(props);
   const counts = [
-    { label: COPY.verified, value: COPY.verifiedCount(summary.verified, summary.eligible) },
+    { label: COPY.verified, value: COPY.verifiedCount(summary.verified, summary.imageEntries) },
     ...(summary.active === null ? [] : [{ label: COPY.active, value: COPY.photoCount(summary.active) }]),
     { label: COPY.unattempted, value: COPY.photoCount(summary.unattempted) },
     { label: COPY.exceptions, value: COPY.exceptionCounts(summary.needsRepair, summary.unresolved) },
@@ -21,7 +21,7 @@ export function CollectionRunSummary(props: Readonly<CollectionRunSummaryInput>)
     { label: COPY.critic, value: summary.configured.critic },
     { label: COPY.expert, value: summary.configured.expert },
     ...(summary.configured.routine ? [{ label: COPY.routine, value: summary.configured.routine }] : []),
-    ...(summary.configured.repair ? [{ label: COPY.repair, value: summary.configured.repair }] : []),
+    ...(summary.configured.numericProposal ? [{ label: COPY.numericProposal, value: summary.configured.numericProposal }] : []),
     ...(summary.configured.imageService ? [{ label: COPY.imageService, value: COPY.imageRecipient(summary.configured.imageService.provider, summary.configured.imageService.model) }] : []),
   ];
   return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border bg-panel-raised p-3">
