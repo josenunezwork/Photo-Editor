@@ -90,8 +90,10 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
 export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
-  const sourceSeed = collectionHandoff?.source ?? null;
-  const individualSource = collectionHandoff?.kind === 'edit-individually' ? collectionHandoff.source : null;
+  const [collectionContextActive, setCollectionContextActive] = useState(true);
+  const activeCollectionHandoff = collectionContextActive ? collectionHandoff : null;
+  const sourceSeed = activeCollectionHandoff?.source ?? null;
+  const individualSource = activeCollectionHandoff?.kind === 'edit-individually' ? activeCollectionHandoff.source : null;
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -449,6 +451,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     focusNewGoal.current = true;
     setConfirmNew(false);
     setGoal('');
+    setIndividualCriteria(''); setCollectionContextActive(false);
     setAssets([]);
     setSourceCapture(null);
     setSelectionNeedsRecapture(false);
