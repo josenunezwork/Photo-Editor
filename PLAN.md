@@ -752,30 +752,46 @@ No push or deployment occurred. Test services are stopped; existing older image
 workers require update/restart and pairing for the strict v6 protocol.
 
 
-### 🔵 Model-Created Image Skills — 2026-10-31
+### ✅ Model-Created Image Skills — 2026-10-31
 
-Owner-authorized [implementation](.codex/gia-model-skills.md) adds bounded
-model-created methods, host-owned trials, fresh reviewed reuse and explicit local
-project retention. Astra-guided routing uses Sol for novel methods/repair, Terra
-for proven methods and Luna for independent routine review. Implementation and
-varied actual-image qualification are in progress; no new landing claim is made
-yet. V9 adds deterministic image-service prompt recipes with current-context
-proof. V10 adds an explicit twelve-photo compute-only set, first-photo review,
-two active items, fresh critics, local recovery and checked new-document opening.
-Independent source review closed the grant, Stop, lifecycle and accounting races;
-combined browser, live-provider and final landing qualification remain open.
+Owner-authorized [implementation](.codex/gia-model-skills.md) adds tested, versioned
+methods, explicit local project Save, fresh reviewed reuse and bounded image-service
+recipes. Sol — latest reviews new or unqualified method examples and every set canary;
+Terra — latest applies familiar admitted methods, and compatible fresh reuse receives Luna
+— latest review. Qualification binds the method, goal, visual requirements, directions and
+service context; explicit human acceptance is recorded separately. V10's **Edit a Set**
+pilot admits up to twelve selected photos, tests the first before explicit continuation
+and opens accepted results as new editable raster documents. It does not carry references,
+native compositions or region handles into the set.
 
-V11 uses direct expert qualification for new method examples and every set
-canary; compatible fresh reuse keeps routine review. Qualification binds the
-method's criteria, intent directions, service context and original example.
-Legacy evidence remains readable and explicit human review stays distinct.
-Controlled tests prove a separate two-slot remote-image pool leaves local SAM
-and Python available. Static verification and focused integration checks passed.
-The exact JPEG lock now has independently reviewed Node24/26 execution and
-isolation qualification: fixture controls and full fallback/parallel corpora pass.
-Coverage acceptance remains red at the existing 80% non-automation UI branch
-floor; no threshold or coverage policy changed. The retained decision records
-matched baseline comparisons and runtime/layout caveats. A real external PSD
-also exposed and now has a verified sibling-order correction; complex PSD
-feature warnings and small masked-history quantization differences remain.
-The final combined product landing gate remains open. No push or deployment.
+Actual quality remains mixed. Historical tone and watercolor each produced two
+independently usable examples; the watercolor workflow has a separate retrospective audit
+and its original harness flags remain unchanged. Metallic and local recolor results were
+partial. In a four-photo set two results were ready and independently usable, one needed
+repair and one was unresolved after Stop. A fifth image case was independently judged
+unusable: a pickup became an SUV despite HTTP 200, zero RGB delta across 380,751
+outside-area pixels and no alpha changes, and a Luna revise verdict; nothing was kept.
+Exact protection is not visual success. No 500-image run is claimed.
+
+The PSD sibling-order fix makes the external 22-layer fixture visibly render in the
+post-fix audit; small masked-history quantization differences and advanced feature
+warnings remain. The exact dependency lock has independently reviewed execution
+qualification on Node 24 and 26. Coverage acceptance remains red at 76.85–76.87% against
+the unchanged 80% UI branch floor. The 58cf combined gate passed in 18m13s: 21,475 unit
+tests passed with 32 skips, 212 default browser cases and 282 Agent Run cases passed, and
+the five-viewport census and bundle budget passed. The 42-case built-agentic suite ran at
+865 with production-source equivalence; standalone privacy passed at 58cf. The shipped
+standalone build also passed all 21 browser cases. Both artifact privacy inspections and
+the fixed OCI runtime qualification passed. Final documentation changes do not alter the
+qualified application sources.
+
+The cumulative evaluation ledger, including earlier retained trials, records 263 model
+calls, an $8.605950 known-usage estimate and five image calls under $89.19 OpenAI policy
+holds. Three Gemini errors include the HTTP 402 block with $4.50 held; ordinal 231 remains
+unknown and its reservation remains held. Estimates and reservations are not invoices. No
+push or deployment occurred. Next work is unimplemented: first choose operations according
+to inside-region invariants, preferring structure-preserving local operations for
+appearance-only requests; a mask does not authorize redesign. Then add progress-aware
+strategy change and review headroom, asking only for genuinely new input or authority,
+followed by checked failed-item handoff, reuse audits, bounded scaling after a
+heterogeneous pilot, and the coverage gap.

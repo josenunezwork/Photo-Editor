@@ -166,7 +166,7 @@ campaign ledger; this failed trial is retained rather than described as success.
 
 The measured Agentic Agent aggregate is 810,008 bytes against a finite 812,000
 ceiling; see [the written attribution](../docs/plan/18-bundle-fence-history.md#12-tested-image-methods-and-project-reuse--2026-10-31).
-The full landing gate and varied actual-image campaign remain pending.
+Final local verification and actual-image observations are recorded below.
 
 The native failure was a second protocol mismatch: General Image admitted a
 194-character text prompt, while the fixed SAM 3.1 adapter permits 120. The
@@ -244,3 +244,52 @@ No dependency, format, authority or new codec feature is introduced. Keep origin
 external-fixture receipts and white captures, then independently inspect a fresh
 post-fix render, editable history and clipping structure. The unknown-license PSDs
 remain local evaluation inputs outside the repository and provider requests.
+
+## Final local qualification — 2026-11-01
+
+The implementation includes reusable versioned methods and explicit project Save,
+goal-bound qualification, and the twelve-photo compute-only set pilot. New or unqualified
+examples and each set canary receive direct Sol — latest review; Terra — latest applies
+familiar admitted methods; compatible fresh use receives Luna — latest review. Human
+acceptance is distinct. Set membership, limits, disclosure, per-item checks and opening
+authority remain as specified; neither reference assets, native compositions nor region
+handles carry across the pilot. A saved example is not proof of broad transfer.
+
+The independently inspected historical tone pair and watercolor pair were usable; the
+watercolor retrospective audits the workflow separately without changing original harness
+flags. The material/metal Python fallback pair and local SAM recolor were partial, with no
+accepted, saved or kept result in the later recolor case. In the four-photo set, two ready
+results were independently usable, the transparent item needed repair and the stopped
+fourth item remained unresolved. The fifth case received HTTP 200 and preserved all
+380,751 outside-area pixels and alpha exactly, yet an independent Sol review found the
+requested pickup had become an SUV. Luna returned revise and no result was kept. These are
+distinct visual, protocol and protection observations; none proves general success.
+
+The corrected PSD sibling order made the 22-layer local fixture visible in the post-fix
+audit. Retain the small masked-history quantization difference and advanced feature
+warnings; do not imply universal PSD fidelity. The PSD artwork remains private local
+evaluation material with unknown individual redistribution rights. The 42-case
+built-agentic suite ran at 865 with production-source equivalence; standalone privacy
+passed at 58cf. The combined landing gate passed at 58cf in 18m13s: 21,475 unit tests
+passed with 32 skips, 212 default browser and 282 Agent Run cases passed, and the
+five-viewport census and bundle budget passed. The shipped standalone build also passed
+all 21 browser cases. Both artifact privacy inspections and the fixed OCI runtime
+qualification passed. Final documentation changes do not alter the qualified application
+sources. Independently reviewed execution for the exact lock is qualified on Node 24 and
+26, but the unchanged UI branch coverage floor remains red: 76.85–76.87% against 80%. Do
+not relabel execution qualification as coverage acceptance.
+
+Cumulative evaluation accounting, including earlier retained trials: 263 model calls,
+$8.605950 known-usage estimate, five image calls and $89.19 in OpenAI policy holds. Gemini
+has three errors, including the HTTP 402 block, and $4.50 held. The dispatched ordinal 231
+remains unknown with its reservation held; neither policy holds nor usage estimates are
+invoices. Preserve original failures, uncertain receipts and flags. No 500-image campaign,
+push or deployment is claimed.
+
+Astra's next-work queue is unimplemented and ordered: (1) choose operations by
+inside-region invariants, preferring structure-preserving local operations for
+appearance-only requests; a mask does not authorize redesign; (2) progress-aware strategy
+change and review headroom, asking only for genuinely new input or authority; (3) checked
+failed-item handoff; (4) reuse audits; (5) bounded scaling only after a heterogeneous
+pilot; and (6) the coverage gap. Reassess each against fresh evidence before assigning or
+claiming completion.

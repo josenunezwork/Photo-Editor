@@ -1,0 +1,115 @@
+{
+  "schema": "gia-model-skills-local-closeout-v1",
+  "qualifiedApplicationHead": "58cf64e5a5f2ad05ff9367c7d5b025a5fa0334e1",
+  "recordedAtUtc": "2026-11-01T13:46:33+00:00",
+  "finalCommitPolicy": "Subsequent closeout commits contain documentation and retained evidence only; the external handoff records the final local main HEAD.",
+  "productGate": {
+    "status": "PASS",
+    "durationSeconds": 1093,
+    "unitFiles": 1684,
+    "unitPassed": 21475,
+    "unitSkipped": 32,
+    "editorBrowserPassed": 212,
+    "agentRunBrowserPassed": 282,
+    "viewportLayouts": 5,
+    "bundle": "PASS"
+  },
+  "additionalChecks": {
+    "shippedStandaloneBrowserPassed": 21,
+    "builtAgenticBrowserPassed": 42,
+    "builtAgenticRecordedHead": "86518e530ef465829cddde2ff0ce6d1512e83a4b",
+    "builtAgenticApplicationSourcesEquivalent": true,
+    "privacyPolicies": [
+      "standalone",
+      "agentic"
+    ],
+    "fixedOciImage": "sha256:2508fa97ac0bb924072547d3de6fec8d7f16df4879935d4cd0b6dead19187edd",
+    "fixedOciImageBinding": "CURRENT_LOCAL_TAG_OPERATOR_INSPECTION; QUALIFICATION_LOG_IS_SEPARATE"
+  },
+  "dependencyQualification": {
+    "lockSha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
+    "execution": "QUALIFIED_NODE24_NODE26_FALLBACK_AND_PARALLEL",
+    "coverageAcceptance": "RED_UNCHANGED_UI_BRANCH_FLOOR",
+    "candidateMeasuredUiBranchPercent": [
+      76.85,
+      76.87
+    ],
+    "requiredUiBranchPercent": 80,
+    "matrixSourceHead": "e3a43233b626a302f377651a5af6a3bad553ccae"
+  },
+  "cumulativeEvaluationAccounting": {
+    "includesEarlierRetainedTrials": true,
+    "openai": {
+      "modelCalls": 263,
+      "knownModelUsageEstimateMicros": 8605950,
+      "imageCalls": 5,
+      "validatedImageResponses": 4,
+      "receivedImageHttpFailures": 1,
+      "policyHeldMicros": 89190000,
+      "capMicros": 100000000,
+      "unknownModelOrdinal": 231,
+      "unknownModelHeldMicros": 10000,
+      "providerLedgerSha256": "9205252fd38b793bbc6a8a02af529a6b994746dc479aff4f5a4dc2388a46e1b5"
+    },
+    "gemini": {
+      "imageCalls": 3,
+      "validatedImageResponses": 0,
+      "policyHeldMicros": 4500000,
+      "capMicros": 50000000,
+      "blockedByHttpStatus": 402
+    },
+    "limitation": "Policy holds and token usage estimates are not invoices."
+  },
+  "quality": {
+    "tone": "TWO_INSPECTED_USABLE_EXAMPLES",
+    "watercolor": "TWO_INSPECTED_USABLE_EXAMPLES_SEPARATE_RETROSPECTIVE_WORKFLOW_AUDIT",
+    "metal": "PARTIAL",
+    "localSamRecolor": "THREE_PARTIAL_ONE_UNUSABLE_NO_KEEP",
+    "imageServiceRecolor": "UNUSABLE_CHANGED_VEHICLE_IDENTITY_NO_KEEP",
+    "fourPhotoSet": {
+      "readyUsable": 2,
+      "needsRepair": 1,
+      "stoppedUnresolved": 1
+    },
+    "scaleLimit": "TWELVE_PHOTO_PILOT_NOT_A_500_IMAGE_QUALIFICATION"
+  },
+  "logs": {
+    "productGate": {
+      "filename": "photo-editor-final-product-gate-rerun.log",
+      "sha256": "520aa2d1bbd613c1ae632204cc51831d425cebcbc3ba888b85496d81ca65fa50"
+    },
+    "shippedBrowser": {
+      "filename": "photo-editor-final-shipped-browser.log",
+      "sha256": "7f84ae0e3a2ff9cc376e843ef5041ab317c832b23dc28cdc09fd0c3e1125ff28"
+    },
+    "agenticBrowser": {
+      "filename": "photo-editor-final-agentic-42.log",
+      "sha256": "206bc150a7fe7ab602d1ca682a1ed44def7028fb20c1a30ab16d8ed6476562e4"
+    },
+    "standalonePrivacy": {
+      "filename": "photo-editor-final-standalone-privacy.log",
+      "sha256": "eda22dfe82d9483004606c817dfed7e6c96b29273b460fc2428e682b124ebcbb"
+    },
+    "agenticBuildPrivacy": {
+      "filename": "photo-editor-final-e9-agentic-build.log",
+      "sha256": "539ccc4ec70f92a036f831bcd2ad0d8f08af5fb15e0bd1a660a4c2645bebcece"
+    },
+    "agenticBundle": {
+      "filename": "photo-editor-final-e9-agentic-bundle.log",
+      "sha256": "6a61673a7bf462754a2e1ebbcefad8339b938074c97f74a14e69016e1e8e7749"
+    },
+    "fixedOci": {
+      "filename": "photo-editor-oci-v11-qualification.log",
+      "sha256": "8b7e66ef61701ef9f8c93803c50a8f70358b95fe269fba45b2e27c574790830d"
+    }
+  },
+  "pushed": false,
+  "deployed": false,
+  "intendedStableEvidenceBundle": "/Users/josenunez/Projects/sam-mac-evaluation-20261031/model-skills-20261101",
+  "evidenceStaging": "/private/tmp/photo-editor-campaign-package-final-20261101",
+  "evidenceDestinationStatus": "Staged and hash-verified. Stable destination copy and verification remain pending; the final external handoff records their outcome.",
+  "fixedOciImageInspection": {
+    "filename": "photo-editor-final-oci-image-inspect.json",
+    "sha256": "850a6036b93bd69738aac8f05afeb0d2a3c1a4897074b8a80dcc2fc40bca0164"
+  }
+}
