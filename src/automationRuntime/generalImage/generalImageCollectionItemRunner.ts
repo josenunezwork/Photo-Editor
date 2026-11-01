@@ -56,7 +56,7 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
   const failed = (reason: string): GeneralImageCollectionItemRun => ({ outcome: 'unresolved', reason, itemReceipt, settlement: observedSettlement, result: null, png: null, finite });
   const current = () => !signal.aborted && (input.now ?? Date.now)() < deadlineAt;
   try {
-    if (!manifest || member?.kind !== 'image' || !sameCollectionData(member, parseGeneralImageCollectionMember(memberValue)) || !isIssuedGeneralImageCollectionReceipt(parent) || parent.stopped || parent.collectionId !== manifest.collectionId || parent.manifestDigest !== expectedManifestDigest || !parent.authorizedMemberIds.includes(member.memberId) || member.memberId !== parent.canaryMemberId && !parent.continued || source.id !== 'source' || source.role !== 'source') return failed(COLLECTION_RUNTIME_COPY.notAdmitted);
+    if (!manifest || member?.kind !== 'image' || !sameCollectionData(member, parseGeneralImageCollectionMember(memberValue)) || !isIssuedGeneralImageCollectionReceipt(parent) || !parent.canaryMemberId || manifest.canaryPolicy.kind === 'sample-trial' && parent.selection?.state !== 'selected' || parent.stopped || parent.collectionId !== manifest.collectionId || parent.manifestDigest !== expectedManifestDigest || !parent.authorizedMemberIds.includes(member.memberId) || member.memberId !== parent.canaryMemberId && !parent.continued || source.id !== 'source' || source.role !== 'source') return failed(COLLECTION_RUNTIME_COPY.notAdmitted);
     const freeze = (value: unknown): void => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } };
     freeze(manifest);
     const [manifestDigest, sourcePixelDigest, invocationDigest, requirementsDigest, checkedMethod] = await Promise.all([digestGeneralImageCollectionManifest(manifest), digestGeneralImagePixels(source), digestGeneralImageMethodInvocation(member.invocation), digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), verifyGeneralImageMethodVersion(manifest.method)]);
@@ -85,7 +85,7 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     };
     finite = await runGeneralImageFiniteMethod(finiteWorker, finiteInput);
     if (repairEnabled && finite.status !== 'ready' && finite.checkedNegative && input.onRepairTrace) {
-      const repaired = await runGeneralImageCollectionNumericRepair(worker, { manifest, member, binding, deadlineAt, original: finite, finiteInput, finiteWorker, counters, isCurrent: current, onTrace: input.onRepairTrace, ...(input.onRepairActivity ? { onActivity: input.onRepairActivity } : {}) });
+      const repaired = await runGeneralImageCollectionNumericRepair(worker, { manifest, parent, member, binding, deadlineAt, original: finite, finiteInput, finiteWorker, counters, isCurrent: current, onTrace: input.onRepairTrace, ...(input.onRepairActivity ? { onActivity: input.onRepairActivity } : {}) });
       finite = repaired.finite; repairProof = repaired.proof; repairTrace = repaired.trace;
     }
     if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
@@ -98,7 +98,7 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
       const candidatePngDigest = await sha256Bytes(encoded);
       if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
       result = issueGeneralImageCollectionResultIdentity({ collectionId: parent.collectionId, memberId: member.memberId, attemptId, executionEpoch: parent.executionEpoch, manifestDigest: parent.manifestDigest, sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest, ...(manifest.serviceContextDigest ? { serviceContextDigest: manifest.serviceContextDigest } : {}), ...(repairProof ? { repair: repairProof } : {}), ...(finite.preparation ? { preparation: finite.preparation, resolvedInvocationDigest: finite.preparation.resolvedInvocationDigest } : {}), candidatePixelDigest: finite.candidateDigest, candidatePngDigest, visualRequirementsDigest: requirementsDigest, reviewReceiptId: finite.reviewReceiptId });
-      if (!result || !await verifyGeneralImageCollectionResultIdentity(result, manifest) || !current()) return failed(COLLECTION_RUNTIME_COPY.invalidProof);
+      if (!result || !await verifyGeneralImageCollectionResultIdentity(result, manifest, parent) || !current()) return failed(COLLECTION_RUNTIME_COPY.invalidProof);
       png = new Blob([new Uint8Array(encoded)], { type: 'image/png' });
     }
     const settlement = issueGeneralImageCollectionItemResultReceipt(await worker.settleItem({ version: GENERAL_IMAGE_PROTOCOL, collectionBinding: binding, taskId, outcome: finite.status, result, ...(finite.status !== 'ready' && repairTrace ? { repair: repairTrace } : {}), reason: finite.status === 'ready' ? null : finite.reason }, signal));

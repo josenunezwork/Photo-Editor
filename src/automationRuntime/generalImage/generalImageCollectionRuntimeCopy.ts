@@ -1,4 +1,8 @@
 export const COLLECTION_RUNTIME_COPY = Object.freeze({
+  selectionBlocked: 'The sample trial could not be settled. No photos were started.',
+  selectionInterrupted: 'The sample trial was interrupted. Start a new collection to choose a trial.',
+  selectionUnavailable: 'Sample trial selection is unavailable.',
+  selectionChanged: 'The sample trial evidence changed.',
   workerLedger: 'The worker ledger does not confirm that some members are unattempted.',
   remainingSources: 'Reattach the remaining originals and explicitly resume this collection.',
   canaryAttention: 'The trial photo needs attention before the collection can continue.',

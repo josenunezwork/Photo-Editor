@@ -1,9 +1,9 @@
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { COLLECTION_JSON_BUDGET } from '@/lib/automation/generalImage/collection/collectionGuards';
-import { applyGeneralImageCollectionRepairProposal, digestGeneralImageCollectionRepairNegative, issueGeneralImageCollectionRepairProof, issueGeneralImageCollectionRepairTrace, parseGeneralImageCollectionRepairExecutionResult, parseGeneralImageCollectionRepairProposeResult, summarizeGeneralImageCollectionRepairVariant, verifyGeneralImageCollectionRepairProof } from '@/lib/automation/generalImage/collection/collectionProtocol';
+import { isIssuedGeneralImageCollectionReceipt, applyGeneralImageCollectionRepairProposal, digestGeneralImageCollectionRepairNegative, issueGeneralImageCollectionRepairProof, issueGeneralImageCollectionRepairTrace, parseGeneralImageCollectionRepairExecutionResult, parseGeneralImageCollectionRepairProposeResult, summarizeGeneralImageCollectionRepairVariant, verifyGeneralImageCollectionRepairProof } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS, type GeneralImageCollectionRepairContext, type GeneralImageCollectionRepairProof, type GeneralImageCollectionRepairTrace } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
-import type { GeneralImageCollectionExecutionBinding, GeneralImageCollectionImageMember, GeneralImageCollectionManifest, GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
+import type { GeneralImageCollectionExecutionBinding, GeneralImageCollectionImageMember, GeneralImageCollectionManifest, GeneralImageCollectionReceipt, GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import type { GeneralImageFiniteMethodInput, GeneralImageFiniteMethodResult, GeneralImageFiniteMethodWorker, GeneralImageFiniteReviewCounters } from './generalImageFiniteTypes';
 import { isCheckedGeneralImageFiniteNegative, reviewGeneralImageFiniteCandidate } from './generalImageFiniteReview';
@@ -11,6 +11,7 @@ import { isCheckedGeneralImageFiniteNegative, reviewGeneralImageFiniteCandidate 
 export type GeneralImageCollectionRepairActivity = 'original-negative' | 'proposing-repair' | 'variant-issued' | 'repair-executing' | 'repair-reviewing';
 export interface GeneralImageCollectionNumericRepairInput {
   readonly manifest: GeneralImageCollectionManifest;
+  readonly parent?: GeneralImageCollectionReceipt;
   readonly member: GeneralImageCollectionImageMember;
   readonly binding: GeneralImageCollectionExecutionBinding;
   readonly deadlineAt: number;
@@ -28,6 +29,7 @@ const same = (a: unknown, b: unknown) => canonicalStableJson(a, COLLECTION_JSON_
 /** One private worker variant is reviewed without reopening the original execution or its allowance. */
 export async function runGeneralImageCollectionNumericRepair(worker: Pick<GeneralImageCollectionWorkerPort, 'proposeRepair' | 'executeRepair'>, input: GeneralImageCollectionNumericRepairInput): Promise<GeneralImageCollectionNumericRepairResult> {
   const { manifest, member, binding, deadlineAt, original, finiteInput, counters, isCurrent } = input;
+  if (manifest.canaryPolicy.kind === 'sample-trial' && (!input.parent || !isIssuedGeneralImageCollectionReceipt(input.parent) || input.parent.selection?.state !== 'selected' || input.parent.stopped || !input.parent.canaryMemberId || input.parent.canaryMemberId === member.memberId || input.parent.collectionId !== binding.collectionId || input.parent.manifestDigest !== binding.manifestDigest || input.parent.admissionId !== binding.admissionId || input.parent.executionEpoch !== binding.executionEpoch)) return { finite: original };
   const checked = original.checkedNegative;
   if (!manifest.numericRepair || finiteInput.isCanary || !isCheckedGeneralImageFiniteNegative(checked) || checked.taskId !== finiteInput.taskId || !isCurrent()) return { finite: original };
   const negative = checked.negative;
@@ -61,7 +63,7 @@ export async function runGeneralImageCollectionNumericRepair(worker: Pick<Genera
   }
   const variant = proposal.variant;
   const proof = issueGeneralImageCollectionRepairProof(summarizeGeneralImageCollectionRepairVariant(variant));
-  if (!proof || !same(variant.collectionBinding, binding) || variant.taskId !== finiteInput.taskId || variant.deadlineAt !== deadlineAt || !validProposalReceipt(variant.proposalReceipt) || !same(variant.negative, negative) || variant.negativeDigest !== await digestGeneralImageCollectionRepairNegative(negative) || !await verifyGeneralImageCollectionRepairProof(proof, manifest, member.memberId) || !isCurrent()) throw new Error('Repair variant is invalid.');
+  if (!proof || !same(variant.collectionBinding, binding) || variant.taskId !== finiteInput.taskId || variant.deadlineAt !== deadlineAt || !validProposalReceipt(variant.proposalReceipt) || !same(variant.negative, negative) || variant.negativeDigest !== await digestGeneralImageCollectionRepairNegative(negative) || !await verifyGeneralImageCollectionRepairProof(proof, manifest, member.memberId, input.parent) || !isCurrent()) throw new Error('Repair variant is invalid.');
   const invocation = applyGeneralImageCollectionRepairProposal(manifest.method.definition, member.invocation, manifest.numericRepair, { kind: 'adjust', changes: variant.changes, reason: null });
   if (!invocation) throw new Error('Repair parameters are invalid.');
   await persist({ phase: 'variant-issued', variant: proof });

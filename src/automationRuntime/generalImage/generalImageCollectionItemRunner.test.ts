@@ -32,6 +32,13 @@ describe('genuine collection attempt wrapper', () => {
     expect(await runGeneralImageCollectionItem(f.worker, { ...f.input, parent: JSON.parse(JSON.stringify(f.input.parent)) })).toMatchObject({ outcome: 'unresolved', settlement: null });
     expect(f.worker.admitItem).not.toHaveBeenCalled();
   });
+  it('refuses an issued pending parent with no executable canary before admitting a child', async () => {
+    const f = await fixture();
+    const pending = issueGeneralImageCollectionReceipt({ ...f.input.parent, canaryMemberId: null, authorizedMemberIds: [], selection: { state: 'pending' } })!;
+    expect(await runGeneralImageCollectionItem(f.worker, { ...f.input, parent: pending })).toMatchObject({ outcome: 'unresolved', settlement: null });
+    expect(f.worker.admitItem).not.toHaveBeenCalled(); expect(runGeneralImageFiniteMethod).not.toHaveBeenCalled();
+  });
+
   it('awaits durable admission recording before any finite execution', async () => {
     const f = await fixture();
     f.input.onAdmitted.mockRejectedValue(new Error('stale project'));
