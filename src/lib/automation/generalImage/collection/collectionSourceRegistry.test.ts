@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { CollectionSourceRegistry, type CollectionSourceDescriptor, type CollectionSelectedSource } from './collectionSourceRegistry';
+
+const current = { isCurrent: () => true };
+const rgba = new Uint8Array([201, 99, 31, 1, 111, 88, 55, 0]);
+function source(index = 0, data = rgba): CollectionSelectedSource {
+  return { memberId: `member-${index}`, ordinal: index, file: new File([Uint8Array.from(encodeRgba8Png({ width: 2, height: 1, data })).buffer], 'same.png', { type: 'image/png' }) };
+}
+async function admitted(registry: CollectionSourceRegistry, input: CollectionSelectedSource): Promise<CollectionSourceDescriptor> {
+  const [entry] = await registry.census([input], current);
+  if (!entry || entry.status === 'failed') throw new Error('fixture-intake');
+  return entry.descriptor;
+}
+
+describe('collection source registry', () => {
+  it('retains all 500 census ordinals including duplicate identities without retaining PNGs', async () => {
+    const registry = new CollectionSourceRegistry();
+    let completed = 0;
+    const entries = await registry.census(Array.from({ length: 500 }, (_, index) => source(index)), { ...current, onProgress: (_, count) => { completed = count; } });
+    expect(entries).toHaveLength(500);
+    expect(completed).toBe(500);
+    expect(entries[0]?.status).toBe('ready');
+    expect(entries[499]).toMatchObject({ memberId: 'member-499', ordinal: 499, status: 'duplicate', duplicateOf: 'member-0' });
+    expect(JSON.stringify(entries)).not.toMatch(/pngBlob|arrayBuffer|readPixels/);
+    expect(registry.has('member-499')).toBe(true);
+  });
+
+  it('records unsupported and failed selected files rather than dropping census members', async () => {
+    const entries = await new CollectionSourceRegistry().census([
+      source(), { memberId: 'unsupported', ordinal: 1, file: new File(['text'], 'photo.png', { type: 'text/plain' }) },
+      { memberId: 'broken', ordinal: 2, file: new File(['broken'], 'photo.png', { type: 'image/png' }) },
+    ], current);
+    expect(entries.map(entry => entry.status)).toEqual(['ready', 'failed', 'failed']);
+    expect(entries[1]).toMatchObject({ reason: 'type' });
+  });
+
+  it('rechecks original bytes at staging and requires reattachment after a source change', async () => {
+    const registry = new CollectionSourceRegistry();
+    const initial = source(); let selected = initial.file;
+    const input = { ...initial, read: async () => selected };
+    const descriptor = await admitted(registry, input);
+    selected = source(0, new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255])).file;
+    await expect(registry.stage(input.memberId, descriptor, current)).rejects.toMatchObject({ name: 'CollectionSourceRequiredError' });
+    expect(registry.has(input.memberId)).toBe(false);
+    await expect(registry.reattach({ ...initial, file: selected }, descriptor, current)).rejects.toMatchObject({ name: 'CollectionSourceRequiredError' });
+    await registry.reattach(initial, descriptor, current);
+    const staged = await registry.stage(input.memberId, descriptor, current);
+    expect((await decodeRgba8Png(new Uint8Array(await staged.pngBlob.arrayBuffer()))).data).toEqual(rgba);
+    staged.release();
+    expect(() => staged.pngBlob).toThrow('source-stage-released');
+  });
+
+  it('releases each sequential reader before starting another and rejects concurrent staging', async () => {
+    const registry = new CollectionSourceRegistry();
+    let active = 0; let peak = 0;
+    const inputs = Array.from({ length: 4 }, (_, index) => {
+      const input = source(index);
+      return { ...input, read: async () => { active += 1; peak = Math.max(peak, active); await Promise.resolve(); active -= 1; return input.file; } };
+    });
+    const entries = await registry.census(inputs, current);
+    expect(peak).toBe(1);
+    const first = entries[0]!;
+    if (first.status === 'failed') throw new Error('fixture-intake');
+    const stagedPromise = registry.stage(first.memberId, first.descriptor, current);
+    await expect(registry.stage(first.memberId, first.descriptor, current)).rejects.toThrow('source-registry-busy');
+    (await stagedPromise).release();
+  });
+
+  it('bounds outstanding PNG leases and permits more staging after release', async () => {
+    const registry = new CollectionSourceRegistry(); const descriptor = await admitted(registry, source());
+    const leases = [];
+    for (let index = 0; index < 12; index += 1) leases.push(await registry.stage(descriptor.memberId, descriptor, current));
+    await expect(registry.stage(descriptor.memberId, descriptor, current)).rejects.toThrow('collection-staging-limit');
+    leases[0]!.release(); leases[0]!.release();
+    (await registry.stage(descriptor.memberId, descriptor, current)).release();
+    for (const lease of leases) lease.release();
+  });
+
+  it('revokes census and stage after awaited reads without publishing partial capabilities', async () => {
+    const registry = new CollectionSourceRegistry(); const input = source();
+    let alive = true;
+    await expect(registry.census([{ ...input, read: async () => { alive = false; return input.file; } }], { isCurrent: () => alive })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(registry.has(input.memberId)).toBe(false);
+    const descriptor = await admitted(registry, input);
+    registry.clear();
+    await expect(registry.stage(input.memberId, descriptor, current)).rejects.toMatchObject({ name: 'CollectionSourceRequiredError' });
+  });
+});

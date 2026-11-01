@@ -1,0 +1,144 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { assertCollectionSourceCurrent, COLLECTION_DECODE_REVISION, CollectionSourceError, decodeCollectionSource, type CollectionSourceCurrentness, type CollectionSourceFailure } from './collectionSourceDecode';
+
+export interface CollectionSourceIdentity {
+  readonly originalSha256: string;
+  readonly encodedBytes: number;
+  readonly sourcePixelDigest: string;
+  readonly width: number;
+  readonly height: number;
+  readonly decodeRevision: string;
+}
+export interface CollectionSourceDescriptor {
+  readonly memberId: string;
+  readonly ordinal: number;
+  readonly sourceIdentity: CollectionSourceIdentity;
+}
+export type CollectionCensusEntry = Readonly<{ memberId: string; ordinal: number; name: string } & (
+  { status: 'ready'; descriptor: CollectionSourceDescriptor } |
+  { status: 'duplicate'; descriptor: CollectionSourceDescriptor; duplicateOf: string } |
+  { status: 'failed'; reason: CollectionSourceFailure; originalSha256: string | null; encodedBytes: number }
+)>;
+export interface CollectionSelectedSource { readonly memberId: string; readonly ordinal: number; readonly file: File; readonly read?: () => Promise<File> }
+export interface CollectionStagedSource { readonly descriptor: CollectionSourceDescriptor; readonly pngBlob: Blob; release(): void }
+export class CollectionSourceRequiredError extends Error {
+  constructor(readonly memberId: string) { super('source-required'); this.name = 'CollectionSourceRequiredError'; }
+}
+class CollectionInspectionError extends Error {
+  constructor(readonly originalSha256: string, readonly reason: CollectionSourceFailure) { super(reason); }
+}
+function sameIdentity(left: CollectionSourceIdentity, right: CollectionSourceIdentity): boolean {
+  return left.originalSha256 === right.originalSha256 && left.encodedBytes === right.encodedBytes && left.sourcePixelDigest === right.sourcePixelDigest && left.width === right.width && left.height === right.height && left.decodeRevision === right.decodeRevision;
+}
+
+/** Private browser capabilities; no File, reader or label enters the staging descriptor. */
+export class CollectionSourceRegistry {
+  readonly #sources = new Map<string, CollectionSelectedSource>();
+  #busy = false;
+  #generation = 0;
+  #stagedPixels = 0;
+  #stagedCount = 0;
+
+  has(memberId: string): boolean { return this.#sources.has(memberId); }
+  clear(): void { this.#generation += 1; this.#sources.clear(); }
+  remove(memberId: string): void { this.#sources.delete(memberId); }
+
+  async #exclusive<T>(options: CollectionSourceCurrentness, operation: (current: CollectionSourceCurrentness) => Promise<T>): Promise<T> {
+    if (this.#busy) throw new Error('source-registry-busy');
+    this.#busy = true;
+    const generation = this.#generation;
+    const current = { signal: options.signal, isCurrent: () => generation === this.#generation && options.isCurrent() };
+    try { assertCollectionSourceCurrent(current); return await operation(current); }
+    finally { this.#busy = false; }
+  }
+
+  async #inspect(source: CollectionSelectedSource, current: CollectionSourceCurrentness): Promise<{ identity: CollectionSourceIdentity; pixels: Awaited<ReturnType<typeof decodeCollectionSource>> }> {
+    const file = source.read ? await source.read() : source.file;
+    assertCollectionSourceCurrent(current);
+    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 32 * 1024 * 1024) throw new CollectionSourceError('file-size');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    assertCollectionSourceCurrent(current);
+    const originalSha256 = await sha256Bytes(bytes);
+    assertCollectionSourceCurrent(current);
+    const snapshot = new Blob([uint8ArrayToArrayBuffer(bytes)], { type: file.type });
+    let pixels: Awaited<ReturnType<typeof decodeCollectionSource>>;
+    try { pixels = await decodeCollectionSource(snapshot, current); }
+    catch (error) { assertCollectionSourceCurrent(current); throw new CollectionInspectionError(originalSha256, error instanceof CollectionSourceError ? error.reason : 'decode'); }
+    assertCollectionSourceCurrent(current);
+    const sourcePixelDigest = await sha256Bytes(pixels.data);
+    assertCollectionSourceCurrent(current);
+    return { identity: Object.freeze({ originalSha256, encodedBytes: bytes.byteLength, sourcePixelDigest, width: pixels.width, height: pixels.height, decodeRevision: COLLECTION_DECODE_REVISION }), pixels };
+  }
+
+  /** A complete inert census; unsuccessful and duplicate selections retain their host identities. */
+  async census(sources: readonly CollectionSelectedSource[], options: CollectionSourceCurrentness & { readonly onProgress?: (entry: CollectionCensusEntry, completed: number, total: number) => void }): Promise<readonly CollectionCensusEntry[]> {
+    if (sources.length < 1 || sources.length > 500 || this.#sources.size !== 0) throw new Error('collection-source-count');
+    const selected = [...sources];
+    if (new Set(selected.map(source => source.memberId)).size !== selected.length || new Set(selected.map(source => source.ordinal)).size !== selected.length || selected.some(source => !source.memberId || source.memberId.length > 240 || !Number.isSafeInteger(source.ordinal) || source.ordinal < 0)) throw new Error('collection-source-identity');
+    return this.#exclusive(options, async current => {
+      const entries: CollectionCensusEntry[] = [];
+      const seen = new Map<string, string>();
+      const attached = new Map<string, CollectionSelectedSource>();
+      for (const source of selected) {
+        assertCollectionSourceCurrent(current);
+        const base = { memberId: source.memberId, ordinal: source.ordinal, name: source.file.name.slice(0, 240) };
+        let entry: CollectionCensusEntry;
+        try {
+          const { identity } = await this.#inspect(source, current);
+          assertCollectionSourceCurrent(current);
+          const descriptor = Object.freeze({ memberId: source.memberId, ordinal: source.ordinal, sourceIdentity: identity });
+          const key = JSON.stringify([identity.width, identity.height, identity.decodeRevision, identity.sourcePixelDigest]);
+          const duplicateOf = seen.get(key);
+          entry = Object.freeze(duplicateOf === undefined ? { ...base, status: 'ready', descriptor } : { ...base, status: 'duplicate', descriptor, duplicateOf });
+          if (duplicateOf === undefined) seen.set(key, source.memberId);
+          attached.set(source.memberId, source);
+        } catch (error) {
+          assertCollectionSourceCurrent(current);
+          entry = Object.freeze({ ...base, status: 'failed', reason: error instanceof CollectionSourceError || error instanceof CollectionInspectionError ? error.reason : 'decode', originalSha256: error instanceof CollectionInspectionError ? error.originalSha256 : null, encodedBytes: source.file.size });
+        }
+        entries.push(entry);
+        if (new TextEncoder().encode(JSON.stringify(entries)).byteLength > 4 * 1024 * 1024) throw new Error('collection-metadata-limit');
+        options.onProgress?.(entry, entries.length, selected.length);
+        assertCollectionSourceCurrent(current);
+      }
+      for (const [id, source] of attached) this.#sources.set(id, source);
+      return Object.freeze(entries);
+    });
+  }
+
+  /** Reselection proves exact bytes and decoded identity, never names or timestamps. */
+  async reattach(source: CollectionSelectedSource, expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<void> {
+    return this.#exclusive(options, async current => {
+      if (source.memberId !== expected.memberId || source.ordinal !== expected.ordinal || this.#sources.size >= 500 && !this.has(source.memberId)) throw new CollectionSourceRequiredError(expected.memberId);
+      const { identity } = await this.#inspect(source, current);
+      assertCollectionSourceCurrent(current);
+      if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(expected.memberId);
+      this.#sources.set(source.memberId, source);
+    });
+  }
+
+  async stage(memberId: string, expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<CollectionStagedSource> {
+    return this.#exclusive(options, async current => {
+      const source = this.#sources.get(memberId);
+      if (!source || memberId !== expected.memberId || source.ordinal !== expected.ordinal) throw new CollectionSourceRequiredError(memberId);
+      const count = expected.sourceIdentity.width * expected.sourceIdentity.height;
+      if (!Number.isSafeInteger(count) || count < 1 || count > 2_000_000 || this.#stagedCount >= 12 || this.#stagedPixels + count > 12_000_000) throw new Error('collection-staging-limit');
+      try {
+        const { identity, pixels } = await this.#inspect(source, current);
+        assertCollectionSourceCurrent(current);
+        if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(memberId);
+        let held: Blob | null = new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(pixels))], { type: 'image/png' });
+        assertCollectionSourceCurrent(current);
+        this.#stagedPixels += count; this.#stagedCount += 1;
+        return Object.freeze({ descriptor: expected, get pngBlob() { if (!held) throw new Error('source-stage-released'); return held; }, release: () => { if (held) { held = null; this.#stagedPixels -= count; this.#stagedCount -= 1; } } });
+      } catch (error) {
+        assertCollectionSourceCurrent(current);
+        this.#sources.delete(memberId);
+        if (error instanceof CollectionSourceRequiredError) throw error;
+        throw new CollectionSourceRequiredError(memberId);
+      }
+    });
+  }
+}
