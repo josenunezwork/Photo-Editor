@@ -693,3 +693,44 @@ describe('general image provider backend', () => {
     expect(decodedMask.data[maskOffset + 7]).toBe(255);
   });
 });
+
+describe('closed representative selection', () => {
+  function selectionRequest() {
+    const width = 1152, height = 320;
+    return { selectionId: 'selection-1', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall, goal: 'Recolor truck', visualRequirements: [], method: { name: 'Recolor', purpose: 'Paint change', appliesWhen: 'Truck visible', excludes: '', parameters: [] }, sheet: { dataUrl: `data:image/png;base64,${Buffer.from(encodeRgba8Png({ width, height, data: new Uint8Array(width * height * 4) })).toString('base64')}`, width, height, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) } };
+  }
+  const payload = (decision: unknown) => ({ model: policy.routine.model, status: 'completed', service_tier: 'default', usage: { input_tokens: 100, output_tokens: 20 }, output_text: JSON.stringify(decision) });
+
+  it('uses one dedicated schema and returns the full fixed routine reservation without planner proposals', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(payload({ kind: 'chosen', chosenIndex: 1, reason: 'Clear view', groups: [], hints: [] }))));
+    const backend = provider(fetcher);
+    const result = await backend.selectRepresentative!(selectionRequest(), signal);
+    expect(result.decision?.chosenIndex).toBe(1);
+    expect(result.receipt).toMatchObject({ taskId: 'selection-1', intentEpoch: 0, route: 'routine', reservedMicros: policy.routine.maxCostMicrosPerCall });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
+    expect(body.text.format.name).toBe('general_image_cohort_selection');
+    expect(body.input[0].content.filter((part: { type: string }) => part.type === 'input_image')).toHaveLength(1);
+    expect(body.tools).toBeUndefined();
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe('error');
+  });
+
+  it('permits conclusive schema fallback only with settled usage and never retries', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(payload({ kind: 'chosen', chosenIndex: 12, reason: 'Invalid index' }))));
+    const backend = provider(fetcher);
+    expect((await backend.selectRepresentative!(selectionRequest(), signal)).decision).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const invalid = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ...payload({}), usage: null })));
+    await expect(provider(invalid).selectRepresentative!(selectionRequest(), signal)).rejects.toThrow();
+    expect(invalid).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses changed policy and cancellation before generation', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const backend = provider(fetcher);
+    await expect(backend.selectRepresentative!({ ...selectionRequest(), modelCeilingMicros: 1 }, signal)).rejects.toThrow();
+    const controller = new AbortController(); controller.abort();
+    await expect(backend.selectRepresentative!(selectionRequest(), controller.signal)).rejects.toThrow();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
