@@ -1,5 +1,7 @@
 import type { GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import type { GeneralImageCollectionStoredSelection } from './collectionSampleStorage';
+import type { GeneralImageCollectionSelectionResult } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import type { GeneralImageCollectionBudgets, GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryObservation,
   GeneralImageCollectionDeliveryState, GeneralImageCollectionExecutionState, GeneralImageCollectionItemReceipt,
@@ -24,6 +26,7 @@ export interface GeneralImageCollectionCounts {
 export interface GeneralImageCollectionSnapshot {
   readonly fence: GeneralImageCollectionFence; readonly revision: number; readonly manifest: GeneralImageCollectionManifest;
   readonly manifestDigest: string; readonly createdAt: number; readonly stopped: boolean; readonly counts: GeneralImageCollectionCounts;
+  readonly selection?: GeneralImageCollectionStoredSelection;
   readonly parentReceipt: GeneralImageCollectionReceipt | null; readonly retainedBudget: GeneralImageCollectionBudgets;
   readonly ledgerRevision: number;
   readonly heldBudget: GeneralImageCollectionBudgets; readonly remainingBudget: GeneralImageCollectionBudgets;
@@ -80,6 +83,8 @@ export interface GeneralImageCollectionStorePort {
   list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]>;
   readPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionItemSnapshot[]>;
   recordParentReceipt(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; receipt: GeneralImageCollectionReceipt; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
+  reserveSampleSelection(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
+  recordSampleSelection(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; result: GeneralImageCollectionSelectionResult; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   reserveStage(input: GeneralImageCollectionItemWrite & Readonly<{ sourceIdentity: GeneralImageCollectionSourceIdentity }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   noteSourceIssue(input: GeneralImageCollectionItemWrite & Readonly<{ reason: string }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;
   stageItem(input: GeneralImageCollectionStageInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionItemSnapshot>;

@@ -5,6 +5,7 @@ import { collectionAttemptBudget, collectionBudgetWithin, collectionHeldBudget, 
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng, collectionAttemptReservationBytes, collectionStageReservationBytes } from './collectionPixelCodec';
 import { digestGeneralImageCollectionVisualRequirements, isIssuedGeneralImageCollectionReceipt, isIssuedGeneralImageCollectionItemReceipt,
   isIssuedGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionBudgets, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionResultIdentity } from './collectionProtocol';
+import { collectionSelectionForParentReceipt, interruptedCollectionSelection } from './collectionSamplePersistence';
 import { collectionId, collectionItemSnapshot, META_ATTEMPT_BYTES, readCollectionSpool, type StoredCollectionItem } from './collectionStoredRecords';
 import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionItemWrite, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from './collectionStoreTypes';
@@ -20,11 +21,12 @@ function checkedItem(state: CollectionStoreState, input: GeneralImageCollectionI
 }
 function authorized(state: CollectionStoreState, item: StoredCollectionItem): void {
   const parent = state.header.parentReceipt;
-  if (!parent || !parent.authorizedMemberIds.includes(item.memberId) || item.memberId !== parent.canaryMemberId && !parent.continued) throw new Error('Collection member is not authorized.');
+  if (!parent || state.header.manifest.canaryPolicy.kind === 'sample-trial' && (state.header.selection?.status !== 'selected' || parent.selection?.state !== 'selected') || !parent.authorizedMemberIds.includes(item.memberId) || item.memberId !== parent.canaryMemberId && !parent.continued) throw new Error('Collection member is not authorized.');
 }
 function changed(state: CollectionStoreState, item: StoredCollectionItem) { return { items: [item], result: () => detached(collectionItemSnapshot(state.header, item)) }; }
 function stoppedMutation(state: CollectionStoreState) {
-  const header = { ...state.header, fence: { ...state.header.fence, generation: state.header.fence.generation + 1 }, stopped: true };
+  const header = { ...state.header, fence: { ...state.header.fence, generation: state.header.fence.generation + 1 }, stopped: true,
+    ...(state.header.selection ? { selection: interruptedCollectionSelection(state.header.selection) } : {}) };
   const items = state.items.map(item => ({ ...item, revision: item.revision + 1, active: false, reservedBytes: 0, metadataHoldBytes: 0,
     sourceRequired: item.executionState === 'unattempted' ? true : item.sourceRequired,
     executionState: item.active ? 'unresolved' as const : item.executionState,
@@ -55,9 +57,10 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         if (nextEpoch && receipt.authorizedMemberIds.some(id => state.items.find(item => item.memberId === id)?.executionState !== 'unattempted')) throw new Error('Resume cannot authorize attempted members.');
         if (receipt.ledgerRevision === state.header.balanceRevision && !equal(receipt.retained, state.header.retainedBudget)) throw new Error('Conflicting collection ledger revision.');
         if (!collectionBudgetWithin(state.header.retainedBudget, receipt.retained) && !receipt.stopped) throw new Error('Parent admission cannot discard retained accounting.');
+        const selection = collectionSelectionForParentReceipt(state, receipt, nextEpoch);
         const over = !collectionBudgetWithin(receipt.retained, state.header.manifest.budgets);
-        const header = { ...state.header, parentReceipt: receipt, retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),
-          stopped: receipt.stopped || over, ownerLeaseEpoch: epoch, ...(nextEpoch ? { fence: { ...state.header.fence, generation: state.header.fence.generation + 1 } } : {}) };
+        const header = { ...state.header, ...(selection ? { selection } : {}), parentReceipt: receipt, retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),
+          stopped: receipt.stopped || over || selection?.status === 'blocked', ownerLeaseEpoch: epoch, ...(nextEpoch ? { fence: { ...state.header.fence, generation: state.header.fence.generation + 1 } } : {}) };
         const items = nextEpoch ? state.items.filter(item => item.executionState === 'unattempted').map(item => ({ ...item, revision: item.revision + 1, leaseEpoch: null, reservedBytes: 0, sourceRequired: true })) : undefined;
         return { header, items, result: fresh => detached(collectionSnapshot(fresh)) };
       });
@@ -140,7 +143,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         || preparation.sourceDigest !== member.source.sourcePixelDigest || preparation.sourceSha256 !== member.source.sourcePixelDigest || preparation.protectionDigest !== null
         || preparation.originalInvocationDigest !== member.invocationDigest || before.header.manifest.method.definition.schema !== 'general-image-method-v3'
         || !equal(preparation.model, before.header.manifest.method.definition.regionPreparation.model))) throw new Error('Invalid current collection preparation.');
-      if (ready && (!receipt.result || !input.resultPng || !await verifyGeneralImageCollectionResultIdentity(receipt.result, before.header.manifest)
+      if (ready && (!receipt.result || !input.resultPng || !await verifyGeneralImageCollectionResultIdentity(receipt.result, before.header.manifest, before.header.parentReceipt ?? undefined)
         || !equal(receipt.result.preparation, preparation))) throw new Error('Collection accepted result identity mismatch.');
       if (!ready && (input.resultPng || input.previewPng) || !preparation && input.preparationOverlayThumbnail) throw new Error('Unexpected collection result bytes.');
       const proof = ready ? await checkCollectionResultPng(input.resultPng!, receipt.result!, member.source) : null;

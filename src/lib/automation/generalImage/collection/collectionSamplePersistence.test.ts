@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt, issueGeneralImageCollectionSelectionResult } from './collectionProtocol';
+import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from './collectionSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,
+  type GeneralImageCollectionSamplePolicy, type GeneralImageCollectionSelectionSettlement } from './collectionSelectionTypes';
+import type { GeneralImageCollectionSelectionLocalReservation } from './collectionSampleStorage';
+import type { GeneralImageCollectionManifest, GeneralImageCollectionReceipt } from './collectionTypes';
+import type { GeneralImageCollectionLease } from './collectionStoreTypes';
+import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
+import type { StoredCollectionHeader, StoredCollectionItem } from './collectionStoredRecords';
+import { collectionHeldBudget } from './collectionAccounting';
+import { createCollectionExecutionPorts } from './collectionExecutionPorts';
+import { createCollectionSamplePersistence } from './collectionSamplePersistence';
+
+const hash = (value: number): string => value.toString(16).padStart(64, '0');
+
+async function fixture() {
+  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'A photo is present',
+    excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  const invocation = { parameters: [], referenceBindings: [] };
+  const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const members = [0, 1].map(index => ({ memberId: `member-${index}`, index, kind: 'image' as const,
+    invocation: { parameters: [], referenceBindings: [] }, invocationDigest,
+    source: { originalSha256: hash(index + 1), sourcePixelDigest: hash(index + 3), width: 1, height: 1, encodedBytes: 4,
+      decodeRevision: 'general-image-raster-decode-v1' as const } }));
+  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: hash(5),
+    cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1,
+      x: index * 384, y: 0, width: 384, height: 320 })) };
+  const policy: GeneralImageCollectionSamplePolicy = { kind: 'sample-trial', version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,
+    recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, memberIds: members.map(member => member.memberId), sheet,
+    sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+    model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall };
+  const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members,
+    method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null,
+      definition, provenance: { model: 'test', route: 'repair' } }, goal: 'Tint the photos', visualRequirements: [{ id: 'tint', text: 'Visible tint' }],
+    sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY,
+    budgets: { modelMicros: 1_000_000, imageMicros: 0, totalMicros: 1_000_000 }, canaryPolicy: policy };
+  const pending: GeneralImageCollectionReceipt = { collectionId: 'collection', manifestDigest: await digestGeneralImageCollectionManifest(manifest),
+    ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 },
+    authorizedMemberIds: [], canaryMemberId: null, continued: false, stopped: false, selection: { state: 'pending' } };
+  const reservation: GeneralImageCollectionSelectionLocalReservation = { admissionId: pending.admissionId, executionEpoch: pending.executionEpoch,
+    ledgerRevisionFloor: pending.ledgerRevision, reservedMicros: policy.modelCeilingMicros, selectionPolicyDigest: await digestGeneralImageCollectionSelectionPolicy(policy),
+    sheetDigest: policy.sheetDigest, inputDigest: await digestGeneralImageCollectionSelectionInput(manifest) };
+  const settlement: GeneralImageCollectionSelectionSettlement = { schema: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,
+    collectionId: pending.collectionId, manifestDigest: pending.manifestDigest, ledgerId: pending.ledgerId, admissionId: pending.admissionId,
+    executionEpoch: pending.executionEpoch, selectionId: 'selection', selectionPolicyDigest: reservation.selectionPolicyDigest,
+    sheetDigest: policy.sheetDigest, inputDigest: reservation.inputDigest, routingPolicyId: policy.routingPolicyId, model: policy.model,
+    reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros, chosenIndex: 1, chosenMemberId: 'member-1',
+    selectionKind: 'model-choice', fallbackReason: null, decisionDigest: hash(6), reason: 'The second sample is useful for the trial',
+    modelReceipt: { taskId: 'selection', intentEpoch: 0, policyId: policy.routingPolicyId, route: 'routine', model: policy.model,
+      reservedMicros: policy.modelCeilingMicros, usage: { inputTokens: 10, outputTokens: 2, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } };
+  const selected: GeneralImageCollectionReceipt = { ...pending, ledgerRevision: 3, retained: { modelMicros: policy.modelCeilingMicros, imageMicros: 0,
+    totalMicros: policy.modelCeilingMicros }, canaryMemberId: settlement.chosenMemberId, authorizedMemberIds: policy.memberIds,
+  selection: { state: 'selected', settlement } };
+  const blocked = (retainedMicros = policy.modelCeilingMicros, notDispatched = false): GeneralImageCollectionReceipt => ({ ...pending,
+    ledgerRevision: 3, stopped: true, retained: { modelMicros: retainedMicros, imageMicros: 0, totalMicros: retainedMicros },
+    selection: { state: 'blocked', reason: 'transport-uncertain', reservation: { selectionId: 'selection', selectionPolicyDigest: reservation.selectionPolicyDigest,
+      sheetDigest: policy.sheetDigest, inputDigest: reservation.inputDigest, reservedMicros: notDispatched ? 0 : policy.modelCeilingMicros,
+      retainedMicros, dispatch: notDispatched ? 'not-dispatched' : 'unknown', modelReceipt: null, decisionDigest: null } } });
+  return { manifest, policy, pending, reservation, selected, settlement, blocked };
+}
+
+async function harness() {
+  const f = await fixture();
+  const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest: f.manifest, manifestDigest: f.pending.manifestDigest, createdAt: 1, stopped: false, selection: { status: 'pending' }, parentReceipt: f.pending, retainedBudget: f.pending.retained, ledgerRevision: 1, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0 };
+  const zero = { modelMicros: 0, imageMicros: 0, totalMicros: 0 };
+  const items: StoredCollectionItem[] = f.manifest.members.map(member => ({ memberId: member.memberId, index: member.index, name: `${member.memberId}.png`, revision: 1, executionState: 'unattempted', deliveryState: 'not-ready', sourceRequired: true,
+    attemptId: null, taskId: null, deadlineAt: null, reason: null, deliveryIntent: null, active: false, reservedBytes: 0, metadataHoldBytes: 0, budget: zero, admission: null, terminal: null, attempts: [], deliveryHistory: [], leaseEpoch: null, sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }));
+  const holder = { state: { header, items, rows: { headers: [], items: [], sources: [], spool: [] } } as CollectionStoreState, authorized: true, beforeMutation: null as (() => void) | null };
+  const ports: CollectionStoreInternals = { load: async () => holder.state, isCurrent: async () => true, async mutate(_fence, work) { holder.beforeMutation?.(); const change = work(holder.state); holder.state = { ...holder.state, header: { ...(change.header ?? holder.state.header), revision: holder.state.header.revision + 1 }, items: holder.state.items.map(item => change.items?.find(next => next.memberId === item.memberId) ?? item) }; return change.result(holder.state); } };
+  const lease = {} as GeneralImageCollectionLease; const sample = createCollectionSamplePersistence(ports, () => 'lease'); const execution = createCollectionExecutionPorts(ports, () => 'lease', async () => null);
+  const write = () => ({ fence: holder.state.header.fence, expectedRevision: holder.state.header.revision, stillAuthorized: () => holder.authorized });
+  const reserve = () => sample.reserveSampleSelection(write(), lease);
+  const record = (result: GeneralImageCollectionReceipt) => sample.recordSampleSelection({ ...write(), result }, lease);
+  return { ...f, holder, lease, sample, execution, write, reserve, record };
+}
+
+describe('one-shot collection sample persistence', () => {
+  it('records a genuine routine parent hold before dispatch and bars every child while pending or reserved', async () => {
+    const f = await harness(); expect(collectionHeldBudget(f.holder.state).modelMicros).toBe(0);
+    const member = f.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+    const stage = () => f.execution.reserveStage({ fence: f.holder.state.header.fence, memberId: member.memberId, expectedRevision: 1, sourceIdentity: member.source, stillAuthorized: () => true }, f.lease);
+    await expect(stage()).rejects.toThrow(); await f.reserve();
+    expect(collectionHeldBudget(f.holder.state)).toEqual({ modelMicros: f.policy.modelCeilingMicros, imageMicros: 0, totalMicros: f.policy.modelCeilingMicros });
+    await expect(stage()).rejects.toThrow(); await expect(f.reserve()).rejects.toThrow(); expect(f.holder.state.rows.spool).toHaveLength(0);
+  });
+
+  it('requires original issued settlement and persists the actual chosen member before child admission without double hold', async () => {
+    const f = await harness(); await f.reserve(); await expect(f.record(f.selected)).rejects.toThrow();
+    const issued = issueGeneralImageCollectionSelectionResult(f.selected)!; const saved = await f.record(issued);
+    expect(saved.selection).toEqual({ status: 'selected', selectionId: 'selection' }); expect(saved.parentReceipt!.canaryMemberId).toBe('member-1');
+    expect(saved.heldBudget).toEqual(f.selected.retained); await expect(f.record(issued)).rejects.toThrow();
+  });
+
+  it('refuses exact sheet, policy, input or parent substitutions and checks authorization inside the mutation', async () => {
+    for (const field of ['sheetDigest', 'inputDigest', 'selectionPolicyDigest'] as const) {
+      const f = await harness(); await f.reserve(); const changed = issueGeneralImageCollectionSelectionResult({ ...f.selected, selection: { state: 'selected', settlement: { ...f.settlement, [field]: hash(99) } } })!;
+      await expect(f.record(changed)).rejects.toThrow(); expect(f.holder.state.header.selection!.status).toBe('reserved');
+    }
+    const f = await harness(); await f.reserve(); f.holder.beforeMutation = () => { f.holder.authorized = false; };
+    await expect(f.record(issueGeneralImageCollectionSelectionResult(f.selected)!)).rejects.toThrow();
+  });
+
+  it('blocks uncertain decisions and retains observed overages in full without reopening selection', async () => {
+    const f = await harness(); await f.reserve(); const over = f.manifest.budgets.modelMicros + 1;
+    const result = issueGeneralImageCollectionSelectionResult(f.blocked(over))!; const saved = await f.record(result);
+    expect(saved.stopped).toBe(true); expect(saved.selection).toMatchObject({ status: 'blocked', reason: 'worker-blocked', reservation: null });
+    expect(saved.retainedBudget.modelMicros).toBe(over); expect(saved.heldBudget.modelMicros).toBe(over); await expect(f.reserve()).rejects.toThrow();
+  });
+
+  it('releases only conclusively never-dispatched selection capacity while keeping the job blocked', async () => {
+    const f = await harness(); await f.reserve();
+    const saved = await f.record(issueGeneralImageCollectionSelectionResult(f.blocked(0, true))!);
+    expect(saved.heldBudget.modelMicros).toBe(0); expect(saved.selection!.status).toBe('blocked'); expect(saved.stopped).toBe(true);
+    await expect(f.reserve()).rejects.toThrow();
+  });
+
+  it('revokes before reservation while preserving the real pending worker receipt', async () => {
+    const f = await harness(); const before = JSON.stringify(f.holder.state.header.parentReceipt);
+    const stopped = await f.execution.stop(f.holder.state.header.fence, f.lease);
+    expect(stopped.fence.generation).toBe(2); expect(stopped.selection).toEqual({ status: 'blocked', reason: 'interrupted', reservation: null });
+    expect(stopped.heldBudget.modelMicros).toBe(0); expect(JSON.stringify(stopped.parentReceipt)).toBe(before);
+    expect(stopped.parentReceipt!.stopped).toBe(false); await expect(f.reserve()).rejects.toThrow();
+  });
+
+  it('keeps an interrupted routine hold across Stop and refuses Resume before a conclusive locally selected trial', async () => {
+    const f = await harness(); await f.reserve(); await f.execution.stop(f.holder.state.header.fence, f.lease);
+    expect(f.holder.state.header.selection).toMatchObject({ status: 'blocked', reason: 'interrupted' });
+    expect(collectionHeldBudget(f.holder.state).modelMicros).toBe(f.policy.modelCeilingMicros);
+    const resumed = issueGeneralImageCollectionReceipt({ ...f.selected, admissionId: 'renewed', executionEpoch: 2, ledgerRevision: 10 })!;
+    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: resumed }, f.lease)).rejects.toThrow();
+  });
+
+  it('records late stopped worker choice only as history and actual accounting, clearing its local hold exactly once', async () => {
+    const f = await harness(); await f.reserve(); await f.execution.stop(f.holder.state.header.fence, f.lease);
+    const late = issueGeneralImageCollectionReceipt({ ...f.selected, stopped: true })!;
+    const first = await f.execution.recordParentReceipt({ ...f.write(), receipt: late }, f.lease);
+    expect(first.selection).toEqual({ status: 'blocked', reason: 'interrupted', reservation: null }); expect(first.stopped).toBe(true);
+    expect(first.parentReceipt!.selection!.state).toBe('selected'); expect(first.heldBudget).toEqual(late.retained);
+    const again = await f.execution.recordParentReceipt({ ...f.write(), receipt: late }, f.lease); expect(again.heldBudget).toEqual(late.retained);
+    await expect(f.record(issueGeneralImageCollectionSelectionResult(f.selected)!)).rejects.toThrow();
+  });
+
+  it('preserves the exact chosen settlement through Resume and refuses a substituted choice', async () => {
+    const f = await harness(); await f.reserve(); await f.record(issueGeneralImageCollectionSelectionResult(f.selected)!); await f.execution.stop(f.holder.state.header.fence, f.lease);
+    const changed = issueGeneralImageCollectionReceipt({ ...f.selected, admissionId: 'renewed', executionEpoch: 2, ledgerRevision: 10, canaryMemberId: 'member-0', selection: { state: 'selected', settlement: { ...f.settlement, chosenIndex: 0, chosenMemberId: 'member-0' } } })!;
+    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: changed }, f.lease)).rejects.toThrow();
+    const renewed = issueGeneralImageCollectionReceipt({ ...f.selected, admissionId: 'renewed', executionEpoch: 2, ledgerRevision: 10 })!;
+    const saved = await f.execution.recordParentReceipt({ ...f.write(), receipt: renewed }, f.lease); expect(saved.parentReceipt!.canaryMemberId).toBe('member-1');
+  });
+});

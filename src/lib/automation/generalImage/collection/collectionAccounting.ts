@@ -1,3 +1,4 @@
+import { collectionSampleSelectionHold } from './collectionSampleStorage';
 import { imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import type { CollectionStoreState } from './collectionStoreInternals';
 import { collectionRowsFor, ZERO_COLLECTION_BUDGET } from './collectionStoredRecords';
@@ -20,7 +21,7 @@ export function collectionHeldBudget(state: CollectionStoreState, includeUnackno
     if (!attempt || !includeUnacknowledged && (!item.admission || item.admission.ledgerRevision > throughLedgerRevision) || item.terminal || parent?.stopped || attempt.executionEpoch !== parent?.executionEpoch
       || item.admission && item.admission.ledgerRevision <= header.balanceRevision) return sum;
     return addCollectionBudgets(sum, item.budget);
-  }, header.retainedBudget);
+  }, addCollectionBudgets(header.retainedBudget, collectionSampleSelectionHold(header.selection)));
 }
 export function collectionSnapshot(state: CollectionStoreState): GeneralImageCollectionSnapshot {
   const { header, items } = state; const held = collectionHeldBudget(state); const ceiling = header.manifest.budgets;
@@ -28,7 +29,7 @@ export function collectionSnapshot(state: CollectionStoreState): GeneralImageCol
   const remainingBudget = { modelMicros: Math.max(0, ceiling.modelMicros - held.modelMicros), imageMicros: Math.max(0, ceiling.imageMicros - held.imageMicros), totalMicros: Math.max(0, ceiling.totalMicros - held.totalMicros) };
   const members = header.manifest.members;
   return { fence: header.fence, revision: header.revision, manifest: header.manifest, manifestDigest: header.manifestDigest, createdAt: header.createdAt,
-    stopped: header.stopped, parentReceipt: header.parentReceipt, retainedBudget: header.retainedBudget, ledgerRevision: header.ledgerRevision,
+    stopped: header.stopped, ...(header.selection ? { selection: header.selection } : {}), parentReceipt: header.parentReceipt, retainedBudget: header.retainedBudget, ledgerRevision: header.ledgerRevision,
     heldBudget: held, remainingBudget, committedBytes: own.committedBytes, reservedBytes: own.reservedBytes, metadataBytes: own.metadataBytes,
     counts: { total: items.length, images: members.filter(m => m.kind === 'image').length, unsupported: members.filter(m => m.kind === 'unsupported').length,
       duplicates: members.filter(m => m.kind === 'image' && m.duplicateOfMemberId !== undefined).length, unattempted: items.filter(i => i.executionState === 'unattempted').length,

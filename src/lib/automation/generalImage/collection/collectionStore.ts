@@ -21,6 +21,8 @@ import { createCollectionReadPorts } from './collectionReadPorts';
 import { createCollectionDeliveryPersistence } from './collectionDeliveryPersistence';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';
 import { createCollectionRepairPersistence } from './collectionRepairPersistence';
+import { createCollectionSamplePersistence } from './collectionSamplePersistence';
+import { selectionMetadataHold, verifyStoredCollectionSelection } from './collectionSampleStorage';
 export type * from './collectionStoreTypes';
 
 export class GeneralImageCollectionStoreError extends Error {
@@ -73,7 +75,7 @@ function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionS
   let rows: ImageCollectionRows = { headers: mergeRows(view.rows.headers, changes.headers), items: mergeRows(view.rows.items, changes.items),
     sources: mergeRows(view.rows.sources, changes.sources, mutation.deleteSources), spool: mergeRows(view.rows.spool, changes.spool, mutation.deleteSpool) };
   let items = readStoredCollectionItems(rows, header); const own = collectionRowsFor(rows, header.fence.projectId, header.fence.collectionId);
-  const actual = imageCollectionUsage(own).metadataBytes; const logicalHold = items.reduce((sum, item) => sum + item.metadataHoldBytes, 0);
+  const actual = imageCollectionUsage(own).metadataBytes; const logicalHold = items.reduce((sum, item) => sum + item.metadataHoldBytes, selectionMetadataHold(header.selection));
   if (actual + logicalHold > IMAGE_COLLECTION_METADATA_LIMIT_BYTES) throw new GeneralImageCollectionStoreError('quota');
   header = { ...header, metadataReservedBytes: header.parentReceipt && !header.stopped ? IMAGE_COLLECTION_METADATA_LIMIT_BYTES - actual : logicalHold };
   rows = { ...rows, headers: mergeRows(rows.headers, [headerEnvelope(header)]) };
@@ -107,7 +109,8 @@ const internals: CollectionStoreInternals = {
     if (!validCollectionFence(value)) throw new Error('Invalid collection fence.');
     const fence = { ...value };
     const state = await runImageCollectionTransaction(fence.projectId, 'readonly', view => requireState(fence, view));
-    if (await digestGeneralImageCollectionManifest(state.header.manifest) !== state.header.manifestDigest) throw new Error('Corrupt collection manifest digest.');
+    if (await digestGeneralImageCollectionManifest(state.header.manifest) !== state.header.manifestDigest
+      || state.header.selection && !await verifyStoredCollectionSelection(state.header.manifest, state.header.selection, state.header.parentReceipt)) throw new Error('Corrupt collection manifest digest.');
     return runImageCollectionTransaction(fence.projectId, 'readonly', view => { const fresh = requireState(fence, view); if (JSON.stringify(fresh.header) !== JSON.stringify(state.header)) throw new Error('Collection changed during read.'); return fresh; });
   },
   async mutate<T>(value: GeneralImageCollectionFence, work: (state: CollectionStoreState) => CollectionStoreMutation<T>): Promise<T> {
@@ -143,6 +146,7 @@ async function create(input: GeneralImageCollectionCreateInput, lease: GeneralIm
     || !methods.methods.some(method => JSON.stringify(method) === JSON.stringify(manifest.method))) throw new Error('Collection requires a current qualified saved method.');
   const fence: GeneralImageCollectionFence = { projectId, projectIncarnation: lifecycle.projectIncarnation, collectionId: manifest.collectionId, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, collectionEpoch: crypto.randomUUID(), generation: 1 };
   const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: Date.now(), stopped: false,
+    ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: { status: 'pending' as const } } : {}),
     parentReceipt: null, retainedBudget: emptyCollectionBudget(), ledgerRevision: 0, balanceRevision: 0, ownerLeaseEpoch: owner, metadataReservedBytes: 0 };
   const items: StoredCollectionItem[] = manifest.members.map(member => { const name = names.find(row => row!.memberId === member.memberId)?.name;
     if (typeof name !== 'string') throw new Error('Missing collection local name.');
@@ -177,7 +181,7 @@ const execution = createCollectionExecutionPorts(internals, assertLease, read);
 const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease, create, read, list,
   async readPage(input) { if (!Number.isSafeInteger(input.offset) || input.offset < 0 || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 25) throw new Error('Invalid collection page.');
     const state = await internals.load(input.fence); return immutable(state.items.slice(input.offset, input.offset + input.limit).map(item => collectionItemSnapshot(state.header, item))); },
-  ...execution, ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
+  ...execution, ...createCollectionSamplePersistence(internals, assertLease), ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
   readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,
   async delete(fence, lease) { assertLease(lease, fence.collectionId); await internals.load(fence);
     await runImageCollectionTransaction(fence.projectId, 'readwrite', view => { requireState(fence, view); assertLease(lease, fence.collectionId);
