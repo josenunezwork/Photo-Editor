@@ -14,10 +14,10 @@ import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 const store = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn(), appendProjectMethodLearning: vi.fn(), removeProjectMethodLearning: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => store);
 const fence = { incarnation: 'first', epoch: 'epoch' };
-const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
+const version = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
   definition: { schema: 'general-image-method-v1', name: 'Soft backdrop', purpose: 'Blur a background', appliesWhen: 'Subject mask is available', excludes: 'When edges are uncertain', guidance: 'Preserve the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } },
-  provenance: { model: 'test', route: 'repair' } };
-const serviceVersion: GeneralImageMethodVersion = { ...version, definition: { ...version.definition, schema: 'general-image-method-v2', parameters: [{ name: 'fabric', type: 'text', maxLength: 64, default: 'linen' }], artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Replace with <img src=x> ' }, { kind: 'parameter', name: 'fabric' }] } } };
+  provenance: { model: 'test', route: 'repair' } } satisfies GeneralImageMethodVersion;
+const serviceVersion = { ...version, definition: { ...version.definition, schema: 'general-image-method-v2', parameters: [{ name: 'fabric', type: 'text', maxLength: 64, default: 'linen' }], artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Replace with <img src=x> ' }, { kind: 'parameter', name: 'fabric' }] } } } satisfies GeneralImageMethodVersion;
 const expertQualification: GeneralImageMethodQualification = { schema: 'general-image-method-qualification-v1', methodContentDigest: version.contentDigest, serviceContextDigest: null, scopeDigest: 'b'.repeat(64), sourceDigest: 'c'.repeat(64), candidateDigest: 'd'.repeat(64), basis: 'expert', expertReceipt: { taskId: 'task-1', intentEpoch: 1, policyId: 'e'.repeat(64), route: 'expert-critic', model: 'expert-model', reservedMicros: 1000, usage: null } };
 const humanQualification: GeneralImageMethodQualification = { ...expertQualification, basis: 'human', expertReceipt: null };
 const serviceQualification: GeneralImageMethodQualification = { ...expertQualification, serviceContextDigest: 'd'.repeat(64) };
@@ -146,7 +146,7 @@ describe('GeneralImageMethods', () => {
   });
 
   it('keeps unsupported prepared-reference history readable without selection or save controls', async () => {
-    const historical = { ...version, definition: { ...version.definition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'guide', required: true }], regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' }, queryParts: [{ kind: 'literal', text: 'the target' }], matches: 'exactly-one', target: 'inside' } } } as GeneralImageMethodVersion;
+    const historical = { ...version, definition: { ...version.definition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'guide', required: true }], regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' }, queryParts: [{ kind: 'literal', text: 'the target' }], matches: 'exactly-one', target: 'inside' } } } satisfies GeneralImageMethodVersion;
     store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [], evidence: [], fence, readOnlyHistory: [{ version: historical, evidence, reason: 'requires-prepared-reference-support' }] });
     const onSelectedChange = vi.fn();
     render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId={null} assignmentFence={null} started={false} controller={null} methods={[]} selected={[]} onSelectedChange={onSelectedChange} />);

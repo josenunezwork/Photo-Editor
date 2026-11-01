@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 
-function method(id: string, version: number, purpose: string, digest = `${id}-${version}`): GeneralImageMethodVersion {
+function method(id: string, version: number, purpose: string, digest = `${id}-${version}`) {
   return {
     methodId: id, version, contentDigest: digest, parentDigest: null, provenance: { model: 'test', route: 'repair' },
     definition: { schema: 'general-image-method-v1', name: 'Technique', purpose, appliesWhen: '', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: '' } },
-  };
+  } satisfies GeneralImageMethodVersion;
 }
 
 describe('automatic project method selection', () => {

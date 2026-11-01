@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { hasKnownImageMethodStructuralIncompatibility, rankImageMethods } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
-function method(id: string, purpose: string, options: { name?: string; appliesWhen?: string; excludes?: string; guidance?: string; references?: number; composition?: boolean } = {}): GeneralImageMethodVersion {
+function method(id: string, purpose: string, options: { name?: string; appliesWhen?: string; excludes?: string; guidance?: string; references?: number; composition?: boolean } = {}) {
   return {
     methodId: id, version: 1, contentDigest: id, parentDigest: null, provenance: { model: 'test', route: 'repair' },
     definition: {
@@ -12,7 +12,7 @@ function method(id: string, purpose: string, options: { name?: string; appliesWh
       referenceSlots: Array.from({ length: options.references ?? 0 }, (_, index) => ({ name: `ref${index}`, required: true })),
       artifact: options.composition ? { kind: 'composition', plan: {} as never, bindings: [] } : { kind: 'python', program: '' },
     },
-  };
+  } satisfies GeneralImageMethodVersion;
 }
 
 describe('local image-method retrieval', () => {

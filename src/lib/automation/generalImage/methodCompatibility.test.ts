@@ -4,11 +4,11 @@ import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import { hasKnownImageMethodStructuralIncompatibility } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
-const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition: {
+const method = { methodId: 'method', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition: {
   schema: 'general-image-method-v2', name: 'Target edit', purpose: '', appliesWhen: '', excludes: '', guidance: '', parameters: [],
   referenceSlots: [{ name: 'first', required: true }, { name: 'second', required: true }],
   artifact: { kind: 'image-service', target: 'region-required', promptParts: [] },
-} };
+} } satisfies GeneralImageMethodVersion;
 const model = { modelId: 'sam3', checkpointSha256: 'b'.repeat(64), executionRevision: 'sam-native-v1' };
 const prepared: GeneralImageMethodVersion = { ...method, definition: { ...method.definition, schema: 'general-image-method-v3', referenceSlots: [], regionPreparation: {
   kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside',
