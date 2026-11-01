@@ -112,24 +112,53 @@ describe('bounded collection runtime', () => {
     await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledOnce());
     expect(f.worker.status).toHaveBeenCalledOnce(); await f.controller.stop();
   });
-  it('preserves two concurrent children while publishing their combined durable holds', async () => {
+  it('observes a coherent newer header when a sibling reserves during asynchronous read validation', async () => {
     const f = await fixture(3); const previous = { ...f.parent, continued: true, stopped: true };
     f.updateSnapshot({ parentReceipt: previous, stopped: true }); f.updateCounts({ ready: 1, written: 1, unattempted: 2, active: 0 });
     f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
     vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, stopped: false, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: ['member-1', 'member-2'] });
     const reserve = vi.mocked(f.store.reserveAttempt).getMockImplementation()!;
     vi.mocked(f.store.reserveAttempt).mockImplementation(async (input, lease) => { const row = await reserve(input, lease); f.noteReservedAttempt(input.budget); return row; });
+    const read = vi.mocked(f.store.read).getMockImplementation()!;
+    let releaseValidation!: () => void; let validationStarted = false; let changedWhileValidating = false;
+    vi.mocked(f.store.read).mockImplementation(async (projectId, collectionId) => {
+      const captured = await read(projectId, collectionId);
+      if (!validationStarted && f.rows.some(row => row.executionState === 'admitted')) {
+        validationStarted = true;
+        await new Promise<void>(resolve => { releaseValidation = resolve; });
+        const fresh = await read(projectId, collectionId);
+        changedWhileValidating = !!captured && !!fresh && fresh.revision > captured.revision;
+        return fresh;
+      }
+      return captured;
+    });
     const finish: (() => void)[] = [];
     vi.mocked(runGeneralImageCollectionItem).mockImplementation(async () => new Promise<GeneralImageCollectionItemRun>(resolve => { finish.push(() => resolve({ outcome: 'unresolved', reason: 'Fixture stopped', itemReceipt: null, settlement: null, result: null, png: null, finite: null })); }));
     const seen: number[] = []; const unsubscribe = f.controller.subscribe(() => { const snapshot = f.controller.getSnapshot().snapshot; if (snapshot) seen.push(snapshot.counts.active); });
     expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
     await vi.waitFor(() => expect(f.controller.getSnapshot().pauseReason).toBe('destination'));
     expect(await f.controller.resumePending({ retainForDownload: true })).toBe(true);
+    await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledTimes(1));
+    expect(validationStarted).toBe(true); expect(f.worker.stopCollection).not.toHaveBeenCalled();
+    releaseValidation();
     await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledTimes(2));
+    expect(changedWhileValidating).toBe(true); expect(f.worker.stopCollection).not.toHaveBeenCalled();
     const one = generalImageFiniteItemBudget(f.input.manifest, false);
     expect(f.controller.getSnapshot().snapshot?.heldBudget).toEqual({ modelMicros: 2 * one.modelMicros, imageMicros: 0, totalMicros: 2 * one.totalMicros });
     expect(seen).toContain(2); expect(seen.every(active => active <= 2)).toBe(true);
     await f.controller.stop(); finish.forEach(release => release()); unsubscribe();
+  });
+
+  it('does not hide corruption reported by a reservation progress observation', async () => {
+    const f = await fixture(1); const read = vi.mocked(f.store.read).getMockImplementation()!;
+    vi.mocked(f.store.read).mockImplementation(async (projectId, collectionId) => {
+      if (f.rows[0]?.executionState === 'admitted') throw new Error('Corrupt collection manifest digest.');
+      return read(projectId, collectionId);
+    });
+    expect(await f.controller.start(f.input)).toBe(true);
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe('stopped'));
+    expect(f.store.reserveAttempt).toHaveBeenCalledOnce(); expect(f.store.stop).toHaveBeenCalledOnce();
+    expect(runGeneralImageCollectionItem).not.toHaveBeenCalled(); expect(f.worker.admitItem).not.toHaveBeenCalled();
   });
 
   it('does not publish a stale reservation snapshot or dispatch after Stop during its refresh', async () => {
