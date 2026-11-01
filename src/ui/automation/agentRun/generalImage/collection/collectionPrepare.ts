@@ -1,6 +1,6 @@
 import { matchesGeneralImageCollectionReferenceInvocation, supportsGeneralImageCollectionReferenceAssetBounds } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import type { GeneralImageCollectionPreparedReference } from '@/lib/automation/generalImage/collection/collectionReferencePrepare';
-import { hasCollectionReferenceCapability, isCollectionReferenceMethod, collectionReferencePolicy } from './collectionReferenceUi';
+import { canPrepareCollectionReferenceMethod, collectionReferencePolicy } from './collectionReferenceUi';
 import { supportsGeneralImageCollectionModelHolds } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
 import { prepareGeneralImageCollectionSelectionSheet, type GeneralImageCollectionPreparedSelectionSheet } from '@/lib/automation/generalImage/collection/collectionSelectionPrepare';
 import type { CollectionSourceRegistry } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
@@ -23,7 +23,7 @@ export function isCollectionExecutionReady(status: GeneralImageWorkerStatus | nu
 
 export function isCollectionMethodEligible(method: GeneralImageMethodVersion, status: GeneralImageWorkerStatus | null): boolean {
   if (method.definition.artifact.kind === 'composition') return false;
-  if (method.definition.referenceSlots.length) return isCollectionReferenceMethod(method) && hasCollectionReferenceCapability(status);
+  if (method.definition.referenceSlots.length) return canPrepareCollectionReferenceMethod(method, status);
   if (method.definition.schema === 'general-image-method-v3') return status?.runtime === 'ready'
     && matchesGeneralImageMethodRegionPreparationCapability(method.definition, status.methodRegionPreparation);
   return method.definition.artifact.kind === 'python' || method.definition.artifact.target === 'task-allowed-area';
@@ -41,7 +41,7 @@ export async function prepareCollectionManifest(input: Readonly<{
   const { method, status } = input;
   if (!input.sharePreviews || !isCollectionMethodEligible(method, status) || !isCollectionExecutionReady(status)) return null;
   const sharedReference = input.preparedReference ? collectionReferencePolicy(method, input.preparedReference) : null;
-  if (input.preparedReference && !sharedReference || method.definition.referenceSlots.length > 0 && !sharedReference || sharedReference && (input.numericRepair || !hasCollectionReferenceCapability(status))) return null;
+  if (input.preparedReference && !sharedReference || method.definition.referenceSlots.length > 0 && !sharedReference || sharedReference && (input.numericRepair || !canPrepareCollectionReferenceMethod(method, status))) return null;
   const numericRepair = input.numericRepair ? createGeneralImageCollectionRepairPolicy(method.definition) : null;
   if (input.numericRepair && (!numericRepair || !hasCollectionNumericRepairCapability(status))) return null;
   const image = method.definition.artifact.kind === 'image-service';

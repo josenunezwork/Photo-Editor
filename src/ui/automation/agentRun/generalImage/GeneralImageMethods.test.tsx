@@ -145,6 +145,30 @@ describe('GeneralImageMethods', () => {
     expect(screen.queryByText(COPY.unqualifiedExample)).toBeNull();
   });
 
+  it('keeps unsupported prepared-reference history readable without selection or save controls', async () => {
+    const historical = { ...version, definition: { ...version.definition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'guide', required: true }], regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' }, queryParts: [{ kind: 'literal', text: 'the target' }], matches: 'exactly-one', target: 'inside' } } } as GeneralImageMethodVersion;
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [], evidence: [], fence, readOnlyHistory: [{ version: historical, evidence, reason: 'requires-prepared-reference-support' }] });
+    const onSelectedChange = vi.fn();
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId={null} assignmentFence={null} started={false} controller={null} methods={[]} selected={[]} onSelectedChange={onSelectedChange} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    expect(await screen.findByText(COPY.preparedSupportRequired)).toBeTruthy();
+    expect(screen.getByRole('region', { name: COPY.readOnlyHistory })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: COPY.select(historical.definition.name) })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
+    expect(onSelectedChange).not.toHaveBeenCalled();
+  });
+
+  it('forwards the actual advertised prepared-reference capability to explicit storage read and save', async () => {
+    const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [] };
+    const props = { retrievalContext: { goal: '', referenceCount: 1, methodPreparedReference: capability }, projectId: 'project-1', projects, onProjectChange: vi.fn(), starting: false, selectionMode: 'manual' as const, onSelectionModeChange: vi.fn(), admitted: [], assignmentProjectId: 'project-1', assignmentFence: fence, started: true, controller, methods: [summary], selected: [], onSelectedChange: vi.fn() };
+    const rendered = render(<GeneralImageMethods {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, version, expect.any(Function), evidence, capability));
+    rendered.rerender(<GeneralImageMethods {...props} started={false} controller={null} methods={[]} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    await waitFor(() => expect(store.listProjectMethods).toHaveBeenCalledWith('project-1', capability));
+  });
+
   it('saves only a tested method using the fence captured for the assignment', async () => {
     render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={controller} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     expect(screen.getByText('Checked current result.')).toBeTruthy();

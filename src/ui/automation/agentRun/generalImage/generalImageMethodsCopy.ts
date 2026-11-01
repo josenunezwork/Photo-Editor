@@ -9,6 +9,8 @@ export const GENERAL_IMAGE_METHODS_COPY = Object.freeze({
   unqualifiedExample: 'Not expert qualified. A new example needs expert review or your explicit review.',
   none: 'No methods have been used in this task.',
   project: 'Project Methods',
+  readOnlyHistory: 'Unavailable Method History',
+  preparedSupportRequired: 'This saved method can be inspected here. It requires matching worker support for source localization with a fixed reference before it can be selected or used; this history does not provide execution or validation authority.',
   chooseProject: 'Project for saved methods',
   noProject: 'No project',
   projectUnavailable: 'Choose a project to save methods for later.',

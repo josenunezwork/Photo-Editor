@@ -6,7 +6,7 @@ import type { GeneralImageMethodRetrievalContext } from '@/lib/automation/genera
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 import type { GeneralImageMethodLearningObservation } from '@/lib/automation/generalImage/methodLearning';
-import type { GeneralImageProjectMethodLearning } from '@/lib/automation/generalImage/methodLibrary';
+import type { GeneralImageProjectMethodLearning, GeneralImageReadOnlyMethodHistory } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethodLocalization } from './GeneralImageMethodLocalization';
 import { GeneralImageMethodObservations } from './GeneralImageMethodObservations';
 import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalImageMethodLearningCopy';
@@ -37,6 +37,7 @@ interface Props {
 export function GeneralImageMethods({ retrievalContext, projectId, projects, onProjectChange, starting, selectionMode, onSelectionModeChange, admitted, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
   const id = useId();
   const [library, setLibrary] = useState<readonly GeneralImageMethodVersion[] | null>(null);
+  const [readOnlyHistory, setReadOnlyHistory] = useState<readonly GeneralImageReadOnlyMethodHistory[]>([]);
   const [libraryEvidence, setLibraryEvidence] = useState<readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]>([]);
   const [libraryLearning, setLibraryLearning] = useState<readonly GeneralImageProjectMethodLearning[]>([]);
   const [libraryFence, setLibraryFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
@@ -45,24 +46,28 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
   const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const currentProject = useRef(projectId);
   const currentController = useRef(controller);
+  const preparedCapability = useRef(retrievalContext?.methodPreparedReference); preparedCapability.current = retrievalContext?.methodPreparedReference;
   const mounted = useRef(true);
   currentProject.current = projectId;
   currentController.current = controller;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { setLibrary(null); setLibraryEvidence([]); setLibraryLearning([]); setLibraryFence(null); setMessage(null); setSaved(new Set()); setBusy(false); }, [projectId]);
+  useEffect(() => { setLibrary(null); setReadOnlyHistory([]); setLibraryEvidence([]); setLibraryLearning([]); setLibraryFence(null); setMessage(null); setSaved(new Set()); setBusy(false); }, [projectId]);
+  useEffect(() => { setLibrary(null); setReadOnlyHistory([]); setLibraryEvidence([]); setLibraryLearning([]); setLibraryFence(null); }, [retrievalContext?.methodPreparedReference]);
   const canSave = !!projectId && started && projectId === assignmentProjectId && assignmentFence !== null;
   const keyOf = (method: Pick<GeneralImageMethodVersion, 'methodId' | 'contentDigest'>) => `${method.methodId}:${method.contentDigest}`;
 
   async function load() {
     if (!projectId || busy || starting) return;
     const project = projectId;
+    const capability = preparedCapability.current;
     setBusy(true); setMessage(null);
     try {
       const store = await import('@/lib/automation/generalImage/methodLibrary');
-      const result = await store.listProjectMethods(project);
-      if (currentProject.current !== project) return;
+      const result = await (capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
+      if (currentProject.current !== project || preparedCapability.current !== capability) return;
       if (result.status !== 'ready') { setMessage(COPY.storageError); return; }
       setLibraryFence(result.fence);
+      setReadOnlyHistory(result.readOnlyHistory ?? []);
       setLibraryEvidence(result.evidence ?? []);
       setLibrary(result.methods);
       setLibraryLearning(result.learning ?? []);
@@ -73,10 +78,11 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     if (!projectId || !canSave || !assignmentFence || busy || !controller?.exportMethod || !controller.methodEvidence) return;
     const project = projectId;
     const captured = controller.getSnapshot();
+    const capability = preparedCapability.current;
     let evidence: GeneralImageMethodEvidence | null = null;
     let checkedQualification: GeneralImageMethodQualification | null = null;
     const stillAuthorized = () => {
-      if (!mounted.current || currentProject.current !== project || currentController.current !== controller) return false;
+      if (!mounted.current || currentProject.current !== project || currentController.current !== controller || preparedCapability.current !== capability) return false;
       const current = controller.getSnapshot();
       const currentEvidence = evidence ? controller.methodEvidence?.(method.methodId, method.contentDigest) : null;
       return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest && currentEvidence.serviceContextDigest === evidence.serviceContextDigest && currentEvidence.qualification === evidence.qualification && sameGeneralImageMethodQualification(currentEvidence.qualification, checkedQualification))
@@ -95,7 +101,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       if (!evidence || checkedQualification?.methodContentDigest !== method.contentDigest || checkedQualification.serviceContextDigest !== (evidence.serviceContextDigest ?? null) || typeof evidence.sourceDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.sourceDigest) || (version.definition.artifact.kind === 'image-service' && (typeof evidence.serviceContextDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.serviceContextDigest))) || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       const store = await import('@/lib/automation/generalImage/methodLibrary');
       if (!stillAuthorized()) return;
-      const result = await store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence);
+      const result = await (capability ? store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence, capability) : store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence));
       if (currentProject.current !== project) return;
       if (result.status !== 'saved' && result.status !== 'existing') { setMessage(COPY.saveError); return; }
       setSaved(previous => new Set([...previous, keyOf(version)]));
@@ -109,8 +115,9 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     if (!projectId || !canSave || !assignmentFence || busy || starting || !controller) return;
     const project = projectId;
     const captured = controller.getSnapshot();
+    const capability = preparedCapability.current;
     const stillAuthorized = () => {
-      if (!mounted.current || currentProject.current !== project || currentController.current !== controller) return false;
+      if (!mounted.current || currentProject.current !== project || currentController.current !== controller || preparedCapability.current !== capability) return false;
       const current = controller.getSnapshot();
       return current.taskId !== null && current.taskId === captured.taskId && current.intentRevision === captured.intentRevision
         && !current.pendingDirection && !current.transitionPending && !['stopped', 'expired', 'failed', 'publishing'].includes(current.phase)
@@ -121,7 +128,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     setBusy(true); setMessage(null);
     try {
       const store = await import('@/lib/automation/generalImage/methodLibrary');
-      const listed = await store.listProjectMethods(project);
+      const listed = await (preparedCapability.current ? store.listProjectMethods(project, preparedCapability.current) : store.listProjectMethods(project));
       if (!stillAuthorized()) return;
       const record = listed.status === 'ready' ? listed.learning?.find(item => keyOf(item) === keyOf(method)) : null;
       if (listed.status !== 'ready' || listed.fence.incarnation !== assignmentFence.incarnation || listed.fence.epoch !== assignmentFence.epoch || !record?.qualified) { setMessage(LEARNING_COPY.unavailable); return; }
@@ -129,7 +136,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       if (!stillAuthorized()) return;
       setMessage(result.status === 'appended' ? LEARNING_COPY.retained : result.status === 'full' ? LEARNING_COPY.full : LEARNING_COPY.error);
       if (result.status === 'appended') {
-        const refreshed = await store.listProjectMethods(project);
+        const refreshed = await (preparedCapability.current ? store.listProjectMethods(project, preparedCapability.current) : store.listProjectMethods(project));
         if (stillAuthorized() && refreshed.status === 'ready') { setLibraryLearning(refreshed.learning ?? []); setLibraryFence(refreshed.fence); }
       }
     } catch { if (mounted.current && currentProject.current === project) setMessage(LEARNING_COPY.error); }
@@ -146,7 +153,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       if (!stillAuthorized()) return;
       setMessage(result.status === 'removed' ? LEARNING_COPY.removed : LEARNING_COPY.error);
       if (result.status === 'removed') {
-        const refreshed = await store.listProjectMethods(project);
+        const refreshed = await (preparedCapability.current ? store.listProjectMethods(project, preparedCapability.current) : store.listProjectMethods(project));
         if (stillAuthorized() && refreshed.status === 'ready') { setLibraryLearning(refreshed.learning ?? []); setLibraryFence(refreshed.fence); }
       }
     } catch { if (stillAuthorized()) setMessage(LEARNING_COPY.error); }
@@ -204,7 +211,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       {!projectId ? <p>{COPY.projectUnavailable}</p> : started && !canSave ? <p>{projectId !== assignmentProjectId ? COPY.staleProject : COPY.storageError}</p> : <>
         {!started ? <><p>{COPY.projectDisclosure}</p><fieldset className="grid gap-1" disabled={busy || starting}><legend className="text-primary">{COPY.selectionMode}</legend><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'automatic'} onChange={() => onSelectionModeChange('automatic')} />{COPY.automatic}</label><p>{COPY.automaticMeaning}</p><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'manual'} onChange={() => onSelectionModeChange('manual')} />{COPY.manual}</label></fieldset></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
         {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
-        {!started && library?.length === 0 ? <p>{COPY.empty}</p> : null}
+        {!started && library?.length === 0 && readOnlyHistory.length === 0 ? <p>{COPY.empty}</p> : null}
         {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library, retrievalContext) : library)?.map(version => {
           const key = keyOf(version);
           const checked = selected.some(item => keyOf(item) === key);
@@ -218,6 +225,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
           </article>;
         }) : null}
         {!started && selectionMode === 'automatic' && library?.some(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable') ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COMPATIBILITY_COPY.excluded}</summary>{library.filter(version => inspectGeneralImageMethodCompatibility(version, retrievalContext).state === 'unavailable').map(version => <article key={keyOf(version)} className="grid gap-1 rounded border border-border p-2"><p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p><GeneralImageMethodCompatibility method={version} context={retrievalContext} /></article>)}</details> : null}
+        {readOnlyHistory.length ? <section aria-label={COPY.readOnlyHistory} className="grid gap-2"><h4 className="font-medium text-primary">{COPY.readOnlyHistory}</h4>{readOnlyHistory.map(entry => <article key={keyOf(entry.version)} className="grid gap-1 rounded border border-border p-2"><p className="text-primary">{COPY.includedVersion(entry.version.definition.name, entry.version.version)}</p><p>{COPY.preparedSupportRequired}</p><MethodInspector version={entry.version} context={retrievalContext} /></article>)}</section> : null}
         {!started && selectionMode === 'manual' && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
       </>}
     </section>

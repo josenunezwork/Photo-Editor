@@ -65,6 +65,21 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('forwards only the actual advertised prepared-reference capability during project-method Start lookup', async () => {
+    const task = controller();
+    const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [] };
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: { ...worker, methodPreparedReference: capability } }))} readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    expect(methodStore.listProjectMethods).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(methodStore.listProjectMethods).toHaveBeenCalledWith('project-1', capability));
+  });
+
   it('opens local collection history without pairing or starting execution', () => {
     const onEditCollection = vi.fn(); const pairWorker = vi.fn();
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Local history" onClose={vi.fn()} onEditCollection={onEditCollection} pairWorker={pairWorker} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);

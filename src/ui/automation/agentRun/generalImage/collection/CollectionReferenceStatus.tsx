@@ -33,6 +33,6 @@ export function CollectionReferenceStatus({ snapshot, store, forceRefresh, disab
   return <section aria-label={COPY.title} className="grid gap-2 rounded border border-border p-2"><h4 className="font-medium">{COPY.title}</h4>
     {valid && !failed ? <><CollectionBlobImage blob={valid.thumbnail} alt={COPY.preview} /><p className="text-secondary">{COPY.dimensions(valid.identity.source.width, valid.identity.source.height)}</p><p className="text-secondary">{COPY.bindings(policy.bindings.map(binding => binding.name))}</p><details><summary className="focus-ring min-h-11 cursor-pointer py-2">{COPY.digest}</summary><p className="break-all text-secondary">{valid.identity.canonicalPngDigest}</p></details></> : <p role="status">{failed ? COPY.missing : COPY.loading}</p>}
     {failed && canRestore ? <><p className="text-secondary">{COPY.restoreMeaning}</p><label className="grid gap-1">{COPY.restore}<input type="file" accept="image/png" disabled={disabled} onChange={onFile} /></label></> : null}
-    <p className="text-secondary">{COPY.immutable}</p>
+    {snapshot.manifest.method.definition.schema === 'general-image-method-v4' ? <p className="text-secondary">{COPY.sourcePreparation}</p> : null}<p className="text-secondary">{COPY.immutable}</p>
   </section>;
 }

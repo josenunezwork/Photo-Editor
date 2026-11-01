@@ -12,6 +12,8 @@ export const COLLECTION_REFERENCE_COPY = {
   bindings: (names: readonly string[]) => `Used for: ${names.join(' · ')}`,
   sharing: (provider: string, critic: string, expert: string) => `The paired local worker receives this exact PNG for every photo. The model reviewer (${provider} / ${critic} and ${expert}) receives a bounded reference preview with each review.`,
   noImageService: 'Reference pixels are not shared with an image-generation service in this collection.',
+  sourcePreparation: 'SAM locates the target separately on each source photo. The fixed reference goes to the Python edit and model review, not to segmentation.',
+  preparationUnavailable: 'This method needs worker support for a fixed reference with source localization, plus the exact pinned SAM model and checkpoint.',
   sampleSourcesOnly: 'Sample trial selection sees source photos only; it does not receive this reference.',
   immutable: 'The reference and its named bindings stay fixed after submission. A different reference requires a new collection.',
   unavailable: 'This method needs an advertised ready shared-reference worker before it can start.',

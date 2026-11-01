@@ -142,6 +142,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const preparedTaskAssets = useMemo(() => sourceCapture ? taskAssetsForCapture(assets, sourceCapture) : null, [assets, sourceCapture]);
   const methodRetrievalContext = useMemo(() => ({ goal, referenceCount: assets.filter(asset => asset.role === 'reference').length,
+    ...(state.worker?.methodPreparedReference ? { methodPreparedReference: state.worker.methodPreparedReference } : {}),
     ...(state.worker?.methodRegionPreparation ? { methodRegionPreparation: state.worker.methodRegionPreparation } : {}),
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
   const selected = selectedCandidate(state.view);
@@ -355,7 +356,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (projectId) {
         try {
           const store = await import('@/lib/automation/generalImage/methodLibrary');
-          const result = await store.listProjectMethods(projectId);
+          const result = await (state.worker?.methodPreparedReference ? store.listProjectMethods(projectId, state.worker.methodPreparedReference) : store.listProjectMethods(projectId));
           if (result.status === 'ready') {
             fence = result.fence;
             if (selectionMode === 'automatic') methodsForTask = latestProjectMethods(result.methods, methodRetrievalContext);

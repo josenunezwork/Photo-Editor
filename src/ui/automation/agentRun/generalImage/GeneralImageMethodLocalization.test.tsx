@@ -11,9 +11,19 @@ const preparation = { kind: 'sam-text', model: { modelId: 'sam', checkpointSha25
 const method = { definition: { schema: 'general-image-method-v3', regionPreparation: preparation } } as unknown as GeneralImageMethodVersion;
 
 describe('method localization intent', () => {
+  it('distinguishes source-only segmentation and canonical ordinary reference from collection PNG intake', () => {
+    const v4 = { definition: { schema: 'general-image-method-v4', regionPreparation: preparation } } as unknown as GeneralImageMethodVersion;
+    render(<GeneralImageMethodLocalization method={v4} />);
+    expect(screen.getByText(COPY.preparedReference)).toBeTruthy();
+    expect(screen.getByText(COPY.canonicalReference)).toBeTruthy();
+    expect(screen.getByText(COPY.referenceReview)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
   it('shows frozen query, match and target intent with inert parameter placeholders', () => {
     render(<GeneralImageMethodLocalization method={method} />);
     expect(screen.getByText(COPY.meaning)).toBeTruthy();
+    expect(screen.queryByText(COPY.preparedReference)).toBeNull();
     expect(screen.getByText(METHOD_COPY.parameterPlaceholder('target'))).toBeTruthy();
     expect(screen.getByText(COPY.matches['all-complete'])).toBeTruthy();
     expect(screen.getByText(COPY.target.outside)).toBeTruthy();
