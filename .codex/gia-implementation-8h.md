@@ -170,3 +170,33 @@ no membership or method and carries no general planner authority. Advisory group
 and outliers never waive individual review. Keep the first-photo policy and
 legacy manifest bytes. The intended benefit is a more informative canary; cost
 and visual-selection improvements remain unproven until deferred evaluation.
+
+## Expanded parallel implementation lanes
+
+The owner explicitly requested more concurrent Sol implementation. Independent
+packages may proceed beside representative selection, each in its own worktree:
+
+- Task performance presentation derives factual stage counts, recorded elapsed
+  intervals and reserved/observed costs from existing local journals and receipts.
+  Missing timing stays unknown; reservations are not invoices. No extra provider
+  requests or persistent analytics are introduced.
+- Method compatibility inspection explains existing structural eligibility using
+  the same checks as retrieval. It cannot promote qualification, weaken missing
+  input gates or silently change a manual selection.
+- Local candidate comparison gains an accessible enlarged preview and source/
+  result comparison. It uses already retained images, labels preview resolution
+  honestly, releases object URLs and carries no mutation or sharing authority.
+- Recovery presentation maps existing closed host failure reasons to actionable
+  next steps, without automatic retry, new grants, provider switching, budget
+  resets or forwarding raw provider errors.
+- The Node launcher may explicitly use the already installed local login-session
+  credential cache for the Photo Editor profile. Environment credentials remain
+  the default. Only required aliases are requested; no Keychain lookup, shared-key
+  fallback, secret logging, credential persistence or browser credential path is
+  added. Missing cache setup refuses with a sanitized explanation.
+
+Separate read-only design lanes examine bounded native-SAM caching, scheduler
+efficiency, autonomous exception repair and the reserved collection milestone.
+They must identify concrete implementation seams and authority changes before any
+code is admitted; no broad execution or collection grant follows from a design.
+All existing testing deferral, cumulative budgets and isolated-main rules apply.
