@@ -3,13 +3,15 @@ import { GeneralImageCohortBroker, type CohortJournal, type CohortJournalEvent }
 import { digestGeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortProtocol';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { methodRegionPreparationOverlay } from './methodRegionPreparation';
+import type { GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const definition: GeneralImageMethodDefinition = { schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
-async function fixture() {
+async function fixture(selectedDefinition:GeneralImageMethodDefinition=definition) {
   const events: CohortJournalEvent[] = [];
   const journal: CohortJournal = { status: 'ready', events: () => events, record: async event => { events.push(event); }, close: async () => {} };
   const broker = new GeneralImageCohortBroker(journal); const signal = new AbortController().signal;
@@ -18,17 +20,61 @@ async function fixture() {
   const candidate = encodeGeneralImagePixels(1, 1, new Uint8Array([4,5,6,255]))!;
   const invocation = { parameters: [], referenceBindings: [] };
   const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
-  const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'sol', route: 'repair' as const } };
+  const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(selectedDefinition), parentDigest: null, definition:selectedDefinition, provenance: { model: 'sol', route: 'repair' as const } };
   const item = { itemId: 'item-1', sourcePixelDigest: await digestGeneralImagePixels(source), width: 1, height: 1, invocation, invocationDigest };
   const item2 = { ...item, itemId:'item-2', sourcePixelDigest:await digestGeneralImagePixels(source2), invocation:{parameters:[],referenceBindings:[]} };
   const manifest = { cohortId: 'cohort-1', items: [item,item2], method, goal: 'Tint photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: 10, imageMicros: 0, totalMicros: 10 } };
   const admission = { version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
-  const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null };
+  const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService: null, ...(selectedDefinition.schema==='general-image-method-v3' ? {methodRegionPreparation:{version:'general-image-method-region-preparation-v1' as const,ready:true,executionRevision:'sam-text-region-preparation-v1' as const,models:[selectedDefinition.regionPreparation.model]}} : {}) };
   const receipt = (await broker.admit(admission,status,signal))!;
   const child = (await broker.admitItem({ version: GENERAL_IMAGE_PROTOCOL, ...receipt, itemId: item.itemId, taskId: 'task-1', source },signal))!.child;
   return { broker, signal, source, source2, candidate, manifest, admission, status, receipt, child, events, invocation, invocationDigest };
 }
+async function preparedFixture() {
+  const model={modelId:'sam3.1',checkpointSha256:'c'.repeat(64),executionRevision:'sam-text-region-preparation-v1'};
+  const selected:GeneralImageMethodDefinition={...definition,schema:'general-image-method-v3',referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'},regionPreparation:{kind:'sam-text',model,queryParts:[{kind:'literal',text:'chair'}],matches:'exactly-one',target:'inside'}};
+  const f=await fixture(selected);
+  const base={version:GENERAL_IMAGE_PROTOCOL,taskId:f.child.taskId,intentEpoch:0,source:f.source,protectionMask:null,method:f.manifest.method,invocation:f.invocation,invocationDigest:f.invocationDigest,cohortBinding:{...f.receipt,itemId:'item-1'}};
+  expect(f.broker.beginPreparation(f.child,base)).toBe(true);
+  expect(f.broker.beginPreparation(f.child,base)).toBe(false);
+  const invocation={...f.invocation,targetRegionId:'region-1'};
+  const mask={id:'mask',name:'Task region',role:'mask' as const,...encodeGeneralImagePixels(1,1,Uint8Array.from([0,0,0,255]))!};
+  const sourceDigest=await digestGeneralImagePixels(f.source), resolvedInvocationDigest=await digestGeneralImageMethodInvocation(invocation);
+  const region={id:'region-1',taskId:f.child.taskId,intentEpoch:0,sourceAssetId:'source',sourceSha256:sourceDigest,maskSha256:'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89',width:1,height:1,version:1,bounds:{x:0,y:0,width:1,height:1},coverage:1,parentIds:[],overlayPreviewId:null,provenance:'model' as const,modelId:model.modelId,checkpointSha256:model.checkpointSha256,score:0.9,scoreKind:'detector-confidence' as const,alpha8Base64:'/w=='};
+  const preparation:GeneralImageMethodRegionPreparationResult={receipt:{schema:'general-image-method-region-preparation-v1',preparationId:'prepared-1',taskId:f.child.taskId,intentEpoch:0,methodContentDigest:f.manifest.method.contentDigest,originalInvocationDigest:f.invocationDigest,resolvedInvocationDigest,sourceDigest,sourceSha256:sourceDigest,protectionDigest:null,effectiveMaskSha256:await digestGeneralImagePixels(mask),model,targetRegionId:region.id,completedOperations:1},invocation,region,effectiveMask:mask};
+  expect(f.broker.prepared(f.child,preparation)).toBe(true);
+  const execution={version:GENERAL_IMAGE_PROTOCOL,taskId:f.child.taskId,intentEpoch:0,program:'def edit(images, context): pass',assets:[f.source],targetRegionId:region.id,method:{definition:selected,contentDigest:f.manifest.method.contentDigest,invocation,invocationDigest:resolvedInvocationDigest,preparation:preparation.receipt}};
+  const allowed=await Promise.all([f.broker.allowExperiment(f.child,execution),f.broker.allowExperiment(f.child,execution)]);
+  expect(allowed).toEqual([true,false]);
+  expect(await f.broker.candidate(f.child,f.candidate)).toBe(true);
+  const request:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:f.child.taskId,intentEpoch:0,role:'critic',routingPolicyId:policy.policyId,routing:{route:'expert-critic',reason:'cohort-canary'},maxModelCostMicros:20,planAllowed:false,goal:f.manifest.goal,assets:[{id:'source',name:'Photo',role:'source',width:1,height:1}],journal:[],previews:[await createGeneralImagePreview(f.source,'source','source'),await createGeneralImagePreview(f.candidate,'candidate','candidate')],feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:0,remainingInspections:4,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:f.manifest.visualRequirements,step:1,cohortBinding:{cohortId:'cohort-1',itemId:'item-1',candidatePixelDigest:await digestGeneralImagePixels(f.candidate)}};
+  return {...f,preparation,request};
+}
 describe('cohort broker', () => {
+  it('preserves legacy Python alpha-changing output while checking prepared alpha',async()=>{
+    const legacy=await fixture();
+    expect(await legacy.broker.candidate(legacy.child,encodeGeneralImagePixels(1,1,Uint8Array.from([1,2,3,0]))!)).toBe(true);
+    const prepared=await preparedFixture();
+    prepared.child.state='executing';prepared.child.executed=false;
+    expect(await prepared.broker.candidate(prepared.child,encodeGeneralImagePixels(1,1,Uint8Array.from([1,2,3,0]))!)).toBe(false);
+  });
+  it('advertises the prepared region ID and rebuilds one exact support crop from retained pixels',async()=>{
+    const f=await preparedFixture();
+    const first=(await f.broker.criticRequest(f.child,f.request))!;
+    expect(first.regions?.[0]?.id).toBe(f.preparation.region.id);
+    expect(first.regions?.[0]?.overlayPreviewId).toBe(f.preparation.region.id);
+    expect(first.previews.find(preview=>preview.role==='region')?.assetId).toBe(f.preparation.region.id);
+    const receipt={taskId:f.child.taskId,intentEpoch:0,policyId:policy.policyId,route:'expert-critic' as const,model:'expert',reservedMicros:20,usage:null};
+    f.broker.reviewed(f.child,{proposal:{kind:'inspect',views:[{assetId:f.preparation.region.id,rect:{x:0,y:0,width:1,height:1}}]},receipt});
+    const actualOverlay=methodRegionPreparationOverlay(f.source,f.preparation.effectiveMask)!;
+    const expectedCrop=await createGeneralImagePreviewCrop(actualOverlay,f.preparation.region.id,'region',{x:0,y:0,width:1,height:1});
+    const next={...f.request,remainingInspections:0,regions:first.regions,previews:[...f.request.previews,{...expectedCrop,dataUrl:f.request.previews[0]!.dataUrl}]};
+    expect(await f.broker.criticRequest(f.child,{...next,regions:[{...first.regions![0]!,maskSha256:'f'.repeat(64)}]})).toBeNull();
+    expect(await f.broker.criticRequest(f.child,{...next,previews:[...f.request.previews,{...expectedCrop,assetId:'foreign-region'}]})).toBeNull();
+    const repaired=(await f.broker.criticRequest(f.child,next))!;
+    expect(repaired.previews.filter(preview=>preview.role==='region')).toEqual([expectedCrop]);
+    expect(repaired.browserRegionMeasurement?.regionId).toBe(f.preparation.region.id);
+  });
   it('refuses an old cohort grant for a different planner recipient with identical routes and prices', async () => {
     const f = await fixture();
     const events: CohortJournalEvent[] = [];

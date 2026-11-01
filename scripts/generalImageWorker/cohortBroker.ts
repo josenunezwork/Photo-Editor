@@ -123,39 +123,42 @@ export class GeneralImageCohortBroker {
     if(child.parent.manifest.method.definition.schema==='general-image-method-v3' && (child.state!=='executing' || !child.preparation)) return false;
     const measurement=measureGeneralImageCandidate(child.source,pixels,child.preparation?.effectiveMask ?? null); if (!measurement || measurement.changedPixels===0 || (child.preparation && measurement.maxOutsideMaskDelta!==0) || !visibleChange(child.source,pixels)) return false;
     const before=decodeGeneralImagePixels(child.source), after=decodeGeneralImagePixels(pixels);
-    if(!before || !after || before.some((value,index)=>index%4===3 && value!==after[index])) return false;
+    if(!before || !after || ((child.preparation || child.parent.manifest.method.definition.artifact.kind==='image-service') && before.some((value,index)=>index%4===3 && value!==after[index]))) return false;
     const digest=await digestGeneralImagePixels(pixels); if (child.parent.revoked || child.terminal) return false;
     child.candidate=pixels; child.candidateDigest=digest; child.executed=true; child.executing=false; child.state='reviewing'; return true;
   }
   finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; child.state='terminal'; child.executing=false; child.preparation=null; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
   block(child:CohortChild):void { child.parent.blocked=true; this.finish(child); }
   async criticRequest(child:CohortChild,request:GeneralImageModelRequest):Promise<GeneralImageModelRequest|null> {
-    const p=child.parent; const binding=request.cohortBinding; const candidate=child.candidate; const sourceAsset=child.source;
-    if (child.terminal || !sourceAsset || !candidate || !child.candidateDigest || request.role!=='critic' || request.intentEpoch!==0 || !binding || binding.cohortId!==p.manifest.cohortId || binding.itemId!==child.item.itemId || binding.candidatePixelDigest!==child.candidateDigest || request.goal!==p.manifest.goal || !same(request.requirements,p.manifest.visualRequirements) || !request.shareEvidence || request.imageServicesAllowed || request.userDirections.length || request.feedback || request.regions?.length || request.browserRegionMeasurement || request.browserCompositionEvidence || request.step!==1 || request.routingPolicyId!==p.manifest.routingPolicy.policyId || request.assets.length!==1 || request.assets[0]?.id!=='source') return null;
+    const p=child.parent; const binding=request.cohortBinding; const candidate=child.candidate; const sourceAsset=child.source; const prepared=child.preparation;
+    const reference=prepared ? (()=>{const {alpha8Base64:_alpha,...metadata}=prepared.region;return {...metadata,overlayPreviewId:prepared.region.id};})() : null;
+    if (child.terminal || !sourceAsset || !candidate || !child.candidateDigest || request.role!=='critic' || request.intentEpoch!==0 || !binding || binding.cohortId!==p.manifest.cohortId || binding.itemId!==child.item.itemId || binding.candidatePixelDigest!==child.candidateDigest || request.goal!==p.manifest.goal || !same(request.requirements,p.manifest.visualRequirements) || !request.shareEvidence || request.imageServicesAllowed || request.userDirections.length || request.feedback || request.browserRegionMeasurement || request.browserCompositionEvidence || request.step!==1 || request.routingPolicyId!==p.manifest.routingPolicy.policyId || request.assets.length!==1 || request.assets[0]?.id!=='source') return null;
+    if (request.regions?.length && (!reference || request.regions.length!==1 || !isDeepStrictEqual(request.regions[0],reference))) return null;
+    const overlay=prepared ? methodRegionPreparationOverlay(sourceAsset,prepared.effectiveMask) : null;
+    if (prepared && !overlay) return null;
+    if (request.previews.some(preview=>!(preview.role==='source' && preview.assetId==='source' || preview.role==='candidate' || preview.role==='region' && reference && overlay && preview.assetId===reference.id && request.regions?.length===1))) return null;
     const canary = child.item.itemId === p.manifest.items[0]?.itemId;
     if (canary && (request.routing.route !== 'expert-critic' || request.routing.reason !== 'cohort-canary')) return null;
     if (request.routing.route==='expert-critic') { if ((!canary && (!child.uncertain || request.routing.reason !== 'uncertain-review')) || child.expertCalls >= 2 || (child.expertCalls === 1 && (!child.expertFollowupAllowed || request.remainingInspections !== 0))) return null; child.expertCalls++; child.expertFollowupAllowed=false; }
     else if (request.routing.route!=='critic' || child.uncertain) return null;
-    const previews=[]; let source=false; let result=false;
+    const previews=[]; let source=false; let result=false; let regionPreview=false;
     for (const preview of request.previews) {
       if (preview.role==='source' && preview.assetId==='source') source=true;
       else if (preview.role==='candidate') result=true;
+      else if (preview.role==='region' && reference && overlay && preview.assetId===reference.id && request.regions?.length===1) regionPreview=true;
       else return null;
-      const pixels=preview.role==='source' ? sourceAsset : candidate;
+      const pixels=preview.role==='source' ? sourceAsset : preview.role==='region' ? overlay! : candidate;
       previews.push(preview.crop ? await createGeneralImagePreviewCrop(pixels,preview.assetId,preview.role,preview.crop) : await createGeneralImagePreview(pixels,preview.assetId,preview.role));
     }
     if (!source || !result || p.revoked || child.terminal) return null;
     const measurement=measureGeneralImageCandidate(sourceAsset,candidate,child.preparation?.effectiveMask ?? null); if (!measurement || !measurement.changedPixels) return null;
-    const prepared=child.preparation;
     if (!prepared) return { ...request, previews, browserMeasurement:measurement };
     const regionMeasurement=await measureGeneralImageRegion({source:sourceAsset,candidate,region:prepared.region,protectionMask:null,taskId:child.taskId,intentEpoch:0});
-    const overlay=methodRegionPreparationOverlay(sourceAsset,prepared.effectiveMask);
-    if (!regionMeasurement || !overlay || p.revoked || child.terminal) return null;
-    const overlayId=`region-overlay-${prepared.region.id}`;
-    previews.push(await createGeneralImagePreview(overlay,overlayId,'region'));
+    const effectiveMaskDigest=await digestGeneralImagePixels(prepared.effectiveMask);
+    if (!regionMeasurement || !overlay || !reference || effectiveMaskDigest!==prepared.receipt.effectiveMaskSha256 || p.revoked || child.terminal || child.preparation!==prepared) return null;
+    if (!regionPreview) previews.push(await createGeneralImagePreview(overlay,reference.id,'region'));
     if (p.revoked || child.terminal) return null;
-    const {alpha8Base64:_alpha,...reference}=prepared.region;
-    return { ...request, previews, browserMeasurement:measurement, regions:[{...reference,overlayPreviewId:overlayId}], browserRegionMeasurement:regionMeasurement };
+    return { ...request, previews, browserMeasurement:measurement, regions:[reference], browserRegionMeasurement:regionMeasurement };
   }
   reviewed(child:CohortChild,result:GeneralImageModelTurnResult):void {
     if (child.parent.revoked || child.terminal) return;
