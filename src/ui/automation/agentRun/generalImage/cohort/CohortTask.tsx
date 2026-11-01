@@ -14,6 +14,8 @@ import { createGeneralImageCohortController, type GeneralImageCohortController, 
 import { CohortIntakeError, preflightCohortFiles } from './cohortAssetIntake';
 import { createCohortOpenGate } from './cohortOpenResult';
 import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
+import { CohortReview, CohortBlobImage as BlobImage } from './CohortReview';
+import { readCohortSubsetDraft, prepareCohortSubsetInput, type CohortSubsetDraft } from './cohortSubsetPrepare';
 import { COHORT_COPY as COPY } from './cohortCopy';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
@@ -28,6 +30,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   const [goal, setGoal] = useState(initialGoal);
   const [methods, setMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
   const [methodKey, setMethodKey] = useState('');
+  const [subsetDraft, setSubsetDraft] = useState<CohortSubsetDraft | null>(null);
   const [files, setFiles] = useState<readonly File[]>([]);
   const [values, setValues] = useState<readonly Readonly<Record<string, GeneralImageMethodScalar>>[]>([]);
   const [visualSharing, setVisualSharing] = useState(false);
@@ -54,6 +57,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   const gate = useRef(createCohortOpenGate());
   const cancelDelete = useRef<HTMLButtonElement>(null);
   const method = methods.find(value => `${value.methodId}:${value.contentDigest}` === methodKey) ?? null;
+  const draftPhotos = subsetDraft?.sources ?? files;
   const imageMethod = method?.definition.artifact.kind === 'image-service';
   const snapshot = view?.snapshot ?? recovered;
   const active = view ? ACTIVE.has(view.phase) : false;
@@ -85,7 +89,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     const first = snapshot.items[0];
     if (!first || first.state !== 'ready') return;
     void Promise.all([generalImageCohortStore.readSource(snapshot.fence, first.itemId), generalImageCohortStore.readReadyResult(snapshot.fence.projectId, snapshot.fence.cohortId, first.itemId)]).then(([source, result]) => {
-      if (!cancelled && result) setCanary({ source, result: result.png });
+      if (!cancelled && result) void generalImageCohortStore.isReadyResultCurrent(result).then(current => { if (!cancelled && current) setCanary({ source, result: result.png }); }, () => { if (!cancelled) setError(COPY.openFailed); });
     }, () => { if (!cancelled) setError(COPY.openFailed); });
     return () => { cancelled = true; };
   }, [snapshot, view?.phase]);
@@ -105,12 +109,12 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   function selectFiles(event: ChangeEvent<HTMLInputElement>) {
     const next = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
-    if (next.length > 12) { setFiles([]); setValues([]); setError(COPY.intakeError('count', null)); return; }
-    setFiles(next); setValues([]); setError(null);
+    if (next.length > 12) { setSubsetDraft(null); setFiles([]); setValues([]); setError(COPY.intakeError('count', null)); return; }
+    setSubsetDraft(null); setFiles(next); setValues([]); setError(null);
   }
   async function start() {
     if (locked || !projectId || !method || !status || !worker.current) { setError(COPY.workerMissing); return; }
-    if (!files.length) { setError(COPY.chooseFiles); return; }
+    if (!draftPhotos.length) { setError(COPY.chooseFiles); return; }
     if (!goal.trim()) { setError(COPY.chooseGoal); return; }
     if (goal.length > 300) { setError(COPY.goalTooLong); return; }
     if (!visualSharing) { setError(COPY.consentNeeded); return; }
@@ -128,15 +132,16 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       const currentSets = await generalImageCohortStore.list(projectId);
       if (pending.signal.aborted || !mounted.current) return;
       if (currentSets.length >= 2) { setPrevious(currentSets); setError(COPY.setLimit); return; }
-      const sources = await preflightCohortFiles(files, { signal: pending.signal });
+      const sources = subsetDraft?.sources ?? await preflightCohortFiles(files, { signal: pending.signal });
       if (pending.signal.aborted || !mounted.current) return;
-      const input = await prepareCohortInput({ projectId, projectTicket, goal: goal.trim(), method: currentMethod, sources, values, status, visualSharing, imageSharing, budgets: { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros } });
+      const prepareInput = { projectId, projectTicket, goal: goal.trim(), method: currentMethod, sources, values, status, visualSharing, imageSharing, budgets: { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros } };
+      const input = subsetDraft ? await prepareCohortSubsetInput({ ...prepareInput, draft: subsetDraft }) : await prepareCohortInput(prepareInput);
       if (!input || pending.signal.aborted || !mounted.current) { if (!pending.signal.aborted && mounted.current) setError(COPY.prepareFailed); return; }
       const next = createGeneralImageCohortController(worker.current, generalImageCohortStore);
       setController(next); setView(next.getSnapshot());
       const started = await next.start(input);
       if (!started && mounted.current && !pending.signal.aborted) setError(next.getSnapshot().error ?? COPY.unavailable);
-      if (started && mounted.current) { setFiles([]); setValues([]); }
+      if (started && mounted.current) { setFiles([]); setValues([]); setSubsetDraft(null); }
     } catch (error) { if (mounted.current && !pending.signal.aborted) setError(error instanceof CohortIntakeError ? COPY.intakeError(error.reason, error.fileName) : COPY.prepareFailed); }
     finally { if (request.current === pending && mounted.current) { request.current = null; setBusy(false); } }
   }
@@ -182,9 +187,24 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     } catch { if (mounted.current) setError(COPY.unavailable); }
     finally { if (mounted.current) setBusy(false); }
   }
+  async function createSubset(selectedItemIds: readonly string[]) {
+    if (!snapshot || active || recoveryReadOnly || busy || request.current) return;
+    setBusy(true); setError(null);
+    try {
+      const draft = await readCohortSubsetDraft({ snapshot, selectedItemIds });
+      if (!mounted.current) return;
+      if (!draft) { setError(COPY.subsetFailed); return; }
+      gate.current.revoke(); setController(null); setView(null); setRecovered(null); setRecoveryReadOnly(false);
+      setCanary(null); setExpandedPreview(null); setFiles([]); setSubsetDraft(draft); setGoal(draft.goal); setValues(draft.values);
+      setMethodKey(''); setVisualSharing(false); setImageSharing(false); setStatus(null); worker.current = null;
+      setMessage(COPY.subsetDraft);
+      setPrevious(await generalImageCohortStore.list(projectId));
+    } catch { if (mounted.current) setError(COPY.subsetFailed); }
+    finally { if (mounted.current) setBusy(false); }
+  }
   async function newSet() {
     if (busy || request.current) return;
-    gate.current.revoke(); setRecovered(null); setRecoveryReadOnly(false); setController(null); setView(null); setCanary(null); setMessage(null);
+    setSubsetDraft(null); setFiles([]); setValues([]); gate.current.revoke(); setRecovered(null); setRecoveryReadOnly(false); setController(null); setView(null); setCanary(null); setMessage(null);
     try { if (projectId) setPrevious(await generalImageCohortStore.list(projectId)); } catch { if (mounted.current) setError(COPY.unavailable); }
   }
   async function removeSet() {
@@ -204,13 +224,13 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       <p className="text-secondary">{COPY.scope}</p>
       {error ? <p role="alert" className="rounded border border-danger bg-danger-surface p-2">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
       {!snapshot ? <>
-        <label className="grid gap-1">{COPY.project}<select className="min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => setProjectId(event.target.value)}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-        <label className="grid gap-1">{COPY.method}<select className="min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { setMethodKey(event.target.value); setValues([]); }}><option value="">{COPY.noMethod}</option>{methods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
+        <label className="grid gap-1">{COPY.project}<select className="min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => { setSubsetDraft(null); setFiles([]); setValues([]); setProjectId(event.target.value); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+        <label className="grid gap-1">{COPY.method}<select className="min-h-11 rounded border border-control bg-input px-2" value={methodKey} disabled={locked} onChange={event => { setMethodKey(event.target.value); if (!subsetDraft) setValues([]); }}><option value="">{COPY.noMethod}</option>{methods.map(item => <option key={`${item.methodId}:${item.contentDigest}`} value={`${item.methodId}:${item.contentDigest}`}>{item.definition.name} · {item.version}</option>)}</select></label>
         {projectId && methods.length === 0 ? <p className="text-secondary">{COPY.noMethods}</p> : null}
-        <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked} onChange={selectFiles} /><span className="text-secondary">{COPY.filesMeaning}</span><span>{COPY.photosSelected(files.length)}</span></label>
-        {files.length ? <ul className="grid gap-1 text-secondary">{files.map((file, index) => <li key={`${file.name}:${index}`} className="break-words">{file.name}</li>)}</ul> : null}
+        <label className="grid gap-1">{COPY.files}<input aria-label={COPY.files} type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={locked} onChange={selectFiles} /><span className="text-secondary">{COPY.filesMeaning}</span><span>{COPY.photosSelected(draftPhotos.length)}</span></label>
+        {draftPhotos.length ? <ul className="grid gap-1 text-secondary">{draftPhotos.map((file, index) => <li key={`${file.name}:${index}`} className="break-words">{file.name}</li>)}</ul> : null}
         <label className="grid gap-1">{COPY.goal}<textarea className="min-h-20 rounded border border-control bg-input p-2" maxLength={300} value={goal} disabled={locked} onChange={event => setGoal(event.target.value)} /></label>
-        {method && files.length && method.definition.parameters.length ? <fieldset aria-label={COPY.parameters} disabled={locked} className="grid gap-2"><legend>{COPY.parameters}</legend>{files.map((file, index) => <details key={`${file.name}:${index}`}><summary className="min-h-11 cursor-pointer">{COPY.perPhoto(file.name)}</summary><div className="grid gap-2">{method.definition.parameters.map(parameter => <Parameter key={parameter.name} parameter={parameter} value={values[index]?.[parameter.name] ?? parameter.default} onChange={value => setValues(previous => { const next = [...previous]; next[index] = { ...next[index], [parameter.name]: value }; return next; })} />)}</div></details>)}</fieldset> : null}
+        {method && draftPhotos.length && method.definition.parameters.length ? <fieldset aria-label={COPY.parameters} disabled={locked} className="grid gap-2"><legend>{COPY.parameters}</legend>{draftPhotos.map((file, index) => <details key={`${file.name}:${index}`}><summary className="min-h-11 cursor-pointer">{COPY.perPhoto(file.name)}</summary><div className="grid gap-2">{method.definition.parameters.map(parameter => <Parameter key={parameter.name} parameter={parameter} value={values[index]?.[parameter.name] ?? parameter.default} onChange={value => setValues(previous => { const next = [...previous]; next[index] = { ...next[index], [parameter.name]: value }; return next; })} />)}</div></details>)}</fieldset> : null}
         <div className="flex gap-2"><label className="grid flex-1 gap-1">{COPY.pairing}<input type="password" autoComplete="off" className="min-h-11 rounded border border-control bg-input px-2" value={address} disabled={locked} onChange={event => { setAddress(event.target.value); setStatus(null); worker.current = null; }} /></label><button type="button" className={`${ASK_CONTROL_CLASS} self-end`} disabled={locked} onClick={() => void pair()}>{busy ? COPY.checking : COPY.checkWorker}</button></div>
         {status ? <p className="text-secondary">{COPY.recipients(status.provider, status.modelRouting.critic.model, status.modelRouting['expert-critic'].model, imageRecipient)}</p> : null}
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={visualSharing} disabled={locked} onChange={event => setVisualSharing(event.target.checked)} />{COPY.visualSharing}</label>
@@ -224,7 +244,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
         {view?.error ? <p className="text-primary">{view.error}</p> : null}
         {recoveryReadOnly ? <p className="text-secondary">{COPY.activeElsewhere}</p> : null}
         {view?.phase === 'held' ? <section aria-label={COPY.canary} className="grid gap-2"><h4>{COPY.canary}</h4><p className="text-secondary">{COPY.canaryMeaning}</p>{canary ? <div className="grid grid-cols-2 gap-2"><figure className="grid gap-1"><figcaption>{COPY.original}</figcaption><BlobImage blob={canary.source} alt={COPY.original} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('source')}>{COPY.enlargeOriginal}</button></figure><figure className="grid gap-1"><figcaption>{COPY.result}</figcaption><BlobImage blob={canary.result} alt={COPY.result} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('result')}>{COPY.enlargeResult}</button></figure></div> : <p>{COPY.loading}</p>}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={!canary} onClick={() => void proceed()}>{COPY.continue}</button></section> : null}
-        <section aria-label={COPY.queue} className="grid gap-2"><h4>{COPY.queue}</h4><div className="grid grid-cols-2 gap-2">{snapshot.items.map(item => <article key={item.itemId} className="grid content-start gap-1 rounded border border-border p-2">{item.resultThumbnail || item.thumbnail ? <BlobImage blob={(item.resultThumbnail ?? item.thumbnail)!} alt={item.name} /> : null}<p className="break-words">{item.name}</p><p className="text-secondary">{COPY.states[item.state]}</p>{item.reason ? <p className="text-secondary">{COPY.details}: {COPY.itemReason(item.reason)}</p> : null}{!active && (item.state === 'needs-repair' || item.state === 'unresolved') ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={busy || !actions?.openGeneralImageRepairSource || !onRepair} onClick={() => void repair(item.itemId, item.revision)}>{COPY.repair(item.name)}</button> : null}{item.state === 'ready' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={!actions?.openFileByMode} onClick={() => void open(item.itemId, item.name)}>{COPY.open(item.name)}</button> : null}</article>)}</div></section>
+        <CohortReview snapshot={snapshot} store={generalImageCohortStore} active={active || recoveryReadOnly} busy={busy} canRepair={Boolean(actions?.openGeneralImageRepairSource && onRepair)} canOpen={Boolean(actions?.openFileByMode)} onRepair={item => void repair(item.itemId, item.revision)} onOpen={item => void open(item.itemId, item.name)} onSubset={ids => void createSubset(ids)} />
         {!active ? <>{!recoveryReadOnly ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => setConfirmDelete(true)}>{COPY.deleteSet}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void newSet()}>{COPY.newSet}</button></> : null}
         <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title={COPY.deleteSet} description={COPY.confirmDelete} role="alertdialog" initialFocusRef={cancelDelete}><div className="flex gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => void removeSet()}>{COPY.confirm}</button><button ref={cancelDelete} type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => setConfirmDelete(false)}>{COPY.cancel}</button></div></Dialog>
       </>}
@@ -238,4 +258,3 @@ function Parameter({ parameter, value, onChange }: Readonly<{ parameter: General
   if (parameter.type === 'boolean') return <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={value === true} onChange={event => onChange(event.target.checked)} />{parameter.name}</label>;
   return <label className="grid gap-1">{parameter.name}<input className="min-h-11 rounded border border-control bg-input px-2" type={parameter.type === 'number' ? 'number' : 'text'} min={parameter.type === 'number' ? parameter.min : undefined} max={parameter.type === 'number' ? parameter.max : undefined} maxLength={parameter.type === 'text' ? parameter.maxLength : undefined} value={String(value)} onChange={event => onChange(parameter.type === 'number' ? Number(event.target.value) : event.target.value)} /></label>;
 }
-function BlobImage({ blob, alt, native = false }: Readonly<{ blob: Blob; alt: string; native?: boolean }>) { const [url, setUrl] = useState(''); useEffect(() => { const next = URL.createObjectURL(blob); setUrl(next); return () => URL.revokeObjectURL(next); }, [blob]); return url ? <img src={url} alt={alt} className={native ? 'max-w-none rounded border border-border' : 'max-h-40 w-full rounded border border-border object-contain'} /> : null; }

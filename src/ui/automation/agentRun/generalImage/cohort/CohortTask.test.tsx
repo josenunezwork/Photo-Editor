@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
   let view: Record<string, unknown> = { phase: 'idle', snapshot: null, error: null };
   const controller = { getSnapshot: vi.fn(() => view), subscribe: vi.fn((listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }), start: vi.fn(async () => true), continue: vi.fn(async () => true), stop: vi.fn(async () => {}), markOpened: vi.fn(async () => true) };
   return { IntakeError, controller, setView(next: Record<string, unknown>) { view = next; listeners.forEach(listener => listener()); }, reset() { view = { phase: 'idle', snapshot: null, error: null }; listeners.clear(); },
-    status: vi.fn(), methods: vi.fn(), ticket: vi.fn(), list: vi.fn(), read: vi.fn(), quarantine: vi.fn(), readSource: vi.fn(), ready: vi.fn(), current: vi.fn(), preflight: vi.fn(), prepare: vi.fn(), open: vi.fn(), revoke: vi.fn(), withLease: vi.fn(), remove: vi.fn() };
+    subset: vi.fn(), prepareSubset: vi.fn(), status: vi.fn(), methods: vi.fn(), ticket: vi.fn(), list: vi.fn(), read: vi.fn(), quarantine: vi.fn(), readSource: vi.fn(), ready: vi.fn(), current: vi.fn(), preflight: vi.fn(), prepare: vi.fn(), open: vi.fn(), revoke: vi.fn(), withLease: vi.fn(), remove: vi.fn() };
 });
 vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageCohortWorkerClient: () => ({ status: mocks.status }) }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: mocks.methods }));
@@ -19,12 +19,13 @@ vi.mock('@/lib/automation/generalImage/cohortStore', () => ({ generalImageCohort
 vi.mock('@/automationRuntime/generalImage/generalImageCohortController', () => ({ createGeneralImageCohortController: () => mocks.controller }));
 vi.mock('./cohortAssetIntake', () => ({ CohortIntakeError: mocks.IntakeError, preflightCohortFiles: mocks.preflight }));
 vi.mock('./cohortOpenResult', () => ({ createCohortOpenGate: () => ({ open: mocks.open, revoke: mocks.revoke }) }));
+vi.mock('./cohortSubsetPrepare', () => ({ readCohortSubsetDraft: mocks.subset, prepareCohortSubsetInput: mocks.prepareSubset }));
 vi.mock('./cohortPrepare', () => ({ isCohortMethodEligible: () => true, prepareCohortInput: mocks.prepare }));
 
 const method = { methodId: 'method-1', contentDigest: 'a'.repeat(64), version: 1, definition: { name: 'Recolor', referenceSlots: [], parameters: [], artifact: { kind: 'python' } } };
 const status = { runtime: 'ready', providerReady: true, provider: 'provider', modelRouting: { critic: { model: 'critic' }, 'expert-critic': { model: 'expert' } }, imageService: null, cohortCapabilities: { ready: true, version: 'general-image-cohort-v1' } };
 const image = new Blob(['png'], { type: 'image/png' });
-const set = { fence: { projectId: 'project-1', cohortId: 'cohort-1' }, manifest: { goal: 'Make it blue' }, reservedBudget: { modelMicros: 1000, imageMicros: 0, totalMicros: 1000 }, items: [{ itemId: 'item-1', name: 'First.png', state: 'ready', thumbnail: image, resultThumbnail: image, reason: null }] };
+const set = { fence: { projectId: 'project-1', cohortId: 'cohort-1' }, manifest: { goal: 'Make it blue', method, visualRequirements: [], items: [{ itemId: 'item-1', invocation: { parameters: [] } }] }, reservedBudget: { modelMicros: 1000, imageMicros: 0, totalMicros: 1000 }, items: [{ itemId: 'item-1', name: 'First.png', state: 'ready', thumbnail: image, resultThumbnail: image, reason: null }] };
 const actions = { openFileByMode: vi.fn(async () => ({ opened: true })) };
 beforeEach(() => { vi.clearAllMocks(); mocks.reset(); mocks.status.mockResolvedValue(status); mocks.methods.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'incarnation', epoch: 'epoch' } }); mocks.ticket.mockResolvedValue({}); mocks.list.mockResolvedValue([]); mocks.preflight.mockResolvedValue([{ itemId: 'item-1', name: 'First.png', width: 1, height: 1, sourcePixelDigest: 'b'.repeat(64), sourcePng: image, thumbnail: image }]); mocks.prepare.mockResolvedValue({ projectId: 'project-1', manifest: {}, manifestDigest: 'c'.repeat(64), sources: [] }); mocks.ready.mockResolvedValue({ png: image }); mocks.readSource.mockResolvedValue(image); mocks.current.mockResolvedValue(true); mocks.open.mockResolvedValue('opened'); vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -172,6 +173,27 @@ describe('CohortTask', () => {
     fireEvent.click(await screen.findByRole('button', { name: COPY.repair('First.png') }));
     expect(await screen.findByText(COPY.repairOpenedWithoutCapture)).toBeTruthy();
     expect(handoff).not.toHaveBeenCalled();
+  });
+
+  it('turns explicitly selected originals into a fresh intake without carrying authority', async () => {
+    mocks.list.mockResolvedValue([set]);
+    mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(set);
+    const draft = { goal: 'Make it blue', sources: [{ itemId: 'fresh-1', name: 'First.png', sourcePng: image }], values: [{}], checkedOriginals: {} };
+    mocks.subset.mockResolvedValue(draft);
+    render(<CohortTask initialGoal="Make it blue" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={actions as never} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
+    fireEvent.click(await screen.findByLabelText(COPY.selectOriginal('First.png')));
+    fireEvent.click(screen.getByRole('button', { name: COPY.createSelected }));
+    await screen.findByText(COPY.subsetDraft);
+    expect(mocks.subset).toHaveBeenCalledWith({ snapshot: set, selectedItemIds: ['item-1'] });
+    expect((screen.getByLabelText(COPY.method) as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText(COPY.visualSharing) as HTMLInputElement).checked).toBe(false);
+    expect(screen.queryByText(COPY.recipients('provider', 'critic', 'expert', null))).toBeNull();
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    expect(screen.getByRole('alert').textContent).toBe(COPY.workerMissing);
   });
 
   it('keeps another live owner’s set read-only without quarantining it', async () => {
