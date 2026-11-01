@@ -17,6 +17,7 @@ export const COHORT_COPY = Object.freeze({
   parameters: 'Method Settings', perPhoto: (name: string) => `Settings for “${name}”`,
   test: 'Test First Photo', continue: 'Continue With This Method', stop: 'Stop',
   canary: 'First Photo Review', canaryMeaning: 'Compare this result before continuing with the rest of the set.', original: 'Original', result: 'Result', enlargeOriginal: 'Enlarge Original', enlargeResult: 'Enlarge Result', nativeSize: 'Shown at full pixel size; scroll to inspect details.',
+  historicalPolicy: 'OpenAI history; adapter revision unrecorded',
   filters: 'Filter Photos', filterNames: { attention: 'Needs Attention', ready: 'Ready', notRun: 'Not Run', all: 'All' },
   filterCount: (label: string, count: number) => `${label} (${countNoun(count, 'photo')})`,
   inspect: (name: string) => `Inspect “${name}”`, selectOriginal: (name: string) => `Select original “${name}”`,

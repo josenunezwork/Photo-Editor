@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { GeneralImageCohortSnapshot, GeneralImageCohortStorePort, GeneralImageCohortStoredItem } from '@/lib/automation/generalImage/cohortStoreTypes';
+import { readGeneralImageCohortPolicyIdentity } from '@/lib/automation/generalImage/cohortHistory';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { COHORT_COPY as COPY } from './cohortCopy';
+
+export function CohortPolicyHistory({ snapshot }: Readonly<{ snapshot: GeneralImageCohortSnapshot }>) {
+  return readGeneralImageCohortPolicyIdentity(snapshot.manifest).kind === 'historical-openai' ? <p className="text-secondary">{COPY.historicalPolicy}</p> : null;
+}
 
 export type CohortReviewFilter = keyof typeof COPY.filterNames;
 export function cohortReviewItems(snapshot: GeneralImageCohortSnapshot, filter: CohortReviewFilter) {
@@ -50,7 +55,7 @@ export function CohortInspection({ snapshot, item, store }: Readonly<{ snapshot:
   const current = loaded?.snapshot === snapshot && loaded.item === item ? loaded : null;
   const invocation = snapshot.manifest.items.find(entry => entry.itemId === item.itemId)?.invocation;
   return <section aria-label={COPY.comparison} className="grid gap-2 rounded border border-border p-2">
-    <h4 className="break-words">{item.name}</h4><p>{COPY.states[item.state]}</p>
+    <h4 className="break-words">{item.name}</h4><CohortPolicyHistory snapshot={snapshot} /><p>{COPY.states[item.state]}</p>
     <p>{COPY.methodIdentity(snapshot.manifest.method.definition.name, snapshot.manifest.method.version)}</p>
     <p className="break-all text-secondary">{snapshot.manifest.method.contentDigest}</p>
     <p>{snapshot.manifest.goal}</p>
@@ -69,7 +74,7 @@ export function CohortReview({ snapshot, store, active, busy, canRepair, canOpen
   useEffect(() => { setSelected([]); setInspected(null); setFilter('all'); }, [snapshot.fence.cohortId]);
   const item = snapshot.items.find(entry => entry.itemId === inspected);
   const items = cohortReviewItems(snapshot, filter);
-  return <section aria-label={COPY.queue} className="grid gap-2"><h4>{COPY.queue}</h4>
+  return <section aria-label={COPY.queue} className="grid gap-2"><h4>{COPY.queue}</h4><CohortPolicyHistory snapshot={snapshot} />
     <div role="group" aria-label={COPY.filters} className="flex flex-wrap gap-2">{(Object.keys(COPY.filterNames) as CohortReviewFilter[]).map(value => <button key={value} type="button" aria-pressed={filter === value} className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setFilter(value)}>{COPY.filterCount(COPY.filterNames[value], cohortReviewItems(snapshot, value).length)}</button>)}</div>
     {!items.length ? <p>{COPY.noFilteredPhotos}</p> : null}
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{items.map(entry => <article key={entry.itemId} className="grid content-start gap-1 rounded border border-border p-2">

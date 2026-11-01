@@ -25,7 +25,7 @@ vi.mock('./cohortPrepare', () => ({ isCohortMethodEligible: () => true, prepareC
 const method = { methodId: 'method-1', contentDigest: 'a'.repeat(64), version: 1, definition: { name: 'Recolor', referenceSlots: [], parameters: [], artifact: { kind: 'python' } } };
 const status = { runtime: 'ready', providerReady: true, provider: 'provider', modelRouting: { critic: { model: 'critic' }, 'expert-critic': { model: 'expert' } }, imageService: null, cohortCapabilities: { ready: true, version: 'general-image-cohort-v1' } };
 const image = new Blob(['png'], { type: 'image/png' });
-const set = { fence: { projectId: 'project-1', cohortId: 'cohort-1' }, manifest: { goal: 'Make it blue', method, visualRequirements: [], items: [{ itemId: 'item-1', invocation: { parameters: [] } }] }, reservedBudget: { modelMicros: 1000, imageMicros: 0, totalMicros: 1000 }, items: [{ itemId: 'item-1', name: 'First.png', state: 'ready', thumbnail: image, resultThumbnail: image, reason: null }] };
+const set = { fence: { projectId: 'project-1', cohortId: 'cohort-1' }, manifest: { routingPolicy: { plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1' }, goal: 'Make it blue', method, visualRequirements: [], items: [{ itemId: 'item-1', invocation: { parameters: [] } }] }, reservedBudget: { modelMicros: 1000, imageMicros: 0, totalMicros: 1000 }, items: [{ itemId: 'item-1', name: 'First.png', state: 'ready', thumbnail: image, resultThumbnail: image, reason: null }] };
 const actions = { openFileByMode: vi.fn(async () => ({ opened: true })) };
 beforeEach(() => { vi.clearAllMocks(); mocks.reset(); mocks.status.mockResolvedValue(status); mocks.methods.mockResolvedValue({ status: 'ready', methods: [method], fence: { incarnation: 'incarnation', epoch: 'epoch' } }); mocks.ticket.mockResolvedValue({}); mocks.list.mockResolvedValue([]); mocks.preflight.mockResolvedValue([{ itemId: 'item-1', name: 'First.png', width: 1, height: 1, sourcePixelDigest: 'b'.repeat(64), sourcePng: image, thumbnail: image }]); mocks.prepare.mockResolvedValue({ projectId: 'project-1', manifest: {}, manifestDigest: 'c'.repeat(64), sources: [] }); mocks.ready.mockResolvedValue({ png: image }); mocks.readSource.mockResolvedValue(image); mocks.current.mockResolvedValue(true); mocks.open.mockResolvedValue('opened'); vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -175,17 +175,20 @@ describe('CohortTask', () => {
     expect(handoff).not.toHaveBeenCalled();
   });
 
-  it('turns explicitly selected originals into a fresh intake without carrying authority', async () => {
-    mocks.list.mockResolvedValue([set]);
-    mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(set);
+  it('turns selected historical originals into fresh intake without carrying authority', async () => {
+    const history = { ...set, manifest: { ...set.manifest, routingPolicy: {} } };
+    mocks.list.mockResolvedValue([history]);
+    mocks.withLease.mockImplementation(async (_id, callback: (lease: object) => Promise<unknown>) => callback({})); mocks.quarantine.mockResolvedValue(history);
     const draft = { goal: 'Make it blue', sources: [{ itemId: 'fresh-1', name: 'First.png', sourcePng: image }], values: [{}], checkedOriginals: {} };
     mocks.subset.mockResolvedValue(draft);
     render(<CohortTask initialGoal="Make it blue" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={actions as never} onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: COPY.previousSet('Make it blue') }));
+    expect(await screen.findByText(COPY.historicalPolicy)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.continue })).toBeNull();
     fireEvent.click(await screen.findByLabelText(COPY.selectOriginal('First.png')));
     fireEvent.click(screen.getByRole('button', { name: COPY.createSelected }));
     await screen.findByText(COPY.subsetDraft);
-    expect(mocks.subset).toHaveBeenCalledWith({ snapshot: set, selectedItemIds: ['item-1'] });
+    expect(mocks.subset).toHaveBeenCalledWith({ snapshot: history, selectedItemIds: ['item-1'] });
     expect((screen.getByLabelText(COPY.method) as HTMLSelectElement).value).toBe('');
     expect((screen.getByLabelText(COPY.visualSharing) as HTMLInputElement).checked).toBe(false);
     expect(screen.queryByText(COPY.recipients('provider', 'critic', 'expert', null))).toBeNull();

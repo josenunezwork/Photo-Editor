@@ -2,13 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCohortSnapshot, GeneralImageCohortStorePort } from '@/lib/automation/generalImage/cohortStoreTypes';
-import { CohortBlobImage, CohortInspection, CohortReview, cohortReviewItems } from './CohortReview';
+import { CohortPolicyHistory, CohortBlobImage, CohortInspection, CohortReview, cohortReviewItems } from './CohortReview';
 import { COHORT_COPY as COPY } from './cohortCopy';
 
 const original = new Blob(['original']);
 const result = new Blob(['result']);
 function snapshot(): GeneralImageCohortSnapshot {
-  return { fence: { projectId: 'project', cohortId: 'cohort' }, manifest: { goal: 'Blue', method: { version: 2, contentDigest: 'digest', definition: { name: 'Recolor' } }, visualRequirements: [{ id: 'keep', text: 'Keep the lettering' }], items: [{ itemId: 'b', invocation: { parameters: [{ name: 'color', value: 'blue' }] } }, { itemId: 'a', invocation: { parameters: [] } }, { itemId: 'c', invocation: { parameters: [] } }, { itemId: 'd', invocation: { parameters: [] } }] }, items: [{ itemId: 'a', revision: 1, name: 'Ready.png', state: 'ready', thumbnail: original, resultThumbnail: result }, { itemId: 'b', revision: 1, name: 'Failed.png', state: 'needs-repair', reason: 'Review failed', thumbnail: original, resultThumbnail: result }, { itemId: 'c', revision: 1, name: 'Queued.png', state: 'queued' }, { itemId: 'd', revision: 1, name: 'Working.png', state: 'working' }] } as unknown as GeneralImageCohortSnapshot;
+  return { fence: { projectId: 'project', cohortId: 'cohort' }, manifest: { routingPolicy: { plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1' }, goal: 'Blue', method: { version: 2, contentDigest: 'digest', definition: { name: 'Recolor' } }, visualRequirements: [{ id: 'keep', text: 'Keep the lettering' }], items: [{ itemId: 'b', invocation: { parameters: [{ name: 'color', value: 'blue' }] } }, { itemId: 'a', invocation: { parameters: [] } }, { itemId: 'c', invocation: { parameters: [] } }, { itemId: 'd', invocation: { parameters: [] } }] }, items: [{ itemId: 'a', revision: 1, name: 'Ready.png', state: 'ready', thumbnail: original, resultThumbnail: result }, { itemId: 'b', revision: 1, name: 'Failed.png', state: 'needs-repair', reason: 'Review failed', thumbnail: original, resultThumbnail: result }, { itemId: 'c', revision: 1, name: 'Queued.png', state: 'queued' }, { itemId: 'd', revision: 1, name: 'Working.png', state: 'working' }] } as unknown as GeneralImageCohortSnapshot;
 }
 function store() {
   return { readSource: vi.fn(async () => original), readReadyResult: vi.fn(async () => ({ png: result, revision: 1, fence: snapshot().fence })), isReadyResultCurrent: vi.fn(async () => true), readRepairSource: vi.fn(async () => ({ png: original })), isRepairSourceCurrent: vi.fn(async () => true) };
@@ -17,6 +17,14 @@ beforeEach(() => { let serial = 0; vi.stubGlobal('URL', { createObjectURL: vi.fn
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('cohort review', () => {
+  it('labels historical OpenAI records without inventing an adapter revision', () => {
+    const current = snapshot();
+    const history = { ...current, manifest: { ...current.manifest, routingPolicy: {} } } as unknown as GeneralImageCohortSnapshot;
+    const view = render(<CohortPolicyHistory snapshot={history} />);
+    expect(screen.getByText(COPY.historicalPolicy)).toBeTruthy();
+    view.rerender(<CohortPolicyHistory snapshot={current} />);
+    expect(screen.queryByText(COPY.historicalPolicy)).toBeNull();
+  });
   it('uses manifest order and counts only queued photos as not run', () => {
     const set = snapshot();
     expect(cohortReviewItems(set, 'all').map(item => item.itemId)).toEqual(['b', 'a', 'c', 'd']);
