@@ -13,8 +13,9 @@ Build a distinct collection job beside the existing cohort pilot. Do not raise
 cohort constants or mint fresh cohort grants per chunk. Keep one immutable saved
 source-only Python/image-service method, optional V3 preparation, common visible
 criteria, typed invocations, fixed sharing/recipients and one parent allowance.
-No references, native compositions, automatic repair, program rewriting or
-cross-job caching in this slice.
+No references, native compositions, program rewriting or cross-job caching in
+this slice. The later gia-collection-parameter-repair.md amendment permits only
+one explicitly opted-in numeric variant inside the same live member attempt.
 
 ## Bounds and lifecycle
 

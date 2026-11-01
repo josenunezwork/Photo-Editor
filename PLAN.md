@@ -872,12 +872,23 @@ qualification during this phase.
 
 Integrated WIP covers mask-completeness guidance, truthful service availability,
 failed-invocation normalization, structural method selection, fresh selected-item
-set drafts, richer set/recovery review, recipient-bound peer V12, historical set
-compatibility and an optional fixed Gemini planner/critic adapter. Bounded method
-learning and reusable SAM preparation are integrated as unqualified WIP. Source
-review identified support-inspection round-trip and legacy-alpha/provenance issues;
-their bounded follow-ups are being integrated before further feature work lands.
-Closed contact-sheet representative selection is the next implementation package.
-Regression source is written alongside code; one frozen combined qualification
-pass is planned after the deferral. Existing live-image and scaling limitations
-remain open until evidence establishes otherwise.
+set drafts, richer review/recovery, recipient-bound peer V13, historical method/set
+compatibility and an optional fixed Gemini planner/critic adapter. Method learning,
+reusable SAM preparation, exact same-task support reuse and contact-sheet trial
+selection are implemented with source-reviewed authority/accounting boundaries.
+
+The [collection scope](.codex/gia-collections.md) adds a 500-member census, bounded
+staging, one durable parent allowance, exact source reattachment, independent item
+review, additive Library v8 persistence and explicit browser output delivery.
+Processing and delivered-file evidence stay separate. Parallel source reviews
+identified and corrected lifecycle, unknown-hold accounting, duplicate-reattachment,
+write-recovery, historical-proof and asynchronous-cancellation gaps. None of these
+source closures establishes execution or visual quality.
+
+The next active package is [one bounded numeric repair](.codex/gia-collection-parameter-repair.md)
+inside a live collection attempt and its initial allowance. Separate Sol lanes own
+contracts, provider, worker, runtime, data and UI. Regression source is written
+alongside code; the frozen combined qualification starts after the deferral. No
+migration, browser delivery, native throughput or 500-image quality result is claimed.
+Existing live-image and scaling limitations remain open until evidence establishes
+otherwise.
