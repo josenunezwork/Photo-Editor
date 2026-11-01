@@ -4,6 +4,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/aut
 import { digestGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageCohortProjectTicket } from '@/lib/automation/generalImage/cohortStoreTypes';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
 
 const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 100, executionRevision: 'adapter-1' }, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
@@ -16,7 +17,7 @@ describe('cohort admission preparation', () => {
   const model = { modelId: 'sam-3.1', checkpointSha256: 'f'.repeat(64), executionRevision: 'sam-fixed-1' };
   const regionPreparation = { kind: 'sam-text' as const, model, queryParts: [{ kind: 'literal' as const, text: 'truck logo' }], matches: 'exactly-one' as const, target: 'inside' as const };
   const v3Definition: GeneralImageMethodVersion['definition'] = { ...definition, schema: 'general-image-method-v3', referenceSlots: [], regionPreparation, artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Recolor the logo' }] } };
-  const preparedStatus: GeneralImageWorkerStatus = { ...status, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [model] } };
+  const preparedStatus: GeneralImageWorkerStatus = { ...status, methodRegionPreparation: { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [model] } };
 
   it('admits a regional V3 base invocation without inventing a region handle', async () => {
     const method: GeneralImageMethodVersion = { methodId: 'method-3', version: 1, contentDigest: await digestGeneralImageMethodDefinition(v3Definition), parentDigest: null, definition: v3Definition, provenance: { model: 'test', route: 'repair' } };

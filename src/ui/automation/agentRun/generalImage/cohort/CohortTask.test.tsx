@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { CohortTask } from './CohortTask';
 import { COHORT_COPY as COPY } from './cohortCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -60,7 +61,7 @@ describe('CohortTask', () => {
   });
 
   const regionalSet = { ...set, manifest: { ...set.manifest, method: { ...method, definition: { ...method.definition, schema: 'general-image-method-v3' } } } };
-  const preparation = { itemId: 'item-1', expectedRevision: undefined, overlayThumbnail: image, overlayPngDigest: 'e'.repeat(64), preparation: { methodContentDigest: 'a'.repeat(64), originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), sourceSha256: 'f'.repeat(64), protectionDigest: null, effectiveMaskSha256: '1'.repeat(64), completedOperations: 1, model: { modelId: 'sam', checkpointSha256: '2'.repeat(64), executionRevision: 'fixed' } } };
+  const preparation = { itemId: 'item-1', expectedRevision: undefined, overlayThumbnail: image, overlayPngDigest: 'e'.repeat(64), preparation: { proofRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION, logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'prepared-1', supportKey: '5'.repeat(64), methodContentDigest: 'a'.repeat(64), originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), sourceSha256: 'f'.repeat(64), protectionDigest: null, effectiveMaskSha256: '1'.repeat(64), completedOperations: 1, model: { modelId: 'sam', checkpointSha256: '2'.repeat(64), executionRevision: 'fixed' } } };
   it('blocks V3 continuation when support cannot be inspected without inventing an overlay', async () => {
     await readySetup();
     fireEvent.click(screen.getByLabelText(COPY.visualSharing));
