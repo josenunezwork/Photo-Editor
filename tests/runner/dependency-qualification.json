@@ -1,5 +1,5 @@
 {
-  "packageLockSha256": "4af503f626e6225eca35fdf164400000e424ec103d8024fee272fd3fe75b10f4",
+  "packageLockSha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
   "qualifiedBrowserForks": 3,
   "qualifiedSourceWorkers": 6,
   "candidateNodeMajors": [
@@ -9,5 +9,5 @@
   "candidatePlatforms": [
     "darwin"
   ],
-  "status": "Darwin Node24/26 native and DOM qualification; full serial ordinary suite measured on Node26. Coverage qualification is a separate acceptance gate."
+  "status": "EXACT_LOCK_EXECUTION_QUALIFIED; COVERAGE_ACCEPTANCE_RED_EXISTING_UI_BRANCH_FLOOR. Darwin arm64 Node24/26 fixture, discovery, fallback ordinary, and fallback/parallel coverage execution qualified for jpeg-js@0.4.4 under the named execution exception; coverage is NOT accepted and no new speed claim is made."
 }

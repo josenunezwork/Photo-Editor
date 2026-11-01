@@ -41,3 +41,18 @@ classifyUnitRun refusal, unknown-lock rule, process exception, worker count or
 landing-gate step. Do not label coverage green. The landing gate runs ordinary
 test:parallel; its result and the separate red coverage acceptance are reported
 independently. This exception qualifies no other lock, runtime or platform.
+
+
+## Execution decision
+
+The independent review approves only exact-lock execution qualification for
+079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a.
+The retained [decision](../.artifacts/retained/gia-model-skills-20261101/runner-execution-decision.json)
+and matrix distinguish successful test execution from coverage acceptance, which
+remains red. Both Node versions pass all 32 fixture controls and the full original
+fork and qualified parallel corpora with identical discovery and census skips.
+The matched Node24 parallel control has no exact-common function or branch
+covered-to-uncovered losses; Node26's outside-focus range remains a documented
+runtime/layout caveat. Worker bounds, coverage policy and the landing gate remain
+unchanged. The later PSD correction and final combined product require their own
+landing gate; dependency qualification is not that product proof.

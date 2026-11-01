@@ -1,0 +1,206 @@
+{
+  "scope": "exact-lock Node/mac execution qualification only; production profile promotion remains separate",
+  "candidate": {
+    "repo": "/private/tmp/photo-editor-gia-runner-candidate",
+    "branch": "codex/gia-runner-candidate",
+    "head": "e3a43233b626a302f377651a5af6a3bad553ccae",
+    "packageLockSha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
+    "dependencyDelta": "jpeg-js@0.4.4 only",
+    "actualProfileAfterRuns": "restored original old-lock profile; sha256 6daaba452fb3c8eea4b1031b09c16cab1290e9f561489aa6ab5ae859909475db",
+    "temporaryCandidateProfile": "only packageLockSha256 and CANDIDATE_UNACCEPTED status changed for matrix; restored after all runs"
+  },
+  "baseline": {
+    "repo": "/private/tmp/photo-editor-coverage-baseline",
+    "head": "d210cf394cac2b494843ae5e936cc815ee60aa46",
+    "packageLockSha256": "4af503f626e6225eca35fdf164400000e424ec103d8024fee272fd3fe75b10f4",
+    "qualificationProfileSha256": "baseline tracked profile; qualified 6 source workers / 3 browser forks"
+  },
+  "runtime": {
+    "node24": {
+      "version": "v24.20.0",
+      "execPath": "/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node"
+    },
+    "node26": {
+      "version": "v26.12.1",
+      "execPath": "/opt/homebrew/Cellar/node/26.12.1_1/bin/node"
+    },
+    "vitest": "3.2.7",
+    "profile": {
+      "sourceWorkers": 6,
+      "browserForks": 3,
+      "chromiumSerial": true
+    }
+  },
+  "unchangedCoverageBucket": {
+    "paths": "src/ui/!(automation)/** excluding coverage-configured interactionTypes.ts",
+    "fileCount": 656,
+    "manifest": "/private/tmp/photo-editor-runner-candidate-qualification-20261101/candidate-e3a432-nonauto-ui-source.json",
+    "manifestSha256": "cd32420f233fc5c7c6aa014dbccb36757ff40142c60c6eae5d42e12aae7225af",
+    "candidateBucketSha256": "9d52a87be1297283173819cd80b1acd913c92ac0a57db537ffc947e2068b1cda",
+    "changedAgainstBaseline": 0,
+    "note": "A separate earlier broad 657-file inventory/hash is historical and not the coverage bucket digest."
+  },
+  "qualification": {
+    "node24": {
+      "command": "node tests/runner/qualify.mjs --two-source-workers",
+      "exit": 0,
+      "seconds": 23.61,
+      "checks": 32,
+      "allPassed": true,
+      "log": "/private/tmp/photo-editor-runner-candidate-qualification-20261101/qualify-e3-node24-two-source.log",
+      "logSha256": "5f55e0de340f36d69f9e4dcb0a782b6fc7a0478c011086597b11eac267c498a8"
+    },
+    "node26": {
+      "command": "node tests/runner/qualify.mjs --two-source-workers",
+      "exit": 0,
+      "seconds": 25.27,
+      "checks": 32,
+      "allPassed": true,
+      "log": "/private/tmp/photo-editor-runner-candidate-qualification-20261101/qualify-e3-node26-two-source.log",
+      "logSha256": "5bcfc54951e13e0cf2bb058fdfeb8b4968834bef5b53495acb1418d08b0009af"
+    },
+    "coverageException": "Both qualified serial and parallel full coverage runs pass every test with no execution errors but retain the existing fixed src/ui/!(automation)/** 80% branch floor red. Thresholds and classifier were unchanged; this remains an explicit acceptance exception, not a green coverage claim."
+  },
+  "runs": [
+    {
+      "name": "candidate Node24 fallback ordinary",
+      "exit": 0,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped",
+      "log": "candidate-e3a432-node24-ordinary-fallback.log"
+    },
+    {
+      "name": "candidate Node26 fallback ordinary",
+      "exit": 0,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped",
+      "log": "candidate-e3a432-node26-ordinary-fallback.log"
+    },
+    {
+      "name": "candidate Node24 fallback coverage",
+      "exit": 1,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.85% vs fixed 80% floor",
+      "raw": "/private/tmp/photo-editor-gia-runner-candidate/.artifacts/coverage-candidate-node24-fallback/coverage-final.json",
+      "sha256": "59057bfe538ec37e391e7f8bc9c18cdfd69e49880637bdf5355c6a7bcc76ab3c",
+      "compressed": "coverage-json/candidate-node24-fallback.json.gz",
+      "compressedSha256": "a945d87d69371142424b4374a00501464e0d19c1fbaa3f1e5201af4e89a58d5e",
+      "log": "candidate-e3a432-node24-coverage-fallback.log"
+    },
+    {
+      "name": "candidate Node26 fallback coverage",
+      "exit": 1,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.85% vs fixed 80% floor",
+      "raw": "/private/tmp/photo-editor-gia-runner-candidate/.artifacts/coverage-candidate-node26-fallback/coverage-final.json",
+      "sha256": "d858205fb192ac4fe819921e3462e6f8f866ad029678f0fc0d8b6e9d7c5160c4",
+      "compressed": "coverage-json/candidate-node26-fallback.json.gz",
+      "compressedSha256": "0d3d1c070cd1e36c940be6082db878a3ea6824de2596cef322a5868eafa50bc1",
+      "log": "candidate-e3a432-node26-coverage-fallback.log"
+    },
+    {
+      "name": "baseline Node26 matched forks coverage",
+      "exit": 1,
+      "files": "1643/1643",
+      "tests": "21076 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.62% vs fixed 80% floor",
+      "raw": "/private/tmp/photo-editor-coverage-baseline/.artifacts/coverage-baseline-node26-matched-forks/coverage-final.json",
+      "sha256": "794618694cbfc19470e8c112078923222a488c4d23a84f07a5d63e54141f9bf5",
+      "compressed": "coverage-json/baseline-node26-forks.json.gz",
+      "compressedSha256": "3eb051b6176c96843daa962e9cd4b7a998cb74c2f508559682b8df355b945e7b"
+    },
+    {
+      "name": "candidate Node24 parallel ordinary",
+      "exit": 0,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped",
+      "seconds": 216.87,
+      "maxRssBytes": 3321774080,
+      "log": "candidate-e3a432-node24-parallel-ordinary.log"
+    },
+    {
+      "name": "candidate Node26 parallel ordinary",
+      "exit": 0,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped",
+      "seconds": 217.74,
+      "maxRssBytes": 2759065600,
+      "log": "candidate-e3a432-node26-parallel-ordinary.log"
+    },
+    {
+      "name": "candidate Node24 parallel coverage",
+      "exit": 1,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.87% vs fixed 80% floor",
+      "seconds": 346.44,
+      "maxRssBytes": 3900030976,
+      "raw": "/private/tmp/photo-editor-gia-runner-candidate/.artifacts/coverage-candidate-node24-parallel/coverage-final.json",
+      "sha256": "5b3fe17fb5a502c6f00988f265844305a3561facfd157e4a25acee3b47f5780b",
+      "compressed": "coverage-json/candidate-node24-parallel.json.gz",
+      "compressedSha256": "f03bf8c9e8ca50ff74551359afeb76b52f20e1092a3abd436f1794250003ed21",
+      "log": "candidate-e3a432-node24-parallel-coverage.log"
+    },
+    {
+      "name": "candidate Node26 parallel coverage",
+      "exit": 1,
+      "files": "1684/1684",
+      "tests": "21473 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.87% vs fixed 80% floor",
+      "seconds": 351.85,
+      "maxRssBytes": 3749412864,
+      "raw": "/private/tmp/photo-editor-gia-runner-candidate/.artifacts/coverage-candidate-node26-parallel/coverage-final.json",
+      "sha256": "cdbd953eba3fa0158c345ee653246aa74dc2fc16073e1e3b1416f7c3ab61309f",
+      "compressed": "coverage-json/candidate-node26-parallel.json.gz",
+      "compressedSha256": "0f378a76583d4c558b9b36c7b68763b49a518e43a792f3ad730736de77e35b78",
+      "log": "candidate-e3a432-node26-parallel-coverage.log"
+    },
+    {
+      "name": "baseline Node24 parallel coverage",
+      "exit": 1,
+      "files": "1643/1643",
+      "tests": "21076 passed, 32 skipped; no test/framework errors",
+      "uiBranch": "76.63% vs fixed 80% floor",
+      "seconds": 331.34,
+      "maxRssBytes": 3889561600,
+      "raw": "/private/tmp/photo-editor-coverage-baseline/.artifacts/coverage-baseline-node24-parallel/coverage-final.json",
+      "sha256": "7d32135264c7cbbac3009f8c0ef2ff655d4dc211f2154120d972e55aba839e10",
+      "compressed": "coverage-json/baseline-node24-parallel.json.gz",
+      "compressedSha256": "daa21f2ae7e9a04a08f3cdffdf42049e4a09950cf720edc09964144e6df813ad",
+      "log": "baseline-d210-node24-parallel-coverage.log"
+    }
+  ],
+  "matchedBaseline": {
+    "runtime": "Node24.20.0; original two-source config 6 source/3 browser workers",
+    "baselineBranch": {
+      "hit": 19815,
+      "total": 25855
+    },
+    "candidateBranch": {
+      "hit": 20125,
+      "total": 26180
+    },
+    "baselineFunctions": {
+      "hit": 3363,
+      "total": 5630
+    },
+    "candidateFunctions": {
+      "hit": 3417,
+      "total": 5655
+    },
+    "exactCommonBranchHitToUnhit": 0,
+    "exactCommonFunctionHitToUnhit": 0,
+    "candidateVsBaselineNewlyHitOutcomes": "reviewer reports zero losses and category/count analysis; no exact bucket equality claim"
+  },
+  "skips": {
+    "count": 32,
+    "identities": "all CP_PROOF_CENSUS=1 gated census rows (18 path/size/backend + 14 S1)",
+    "manifest": "/private/tmp/photo-editor-runner-candidate-qualification-20261101/candidate-e3a432-node24-skips.json",
+    "sha256": "fbbedaff4e5e251191896892025e7be55038ed838b0ba3fd5544a50df8bbc25b8"
+  },
+  "branchMappingCaveat": "Node26 parallel vs matched Node26 fallback has a runtime/layout-sensitive AppShell outside-focus branch hit on fallback but not parallel; Node24 all layouts have that branch uncovered. Do not make causal or cross-runtime branch parity claims.",
+  "independentReviewer": "/root/runner_qualification_review reports execution-only GO supported; no production qualification JSON promotion occurred.",
+  "evidenceDirectory": "/private/tmp/photo-editor-runner-candidate-qualification-20261101"
+}

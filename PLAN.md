@@ -771,6 +771,11 @@ method's criteria, intent directions, service context and original example.
 Legacy evidence remains readable and explicit human review stays distinct.
 Controlled tests prove a separate two-slot remote-image pool leaves local SAM
 and Python available. Static verification and focused integration checks passed.
-A complete matched clean-main coverage run reproduced the existing 76.61%
-non-automation UI branch floor failure; dependency-runner qualification and final
-landing remain open while that result is resolved. No push or deployment.
+The exact JPEG lock now has independently reviewed Node24/26 execution and
+isolation qualification: fixture controls and full fallback/parallel corpora pass.
+Coverage acceptance remains red at the existing 80% non-automation UI branch
+floor; no threshold or coverage policy changed. The retained decision records
+matched baseline comparisons and runtime/layout caveats. A real external PSD
+also exposed and now has a verified sibling-order correction; complex PSD
+feature warnings and small masked-history quantization differences remain.
+The final combined product landing gate remains open. No push or deployment.

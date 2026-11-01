@@ -1,0 +1,55 @@
+{
+  "schema": "gia-exact-lock-execution-decision-v1",
+  "executionQualification": "QUALIFIED_EXACT_LOCK",
+  "coverageAcceptance": "RED_EXISTING_UI_BRANCH_FLOOR_NOT_ACCEPTED",
+  "qualifiedLockSha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
+  "dependencyCandidateHead": "e3a43233b626a302f377651a5af6a3bad553ccae",
+  "productHeadBeforeMetadata": "86518e530ef465829cddde2ff0ce6d1512e83a4b",
+  "environment": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "nodeVersions": [
+      "24.20.0",
+      "26.12.1"
+    ],
+    "sourceThreads": 6,
+    "browserForks": 3
+  },
+  "review": {
+    "role": "independent Sol reviewer",
+    "result": "GO_EXECUTION_ONLY",
+    "evidenceManifestSha256": "e3dfc27d6adacc08376fb0f8803b142adf86e6245dbf99b7229a1ccb0e6c028b",
+    "rawAndCompressedCoverageHashesIndependentlyVerified": true,
+    "sourceAndSkipManifestsIndependentlyVerified": true
+  },
+  "receiptInterpretation": {
+    "executionModes": "Full original-forks fallback and qualified parallel ordinary/coverage runs; do not call fallback executions qualified serial runs.",
+    "exception": "Execution qualification only; coverage acceptance remains red.",
+    "chromiumSerialField": "The matrix suite commands were serialized; parallel suites used up to three browser forks.",
+    "gate": "The final combined product landing gate remains pending at this decision."
+  },
+  "coverage": {
+    "thresholdsIncludesExclusionsClassifiersUnchanged": true,
+    "unchangedProductionBucketFiles": 656,
+    "branchFloor": 80,
+    "candidateReportedBranchRange": "76.85-76.87%",
+    "cleanBaselineReportedBranchRange": "76.62-76.63%",
+    "matchedNode24ParallelExactCommonBranchHitToUnhit": 0,
+    "matchedNode24ParallelExactCommonFunctionHitToUnhit": 0,
+    "mappingCaveat": "Node26 parallel vs matched Node26 fallback has a runtime/layout-sensitive AppShell outside-focus branch hit on fallback but not parallel; Node24 all layouts have that branch uncovered. Do not make causal or cross-runtime branch parity claims."
+  },
+  "counts": {
+    "candidateFiles": 1684,
+    "passed": 21473,
+    "skipped": 32,
+    "qualificationChecksPerRuntime": 32
+  },
+  "historicalRuns": {
+    "8555Ordinary": "Five stale schema/chunk-inventory expectations failed; not counted as qualified.",
+    "8555Coverage": "Interrupted at coordinator request; not a qualification result.",
+    "firstQualifierLabel": "An initial run labeled Node24 was actually Node26; only explicitly preserved actual-runtime receipts support the matrix."
+  },
+  "sourceBoundary": "Dependency/runtime qualification at frozen e3 is separate from final product proof. The later PSD correction has separate unit/browser proof and requires the combined landing gate.",
+  "receipt": "qualification-matrix-e3.json",
+  "recordedAtUtc": "2026-11-01T12:59:26.666457+00:00"
+}
