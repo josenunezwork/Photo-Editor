@@ -5,8 +5,9 @@ import { clearCreativeExampleDataV1, deleteProject, runImageMethodTransaction, s
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { digestGeneralImageMethodQualificationScope, issueGeneralImageMethodQualification } from './methodQualification';
 import { digestGeneralImageMethodDefinition } from './methodProtocol';
-import { deleteProjectMethod, listProjectMethods, saveProjectMethod, verifyProjectMethodEvidence } from './methodLibrary';
+import { appendProjectMethodLearning, removeProjectMethodLearning, deleteProjectMethod, listProjectMethods, saveProjectMethod, verifyProjectMethodEvidence } from './methodLibrary';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from './methodTypes';
+import type { GeneralImageMethodLearningObservation } from './methodLearning';
 
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Warmth', purpose: 'Warm a photo', appliesWhen: 'Warmer tone requested', excludes: '', guidance: 'Preserve alpha.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 let method: GeneralImageMethodVersion;
@@ -26,7 +27,159 @@ beforeEach(async () => {
   await saveProject({ id: 'other', name: 'Other', createdAt: 1, updatedAt: 1, documents: [] });
   method = { methodId: 'method-1', version: 1, parentDigest: null, contentDigest: await digestGeneralImageMethodDefinition(definition), definition, provenance: { model: 'test-sol', route: 'repair' } };
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function currentMethods() {
+  const loaded = await listProjectMethods('project');
+  if (loaded.status !== 'ready') throw new Error('Missing saved method fixture.');
+  return loaded;
+}
+async function savedLearning() {
+  const initial = await currentMethods();
+  expect(await saveManuallyAcceptedMethod('project', initial.fence, method, () => true,
+    { basis: 'human', requirementCount: 1, sourceDigest: 'a'.repeat(64) })).toEqual({ status: 'saved' });
+  return currentMethods();
+}
+function observation(summary = 'The effect needs a smaller strength.'): GeneralImageMethodLearningObservation {
+  return { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here', reason: 'critic-rejected',
+    conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: false }, reviewBasis: 'routine', summary };
+}
+async function rawMethod() {
+  return runImageMethodTransaction('project', 'readonly', (_identity, rows) => rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>);
+}
+async function replaceSidecar(learningObservations: unknown) {
+  await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
+    const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
+    store.put({ ...row, learningObservations });
+  });
+}
+function qualificationBytes(row: Record<string, unknown>): string {
+  const { learningObservations: _learning, ...base } = row;
+  return JSON.stringify(base);
+}
+
+describe('explicit saved-method advisory observations', () => {
+  it('appends and removes only the sidecar while qualification, evidence, provenance and definition bytes stay unchanged', async () => {
+    const loaded = await savedLearning();
+    const originalBytes = qualificationBytes(await rawMethod());
+    expect(loaded.learning[0]).toMatchObject({ qualified: true, observations: [], warning: null });
+    expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(), () => true)).toEqual({ status: 'appended' });
+    const retained = await currentMethods();
+    expect(retained.learning[0]?.observations).toEqual([observation()]);
+    expect(retained.selectedLearning).toEqual([{ methodId: method.methodId, contentDigest: method.contentDigest, observations: [observation()] }]);
+    expect(verifyProjectMethodEvidence(retained.selectedEvidence)).toBe(true);
+    expect(qualificationBytes(await rawMethod())).toBe(originalBytes);
+    expect(await removeProjectMethodLearning('project', retained.fence, retained.learning[0]!, 0, () => true)).toEqual({ status: 'removed' });
+    expect((await currentMethods()).selectedLearning).toEqual([]);
+    expect(await rawMethod()).not.toHaveProperty('learningObservations');
+    expect(qualificationBytes(await rawMethod())).toBe(originalBytes);
+  });
+
+  it('refuses at four retained observations until explicit removal rather than evicting earlier history', async () => {
+    let loaded = await savedLearning();
+    for (let index = 0; index < 4; index += 1) {
+      expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(`Observation ${index}`), () => true)).toEqual({ status: 'appended' });
+      loaded = await currentMethods();
+    }
+    expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation('Fifth'), () => true)).toEqual({ status: 'full' });
+    expect((await currentMethods()).learning[0]?.observations.map(item => item.summary)).toEqual(['Observation 0', 'Observation 1', 'Observation 2', 'Observation 3']);
+    expect(await removeProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, 1, () => true)).toEqual({ status: 'removed' });
+    loaded = await currentMethods();
+    expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation('Fifth'), () => true)).toEqual({ status: 'appended' });
+    expect((await currentMethods()).learning[0]?.observations.map(item => item.summary)).toEqual(['Observation 0', 'Observation 2', 'Observation 3', 'Fifth']);
+  });
+
+  it('keeps malformed and cyclic sidecars readable with warnings and only clears them by an explicit action', async () => {
+    await savedLearning();
+    const originalBytes = qualificationBytes(await rawMethod());
+    const cyclic: Record<string, unknown> = {}; cyclic.self = cyclic;
+    for (const malformed of [[{ ...observation(), contentDigest: 'f'.repeat(64) }], [{ ...observation(), summary: 'x'.repeat(401) }], cyclic]) {
+      await replaceSidecar(malformed);
+      const loaded = await currentMethods();
+      expect(loaded.methods).toEqual([method]);
+      expect(loaded.learning[0]).toMatchObject({ observations: [], warning: 'invalid-observations', qualified: true });
+      expect(loaded.selectedLearning).toEqual([]);
+      expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(), () => true)).toEqual({ status: 'corrupt' });
+      expect(await removeProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, 0, () => true)).toEqual({ status: 'invalid' });
+      expect(await removeProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, null, () => true)).toEqual({ status: 'removed' });
+      expect(qualificationBytes(await rawMethod())).toBe(originalBytes);
+    }
+  });
+
+  it('does not save an unsaved definition or promote legacy unqualified evidence through observations', async () => {
+    const empty = await currentMethods();
+    const forged = { methodId: method.methodId, contentDigest: method.contentDigest, observations: [], warning: null, qualified: true };
+    expect(await appendProjectMethodLearning('project', empty.fence, forged as never, observation(), () => true)).toEqual({ status: 'invalid' });
+    expect((await currentMethods()).methods).toEqual([]);
+    await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, store) => {
+      store.put({ id: JSON.stringify(['image-method', 'project', method.methodId, method.contentDigest]), projectId: 'project', version: method,
+        evidence: { basis: 'human', requirementCount: 1 }, learningObservations: [observation()] });
+    });
+    const legacy = await currentMethods();
+    expect(legacy.learning[0]?.qualified).toBe(false); expect(legacy.selectedLearning).toEqual([]);
+    expect(await appendProjectMethodLearning('project', legacy.fence, legacy.learning[0]!, observation(), () => true)).toEqual({ status: 'unqualified' });
+    expect(await removeProjectMethodLearning('project', legacy.fence, legacy.learning[0]!, null, () => true)).toEqual({ status: 'unqualified' });
+  });
+
+  it('rejects copied tokens, cross-project tokens, mismatched versions and oversized summaries', async () => {
+    const loaded = await savedLearning(); const record = loaded.learning[0]!;
+    expect(await appendProjectMethodLearning('project', loaded.fence, { ...record }, observation(), () => true)).toEqual({ status: 'invalid' });
+    expect(await appendProjectMethodLearning('other', loaded.fence, record, observation(), () => true)).toEqual({ status: 'stale' });
+    expect(await appendProjectMethodLearning('project', loaded.fence, record, { ...observation(), contentDigest: 'f'.repeat(64) }, () => true)).toEqual({ status: 'invalid' });
+    expect(await appendProjectMethodLearning('project', loaded.fence, record, observation('x'.repeat(401)), () => true)).toEqual({ status: 'invalid' });
+    expect((await currentMethods()).learning[0]?.observations).toEqual([]);
+  });
+
+  it('compares the exact sidecar before index removal and serializes concurrent appends without losing history', async () => {
+    const loaded = await savedLearning(); const record = loaded.learning[0]!;
+    const outcomes = await Promise.all([
+      appendProjectMethodLearning('project', loaded.fence, record, observation('First'), () => true),
+      appendProjectMethodLearning('project', loaded.fence, record, observation('Second'), () => true),
+    ]);
+    expect(outcomes.map(item => item.status).sort()).toEqual(['appended', 'stale']);
+    expect(await removeProjectMethodLearning('project', loaded.fence, record, null, () => true)).toEqual({ status: 'stale' });
+    const current = await currentMethods();
+    await replaceSidecar([observation('Concurrent replacement')]);
+    expect(await removeProjectMethodLearning('project', current.fence, current.learning[0]!, 0, () => true)).toEqual({ status: 'stale' });
+    expect((await currentMethods()).learning[0]?.observations[0]?.summary).toBe('Concurrent replacement');
+  });
+
+  it('checks Stop inside the final transaction and rejects changes to saved qualification bytes', async () => {
+    const loaded = await savedLearning(); const record = loaded.learning[0]!;
+    let authorized = true;
+    const pending = appendProjectMethodLearning('project', loaded.fence, record, observation(), () => authorized);
+    authorized = false;
+    expect(await pending).toEqual({ status: 'stale' });
+    await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
+      const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
+      store.put({ ...row, version: { ...method, definition: { ...method.definition, guidance: 'Changed under the old digest.' } } });
+    });
+    expect(await appendProjectMethodLearning('project', loaded.fence, record, observation(), () => true)).toEqual({ status: 'stale' });
+  });
+
+  it.each(['forget', 'erase', 'delete'] as const)('rejects an issued learning write after %s and never recreates removed methods', async action => {
+    const loaded = await savedLearning();
+    if (action === 'forget') await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 });
+    if (action === 'erase') await clearCreativeExampleDataV1();
+    if (action === 'delete') {
+      await deleteProject('project');
+      await saveProject({ id: 'project', name: 'Replacement', createdAt: 2, updatedAt: 2, documents: [] });
+    }
+    expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(), () => true)).toEqual({ status: 'stale' });
+    expect((await currentMethods()).methods).toEqual([]);
+  });
+
+  it('preserves retained observations through an explicit accepted-evidence refresh and permits normal deletion', async () => {
+    const loaded = await savedLearning();
+    expect(await appendProjectMethodLearning('project', loaded.fence, loaded.learning[0]!, observation(), () => true)).toEqual({ status: 'appended' });
+    expect(await saveManuallyAcceptedMethod('project', loaded.fence, method, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: 'b'.repeat(64) })).toEqual({ status: 'existing' });
+    const refreshed = await currentMethods();
+    expect(refreshed.learning[0]?.observations).toEqual([observation()]);
+    expect(await deleteProjectMethod('project', refreshed.fence, method.methodId, method.contentDigest)).toEqual({ status: 'deleted' });
+    expect(await appendProjectMethodLearning('project', refreshed.fence, refreshed.learning[0]!, observation(), () => true)).toEqual({ status: 'missing' });
+  });
+});
 
 describe('project image methods', () => {
   it('checks project identity, isolates projects and removes explicit records', async () => {

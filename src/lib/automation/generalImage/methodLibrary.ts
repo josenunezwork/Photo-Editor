@@ -1,18 +1,36 @@
 import { isRecord } from '@/lib/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
-import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
-import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence } from './methodTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type GeneralImageMethodEvidence, type GeneralImageSelectedMethodEvidence, type GeneralImageSelectedMethodLearning } from './methodTypes';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion } from './methodProtocol';
+import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
+import { methodLibraryBaseBytes, readMethodLibrarySidecar, type GeneralImageMethodLearningSidecar } from './methodLibrarySidecar';
 import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, parseGeneralImageMethodQualification } from './methodQualification';
 
 export type { GeneralImageMethodEvidence } from './methodTypes';
 export interface GeneralImageMethodFence { readonly incarnation: string; readonly epoch: string }
 type LibraryFailure = 'stale' | 'invalid' | 'project-missing' | 'quota' | 'corrupt' | 'unavailable';
-export type GeneralImageMethodList = Readonly<{ status: 'ready'; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
+export type GeneralImageMethodList = Readonly<{ status: 'ready'; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
 export type GeneralImageMethodDelete = Readonly<{ status: 'deleted' | 'missing' | 'invalid' | 'stale' | 'project-missing' | 'unavailable' }>;
+declare const learningRecordBrand: unique symbol;
+/** Issued by a checked list read; an index mutation is bound to this exact saved-version snapshot. */
+export interface GeneralImageProjectMethodLearning extends GeneralImageSelectedMethodLearning {
+  readonly [learningRecordBrand]: true;
+  readonly warning: 'invalid-observations' | null;
+  readonly qualified: boolean;
+}
+export type GeneralImageMethodLearningWrite = Readonly<{ status: 'appended' | 'removed' | 'full' | 'missing' | 'unqualified' | LibraryFailure }>;
+interface IssuedLearningSnapshot {
+  readonly projectId: string; readonly fence: GeneralImageMethodFence; readonly baseBytes: string; readonly signature: string | null;
+}
+const issuedLearning = new WeakMap<object, IssuedLearningSnapshot>();
+interface ParsedMethodRow {
+  readonly version: GeneralImageMethodVersion; readonly evidence: GeneralImageMethodEvidence; readonly evidenceDigest: string | null;
+  readonly record: ExactDataRecord; readonly baseBytes: string; readonly learning: GeneralImageMethodLearningSidecar;
+}
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 // The host's project selection binds intent; this registry only verifies that the prior-trial token came from a checked local record.
@@ -61,16 +79,17 @@ function parseEvidence(value: unknown): GeneralImageMethodEvidence | null {
     ...(typeof record.serviceContextDigest === 'string' ? { serviceContextDigest: record.serviceContextDigest } : {}),
     ...(qualification ? { qualification } : {}) };
 }
-function parseRow(value: unknown, projectId: string): Readonly<{ version: GeneralImageMethodVersion; evidence: GeneralImageMethodEvidence; evidenceDigest: string | null }> | null {
-  const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] });
+function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
+  const row = readExactDataRecord(value, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] });
   const version = row ? parseGeneralImageMethodVersion(row.version) : null;
   const evidence = row ? parseEvidence(row.evidence) : null;
   return row && row.projectId === projectId && version && evidence && (version.definition.artifact.kind === 'image-service' || evidence.serviceContextDigest === undefined)
     && (!evidence.qualification || evidence.qualification.methodContentDigest === version.contentDigest
-      && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null } : null;
+      && (version.definition.artifact.kind !== 'image-service' || evidence.serviceContextDigest !== undefined)) && (row.evidenceDigest === undefined || digest(row.evidenceDigest)) && (!evidence.sourceDigest || digest(row.evidenceDigest)) && row.id === key(projectId, version.methodId, version.contentDigest) ? { version, evidence, evidenceDigest: typeof row.evidenceDigest === 'string' ? row.evidenceDigest : null, record: row,
+      baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
-/** Local project records contain definitions only; loading never authorizes execution. */
+/** Local project records retain inert definitions and advisory metadata; loading never authorizes execution. */
 export async function listProjectMethods(projectId: string): Promise<GeneralImageMethodList> {
   if (!validId(projectId)) return { status: 'project-missing' };
   try {
@@ -86,12 +105,12 @@ export async function listProjectMethods(projectId: string): Promise<GeneralImag
     if (result.rows.length > GENERAL_IMAGE_METHOD_LIMITS.projectMethods * GENERAL_IMAGE_METHOD_LIMITS.projectVersions) return { status: 'corrupt' };
     const parsed = result.rows.map(row => parseRow(row, projectId));
     if (parsed.some(item => item === null)) return { status: 'corrupt' };
-    const checked = parsed as Readonly<{ version: GeneralImageMethodVersion; evidence: GeneralImageMethodEvidence; evidenceDigest: string | null }>[];
+    const checked = parsed as readonly ParsedMethodRow[];
     const methods = checked.map(row => row.version);
     if ((await Promise.all(methods.map(async item => await digestGeneralImageMethodDefinition(item.definition) === item.contentDigest))).some(valid => !valid)) return { status: 'corrupt' };
     if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
-    const snapshotRows = result.rows.map(row => JSON.stringify(row)).sort().join('\n');
-    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(row => JSON.stringify(row)).sort().join('\n') === snapshotRows);
+    const snapshotRows = checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`).sort().join('\n');
+    const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation && epochOf(rows, projectId) === result.fence.epoch && methodRows(rows, projectId).map(value => { const row = parseRow(value, projectId); return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt'; }).sort().join('\n') === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
     const hydrated = checked.map(row => {
       const qualification = row.evidence.qualification ? issueGeneralImageMethodQualification(row.evidence.qualification) : undefined;
@@ -105,7 +124,15 @@ export async function listProjectMethods(projectId: string): Promise<GeneralImag
         ...(row.evidence.qualification ? { qualification: row.evidence.qualification } : {}) });
       issuedEvidence.set(item, evidenceIdentity(item)); return [item];
     });
-    return { status: 'ready', methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
+    const learning = checked.map(row => {
+      const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest,
+        observations: row.learning.observations, warning: row.learning.warning, qualified: row.evidence.qualification !== undefined }) as GeneralImageProjectMethodLearning;
+      issuedLearning.set(item, { projectId, fence: Object.freeze({ ...result.fence }), baseBytes: row.baseBytes, signature: row.learning.signature });
+      return item;
+    });
+    const selectedLearning = learning.flatMap(item => item.qualified && !item.warning && item.observations.length
+      ? [Object.freeze({ methodId: item.methodId, contentDigest: item.contentDigest, observations: item.observations })] : []);
+    return { status: 'ready', learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
       contentDigest: row.version.contentDigest, summary: row.evidence }))), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
   } catch { return { status: 'unavailable' }; }
 }
@@ -137,7 +164,7 @@ export async function saveProjectMethod(projectId: string, fence: GeneralImageMe
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch || !stillAuthorized()) return { status: 'stale' };
       const current = methodRows(rows, projectId).map(row => parseRow(row, projectId));
       if (current.some(item => !item)) return { status: 'corrupt' };
-      const checked = current as Readonly<{ version: GeneralImageMethodVersion; evidence: GeneralImageMethodEvidence; evidenceDigest: string | null }>[];
+      const checked = current as readonly ParsedMethodRow[];
       const methods = checked.map(row => row.version);
       if (checked.map(row => `${row.version.methodId}:${row.version.contentDigest}:${row.evidenceDigest ?? 'legacy'}`).sort().join('\n') !== snapshotHashes.sort().join('\n')) return { status: 'corrupt' };
       if (checked.map(row => JSON.stringify({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, summary: row.evidence })).sort().join('\n') !== snapshotEvidence) return { status: 'corrupt' };
@@ -145,7 +172,7 @@ export async function saveProjectMethod(projectId: string, fence: GeneralImageMe
       const existing = checked.find(item => item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
       if (existing) {
         // A stored version keeps its metadata when only accepted evidence changes.
-        store.put({ id: key(projectId, version.methodId, version.contentDigest), projectId, version: existing.version, evidence, evidenceDigest: evidenceHash });
+        store.put({ ...existing.record, evidence, evidenceDigest: evidenceHash });
         return { status: 'existing' };
       }
       if (methods.some(item => item.methodId === version.methodId && item.version === version.version)) return { status: 'corrupt' };
@@ -164,9 +191,65 @@ export async function deleteProjectMethod(projectId: string, fence: GeneralImage
       if (!incarnation) return { status: 'project-missing' };
       if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch) return { status: 'stale' };
       const rowKey = key(projectId, methodId, contentDigest);
-      if (!rows.some(row => readExactDataRecord(row, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] })?.id === rowKey)) return { status: 'missing' };
+      if (!rows.some(row => readExactDataRecord(row, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] })?.id === rowKey)) return { status: 'missing' };
       store.delete(rowKey);
       return { status: 'deleted' };
     });
   } catch { return { status: 'unavailable' }; }
+}
+
+function learningWriteSnapshot(projectId: string, fence: GeneralImageMethodFence, record: GeneralImageProjectMethodLearning): IssuedLearningSnapshot | null {
+  const issued = record && issuedLearning.get(record);
+  return issued && issued.projectId === projectId && issued.fence.incarnation === fence.incarnation
+    && issued.fence.epoch === fence.epoch ? issued : null;
+}
+async function writeProjectMethodLearning(projectId: string, fenceInput: GeneralImageMethodFence, record: GeneralImageProjectMethodLearning,
+  observations: readonly GeneralImageMethodLearningObservation[] | null, stillAuthorized: () => boolean): Promise<GeneralImageMethodLearningWrite> {
+  if (!validId(projectId) || !validId(fenceInput?.incarnation) || !validId(fenceInput?.epoch) || typeof stillAuthorized !== 'function') return { status: 'invalid' };
+  const fence = { ...fenceInput };
+  const issued = learningWriteSnapshot(projectId, fence, record);
+  if (!issued) return { status: 'stale' };
+  if (!record.qualified) return { status: 'unqualified' };
+  try {
+    return await runImageMethodTransaction(projectId, 'readwrite', (incarnation, rows, store): GeneralImageMethodLearningWrite => {
+      if (!incarnation) return { status: 'project-missing' };
+      if (incarnation !== fence.incarnation || epochOf(rows, projectId) !== fence.epoch) return { status: 'stale' };
+      const rowKey = key(projectId, record.methodId, record.contentDigest);
+      const raw = rows.find(value => isRecord(value) && value.id === rowKey);
+      if (!raw) return { status: 'missing' };
+      const current = parseRow(raw, projectId);
+      if (!current) return { status: 'corrupt' };
+      if (current.baseBytes !== issued.baseBytes || current.learning.signature !== issued.signature) return { status: 'stale' };
+      if (!current.evidence.qualification) return { status: 'unqualified' };
+      if (!stillAuthorized()) return { status: 'stale' };
+      if (observations === null) {
+        const { learningObservations: _observations, ...base } = current.record;
+        store.put(base);
+        return { status: 'removed' };
+      }
+      store.put({ ...current.record, learningObservations: observations });
+      return { status: observations.length > record.observations.length ? 'appended' : 'removed' };
+    });
+  } catch { return { status: 'unavailable' }; }
+}
+
+/** Four retained observations require explicit removal before another append; no history is silently evicted. */
+export async function appendProjectMethodLearning(projectId: string, fence: GeneralImageMethodFence, record: GeneralImageProjectMethodLearning,
+  observation: GeneralImageMethodLearningObservation, stillAuthorized: () => boolean): Promise<GeneralImageMethodLearningWrite> {
+  if (!record || !issuedLearning.has(record)) return { status: 'invalid' };
+  if (!record.qualified) return { status: 'unqualified' };
+  if (record.warning) return { status: 'corrupt' };
+  if (!parseGeneralImageMethodLearningObservations([observation], record)) return { status: 'invalid' };
+  if (record.observations.length >= GENERAL_IMAGE_METHOD_LEARNING_LIMITS.observations) return { status: 'full' };
+  const observations = retainGeneralImageMethodLearningObservation(record.observations, observation, record);
+  return observations ? writeProjectMethodLearning(projectId, fence, record, observations, stillAuthorized) : { status: 'invalid' };
+}
+
+/** An index belongs to the issued snapshot; null explicitly clears the sidecar, including malformed advisory data. */
+export async function removeProjectMethodLearning(projectId: string, fence: GeneralImageMethodFence, record: GeneralImageProjectMethodLearning,
+  index: number | null, stillAuthorized: () => boolean): Promise<GeneralImageMethodLearningWrite> {
+  if (!record || !issuedLearning.has(record)) return { status: 'invalid' };
+  if (index !== null && (!Number.isSafeInteger(index) || index < 0 || index >= record.observations.length || record.warning)) return { status: 'invalid' };
+  const remaining = index === null ? null : record.observations.filter((_observation, current) => current !== index);
+  return writeProjectMethodLearning(projectId, fence, record, remaining?.length ? remaining : null, stillAuthorized);
 }

@@ -259,7 +259,7 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
     if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
     if (checkedOriginals) requireSubsetOriginals(checkedOriginals, identity, rows);
     const saved = methods.find(value => isRecord(value) && value.id === JSON.stringify(['image-method', projectId, manifest.method.methodId, manifest.method.contentDigest]));
-    const envelope = readExactDataRecord(saved, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] });
+    const envelope = readExactDataRecord(saved, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest', 'learningObservations'] });
     if (!envelope || envelope.projectId !== projectId || JSON.stringify(parseGeneralImageMethodVersion(envelope.version)) !== JSON.stringify(manifest.method)) refuse('stale');
     if (rows.some(value => isRecord(value) && value.id === row.id)) refuse('stale');
     if (rows.filter(value => isRecord(value) && typeof value.id === 'string' && cohortProjectIdFromKey(value.id) === projectId

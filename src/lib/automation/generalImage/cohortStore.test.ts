@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
-import { clearCreativeExampleDataV1, deleteProject, deleteProjectWithTileIntegrity, loadProjectStrict, runImageCohortTransaction, saveProject } from '@/lib/library/libraryDb';
+import { clearCreativeExampleDataV1, deleteProject, deleteProjectWithTileIntegrity, loadProjectStrict, runImageCohortTransaction, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { generalImageCohortStore as store, minimumGeneralImageCohortOutputBytes } from './cohortStore';
@@ -337,6 +337,19 @@ describe('checked retained-original subsets', () => {
 });
 
 describe('device-local cohort storage', () => {
+  it('ignores advisory method sidecars while checking the exact saved method for fresh cohort admission', async () => {
+    const input = await fixture();
+    await runImageMethodTransaction('project', 'readwrite', (_identity, rows, methods) => {
+      const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
+      methods.put({ ...row, learningObservations: [{ malformed: 'Advisory data grants no authority.' }] });
+    });
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(input, lease);
+      expect(row.manifest.method).toEqual(input.manifest.method);
+      expect(row.items[0]?.state).toBe('queued');
+    });
+  });
+
   it('reads only a current settled repair source and revokes it on lifecycle change', async () => {
     await store.withLease('cohort-1', async lease => {
       let row = await working(await fixture(), lease);
