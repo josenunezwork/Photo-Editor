@@ -12,7 +12,7 @@ import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDig
 import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageCohortBroker, type CohortJournalEvent } from './cohortBroker';
-import { boundCohortSelectionModelResult } from './cohortSelection';
+import { boundCohortSelectionModelResult, observedCohortSelectionCost } from './cohortSelection';
 
 async function fixture(ceiling=10) {
   const events:CohortJournalEvent[]=[];
@@ -77,6 +77,13 @@ describe('issued representative selection',()=>{
       expect(await f.broker.selectRepresentative(handle,f.request,backend,f.signal,async()=>true)).toMatchObject({status:'blocked',reason:'accounting-uncertain',reservation:{reservedMicros:50,retainedMicros:75}});
       expect(handle.parent.modelUsed).toBe(75);expect(f.events.filter(event=>event.kind==='settle')).toEqual([expect.objectContaining({actualMicros:75})]);
       expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();
+    }
+  });
+  it.each(['input','output'] as const)('retains full %s-token overage for returned and typed error selection receipts while blocking all children',async limit=>{
+    for(const mode of ['returned','error'] as const){
+      const f=await fixture(50),backend=f.backend(),handle=f.broker.beginSelection(f.request)!;
+      backend.selectRepresentative.mockImplementation(async input=>{const receipt={taskId:input.selectionId,intentEpoch:0,policyId:f.policy.policyId,route:'routine' as const,model:'routine',reservedMicros:50,usage:{inputTokens:limit==='input'?64001:10,outputTokens:limit==='output'?8193:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:75}};const raw={decision:{kind:'chosen' as const,chosenIndex:1,reason:'Angle'},receipt};expect(boundCohortSelectionModelResult(raw,f.manifest,input.selectionId)).toBeNull();expect(observedCohortSelectionCost(receipt,f.manifest,input.selectionId)).toBe(75);expect(observedCohortSelectionCost({...receipt,taskId:'foreign'},f.manifest,input.selectionId)).toBeNull();if(mode==='error')throw new GeneralImageModelTurnError('provider-refused',receipt);return raw;});
+      expect(await f.broker.selectRepresentative(handle,f.request,backend,f.signal,async()=>true)).toMatchObject({status:'blocked',reason:'accounting-uncertain',reservation:{reservedMicros:50,retainedMicros:75}});expect(handle.parent.modelUsed).toBe(75);expect(f.events.filter(event=>event.kind==='settle')).toEqual([expect.objectContaining({actualMicros:75})]);expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();expect(f.broker.beginSelection(f.request)).toBeNull();
     }
   });
   it('permits a labelled first-photo fallback only after valid settled accounting',async()=>{

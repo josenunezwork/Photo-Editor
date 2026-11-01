@@ -1,5 +1,5 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
+import { observedGeneralImageModelCost } from './modelObservedCost';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImageCohortSelectionPng, parseGeneralImageCohortSelectionModelResult, verifyGeneralImageCohortSelectionRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import type { GeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortTypes';
@@ -24,10 +24,7 @@ export function boundCohortSelectionModelResult(value:unknown,manifest:GeneralIm
 
 /** Identity-bound observed overage remains accounting evidence even though it cannot authorize a choice. */
 export function observedCohortSelectionCost(value:unknown,manifest:GeneralImageCohortManifest,selectionId:string):number|null {
-  const v=readExactDataRecord(value,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage']}),policy=manifest.canarySelectionPolicy;
-  const usage=v ? readExactDataRecord(v.usage,{required:['inputTokens','outputTokens','cachedInputTokens','cacheWriteTokens','estimatedCostMicros']}) : null;
-  if(!v || !usage || policy?.kind!=='representative' || v.reservedMicros!==policy.modelCeilingMicros || typeof usage.estimatedCostMicros!=='number' || !Number.isSafeInteger(usage.estimatedCostMicros) || usage.estimatedCostMicros<0 || usage.estimatedCostMicros>100_000_000) return null;
-  const parsed=parseGeneralImageModelReceipt({...v,reservedMicros:Math.max(policy.modelCeilingMicros,usage.estimatedCostMicros)});
-  if(!parsed?.usage || parsed.taskId!==selectionId || parsed.intentEpoch!==0 || parsed.route!=='routine' || parsed.policyId!==policy.routingPolicyId || parsed.model!==policy.model || parsed.usage.inputTokens>manifest.routingPolicy.maxInputTokens || parsed.usage.outputTokens>manifest.routingPolicy.maxOutputTokens) return null;
-  return Math.max(policy.modelCeilingMicros,parsed.usage.estimatedCostMicros);
+  const receipt=readExactDataRecord(value,{required:['taskId','intentEpoch','policyId','route','model','reservedMicros','usage']}),selection=manifest.canarySelectionPolicy,policy=manifest.routingPolicy;
+  if(!receipt||selection?.kind!=='representative'||selection.routingPolicyId!==policy.policyId||selection.model!==policy.routine.model||selection.modelCeilingMicros!==policy.routine.maxCostMicrosPerCall||receipt.taskId!==selectionId||receipt.intentEpoch!==0||receipt.policyId!==selection.routingPolicyId||receipt.route!=='routine'||receipt.model!==selection.model||receipt.reservedMicros!==selection.modelCeilingMicros)return null;
+  return observedGeneralImageModelCost(value,{taskId:selectionId,intentEpoch:0,routing:{route:'routine',reason:'routine'}},policy,selection.modelCeilingMicros);
 }
