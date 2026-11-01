@@ -1,3 +1,5 @@
+import { parseGeneralImageCollectionExecuteRequest } from './collectionExecuteProtocol';
+import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import { parseGeneralImageCollectionReferenceRegistrationReceipt, verifyGeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceProtocol';
 import { parseGeneralImageCollectionSelectionRequest } from './collectionSelectionProtocol';
 import { parseGeneralImageCollectionRepairProposeResult, parseGeneralImageCollectionRepairExecutionResult } from './collectionRepairProtocol';
@@ -11,6 +13,7 @@ export function createGeneralImageCollectionWorkerClient(pairingUri: string): Ge
   const task = createGeneralImageWorkerClient(pairingUri);
   return {
     status: task.status, cancel: task.cancel,
+    async executeItem(input, signal) { const parsed = admitted(parseGeneralImageCollectionExecuteRequest(input)); return admitted(parseGeneralImageExperimentOutcome(await request('collection/execute-item', parsed, signal))); },
     async registerReference(input, signal) { const receipt = admitted(parseGeneralImageCollectionReferenceRegistrationReceipt(await request('collection/register-reference', input, signal))); if (!await verifyGeneralImageCollectionReferenceRegistrationReceipt(receipt, input)) throw new Error('Invalid collection reference registration receipt.'); return receipt; },
     propose(input, signal) { return task.propose({ ...input, assets: input.assets.map(asset => ({ ...asset, name: asset.role === 'source' ? 'Source' : asset.role === 'mask' ? 'Mask' : asset.role === 'reference' ? 'Reference' : 'Candidate' })) }, signal); },
     experiment(input, signal) { return task.experiment({ ...input, assets: input.assets.map(asset => ({ ...asset, name: asset.role === 'source' ? 'Source' : asset.role === 'reference' ? 'Reference' : 'Mask' })) }, signal); },

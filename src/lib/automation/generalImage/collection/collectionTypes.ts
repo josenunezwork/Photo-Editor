@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionExecuteRequest } from './collectionExecuteTypes';
 import type { GeneralImageCollectionReferencePolicy, GeneralImageCollectionReferenceRegistrationRequest, GeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceTypes';
 import type { GeneralImageCollectionSamplePolicy, GeneralImageCollectionSelectionState, GeneralImageCollectionSelectionRequest } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairPolicy, GeneralImageCollectionRepairProof, GeneralImageCollectionRepairTrace, GeneralImageCollectionRepairProposeRequest, GeneralImageCollectionRepairProposeResult, GeneralImageCollectionRepairExecuteRequest, GeneralImageCollectionRepairExecutionResult } from './collectionRepairTypes';
@@ -171,6 +172,7 @@ export interface GeneralImageCollectionDeliveryIntent {
 }
 export interface GeneralImageCollectionDeliveryObservation { readonly intent: GeneralImageCollectionDeliveryIntent; readonly observedPngDigest: string; readonly observedBytes: number }
 export interface GeneralImageCollectionWorkerPort {
+  executeItem?(input: GeneralImageCollectionExecuteRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   registerReference?(input: GeneralImageCollectionReferenceRegistrationRequest, signal: AbortSignal): Promise<GeneralImageCollectionReferenceRegistrationReceipt>;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   selectTrial?(input: GeneralImageCollectionSelectionRequest, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
