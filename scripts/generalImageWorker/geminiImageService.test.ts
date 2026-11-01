@@ -36,7 +36,7 @@ describe('Gemini image service', () => {
     });
     const adapter = service(fetcher);
     const [first, second] = await Promise.all([adapter.status(signal()), adapter.status(signal())]);
-    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-v1' });
+    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-v2' });
     expect(second).toEqual(first);
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -44,6 +44,7 @@ describe('Gemini image service', () => {
     expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
     expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
+    expect((body as unknown as { response_format: unknown }).response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' });
     const input = (body as unknown as { input: Array<{ type: string; data?: string }> }).input;
     expect(input.filter(item => item.type === 'image')).toHaveLength(2);
     const guide = await decodePngPixels(Buffer.from(input[3]!.data!, 'base64'));

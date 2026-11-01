@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_LIMITS, type GeneralImageServiceRequest, type GeneralImag
 const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
-export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v1';
+export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v2';
 // Google documents 131,072 input and 32,768 output tokens; pricing those at $1.50 and $30 per million,
 // plus 32,768 separately billed thought tokens at $7.50 per million and one 1K image at $0.0336,
 // remains below $1.50. See the model and pricing pages:
@@ -203,7 +203,7 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       abortIfNeeded(signal);
       let response: Response;
       try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
-        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', delivery: 'inline', aspect_ratio: canvas.ratio, image_size: '1K' } }) }); }
+        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: '1K' } }) }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES);
