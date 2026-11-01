@@ -159,10 +159,13 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/modelContract.ts`, `generalImageWorker/modelContract.test.ts` | *(worker module and tests)* | Shares admitted planner/critic schema, privacy projection and final semantic validation across fixed recipients. |
+| `generalImageWorker/cohortSelectionModelContract.ts`, `generalImageWorker/cohortSelectionModelContract.test.ts` | *(worker module and tests)* | Projects one disclosed contact sheet and declarative context into a closed representative-choice schema. |
+| `generalImageWorker/cohortSelection.ts`, `generalImageWorker/cohortSelection.test.ts` | *(worker module and tests)* | Bind representative accounting, exact sheet inputs and chosen members to a parent set grant. |
 | `generalImageWorker/policyIdentity.ts` | *(worker module)* | Canonically binds reviewed planner recipient and adapter revision into immutable routing policy identity. |
 | `generalImageWorker/geminiProvider.ts`, `generalImageWorker/geminiProvider.test.ts` | *(worker module and tests)* | Adapts the admitted model contract to a fixed Gemini planner/critic recipient without image-edit authority or fallback. |
 | `generalImageWorker/geminiProviderRouting.ts`, `generalImageWorker/geminiProviderRouting.test.ts` | *(worker module and tests)* | Resolves reviewed Gemini model families and bounds combined answer/thinking reservations with expiring pricing. |
 | `generalImageWorker/launcherBackend.ts`, `generalImageWorker/launcherBackend.test.ts` | *(worker module and tests)* | Validates explicit planner/image selections and constructs only the selected recipient backends. |
+| `generalImageWorker/launcherCredentials.ts`, `generalImageWorker/launcherCredentials.test.ts` | *(worker module and tests)* | Resolves explicit environment or versioned ready-only session credentials without cold Keychain lookup or fallback. |
 | `generalImageWorker/geminiImageService.ts` | *(worker module)* | Resolves a reviewed optional Gemini image recipient and validates canonical-canvas JPEG output with exact protected-pixel restoration. |
 | `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |
 | `generalImageWorker/geminiJpegDecode.ts`, `generalImageWorker/geminiJpegDecodeWorker.mjs` | *(fixed decoder modules)* | Validate exact JPEG geometry before a bounded, cancellable decode in a fixed Node worker with no inherited environment. |
@@ -176,6 +179,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/sam2Native.py` | *(fixed inference child)* | Loads the pinned SAM model on MPS and handles data-only point/box requests over bounded stdio. |
 | `generalImageWorker/sam31Runner.ts` | *(worker module)* | Supervises pinned SAM 3.1 MPS inference, source-bound results and exact process cleanup. |
 | `generalImageWorker/sam31Native.py` | *(fixed inference child)* | Runs bounded text or point/box inference with one retained source embedding and explicit candidate truncation. |
+| `generalImageWorker/sam31Native_scores_test.py` | *(deferred native regression)* | Compares batched score transfer against the scalar-read oracle, including MPS, census, ties and mask bytes. |
 | `generalImageWorker/qualifyDocker.ts` | `automation:image-worker:qualify` | Runs actual container confinement, diagnostics, observation and execution probes against the installed runtime. |
 | `generalImageWorker/qualifyTask.ts` | `automation:image-worker:qualify-task` | Runs frozen task fixtures through the real HTTP/OCI chain with mock or explicitly budgeted live model transport; dry-run spends nothing. |
 | `generalImageWorker/qualification/fixtures.ts`, `generalImageWorker/qualification/oracles.ts` | *(qualification modules)* | Freeze six task assets and independently measure exact target and protected pixels. |

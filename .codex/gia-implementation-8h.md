@@ -218,3 +218,27 @@ before Python sorting, eliminating repeated scalar synchronization while retaini
 the exact census, order, thresholds and mask algorithm. Native output parity and
 measured speed remain deferred. Task-local support memoization and automatic
 parameter repair remain designs until their receipt/accounting scopes are accepted.
+
+## Implementation checkpoints and deferred external setup
+
+The representative-selection pipeline and expanded comparison/compatibility/
+performance/recovery surfaces are integrated as WIP. Source review closed the V3
+support-inspection, legacy-alpha and failed-provenance findings. A later selection
+accounting finding now retains known overage in full. These are source-review
+closures only; no execution qualification has occurred during the deferral.
+
+The optional ready-only credential flag requires a protocol absent from the
+currently running installed helper. Its staged implementation is in
+`/private/tmp/photo-editor-session-cache-ready-only-20261101`; installed files and
+daemon remain untouched. Qualify both sides before installation. The new client
+against the old daemon refuses safely. Restart loses in-memory entries and any
+warmup remains a separate existing operator workflow; no key dump or file
+migration is authorized or implemented. Existing live-test credential reuse is
+unchanged.
+
+The staged external Gemini planner harness remains uninstalled at
+`/private/tmp/photo-editor-gemini-planner-harness-20261101`. It now scopes the
+representative model call through the same typed context and original cumulative
+ledgers. No model ledger was bootstrapped and no paid request was made in this
+implementation phase. Shared-ledger admission and output-shape fixes were
+reviewed in source; live provider and migration proof remain deferred.

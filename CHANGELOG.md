@@ -15,6 +15,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Image sets can use one disclosed contact-sheet call to choose their trial photo under the existing allowance. The chosen photo receives expert review; advisory groups never skip individual checks.
+- Retained candidates open in an enlarged comparison dialog with synchronized inspection controls and honest image dimensions.
+- Method inspection explains structural compatibility, and task details separate recorded elapsed time, observed model usage and conservative reservations.
+- The Node worker has an explicit Photo Editor session-credential option that requires a ready-only cache protocol and refuses cold lookup or shared-key fallback.
 - Reusable regional methods can include a bounded SAM target-discovery recipe. Each use prepares a fresh source-bound mask; image-set canaries show checked target support before continuation.
 - Exact saved method versions can retain bounded local observations through explicit actions. Planner reuse receives only structural outcome hints; local summaries and qualification evidence stay separate.
 - Image sets provide state filters, full-size source/result inspection, and fresh set drafts from explicitly selected retained originals. Previous outcomes and charges stay intact; the new set requires fresh method selection, sharing and first-photo review.
@@ -29,6 +33,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- A stopped representative intake no longer appears to be choosing a photo. Known selection cost overages remain recorded in full while further work stops.
+- Recovery advice uses closed host states and model limits instead of interpreting or exposing raw action errors.
 - Image-service feedback distinguishes missing consent from exhausted allowances and provider failures, avoiding requests to enable an already enabled service.
 - Automatic method selection omits known structurally unavailable inputs before its cutoff. Reordered named inputs cannot bypass a failed composition or image-service invocation.
 - Retained set settings carry forward only for the exact source method content; choosing different content restores its own defaults.
