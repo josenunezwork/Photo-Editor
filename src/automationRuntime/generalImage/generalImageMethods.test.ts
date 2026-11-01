@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { GeneralImageMethods } from './generalImageMethods';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -171,6 +172,64 @@ describe('assignment method trials', () => {
     expect(await methods.begin(method, invocation, [changedSource], 'task-1', 0, null)).not.toBeNull();
     const protection: GeneralImageAsset = { ...asset, id: 'mask', role: 'mask' };
     expect(await methods.begin(method, invocation, [asset, protection], 'task-1', 0, null)).not.toBeNull();
+  });
+  it.each(['composition', 'image-service'] as const)('blocks reordered failed named parameters for %s without changing execution digests', async kind => {
+    let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
+    const artifact: GeneralImageMethodDefinition['artifact'] = kind === 'composition'
+      ? { kind, plan: { kind: 'masked-adjustment', adjustment: 'brightness-contrast', regionId: 'method-region', values: { brightness: 0, contrast: 0 }, name: 'Tone' }, bindings: [{ field: 'brightness', parameter: 'amount' }, { field: 'contrast', parameter: 'contrast' }] }
+      : { kind, target: 'region-required', promptParts: [{ kind: 'literal', text: 'Adjust tone ' }, { kind: 'parameter', name: 'amount' }, { kind: 'parameter', name: 'contrast' }] };
+    const method = (await methods.create({ ...definition, schema: kind === 'image-service' ? 'general-image-method-v2' : 'general-image-method-v1', parameters: [...definition.parameters, { name: 'contrast', type: 'number', min: 0, max: 1, default: 0.2 }], artifact }, null, 'test-sol', 'repair'))!;
+    expect(method).not.toBeNull();
+    const input = { ...invocation, parameters: [...invocation.parameters, { name: 'contrast', value: 0.2 }], targetRegionId: 'target' };
+    const reordered = { ...input, parameters: [...input.parameters].reverse() };
+    const service = kind === 'image-service' ? 'b'.repeat(64) : undefined;
+    const first = (await methods.begin(method, input, [asset], 'task-1', 0, null, service))!;
+    expect(first.execution.invocation).toEqual(input);
+    expect(first.execution.invocationDigest).toBe(await digestGeneralImageMethodInvocation(input));
+    const interrupted = (await methods.begin(method, reordered, [asset], 'task-1', 0, null, service))!;
+    expect(interrupted.execution.invocation).toEqual(reordered);
+    expect(interrupted.execution.invocationDigest).toBe(await digestGeneralImageMethodInvocation(reordered));
+    expect(interrupted.execution.invocationDigest).not.toBe(first.execution.invocationDigest);
+    methods.finish(interrupted.invocationId, 'unreviewed');
+    expect(await methods.begin(method, reordered, [asset], 'task-1', 0, null, service)).not.toBeNull();
+    methods.finish(first.invocationId, 'failed-here');
+    expect(await methods.begin(method, reordered, [asset], 'task-1', 0, null, service)).toBeNull();
+    expect(await methods.begin(method, { ...reordered, parameters: [{ name: 'contrast', value: 0.3 }, ...invocation.parameters] }, [asset], 'task-1', 0, null, service)).not.toBeNull();
+    expect(await methods.begin(method, reordered, [asset], 'task-2', 0, null, service)).not.toBeNull();
+    expect(await methods.begin(method, reordered, [asset], 'task-1', 1, null, service)).not.toBeNull();
+    expect(await methods.begin(method, reordered, [asset], 'task-1', 0, scope, service)).not.toBeNull();
+    expect(await methods.begin(method, reordered, [{ ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) }], 'task-1', 0, null, service)).not.toBeNull();
+    expect(await methods.begin(method, reordered, [asset, { ...asset, id: 'mask', role: 'mask' }], 'task-1', 0, null, service)).not.toBeNull();
+    if (service) expect(await methods.begin(method, reordered, [asset], 'task-1', 0, null, 'c'.repeat(64))).not.toBeNull();
+  });
+
+  it.each(['composition', 'python'] as const)('compares named reference pixels without changing %s ordering semantics', async kind => {
+    let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
+    const artifact: GeneralImageMethodDefinition['artifact'] = kind === 'python' ? definition.artifact : { kind, plan: { kind: 'masked-adjustment', adjustment: 'brightness-contrast', regionId: 'method-region', values: { brightness: 0, contrast: 0 }, name: 'Tone' }, bindings: [{ field: 'brightness', parameter: 'amount' }] };
+    const method = (await methods.create({ ...definition, referenceSlots: [{ name: 'first', required: true }, { name: 'second', required: true }], artifact }, null, 'test-sol', 'repair'))!;
+    expect(method).not.toBeNull();
+    const reference: GeneralImageAsset = { ...asset, id: 'reference', role: 'reference' };
+    const alias = { ...reference, id: 'alias' };
+    const input = { ...invocation, referenceBindings: [{ name: 'first', assetId: reference.id }, { name: 'second', assetId: reference.id }], targetRegionId: 'target' };
+    const first = (await methods.begin(method, input, [asset, reference, alias], 'task-1', 0, null))!;
+    methods.finish(first.invocationId, 'failed-here');
+    const reordered = { ...input, referenceBindings: [...input.referenceBindings].reverse() };
+    const retry = await methods.begin(method, reordered, [asset, reference, alias], 'task-1', 0, null);
+    if (kind === 'python') expect(retry).not.toBeNull();
+    else {
+      expect(retry).toBeNull();
+      expect(await methods.begin(method, { ...input, referenceBindings: input.referenceBindings.map(binding => ({ ...binding, assetId: alias.id })) }, [asset, reference, alias], 'task-1', 0, null)).toBeNull();
+      expect(await methods.begin(method, reordered, [asset, { ...reference, rgbaBase64: btoa(String.fromCharCode(12, 20, 30, 255)) }], 'task-1', 0, null)).not.toBeNull();
+    }
+  });
+
+  it('retains Python parameter insertion order as a distinct trial input', async () => {
+    const methods = new GeneralImageMethods(() => 'python-order');
+    const method = (await methods.create({ ...definition, parameters: [...definition.parameters, { name: 'second', type: 'boolean', default: false }] }, null, 'test-sol', 'repair'))!;
+    const input = { ...invocation, parameters: [...invocation.parameters, { name: 'second', value: true }] };
+    const first = (await methods.begin(method, input, [asset], 'task-1', 0, null))!;
+    methods.finish(first.invocationId, 'failed-here');
+    expect(await methods.begin(method, { ...input, parameters: [...input.parameters].reverse() }, [asset], 'task-1', 0, null)).not.toBeNull();
   });
   it('keeps eight selected methods separate from eight immutable creations, including retired versions', async () => {
     let id = 0; const source = new GeneralImageMethods(() => `source-${++id}`);

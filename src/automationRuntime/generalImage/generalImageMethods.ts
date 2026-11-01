@@ -32,6 +32,7 @@ export class GeneralImageMethods {
   private readonly candidateTrials = new Map<string, CandidateTrial>();
   private loaded: GeneralImageMethodVersion | null = null;
   private invocationSequence = 0;
+  private readonly namedTrialInputs = new Map<string, string>();
   constructor(private readonly id: () => string) {}
 
   async addSelected(values: readonly GeneralImageMethodVersion[], evidence: readonly GeneralImageSelectedMethodEvidence[] = []): Promise<boolean> {
@@ -130,11 +131,21 @@ export class GeneralImageMethods {
       digestGeneralImageMethodInvocation(invocation), digestGeneralImagePixels(source), protection ? digestGeneralImagePixels(protection) : Promise.resolve(null),
       Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await digestGeneralImagePixels(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
-    const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && trial.invocationDigest === invocationDigest && trial.serviceContextDigest === serviceContextDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests));
+    // Closed artifacts resolve parameters and references by name; Python observes dictionary insertion order.
+    const namedInputs = version.definition.artifact.kind === 'python' ? null : JSON.stringify({
+      parameters: [...invocation.parameters].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+      references: [...referenceDigests].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+      targetRegionId: invocation.targetRegionId ?? null,
+    });
+    const sameInputs = (trial: GeneralImageMethodTrial) => namedInputs === null
+      ? trial.invocationDigest === invocationDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests)
+      : this.namedTrialInputs.get(trial.invocationId) === namedInputs;
+    const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && sameInputs(trial) && trial.serviceContextDigest === serviceContextDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest);
     if (previousFailure) return null;
     const invocationId = `${this.id()}-${++this.invocationSequence}`;
     const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}), taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
     entry.trials.push(trial);
+    if (namedInputs !== null) this.namedTrialInputs.set(invocationId, namedInputs);
     return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}) }, invocationId };
   }
   async attach(invocationId: string, candidateId: string, pixels: GeneralImagePixels, requirementIds: readonly string[]): Promise<void> {
