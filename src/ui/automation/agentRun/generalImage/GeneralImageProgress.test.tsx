@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { generalImagePerformance } from './generalImagePerformance';
+import { GENERAL_IMAGE_PERFORMANCE_COPY as PERFORMANCE_COPY } from './generalImagePerformanceCopy';
 import { GeneralImageProgress } from './GeneralImageProgress';
 import { GENERAL_IMAGE_COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_PROGRESS_COPY as COPY, generalImageModelAllowanceCopy, generalImageModelReceiptCopy } from './generalImageSetupCopy';
@@ -57,4 +59,50 @@ describe('GeneralImageProgress', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
   it('forwards every selected pace and keeps historical verdicts neutral after steering', () => { const onPaceChange = vi.fn(); const accepted = { sequence: 1, at: 1, kind: 'experiment' as const, requirementIds: ['req-1'], outcome: 'candidate' as const, candidateId: 'candidate-1', repeatOf: null, changedPixels: 1, outsideMaskDelta: null, verdict: 'accepted' as const, note: 'Accepted local measurement.' }; const revised = { ...accepted, sequence: 2, requirementIds: ['req-2'], candidateId: 'candidate-2', verdict: 'revise' as const, note: 'Revision requested.' }; const unreviewed = { ...accepted, sequence: 3, requirementIds: ['req-3'], candidateId: 'candidate-3', verdict: 'unreviewed' as const, note: 'No visual evidence shared.' }; render(<GeneralImageProgress view={view({ intentRevision: 1, attempts: [accepted, revised, unreviewed], noProgressStreak: 2 })} worker={null} allowanceMicros={null} onPaceChange={onPaceChange} now={() => 1_000} />); const summary = screen.getByText(COPY.details); expect(summary.closest('details')?.open).toBe(false); fireEvent.click(summary); const select = screen.getByRole('combobox', { name: COPY.pace }); fireEvent.change(select, { target: { value: 'until-accepted' } }); fireEvent.change(select, { target: { value: 'until-complete' } }); fireEvent.change(select, { target: { value: 'each-candidate' } }); expect(onPaceChange).toHaveBeenNthCalledWith(1, 'until-accepted'); expect(onPaceChange).toHaveBeenNthCalledWith(2, 'until-complete'); expect(onPaceChange).toHaveBeenNthCalledWith(3, 'each-candidate'); expect(screen.getByText(COPY.attempts(3))).toBeTruthy(); expect(screen.getByText(COPY.attemptMeaning(3, 2))).toBeTruthy(); expect(screen.getByText(COPY.attemptEntry(2, revised.kind, revised.outcome))).toBeTruthy(); expect(screen.getByText(COPY.attemptRequirements(revised.requirementIds), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(revised.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptReview(unreviewed.verdict), { exact: false })).toBeTruthy(); expect(screen.getByText(COPY.attemptCandidate(accepted.candidateId))).toBeTruthy(); expect(screen.getByText(COPY.attemptNote(accepted.note))).toBeTruthy(); expect(screen.queryByText(/made no progress|requirements complete|current intent/i)).toBeNull(); });
+});
+
+
+describe('recorded task performance', () => {
+  it('keeps performance details closed and labels timing and receipt limits', () => {
+    const rendered = render(<GeneralImageProgress view={view()} worker={null} allowanceMicros={null} onPaceChange={vi.fn()} now={() => 31_000} />);
+    const summary = screen.getByText(PERFORMANCE_COPY.title);
+    expect(summary.closest('details')?.open).toBe(false);
+    fireEvent.click(screen.getByText(COPY.details));
+    fireEvent.click(summary);
+    expect(screen.getByText(PERFORMANCE_COPY.elapsed(30_000))).toBeTruthy();
+    expect(screen.getByText(PERFORMANCE_COPY.elapsedMeaning)).toBeTruthy();
+    expect(screen.getByText(PERFORMANCE_COPY.receiptMeaning)).toBeTruthy();
+    expect(screen.getByText(PERFORMANCE_COPY.noReceipts)).toBeTruthy();
+    expect(rendered.container.querySelector('[aria-live="polite"]')).toBeNull();
+  });
+  it('uses only the matching task summary for terminal elapsed and leaves absent timing unknown', () => {
+    const stopped = view({ phase: 'stopped' });
+    expect(generalImagePerformance(stopped, 900_000).elapsedMs).toBeNull();
+    const summary = { taskId: 'task-1', step: 1, outcome: 'stopped' as const, startedAt: 1_000, endedAt: 11_000, modelCalls: 3, experiments: 2, inspections: 1, candidates: 0, keptStep: null, lateResultsIgnored: 0 };
+    expect(generalImagePerformance({ ...stopped, tasks: [summary] }, 900_000).elapsedMs).toBe(10_000);
+    expect(generalImagePerformance({ ...stopped, tasks: [{ ...summary, taskId: 'old-task' }] }, 900_000).elapsedMs).toBeNull();
+    expect(generalImagePerformance(view({ startedAt: null }), 900_000).elapsedMs).toBeNull();
+  });
+  it('pairs only recorded current-task hold boundaries without inventing request durations', () => {
+    const entry = { sequence: 1, taskId: 'task-1', step: 1, at: 2_000, stage: 'plan' as const, summary: '', event: 'hold' as const };
+    const metrics = generalImagePerformance(view({ journal: [
+      { ...entry, taskId: 'old-task' },
+      { ...entry, sequence: 2, event: 'resume', at: 3_000 },
+      { ...entry, sequence: 3, at: 4_000 },
+      { ...entry, sequence: 4, event: 'resume', at: 9_000 },
+      { ...entry, sequence: 5, at: 10_000 },
+    ] }), 31_000);
+    expect(metrics.heldMs).toBe(5_000);
+    expect(metrics.completedHolds).toBe(1);
+    expect(metrics.openHold).toBe(true);
+    expect(metrics.stages).toEqual([{ stage: 'plan', count: 4 }]);
+  });
+  it('keeps unknown usage reservations separate from observed estimates across assignment receipts', () => {
+    const receipt = { taskId: 'old-task', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'routine-model', reservedMicros: 21_000, usage: { inputTokens: 1_000, outputTokens: 200, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 425 } };
+    const metrics = generalImagePerformance(view({ modelReceipts: [receipt, { ...receipt, taskId: 'task-1', usage: null }, { ...receipt, route: 'critic', usage: null }] }), 31_000);
+    expect(metrics.routes).toEqual([
+      { route: 'routine', count: 2, observedCount: 1, estimatedMicros: 425, unknownCount: 1, unknownReservedMicros: 21_000 },
+      { route: 'critic', count: 1, observedCount: 0, estimatedMicros: 0, unknownCount: 1, unknownReservedMicros: 21_000 },
+    ]);
+  });
 });
