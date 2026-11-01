@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -8,9 +9,9 @@ const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId
 const segment: GeneralImageProposal = { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find subject.' };
 const compose = (brightness: number): GeneralImageProposal => ({ kind: 'compose', plan: { kind: 'masked-adjustment', regionId: region.id, adjustment: 'brightness-contrast', values: { brightness, contrast: 0 }, name: 'Light' }, explanation: 'Light subject.' });
 const review = (verdict: 'accept' | 'revise' | 'reject', metRequirementIds: string[] = [], unmetRequirementIds: string[] = []): GeneralImageProposal => ({ kind: 'critique', verdict, summary: `${verdict} result`, issues: verdict === 'accept' ? [] : ['Repair the mask edge.'], metRequirementIds, unmetRequirementIds });
-const input = { goal: 'Light the subject.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: true, maxImageCostMicros: 0 };
+const input = { goal: 'Light the subject.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: true, maxImageCostMicros: 0 , maxModelCostMicros: 5_000_000};
 function fixture(now?: () => number, rejectCandidatePreview = false) {
-  const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] }), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), region: vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } }), cancel: vi.fn().mockResolvedValue(undefined) };
+  const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: region.modelId, checkpointSha256: region.checkpointSha256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] }), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), region: vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } }), cancel: vi.fn().mockResolvedValue(undefined) };
   let index = 0;
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn(), stageComposition: vi.fn(async ({ plan }) => ({ stagedId: `stage-${++index}`, pixels: pixel(10 + index * 10), plan })), publishComposition: vi.fn(), releaseComposition: vi.fn(async () => {}) };
   const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => 'task-1', createPreview: async (image, assetId, role) => { if (rejectCandidatePreview && role === 'candidate') throw new Error('preview failed'); return { assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }; }, ...(now ? { now } : {}) });
@@ -21,7 +22,7 @@ afterEach(() => vi.useRealTimers());
 describe('native composition review settlement', () => {
   it('repairs a revised native candidate and releases the rejected stage', async () => {
     const { controller, worker, canvas } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce({ ...compose(0.1), requirementIds: ['req-1'] } as GeneralImageProposal).mockResolvedValueOnce(review('revise')).mockResolvedValueOnce({ ...compose(0.2), requirementIds: ['req-1'] } as GeneralImageProposal).mockResolvedValueOnce(review('accept', ['req-1']));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.1), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('revise'))).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.2), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'])));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', activeRequirementIds: [], selectedCandidateId: 'candidate-2', incumbentCandidateId: 'candidate-2' });
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-1');
@@ -38,7 +39,7 @@ describe('native composition review settlement', () => {
     let clock = 0;
     const { controller, worker, canvas } = fixture(() => clock);
     let resolveCritic!: (value: GeneralImageProposal) => void;
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockImplementationOnce(() => new Promise(resolve => { resolveCritic = resolve; }));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(generalImageTestImplementation(() => new Promise(resolve => { resolveCritic = resolve; })));
     const started = controller.start(input);
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(3));
     if (mode === 'stop') controller.stop();
@@ -51,10 +52,10 @@ describe('native composition review settlement', () => {
   it('retains the better incumbent and keeps unmet requirements open in until-complete pace', async () => {
     const { controller, worker, canvas } = fixture();
     controller.setPace('until-complete');
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'plan', requirements: ['Light subject', 'Keep details'], summary: 'Two goals.' }).mockResolvedValueOnce(segment)
-      .mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1'], ['req-2']))
-      .mockResolvedValueOnce(compose(0.2)).mockResolvedValueOnce(review('accept', ['req-1', 'req-2'], ['req-2']))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Details remain.', unmet: ['req-2'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Light subject', 'Keep details'], summary: 'Two goals.' })).mockImplementationOnce(async request => generalImageTestTurn(request, segment))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.2))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1', 'req-2'], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Details remain.', unmet: ['req-2'] }));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', incumbentCandidateId: 'candidate-1', selectedCandidateId: 'candidate-1', requirements: [{ id: 'req-1', status: 'met' }, { id: 'req-2', status: 'open' }] });
     expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2');
@@ -65,7 +66,7 @@ describe('native composition review settlement', () => {
   it('does not review repeated rejected native candidates and releases every rejected stage', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(canvas.stageComposition!).mockImplementation(async ({ plan }) => ({ stagedId: `stage-${vi.mocked(canvas.stageComposition!).mock.calls.length}`, pixels: pixel(30), plan }));
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('reject')).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No further improvement.', unmet: ['Light'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('reject'))).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No further improvement.', unmet: ['Light'] }));
     await controller.start(input);
     expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(1);
     expect(controller.getSnapshot().attempts.map(attempt => attempt.outcome)).toContain('repeat');
@@ -74,7 +75,7 @@ describe('native composition review settlement', () => {
   it('holds each native candidate before critic and resumes its review once', async () => {
     const { controller, worker } = fixture();
     controller.setPace('each-candidate');
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1']));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'])));
     const started = controller.start(input);
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
     expect(worker.propose).toHaveBeenCalledTimes(2);
@@ -86,8 +87,8 @@ describe('native composition review settlement', () => {
   it('replans a held native candidate after steering revokes its stage', async () => {
     const { controller, worker, canvas } = fixture();
     controller.setPace('each-candidate');
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Replan needed.', unmet: ['Light'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1)))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Replan needed.', unmet: ['Light'] }));
     const started = controller.start(input);
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
     expect(controller.steer('Keep details.')).toBe('queued');
@@ -100,14 +101,14 @@ describe('native composition review settlement', () => {
   });
   it('keeps a native candidate unreviewed when the critic transport fails', async () => {
     const { controller, worker, canvas } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockRejectedValueOnce(new Error('offline'));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'unreviewed' }], summary: 'The visual critic was unavailable.' });
     expect(canvas.releaseComposition).not.toHaveBeenCalled();
   });
   it('settles a failed candidate preview as unreviewed without orphaning a pending review', async () => {
     const { controller, worker, canvas } = fixture(undefined, true);
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1)));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'unreviewed', stagedCompositionId: 'stage-1' }] });
     expect(canvas.releaseComposition).not.toHaveBeenCalled();
@@ -130,10 +131,10 @@ describe('native composition review settlement', () => {
       if (id === 'bounded-2') await releaseWait;
       liveStages.delete(id);
     });
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'plan', requirements: ['Light subject', 'Keep details'], summary: 'Two goals.' }).mockResolvedValueOnce(segment)
-      .mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1'], ['req-2']))
-      .mockResolvedValueOnce(compose(0.2)).mockRejectedValueOnce(new Error('critic offline'))
-      .mockResolvedValueOnce(compose(0.3)).mockResolvedValueOnce(review('accept', ['req-1', 'req-2']));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Light subject', 'Keep details'], summary: 'Two goals.' })).mockImplementationOnce(async request => generalImageTestTurn(request, segment))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.2))).mockRejectedValueOnce(new Error('critic offline'))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.3))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1', 'req-2'])));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', incumbentCandidateId: 'candidate-1', selectedCandidateId: 'candidate-1', canProceed: true });
     expect(liveStages).toEqual(new Set(['bounded-1', 'bounded-2']));
@@ -153,10 +154,10 @@ describe('native composition review settlement', () => {
     let rejectRelease!: (reason: Error) => void;
     vi.mocked(canvas.releaseComposition!).mockImplementation(id => id === 'stage-2'
       ? new Promise<void>((_resolve, reject) => { rejectRelease = reject; }) : Promise.resolve());
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'plan', requirements: ['Light', 'Details'], summary: 'Two goals.' }).mockResolvedValueOnce(segment)
-      .mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('accept', ['req-1'], ['req-2']))
-      .mockResolvedValueOnce(compose(0.2)).mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(compose(0.3));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Light', 'Details'], summary: 'Two goals.' })).mockImplementationOnce(async request => generalImageTestTurn(request, segment))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.2))).mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.3)));
     await controller.start(input);
     const proceeding = controller.proceed();
     await vi.waitFor(() => expect(canvas.releaseComposition).toHaveBeenCalledWith('stage-2'));
@@ -171,7 +172,7 @@ describe('native composition review settlement', () => {
   it('rejects unchanged native edits before critic while retaining bounded repair', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(canvas.stageComposition!).mockImplementationOnce(async ({ plan }) => ({ stagedId: 'unchanged', pixels: source, plan }));
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No change.', unmet: ['Light'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No change.', unmet: ['Light'] }));
     await controller.start(input);
     expect(controller.getSnapshot().attempts.map(attempt => attempt.outcome)).toContain('no-change');
     expect(canvas.releaseComposition).toHaveBeenCalledWith('unchanged');
@@ -180,7 +181,7 @@ describe('native composition review settlement', () => {
   it('stops repeated no-progress work at the existing task limits and releases all stages', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(canvas.stageComposition!).mockImplementation(async ({ plan }) => ({ stagedId: `stage-${vi.mocked(canvas.stageComposition!).mock.calls.length}`, pixels: pixel(30), plan }));
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(compose(0.1)).mockResolvedValueOnce(review('reject')).mockResolvedValue(compose(0.1));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, review('reject'))).mockImplementation(async request => generalImageTestTurn(request, compose(0.1)));
     await controller.start(input);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls, experiments: GENERAL_IMAGE_LIMITS.maxExperiments });
     expect(canvas.releaseComposition).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments - 1);
@@ -190,7 +191,7 @@ describe('native composition review settlement', () => {
     const { controller, worker, canvas } = fixture();
     const textPlan: GeneralImageProposal = { kind: 'compose', plan: { kind: 'text-behind-subject', regionId: region.id, text: 'ALPINE', color: '#ffffff', fontSize: 24, x: 0, y: 0, name: 'Headline' }, explanation: 'Add text.', requirementIds: ['req-1'] };
     vi.mocked(canvas.stageComposition!).mockResolvedValueOnce({ kind: 'refused', reason: 'text-not-visible', textVisibility: { glyphAlphaSum: 255, visibleAlphaSum: 0, visibleFraction: 0 } });
-    vi.mocked(worker.propose).mockResolvedValueOnce(segment).mockResolvedValueOnce(textPlan).mockImplementationOnce(async () => { expect(controller.getSnapshot().activeRequirementIds).toEqual([]); return compose(0.2); }).mockResolvedValueOnce(review('accept', ['req-1']));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, textPlan)).mockImplementationOnce(generalImageTestImplementation(async () => { expect(controller.getSnapshot().activeRequirementIds).toEqual([]); return compose(0.2); })).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'])));
     await controller.start(input);
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('No text is visible');
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', attempts: [{ outcome: 'refused' }, { outcome: 'candidate' }] });

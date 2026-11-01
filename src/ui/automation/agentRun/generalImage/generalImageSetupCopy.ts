@@ -1,6 +1,6 @@
 import { generalImageMoney } from './generalImageCopy';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import type { GeneralImageActiveRequest, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageActiveRequest, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Task Setup',
@@ -41,6 +41,11 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, mask and prompt. Allowance is an upper estimate, not an invoice.',
   maximumCost: 'Maximum image-service cost',
+  maximumModelCost: 'Maximum model cost (USD)',
+  modelCostMeaning: 'Shared across this assignment for planning, review and repair. Reservations are upper estimates; your provider determines the final charge.',
+  modelAllowance: (amount: string) => `Model allowance: ${amount}`,
+  routing: (routine: string, repair: string, repairLimit: number, concurrency: number) => `Planning and review: ${routine}. Repair: ${repair}. Up to ${countNoun(repairLimit, 'repair request')} per task; ${countNoun(concurrency, 'independent model request')} can run at once.`,
+  routingReservations: (routine: string, repair: string) => `Each planning or review request reserves up to ${routine}; each repair request reserves up to ${repair}.`,
   showSetup: 'Show Setup',
   hideSetup: 'Hide Setup',
   summary: 'Task setup summary',
@@ -75,6 +80,15 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   attemptRequirements: (requirementIds: readonly string[]) => `Attempted: ${requirementIds.join(', ') || 'none'}`,
   attemptReview: (review: string | null) => `Verdict: ${review ?? 'not reviewed'}`,
   attemptNote: (note: string) => `Local note: ${note}`,
+  modelUsage: 'Model allowance',
+  imageUsage: 'Image-service allowance',
+  modelReceipts: 'Model request details',
+  routineRoute: 'Planning and review',
+  repairRoute: 'Repair',
+  modelReservation: (amount: string) => `${amount} reserved`,
+  modelEstimate: (amount: string) => `${amount} estimated token cost`,
+  modelUsageUnknown: 'Provider usage was not reported',
+  modelReceiptMeaning: 'Estimates and reservations are not a provider invoice.',
 });
 
 export function generalImagePaceMeaning(pace: GeneralImagePace): string {
@@ -88,6 +102,27 @@ export function generalImageWorkerSummary(worker: GeneralImageWorkerStatus | nul
   return worker.runtime === 'ready' && worker.providerReady
     ? `${GENERAL_IMAGE_SETUP_COPY.workerReady} ${worker.workerId} · ${worker.provider} / ${worker.model}`
     : GENERAL_IMAGE_SETUP_COPY.workerUnavailable;
+}
+
+export function generalImageRoutingSummary(worker: GeneralImageWorkerStatus | null): string | null {
+  if (!worker || !worker.providerReady) return null;
+  const policy = worker.modelRouting;
+  return `${GENERAL_IMAGE_SETUP_COPY.routing(policy.routine.model, policy.repair.model, policy.maxRepairCallsPerTask, policy.maxConcurrentModelCalls)} ${GENERAL_IMAGE_SETUP_COPY.routingReservations(generalImageModelMoney(policy.routine.maxCostMicrosPerCall), generalImageModelMoney(policy.repair.maxCostMicrosPerCall))}`;
+}
+
+export function generalImageModelMoney(micros: number): string {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Math.max(0, micros) / 1_000_000);
+}
+
+export function generalImageModelAllowanceCopy(reservedMicros: number, allowanceMicros: number): string {
+  const remaining = Math.max(0, allowanceMicros - reservedMicros);
+  return `${generalImageModelMoney(reservedMicros)} reserved or used · ${generalImageModelMoney(remaining)} remaining`;
+}
+
+export function generalImageModelReceiptCopy(receipt: GeneralImageModelReceipt): string {
+  const route = receipt.route === 'repair' ? GENERAL_IMAGE_PROGRESS_COPY.repairRoute : GENERAL_IMAGE_PROGRESS_COPY.routineRoute;
+  const usage = receipt.usage === null ? GENERAL_IMAGE_PROGRESS_COPY.modelUsageUnknown : GENERAL_IMAGE_PROGRESS_COPY.modelEstimate(generalImageModelMoney(receipt.usage.estimatedCostMicros));
+  return `${route} · ${receipt.model} · ${GENERAL_IMAGE_PROGRESS_COPY.modelReservation(generalImageModelMoney(receipt.reservedMicros))} · ${usage}`;
 }
 
 export function generalImageAssetSummary(name: string, width: number, height: number, role: string): string {

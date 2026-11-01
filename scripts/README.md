@@ -150,10 +150,12 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. |
+| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
+| `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
+| `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task and admits independent model calls through bounded abortable pools while serializing local computation. |
 | `generalImageWorker/taskRegionRegistry.ts` | *(worker module)* | Pins original task pixels and retains bounded raw regions, lineage and effective edit support. |
 | `generalImageWorker/sam2Runner.ts` | *(worker module)* | Supervises fixed native SAM 2.1 inference, bounded pixel/prompt data and exact process cleanup; see [setup](../docs/SAM_LOCAL_SETUP.md). |
 | `generalImageWorker/sam2Native.py` | *(fixed inference child)* | Loads the pinned SAM model on MPS and handles data-only point/box requests over bounded stdio. |

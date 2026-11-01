@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -14,7 +15,7 @@ function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30,
 function fixture() {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
@@ -27,15 +28,15 @@ function fixture() {
 }
 
 function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] = []) {
-  return { goal: 'Make this photo look warmer.', assets: [source, ...extras], binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 } as const;
+  return { goal: 'Make this photo look warmer.', assets: [source, ...extras], binding: { documentId: 'doc-1', revision: 2, generation: 3 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 , maxModelCostMicros: 5_000_000} as const;
 }
 
 describe('general image task controller', () => {
   it('takes a broad image request through experiment, browser check, critic, and one Keep', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust the tone.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The warmer candidate meets the request.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Adjust the tone.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The warmer candidate meets the request.', issues: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Adjusted warmth.', measurements: {} } });
     const task = { ...input(source), sharePreviews: true };
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: task.binding, sourceKey: null });
@@ -65,12 +66,12 @@ describe('general image task controller', () => {
       bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
       parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
-      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, explanation: 'Stage the editable transform.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The transformed layer is ready.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'compose', plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' }, explanation: 'Stage the editable transform.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The transformed layer is ready.', issues: [] }));
     canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'stage-1', pixels: pixels([44, 55, 66, 255]), plan: { kind: 'layer-transform', regionId: 'region-1', x: 0.1, y: 0, scale: 1, rotation: 0, name: 'Move subject' } });
     canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
     canvas.releaseComposition = vi.fn().mockResolvedValue(undefined);
@@ -98,12 +99,12 @@ describe('general image task controller', () => {
       provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit target', targetRegionId: 'left-object', explanation: 'Edit only the selected object.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The region check refused the candidate.', unmet: ['Preservation'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit target', targetRegionId: 'left-object', explanation: 'Edit only the selected object.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The region check refused the candidate.', unmet: ['Preservation'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([80, 20, 30, 255, 99, 20, 30, 255], 2, 1), report: { summary: 'Changed both pixels.', measurements: {} } });
 
     await controller.start({ ...input(wide), sharePreviews: false });
@@ -121,12 +122,12 @@ describe('general image task controller', () => {
       id: 'outside-protection', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 2, height: 1,
       provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the protected object.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit target', targetRegionId: 'outside-protection', explanation: 'Edit only the selected object.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The object was protected.', unmet: ['Object edit'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the protected object.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit target', targetRegionId: 'outside-protection', explanation: 'Edit only the selected object.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The object was protected.', unmet: ['Object edit'] }));
 
     await controller.start({ ...input(wide, [protectedMask]), sharePreviews: false });
 
@@ -141,12 +142,12 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
-      .mockResolvedValueOnce({ kind: 'compose', plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' }, explanation: 'Stage an editable duplicate.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The editable layer is ready.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'compose', plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' }, explanation: 'Stage an editable duplicate.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The editable layer is ready.', issues: [] }));
     canvas.stageComposition = vi.fn().mockResolvedValue({ stagedId: 'cutout-stage', pixels: source, plan: { kind: 'source-cutout', regionId: 'cutout', name: 'Editable subject cutout' } });
     canvas.publishComposition = vi.fn().mockResolvedValue({ status: 'published', historyEntryId: 'history-cutout', layerId: 'cutout-layer', form: 'overlay', binding: input(source).binding, sourceKey: null });
 
@@ -160,10 +161,10 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     let resolveRegion: (value: { regions: readonly never[]; outcome: { kind: 'alternatives'; matchedCount: number; returnedCount: number; hasMore: boolean } }) => void = () => { throw new Error('Region request was not created.'); };
     worker.region = vi.fn().mockImplementation(() => new Promise(resolve => { resolveRegion = resolve; }));
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find an object.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find an object.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] }));
     const pending = controller.start(input(source));
     await vi.waitFor(() => expect(worker.region).toHaveBeenCalledTimes(1));
     expect(controller.steer('Do a different edit.')).toBe('queued');
@@ -179,11 +180,11 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'local-overlay', alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The local object is available.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The local object is available.', unmet: [] }));
 
     await controller.start(input(source));
 
@@ -202,14 +203,14 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
     const derived = { ...initial, id: 'derived', provenance: 'derived' as const, modelId: 'derived' as const, checkpointSha256: null, score: null, scoreKind: null, parentIds: ['initial'] };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn()
       .mockResolvedValueOnce({ regions: [initial], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })
       .mockResolvedValueOnce({ regions: [derived], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' })
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: ['initial'] }, explanation: 'Derive the background.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The derived region is ready.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'derive', operation: 'invert', regionIds: ['initial'] }, explanation: 'Derive the background.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The derived region is ready.', unmet: [] }));
 
     await controller.start(input(source));
 
@@ -219,11 +220,11 @@ describe('general image task controller', () => {
 
   it('treats a valid no-match segmentation result as planner feedback instead of a worker failure', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find every subject.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No matching object was found.', unmet: ['Object selection'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find every subject.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No matching object was found.', unmet: ['Object selection'] }));
 
     await controller.start({ ...input(source), sharePreviews: true });
 
@@ -235,10 +236,10 @@ describe('general image task controller', () => {
   it('keeps a rejected candidate as evidence and repairs after an independent critic response', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'first', explanation: 'First attempt.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'The first result is too blue.\r\nReduce blue.', issues: ['Reduce blue.'] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'second', explanation: 'Repair the color balance.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'The correction is balanced.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'First attempt.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'The first result is too blue.\r\nReduce blue.', issues: ['Reduce blue.'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'second', explanation: 'Repair the color balance.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'The correction is balanced.', issues: [] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([10, 20, 240, 255]), report: { summary: 'Blue candidate.', measurements: {} } })
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Balanced candidate.', measurements: {} } });
@@ -262,11 +263,11 @@ describe('general image task controller', () => {
   it('counts rejected model attempts until an accepted verdict resets the history', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'one', explanation: 'One.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'Revise one.', issues: [] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'two', explanation: 'Two.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'reject', summary: 'Reject two.', issues: [] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stop.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'one', explanation: 'One.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Revise one.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'two', explanation: 'Two.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'reject', summary: 'Reject two.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stop.', unmet: [] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([11, 20, 30, 255]), report: { summary: 'One.', measurements: {} } })
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([12, 20, 30, 255]), report: { summary: 'Two.', measurements: {} } });
@@ -278,8 +279,8 @@ describe('general image task controller', () => {
   it('pauses for clarification without resetting the task budget', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'question', question: 'Should the background remain unchanged?', options: ['Yes', 'No'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'I need a source reference before continuing.', unmet: ['Reference image'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Should the background remain unchanged?', options: ['Yes', 'No'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'I need a source reference before continuing.', unmet: ['Reference image'] }));
 
     await controller.start(input(source));
     expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', modelCalls: 1, question: { text: 'Should the background remain unchanged?' } });
@@ -293,8 +294,8 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     const mask = asset('mask', 'mask', [0, 0, 0, 0]);
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'bad-mask', explanation: 'Try the edit.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No mask-safe result was found.', unmet: ['Mask-safe candidate'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'bad-mask', explanation: 'Try the edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No mask-safe result was found.', unmet: ['Mask-safe candidate'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([80, 20, 30, 255]), report: { summary: 'Changed outside mask.', measurements: { changedPixels: 0 } } });
 
     await controller.start(input(source, [mask]));
@@ -307,7 +308,7 @@ describe('general image task controller', () => {
 
   it('skips the critic and selects a hard-valid candidate for explicit human Keep when evidence is not shared', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValue({ kind: 'experiment', program: 'candidate', explanation: 'Return a candidate.' });
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'candidate', explanation: 'Return a candidate.' }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement', binding: input(source).binding, sourceKey: null });
 
@@ -320,8 +321,8 @@ describe('general image task controller', () => {
   it('admits one bounded inspection and charges its continuation to the model-call budget', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No candidate.', unmet: ['Candidate'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No candidate.', unmet: ['Candidate'] }));
 
     await controller.start({ ...input(source), sharePreviews: true });
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', inspections: 1, modelCalls: 2 });
@@ -339,16 +340,16 @@ describe('general image task controller', () => {
 
   it('Stop aborts a pending planner call and ignores its late candidate', async () => {
     const { controller, worker, source } = fixture();
-    let release: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void = () => { throw new Error('Planner promise was not created.'); };
-    vi.mocked(worker.propose).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    let release: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void = () => { throw new Error('Planner promise was not created.'); };
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise((resolve) => { release = resolve; })));
     const pending = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'current-code', explanation: 'New task method.' })
-      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Continue later.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'current-code', explanation: 'New task method.' }))
+      .mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Continue later.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'observation', report: { summary: 'Local finding.', measurements: {} } });
     await controller.start({ ...input(source), goal: 'Start a fresh task.' });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].previousProgram).toBeNull();
@@ -361,28 +362,28 @@ describe('general image task controller', () => {
 
   it('does not dispatch an image-service call when the remaining allowance is below its disclosed ceiling', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Improve the shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The allowance is too small.', unmet: ['Image-service allowance'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve the shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The allowance is too small.', unmet: ['Image-service allowance'] }));
 
-    await controller.start({ ...input(source), maxImageCostMicros: 9 });
+    await controller.start({ ...input(source), maxImageCostMicros: 9 , maxModelCostMicros: 5_000_000});
     expect(worker.imageEdit).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', imageCostMicros: 0 });
   });
 
   it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'paste reference', explanation: 'Refine the service result locally.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'paste reference', explanation: 'Refine the service result locally.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 50, 60, 255]), summary: 'Service result.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Local repair.', measurements: {} } });
 
-    await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 });
+    await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
     const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
     expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
     expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
@@ -394,8 +395,8 @@ describe('general image task controller', () => {
   it.each([true, false])('returns a fixed diagnostic and prior method to the same planner with visual sharing %s', async (sharePreviews) => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'inspect pixels', explanation: 'Inspect the supplied pixels.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No candidate was produced.', unmet: ['Candidate'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'inspect pixels', explanation: 'Inspect the supplied pixels.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No candidate was produced.', unmet: ['Candidate'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
 
     await controller.start({ ...input(source), sharePreviews });
@@ -409,8 +410,8 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     const program = 'x'.repeat(32768);
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program, explanation: 'Inspect the input.' })
-      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Need another direction.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program, explanation: 'Inspect the input.' }))
+      .mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Need another direction.', unmet: [] }));
     const report = { summary: 'withheld-report-sentinel', measurements: { privateMetric: 12345 } };
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'observation', report });
     await controller.start(input(source));
@@ -435,7 +436,7 @@ describe('general image task controller', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'expired', summary: 'The task time limit was reached.' });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
-    resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await pending;
     vi.useRealTimers();
   });
@@ -443,10 +444,10 @@ describe('general image task controller', () => {
   it('keeps the original deadline while a clarification answer starts a new planner turn', async () => {
     vi.useFakeTimers();
     const { controller, worker, source } = fixture();
-    let release: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void = () => { throw new Error('Planner promise was not created.'); };
+    let release: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void = () => { throw new Error('Planner promise was not created.'); };
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'question', question: 'Keep the existing shadows?', options: ['Yes', 'No'] })
-      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Keep the existing shadows?', options: ['Yes', 'No'] }))
+      .mockImplementationOnce(generalImageTestImplementation(() => new Promise((resolve) => { release = resolve; })));
     await controller.start(input(source));
     await vi.advanceTimersByTimeAsync(599_000);
     const pending = controller.answer('Yes.');
@@ -463,10 +464,10 @@ describe('general image task controller', () => {
   it('keeps the original deadline while a correction starts a new planner turn', async () => {
     vi.useFakeTimers();
     const { controller, worker, source } = fixture();
-    let release: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void = () => { throw new Error('Planner promise was not created.'); };
+    let release: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void = () => { throw new Error('Planner promise was not created.'); };
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] })
-      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] }))
+      .mockImplementationOnce(generalImageTestImplementation(() => new Promise((resolve) => { release = resolve; })));
     await controller.start(input(source));
     await vi.advanceTimersByTimeAsync(599_000);
     const pending = controller.correct('Make the highlights softer.');
@@ -483,7 +484,7 @@ describe('general image task controller', () => {
   it('settles an expired clarification without starting another worker turn', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T00:00:00.000Z'));
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'question', question: 'Preserve the background?', options: ['Yes', 'No'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'Preserve the background?', options: ['Yes', 'No'] }));
     await controller.start(input(source));
     vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
     await controller.answer('Yes.');
@@ -496,7 +497,7 @@ describe('general image task controller', () => {
   it('settles an expired correction without starting another worker turn', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-25T00:00:00.000Z'));
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Need a refinement.', unmet: ['Refinement'] }));
     await controller.start(input(source));
     vi.setSystemTime(new Date('2026-10-25T00:10:00.000Z'));
     await controller.correct('Make the highlights softer.');
@@ -509,8 +510,8 @@ describe('general image task controller', () => {
   it('allows only the first Keep while publication is pending', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'candidate', explanation: 'Make a correction.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'candidate', explanation: 'Make a correction.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 40, 50, 255]), report: { summary: 'Candidate.', measurements: {} } });
     let release: (result: Awaited<ReturnType<GeneralImageCanvasPort['publish']>>) => void = () => { throw new Error('Publication promise was not created.'); };
     vi.mocked(canvas.publish).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
@@ -525,7 +526,7 @@ describe('general image task controller', () => {
 
   it('records a proved publication when Stop wins the visible-phase race', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([31, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     let release: (result: Awaited<ReturnType<GeneralImageCanvasPort['publish']>>) => void = () => { throw new Error('Publication was not requested.'); };
     vi.mocked(canvas.publish).mockImplementation(() => new Promise(resolve => { release = resolve; }));
@@ -540,10 +541,10 @@ describe('general image task controller', () => {
     const { controller, worker, canvas, source } = fixture();
     const first = pixels([30, 40, 50, 255]);
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the photo.', 'Preserve the background.'], summary: 'Two steps.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm it.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is complete.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Await the next step.', unmet: ['req-2'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the photo.', 'Preserve the background.'], summary: 'Two steps.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'warm', explanation: 'Warm it.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Warmth is complete.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Await the next step.', unmet: ['req-2'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: first, report: { summary: 'Warm.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: 'published-1' });
     await controller.start({ ...input(source), sharePreviews: true });
@@ -557,7 +558,7 @@ describe('general image task controller', () => {
 
   it('refuses a no-op candidate without minting an empty publication', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'noop', explanation: 'Inspect.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'noop', explanation: 'Inspect.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([10, 20, 30, 255]), report: { summary: 'Unchanged.', measurements: {} } });
     await controller.start(input(source));
     await expect(controller.keep('human')).resolves.toEqual({ status: 'invalid' });
@@ -567,7 +568,7 @@ describe('general image task controller', () => {
 
   it('keeps an uncertain publication latched across Stop and Continue', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([11, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'uncertain' });
     await controller.start(input(source));
@@ -580,20 +581,20 @@ describe('general image task controller', () => {
   it('does not continue when the paired worker identity changes', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([12, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
     await controller.start(input(source)); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([12, 20, 30, 255]) }, sourceKey: null });
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'other-worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'other-worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await controller.continueAssignment(null);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', error: expect.stringContaining('changed') });
   });
 
   it('claims one continuation capture while concurrent Continue calls race', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([13, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
     await controller.start(input(source)); await controller.keep('human');
@@ -610,7 +611,7 @@ describe('general image task controller', () => {
   it('refuses a changed continuation source when a retained mask makes its meaning unverifiable', async () => {
     const { controller, worker, canvas, source } = fixture();
     const mask = asset('mask', 'mask', [255, 255, 255, 255]);
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([14, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'source-key' });
     await controller.start({ ...input(source, [mask]), sourceKey: 'source-key' }); await controller.keep('human');
@@ -624,8 +625,8 @@ describe('general image task controller', () => {
     const { controller, worker, canvas, source } = fixture();
     const mask = asset('mask', 'mask', [255, 255, 255, 255]);
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Next step.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Next step.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([15, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source, [mask]).binding, sourceKey: 'fresh-post-keep' });
     await controller.start({ ...input(source, [mask]), sourceKey: 'pre-keep' }); await controller.keep('human');
@@ -638,9 +639,9 @@ describe('general image task controller', () => {
   it('admits only the first requirement plan in one task', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['First requirement.'], summary: 'First plan.' })
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Replacement requirement.'], summary: 'Second plan.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['First requirement.'], summary: 'First plan.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Replacement requirement.'], summary: 'Second plan.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] }));
     await controller.start(input(source));
     expect(controller.getSnapshot().requirements).toEqual([expect.objectContaining({ text: 'First requirement.' })]);
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('Plan already admitted');
@@ -649,8 +650,8 @@ describe('general image task controller', () => {
   it('counts stopped continuations toward the eight-task assignment ceiling', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
-      .mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
+      .mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([16, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([16, 20, 30, 255]) }, sourceKey: null });
@@ -663,13 +664,13 @@ describe('general image task controller', () => {
 
   it('does not reuse a lower reported image-service charge as worker-grant capacity', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'First edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'First.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Second edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Second.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'No grant remains.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'First edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'First.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Second edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Second.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No grant remains.', unmet: [] }));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([17, 20, 30, 255]), summary: 'First.', measurements: {}, chargedMicros: 1, costStatus: 'reported' });
-    await controller.start({ ...input(source), maxImageCostMicros: 10 });
+    await controller.start({ ...input(source), maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
     expect(worker.imageEdit).toHaveBeenCalledTimes(1);
     await controller.correct('Try another service edit.');
     expect(worker.imageEdit).toHaveBeenCalledTimes(1);
@@ -678,7 +679,7 @@ describe('general image task controller', () => {
 
   it('waits for the exact stopped task retirement before starting a new worker grant', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise(() => undefined)));
     let release: () => void = () => { throw new Error('Retirement was not requested.'); };
     vi.mocked(worker.cancel).mockImplementation(() => new Promise(resolve => { release = () => resolve(undefined); }));
     const first = controller.start(input(source));
@@ -687,7 +688,7 @@ describe('general image task controller', () => {
     const second = controller.start({ ...input(source), goal: 'A new task.' });
     expect(worker.status).toHaveBeenCalledTimes(1);
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped.', unmet: [] }));
     release(); await second;
     expect(worker.status).toHaveBeenCalledTimes(2);
     controller.stop();
@@ -697,7 +698,7 @@ describe('general image task controller', () => {
 
   it('blocks a new assignment when the stopped task retirement fails', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise(() => undefined)));
     vi.mocked(worker.cancel).mockRejectedValue(new Error('cancel failed'));
     void controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
@@ -711,7 +712,7 @@ describe('general image task controller', () => {
 
   it('does not publish when candidate hashing is unavailable', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([18, 20, 30, 255]), report: { summary: 'Changed.', measurements: {} } });
     await controller.start(input(source));
     const originalCrypto = globalThis.crypto;
@@ -724,8 +725,8 @@ describe('general image task controller', () => {
   it('keeps a proven publication when preview creation throws synchronously', async () => {
     const source = asset('source', 'source');
     const worker: GeneralImageWorkerPort = {
-      status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
-      propose: vi.fn().mockResolvedValue({ kind: 'experiment', program: 'edit', explanation: 'Edit.' }),
+      status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+      propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' })),
       experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } }),
       imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
     };
@@ -739,7 +740,7 @@ describe('general image task controller', () => {
   });
   it('revokes a Start awaiting retirement when Stop arrives and excludes a concurrent Start', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Ready for another task.', unmet: [] });
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Ready for another task.', unmet: [] }));
     await controller.start(input(source));
     let release!: () => void;
     vi.mocked(worker.cancel).mockImplementation(() => new Promise(resolve => { release = () => resolve(undefined); }));
@@ -756,12 +757,12 @@ describe('general image task controller', () => {
 
   it('never refunds an unknown old image-service reservation after a fresh continuation', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image', model: 'image', maxCostMicrosPerCall: 60 } });
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Edit.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Allowance retained.', unmet: [] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image', maxCostMicrosPerCall: 60 } });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Allowance retained.', unmet: [] }));
     let release!: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => void;
     vi.mocked(worker.imageEdit).mockImplementation(() => new Promise(resolve => { release = resolve; }));
-    const pending = controller.start({ ...input(source), maxImageCostMicros: 100 });
+    const pending = controller.start({ ...input(source), maxImageCostMicros: 100 , maxModelCostMicros: 5_000_000});
     await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledTimes(1));
     controller.stop();
     vi.mocked(canvas.capture).mockResolvedValue({ binding: input(source).binding, asset: source, sourceKey: null });
@@ -778,7 +779,7 @@ describe('general image task controller', () => {
 
   it.each(['resolve', 'reject'] as const)('cancels Keep during digest preparation before a late %s', async settlement => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValue({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([20, 30, 40, 255]), report: { summary: 'Candidate.', measurements: {} } });
     await controller.start(input(source));
     let release!: (buffer: ArrayBuffer) => void;
@@ -798,8 +799,8 @@ describe('general image task controller', () => {
 
   it('reopens foreign-source completion and retains the historical kept receipt', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'question', question: 'What next?', options: [] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'question', question: 'What next?', options: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: 'published', form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
     await controller.start(input(source)); await controller.keep('human');
@@ -812,9 +813,9 @@ describe('general image task controller', () => {
   it('permits explicit human Keep for an accepted candidate made stale by a later direction', async () => {
     const { controller, worker, canvas, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction needs a new review.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction needs a new review.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: null, form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
 
@@ -826,7 +827,7 @@ describe('general image task controller', () => {
 
   it('exposes a continuation-refused notice when the captured document changes', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: null, form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
     await controller.start(input(source));
@@ -840,7 +841,7 @@ describe('general image task controller', () => {
   it('does not rewrite a published task summary when Stop cancels its successor capture', async () => {
     const { controller, worker, canvas, source } = fixture();
     const capture = new Promise<Awaited<ReturnType<GeneralImageCanvasPort['capture']>>>(() => undefined);
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } });
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', binding: input(source).binding, sourceKey: null, form: 'overlay', layerId: 'layer', historyEntryId: 'history' });
     vi.mocked(canvas.capture).mockImplementationOnce(() => capture);
@@ -857,7 +858,7 @@ describe('general image task controller', () => {
   it('preserves a stopped task end time when Stop cancels its deferred successor capture', async () => {
     let clock = 0;
     const source = asset('source', 'source');
-    const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }), propose: vi.fn().mockResolvedValue({ kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] }), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
+    const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }), propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] })), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
     const capture = new Promise<Awaited<ReturnType<GeneralImageCanvasPort['capture']>>>(() => undefined);
     const canvas: GeneralImageCanvasPort = { capture: vi.fn().mockImplementation(() => capture), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock, createTaskId: (() => { let id = 0; return () => `task-${++id}`; })() });
@@ -876,12 +877,12 @@ describe('general image task controller', () => {
   it('derives selected-candidate claims without default attribution and revokes rejected regressions', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Keep A.', 'Improve B.'], summary: 'Two requirements.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'a', explanation: 'A.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'A met.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'b', explanation: 'B.', requirementIds: ['req-2'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Unattributed review.', issues: [] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'complete', summary: 'Reviewed candidate ready.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Keep A.', 'Improve B.'], summary: 'Two requirements.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'a', explanation: 'A.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'A met.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'b', explanation: 'B.', requirementIds: ['req-2'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Unattributed review.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'complete', summary: 'Reviewed candidate ready.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'Candidate.', measurements: {} } });
     await controller.start({ ...input(source), sharePreviews: true });
     await controller.correct('Try the second candidate.');
@@ -898,13 +899,13 @@ describe('general image task controller', () => {
     let releaseStatus!: (status: Awaited<ReturnType<GeneralImageWorkerPort['status']>>) => void;
     vi.mocked(worker.status).mockImplementationOnce(() => new Promise(resolve => { releaseStatus = resolve; }));
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Candidate.', measurements: {} } });
     const started = controller.start({ ...input(source), sharePreviews: true });
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     controller.setPace('each-candidate');
-    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', experiments: 1, modelCalls: 1 }));
     expect(worker.cancel).not.toHaveBeenCalled();
     expect(controller.steer('Keep the highlights soft.')).toBe('queued');
@@ -916,9 +917,9 @@ describe('general image task controller', () => {
 
   it('discards a planner response that predates a queued direction before any experiment dispatch', async () => {
     const { controller, worker, source } = fixture();
-    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
-    vi.mocked(worker.propose).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] });
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockImplementationOnce(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] }));
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     expect(controller.steer('Preserve the background.')).toBe('queued');
@@ -930,11 +931,11 @@ describe('general image task controller', () => {
 
   it('returns a critic made stale by steering to the planner and delivers the direction once', async () => {
     const { controller, worker, source } = fixture();
-    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Candidate.', measurements: {} } });
     const started = controller.start({ ...input(source), sharePreviews: true });
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
@@ -960,7 +961,7 @@ describe('general image task controller', () => {
     const started = controller.start({ ...input(source), sharePreviews: true });
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     expect(controller.steer('Keep the original sky.')).toBe('queued');
-    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await started;
 
     expect(worker.propose).not.toHaveBeenCalled();
@@ -970,8 +971,8 @@ describe('general image task controller', () => {
 
   it('records a late planner completion only on its stopped task summary', async () => {
     const { controller, worker, source } = fixture();
-    let release!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
-    vi.mocked(worker.propose).mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    let release!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => new Promise(resolve => { release = resolve; })));
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop();
@@ -992,11 +993,11 @@ describe('general image task controller', () => {
   it('continues an all-requirements task from a strict-coverage incumbent without combining claims across candidates', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'preserve', explanation: 'Preserve the background.', requirementIds: ['req-1', 'req-2'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Both requirements are correct.', issues: [], metRequirementIds: ['req-1', 'req-2'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'preserve', explanation: 'Preserve the background.', requirementIds: ['req-1', 'req-2'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Both requirements are correct.', issues: [], metRequirementIds: ['req-1', 'req-2'] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warmer.', measurements: {} } })
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Warm and preserved.', measurements: {} } });
@@ -1019,7 +1020,7 @@ describe('general image task controller', () => {
 
   it('rejects a zero-change candidate locally without sending private evidence to a critic or planner', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'noop', explanation: 'Try an edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'noop', explanation: 'Try an edit.' }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([10, 20, 30, 255]), report: { summary: 'No-op.', measurements: {} } });
 
     await controller.start(input(source));
@@ -1032,10 +1033,10 @@ describe('general image task controller', () => {
   it('claims Proceed synchronously and keeps its original deadline and counters', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The remaining requirement needs another pass.', unmet: ['req-2'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'warm', explanation: 'Warm the colors.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The remaining requirement needs another pass.', unmet: ['req-2'] }));
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warmer.', measurements: {} } });
 
     await controller.start({ ...input(source), sharePreviews: true });
@@ -1052,14 +1053,14 @@ describe('general image task controller', () => {
 
   it('uses the retained candidate rather than a selected alternate to decide and prepare Proceed', async () => {
     const { controller, worker, source } = fixture();
-    let resolveSecondCritic!: (proposal: Awaited<ReturnType<GeneralImageWorkerPort['propose']>>) => void;
+    let resolveSecondCritic!: (proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => void;
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] })
-      .mockImplementationOnce(() => new Promise(resolve => { resolveSecondCritic = resolve; }))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Another pass is available.', unmet: ['req-2'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] }))
+      .mockImplementationOnce(generalImageTestImplementation(() => new Promise(resolve => { resolveSecondCritic = resolve; })))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Another pass is available.', unmet: ['req-2'] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warm.', measurements: {} } })
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 30, 20, 255]), report: { summary: 'Background.', measurements: {} } });
@@ -1086,10 +1087,10 @@ describe('general image task controller', () => {
   it('restores the retained candidate after a Proceed critic transport failure', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] })
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'plan', requirements: ['Warm the color.', 'Keep the background unchanged.'], summary: 'Two requirements.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'warm', explanation: 'Warm the color.', requirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Warmth is correct.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'background', explanation: 'Keep the background.', requirementIds: ['req-2'] }))
       .mockRejectedValueOnce(new Error('critic unavailable'));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([30, 20, 10, 255]), report: { summary: 'Warm.', measurements: {} } })

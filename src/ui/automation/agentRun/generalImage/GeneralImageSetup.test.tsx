@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImageSetup } from './GeneralImageSetup';
-import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as COPY } from './generalImageSetupCopy';
+import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as COPY, generalImageRoutingSummary } from './generalImageSetupCopy';
 
-const props = (): SetupProps => ({ mode: 'edit', goal: 'Replace the old sign.', onGoalChange: vi.fn(), pairingAddress: '', onPairingAddressChange: vi.fn(), onPair: vi.fn(), pairing: false, worker: null, assets: [], onCapture: vi.fn(), selectionChoice: 'editable', onSelectionChoiceChange: vi.fn(), capturedSelection: null, onAddFile: vi.fn(), onRemoveAsset: vi.fn(), loadingAsset: false, sharePreviews: false, onSharePreviewsChange: vi.fn(), allowImageServices: false, onAllowImageServicesChange: vi.fn(), maxCostMicros: 0, onMaxCostMicrosChange: vi.fn(), costDisclosure: '$0.00 total image-service allowance.', pace: 'until-accepted', onPaceChange: vi.fn(), locked: false, goalInputRef: { current: null } });
+const props = (): SetupProps => ({ mode: 'edit', goal: 'Replace the old sign.', onGoalChange: vi.fn(), pairingAddress: '', onPairingAddressChange: vi.fn(), onPair: vi.fn(), pairing: false, worker: null, assets: [], onCapture: vi.fn(), selectionChoice: 'editable', onSelectionChoiceChange: vi.fn(), capturedSelection: null, onAddFile: vi.fn(), onRemoveAsset: vi.fn(), loadingAsset: false, sharePreviews: false, onSharePreviewsChange: vi.fn(), allowImageServices: false, onAllowImageServicesChange: vi.fn(), maxModelCostMicros: 5_000_000, onMaxModelCostMicrosChange: vi.fn(), maxCostMicros: 0, onMaxCostMicrosChange: vi.fn(), costDisclosure: '$0.00 total image-service allowance.', pace: 'until-accepted', onPaceChange: vi.fn(), locked: false, goalInputRef: { current: null } });
+const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'provider', model: 'routine-model', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
 const source: GeneralImageAsset = { id: 'source', name: 'Original photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAA/w==' };
 
 afterEach(cleanup);
@@ -32,5 +33,24 @@ describe('GeneralImageSetup', () => {
   it('forwards disclosure and cost changes through owned callbacks', () => { const input = props(); render(<GeneralImageSetup {...input} />); fireEvent.click(screen.getByLabelText(COPY.previews)); expect(input.onSharePreviewsChange).toHaveBeenCalledWith(true); fireEvent.click(screen.getByLabelText(COPY.imageServices)); expect(input.onAllowImageServicesChange).toHaveBeenCalledWith(true); });
   it('gives the image-service cost its exact label and visible description in editable setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices />); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); });
   it('retains the exact image-service cost label and description in expanded locked setup', () => { const input = props(); render(<GeneralImageSetup {...input} allowImageServices mode="summary" locked />); fireEvent.click(screen.getByRole('button', { name: COPY.showSetup })); const cost = screen.getByRole('spinbutton', { name: COPY.maximumCost }); const disclosureId = cost.getAttribute('aria-describedby'); expect(disclosureId).toBeTruthy(); expect(document.getElementById(disclosureId ?? '')?.textContent).toBe(input.costDisclosure); expect(cost.hasAttribute('disabled')).toBe(true); });
+  it('discloses both routed models and edits a separate assignment model allowance before Start', () => {
+    const input = props();
+    render(<GeneralImageSetup {...input} worker={worker} allowImageServices />);
+    expect(screen.getByText(generalImageRoutingSummary(worker)!)).toBeTruthy();
+    const modelCost = screen.getByRole('spinbutton', { name: COPY.maximumModelCost }) as HTMLInputElement;
+    expect(modelCost.value).toBe('5');
+    expect(document.getElementById(modelCost.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.modelCostMeaning);
+    fireEvent.change(modelCost, { target: { value: '3.25' } });
+    expect(input.onMaxModelCostMicrosChange).toHaveBeenCalledWith(3_250_000);
+    expect(input.onMaxCostMicrosChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('spinbutton', { name: COPY.maximumCost })).toBeTruthy();
+  });
+  it('retains the model allowance and routing in a locked task summary', () => {
+    render(<GeneralImageSetup {...props()} worker={worker} mode="summary" locked />);
+    expect(screen.getByText(COPY.modelAllowance('$5.00'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.showSetup }));
+    expect(screen.getByText(generalImageRoutingSummary(worker)!)).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: COPY.maximumModelCost }).hasAttribute('disabled')).toBe(true);
+  });
   it('offers every bounded task pace before start and explains the selected choice', () => { const input = props(); render(<GeneralImageSetup {...input} />); const select = screen.getByRole('combobox', { name: PROGRESS_COPY.pace }); expect(select.querySelectorAll('option')).toHaveLength(3); fireEvent.change(select, { target: { value: 'until-complete' } }); expect(input.onPaceChange).toHaveBeenCalledWith('until-complete'); expect(screen.getByText(PROGRESS_COPY.paceUntilAcceptedMeaning)).toBeTruthy(); });
 });

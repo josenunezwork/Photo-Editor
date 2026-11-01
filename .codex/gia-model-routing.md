@@ -66,3 +66,11 @@ full landing gate and built-agentic browser evidence. Keep live-provider evidenc
 separate from local mocks and scripted browser fixtures. Retain results here and
 in PLAN.md after qualification; the prior comparison is not a routing acceptance
 or a cost-savings claim.
+
+## Measured artifact decision
+
+The matched Agentic build grows from 797,646 to 800,222 bytes gzip on Node
+24.20.0. The finite Agentic Agent fence is 802,000 bytes; the written attribution
+and unchanged startup/install/other-artifact boundaries are in
+[the fence history](../docs/plan/18-bundle-fence-history.md#11-disclosed-model-routing-and-request-receipts--2026-10-31).
+This prices reachable routing controls and validation, not dormant code.

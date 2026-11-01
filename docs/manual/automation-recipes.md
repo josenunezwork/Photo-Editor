@@ -75,7 +75,7 @@ npm run automation:image-worker -- --docker-socket /var/run/docker.sock --origin
 That value is an operator-configured upper estimate of **$0.50 per image-service call**, not an
 invoice. In the task panel, image service use remains off until you enable it and set a total task
 allowance. Text-model requests are separately charged by the selected provider and are not covered
-by that image-service allowance. A model/provider request is made only after **Start Task**.
+by that image-service allowance. Generation requests begin only after **Start Task**. Pairing checks the model catalog once per worker session without sharing task images.
 
 ### Optional macOS runtime with Colima
 
@@ -102,7 +102,7 @@ other operating systems and runtime configurations need their own qualification.
    write the outcome in **Desired Result** below the photo preview. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **Sharing and Allowance** alongside the paired worker and provider information. Previously generated code may return to the same model
+4. Read **Sharing and Allowance** alongside both resolved stage models. Routine planning and review use Luna — latest; checked repairs use Terra — latest. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
    remain withheld in that mode. Select **Share visual evidence with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
@@ -200,15 +200,20 @@ execution limit. Later local methods can use that previous candidate at full res
 an image-service result, while preservation checks still compare against the original source.
 An assignment admits at most eight tasks, each with at most eight experiments, 24 text-model calls,
 six retained candidates, four inspection requests with up to two close-ups each, a 30-second experiment deadline, and a 10-minute overall deadline.
-The assignment therefore permits at most 192 text-model requests; their provider charges remain
-separate from the image-service allowance. Image-service requests reserve their maximum cost before
+The assignment therefore permits at most 192 text-model requests, subject to its
+separate model allowance. Each request reserves its disclosed route ceiling; a validated
+completed receipt can reduce that reservation to its conservative token-preflight bound.
+Unknown or aborted calls retain the ceiling. Model request details show the actual model,
+route and reported usage estimate. Continue preserves assignment spend, and changes to
+the disclosed routing policy require a new Start. These charges remain separate from
+the image-service allowance. Image-service requests reserve their maximum cost before
 dispatch. Failed, aborted or unknown outcomes retain that reservation, and Continue receives only
 the original allowance remaining. Review time for an unpublished candidate still counts toward
 its task deadline. Answering a question or correcting a candidate does not reset that deadline.
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v5`; a V1, V2, V3 or V4 worker
+are never automatically retried. Browser and worker must both use `general-image-v6`; a V1, V2, V3, V4 or V5 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:

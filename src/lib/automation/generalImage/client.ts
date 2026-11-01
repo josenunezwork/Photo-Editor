@@ -1,6 +1,7 @@
+import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageProposal, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageModelTurnResult, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
 import type { GeneralImageWorkerPort } from './types';
 
 export const GENERAL_IMAGE_WORKER_ORIGIN = 'http://127.0.0.1:48732';
@@ -43,7 +44,12 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       content += decoder.decode();
       const value = JSON.parse(content) as unknown;
       if (!response.ok) {
-        if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason);
+        if (isExactDataRecord(value) && value.code === 'model-turn-refused' && typeof value.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(value.reason)) {
+          const receipt = parseGeneralImageModelReceipt(value.receipt);
+          if (value.receipt !== undefined && value.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
+          throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason, receipt);
+        }
+        if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
         if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
         throw new Error('The local image worker refused the request.');
       }
@@ -57,10 +63,17 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4')) throw new GeneralImageWorkerUpdateRequiredError();
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
-    async propose(input, signal) { return admitted(parseGeneralImageProposal(await request('turn', input, signal))); },
+    async propose(input, signal) {
+      let wire: unknown;
+      try { wire = await request('turn', input, signal); }
+      catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
+      const result = parseGeneralImageModelTurnResult(wire);
+      if (!result) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      return result;
+    },
     async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
     async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },

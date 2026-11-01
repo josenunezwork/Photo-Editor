@@ -64,6 +64,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   hardChecksPassed: 'Browser checks passed.',
   hardChecksFailed: 'Browser checks failed; this candidate cannot be kept.',
   unavailable: 'Worker unavailable. Check the pairing address and retry.',
+  modelAllowanceRequired: (amount: string) => `Set the model allowance to at least ${amount} before starting.`,
   workerUpdateRequired: 'Update the paired worker before starting.',
   noSource: 'Add a source image or capture the current photo before starting.',
   noPairing: 'Enter a pairing address before starting.',

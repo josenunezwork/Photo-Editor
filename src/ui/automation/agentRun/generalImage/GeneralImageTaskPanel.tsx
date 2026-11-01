@@ -9,6 +9,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
+import { generalImageModelMoney } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
@@ -34,6 +35,7 @@ interface PanelState {
   readonly error: string | null;
 }
 const MAX_ASSETS = 7;
+const DEFAULT_MODEL_ALLOWANCE_MICROS = 5_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const LOCKED = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'needs-input', 'ready', 'partial', 'unsupported', 'held', 'publishing', 'published', 'stopped', 'expired', 'failed']);
 function selectedCandidate(view: GeneralImageTaskView | null): GeneralImageCandidate | null { return view?.selectedCandidateId ? view.candidates.find(candidate => candidate.id === view.selectedCandidateId) ?? null : null; }
@@ -89,6 +91,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const [allowImageServices, setAllowImageServices] = useState(false);
   const [pace, setPace] = useState<GeneralImagePace>('until-accepted');
   const [maxCostMicros, setMaxCostMicros] = useState(0);
+  const [maxModelCostMicros, setMaxModelCostMicros] = useState(DEFAULT_MODEL_ALLOWANCE_MICROS);
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
   const [direction, setDirection] = useState('');
@@ -111,7 +114,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
-  const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : null, [goal, loadingAsset, pairing, source, sourceCapture, state.worker]);
+  const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < state.worker.modelRouting.routine.maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney(state.worker.modelRouting.routine.maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, source, sourceCapture, state.worker]);
 
   useEffect(() => {
     mounted.current = true;
@@ -283,7 +286,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
       setAllowance(nextAllowance);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance });
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros });
     } catch {
       if (mounted.current) setError(COPY.unavailable);
     }
@@ -353,6 +356,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setSharePreviews(false);
     setAllowImageServices(false);
     setMaxCostMicros(0);
+    setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
     setAllowance(null);
     setDirection('');
     await pair(true);
@@ -397,6 +401,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     onCapture: selection => void capturePhoto(selection), selectionChoice, onSelectionChoiceChange: changeSelectionChoice, capturedSelection: sourceCapture ? sourceCapture.selectionMask !== undefined : null, selectionNeedsRecapture, regionCapabilities: state.worker?.regionCapabilities ?? [], onAddFile: (role, event) => void addFile(role, event),
     onRemoveAsset: removeAsset, loadingAsset, sharePreviews, onSharePreviewsChange: setSharePreviews,
     allowImageServices, onAllowImageServicesChange: setAllowImageServices, maxCostMicros,
+    maxModelCostMicros, onMaxModelCostMicrosChange: setMaxModelCostMicros,
     onMaxCostMicrosChange: setMaxCostMicros, costDisclosure, onPaceChange: changePace, goalInputRef: goalInput,
   };
 

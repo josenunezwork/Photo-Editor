@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -33,7 +34,7 @@ function fixture(options: {
 } = {}) {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(),
     experiment: vi.fn(),
     imageEdit: vi.fn(),
@@ -59,7 +60,7 @@ function input(source: GeneralImageAsset, extras: readonly GeneralImageAsset[] =
     binding: { documentId: 'doc-1', revision: 2, generation: 3 },
     sourceKey: null,
     sharePreviews: options.sharePreviews ?? true,
-    maxImageCostMicros: options.maxImageCostMicros ?? 0,
+    maxImageCostMicros: options.maxImageCostMicros ?? 0, maxModelCostMicros: 5_000_000,
   } as const;
 }
 
@@ -69,7 +70,7 @@ const statusWithImageService = {
   runtime: 'ready' as const,
   provider: 'test',
   model: 'test-model',
-  providerReady: true,
+  providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
   imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 },
 };
 
@@ -80,11 +81,11 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const status = deferred<Awaited<ReturnType<GeneralImageWorkerPort['status']>>>();
     vi.mocked(worker.status).mockImplementationOnce(() => status.promise);
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Held task finished.', unmet: [] });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Held task finished.', unmet: [] }));
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     expect(controller.hold()).toBe(true);
-    status.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null });
+    status.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-planner', modelCalls: 0, experiments: 0 }));
     expect(worker.propose).not.toHaveBeenCalled();
     expect(worker.cancel).not.toHaveBeenCalled();
@@ -99,9 +100,9 @@ describe('general image steering runtime', () => {
     const critic = deferred<GeneralImageProposal>();
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise)
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'New assignment.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'New assignment.', unmet: [] }));
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
@@ -127,8 +128,8 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const critic = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise);
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
     controller.setPace('each-candidate');
     const started = controller.start(input(source));
@@ -146,7 +147,7 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
     const proposal = deferred<GeneralImageProposal>();
-    vi.mocked(worker.propose).mockImplementationOnce(() => proposal.promise);
+    vi.mocked(worker.propose).mockImplementationOnce(generalImageTestImplementation(() => proposal.promise));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 30, 20, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
     const started = controller.start(input(source, [], { maxImageCostMicros: 20 }));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
@@ -166,9 +167,9 @@ describe('general image steering runtime', () => {
     const critic = deferred<GeneralImageProposal>();
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise)
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction addressed.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction addressed.', unmet: [] }));
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
@@ -189,8 +190,8 @@ describe('general image steering runtime', () => {
     vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
     const proposal = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockImplementationOnce(() => proposal.promise)
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] });
+      .mockImplementationOnce(generalImageTestImplementation(() => proposal.promise))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] }));
     vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: pixels([40, 30, 20, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
     const started = controller.start(input(source, [], { maxImageCostMicros: 20 }));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
@@ -210,8 +211,8 @@ describe('general image steering runtime', () => {
     const source = { ...asset('source', 'source'), ...pixels([10, 20, 30, 255, 10, 20, 30, 255], 2, 1) };
     const edited = pixels([30, 20, 10, 255, 10, 20, 30, 255], 2, 1);
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit one pixel.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit one pixel.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [] }));
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: edited, report: { summary: 'Changed one pixel.', measurements: {} } });
     await controller.start(input(source));
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
@@ -221,9 +222,9 @@ describe('general image steering runtime', () => {
   it('reopens a model-accepted candidate when ready is corrected, so the old acceptance cannot be kept', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockResolvedValueOnce({ kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Needs another pass.', unmet: ['req-1'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Needs another pass.', unmet: ['req-1'] }));
     vi.mocked(worker.experiment).mockResolvedValue(candidate());
     await controller.start(input(source));
     expect(controller.getSnapshot().requirements[0]).toMatchObject({ status: 'met', basis: 'model' });
@@ -236,7 +237,7 @@ describe('general image steering runtime', () => {
 
   it('refuses human Keep while a held candidate has an undelivered direction', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
@@ -255,7 +256,7 @@ describe('general image steering runtime', () => {
 
   it('blocks Resume during a held Keep publication and resumes the original waiter only after commit', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const publication = deferred<Awaited<ReturnType<GeneralImageCanvasPort['publish']>>>();
@@ -277,7 +278,7 @@ describe('general image steering runtime', () => {
 
   it.each(['stale', 'uncertain'] as const)('releases the held waiter on %s publication without starting more work', async status => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     vi.mocked(canvas.publish).mockResolvedValueOnce({ status });
@@ -294,7 +295,7 @@ describe('general image steering runtime', () => {
 
   it('releases the held start promise on Stop and expiry without resuming planner work', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
@@ -311,7 +312,7 @@ describe('general image steering runtime', () => {
     try {
       let clock = 0;
       const expiring = fixture({ now: () => clock });
-      vi.mocked(expiring.worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+      vi.mocked(expiring.worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
       const expiringExperiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
       vi.mocked(expiring.worker.experiment).mockImplementationOnce(() => expiringExperiment.promise);
       const expiringStart = expiring.controller.start(input(expiring.source));
@@ -333,9 +334,9 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const lastProposal = deferred<GeneralImageProposal>();
     const invalidImageEdit: GeneralImageProposal = { kind: 'image-edit', prompt: 'Unavailable service.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Try service.' };
-    vi.mocked(worker.propose).mockImplementation((_request) => vi.mocked(worker.propose).mock.calls.length >= GENERAL_IMAGE_LIMITS.maxModelCalls
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation((_request) => vi.mocked(worker.propose).mock.calls.length >= GENERAL_IMAGE_LIMITS.maxModelCalls
       ? lastProposal.promise
-      : Promise.resolve(invalidImageEdit));
+      : Promise.resolve(invalidImageEdit)));
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxModelCalls));
     expect(controller.steer('Preserve the original background.')).toBe('queued');
@@ -347,7 +348,7 @@ describe('general image steering runtime', () => {
 
   it('resets direction delivery state across a new assignment and carries only the new continuation direction once', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     vi.mocked(worker.experiment).mockResolvedValue(candidate());
     const first = controller.start(input(source, [], { sharePreviews: false }));
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('ready'));
@@ -365,8 +366,8 @@ describe('general image steering runtime', () => {
     const oldProposal = deferred<GeneralImageProposal>();
     const newProposal = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockImplementationOnce(() => oldProposal.promise)
-      .mockImplementationOnce(() => newProposal.promise);
+      .mockImplementationOnce(generalImageTestImplementation(() => oldProposal.promise))
+      .mockImplementationOnce(generalImageTestImplementation(() => newProposal.promise));
     const oldStart = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop();
@@ -386,8 +387,8 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'first', explanation: 'First edit.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'First edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction handled.', unmet: [] }));
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source, [], { sharePreviews: false }));
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
@@ -408,7 +409,7 @@ describe('general image steering runtime', () => {
       },
     });
     const experiment = deferred<Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>>();
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }));
     vi.mocked(worker.experiment).mockImplementationOnce(() => experiment.promise);
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
@@ -428,8 +429,8 @@ describe('general image steering runtime', () => {
     });
     const { controller, worker, source } = fixture({ createPreview });
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction recorded.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
 
     const started = controller.start(input(source));
@@ -448,9 +449,9 @@ describe('general image steering runtime', () => {
     const critic = deferred<GeneralImageProposal>();
     const replanner = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise)
-      .mockImplementationOnce(() => replanner.promise);
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise))
+      .mockImplementationOnce(generalImageTestImplementation(() => replanner.promise));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
 
     const started = controller.start(input(source));
@@ -469,12 +470,12 @@ describe('general image steering runtime', () => {
   it('keeps four maximum-length corrections parseable through a malformed planner repair', async () => {
     const { controller, worker, source } = fixture();
     const planner = deferred<GeneralImageProposal>();
-    vi.mocked(worker.propose).mockImplementation(() => {
+    vi.mocked(worker.propose).mockImplementation(generalImageTestImplementation(() => {
       const call = vi.mocked(worker.propose).mock.calls.length;
       if (call <= 4) return Promise.resolve({ kind: 'question', question: 'Which adjustment should continue?', options: [] });
       if (call === 5) return Promise.reject(new GeneralImageModelTurnError('invalid-proposal'));
       return planner.promise;
-    });
+    }));
     const directions = Array.from({ length: 4 }, (_, index) => `${index}:${index === 3 ? 'issue-sentinel-' : ''}${'d'.repeat(index === 3 ? 3983 : 3998)}`);
     const started = controller.start(input(source));
 
@@ -504,7 +505,7 @@ describe('general image steering runtime', () => {
     let clock = 0;
     const { controller, worker, source } = fixture({ now: () => clock });
     vi.mocked(worker.status).mockResolvedValue(statusWithImageService);
-    vi.mocked(worker.propose).mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Warm it.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image service.' });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Warm it.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image service.' }));
     vi.mocked(worker.imageEdit).mockImplementationOnce(() => {
       clock = GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       return Promise.reject(new Error('image service unavailable'));
@@ -518,8 +519,8 @@ describe('general image steering runtime', () => {
     const oldProposal = deferred<GeneralImageProposal>();
     const newProposal = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockImplementationOnce(() => oldProposal.promise)
-      .mockImplementationOnce(() => newProposal.promise);
+      .mockImplementationOnce(generalImageTestImplementation(() => oldProposal.promise))
+      .mockImplementationOnce(generalImageTestImplementation(() => newProposal.promise));
     const oldStart = controller.start(input(source));
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop();
@@ -541,8 +542,8 @@ describe('general image steering runtime', () => {
     const { controller, worker, source } = fixture();
     const critic = deferred<GeneralImageProposal>();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce({ kind: 'experiment', program: 'edit', explanation: 'Edit.' })
-      .mockImplementationOnce(() => critic.promise);
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' }))
+      .mockImplementationOnce(generalImageTestImplementation(() => critic.promise));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate());
 
     const started = controller.start(input(source));

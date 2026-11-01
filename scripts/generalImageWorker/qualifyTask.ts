@@ -32,6 +32,17 @@ function options(): Options {
   return Object.freeze({ mode, dockerSocket: argument('--docker-socket') ?? DEFAULT_SOCKET, liveAllowed: process.argv.includes('--allow-live'), maxCostMicros: integer('--max-cost-micros', 0), maxCalls: integer('--max-calls', 6) });
 }
 function outputProposal(proposal: GeneralImageProposal): Response { return new Response(JSON.stringify({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ proposal }) }] }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+function mockModelTransport(delegate: typeof fetch): typeof fetch {
+  return async (url, init) => {
+    if (String(url) === 'https://api.openai.com/v1/models') return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }] }));
+    if (String(url) === 'https://api.openai.com/v1/responses/input_tokens') return new Response(JSON.stringify({ input_tokens: 100 }));
+    const response = await delegate(url, init);
+    const payload: unknown = await response.clone().json();
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return response;
+    const body = JSON.parse(String(init?.body)) as { model: string };
+    return new Response(JSON.stringify({ ...payload, model: body.model, service_tier: 'default', usage: { input_tokens: 100, output_tokens: 50, input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } } }), { status: response.status, headers: { 'Content-Type': 'application/json' } });
+  };
+}
 function requestMetadata(init: RequestInit | undefined): Record<string, unknown> {
   const body = JSON.parse(String(init?.body ?? '{}')) as { input?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
   const text = body.input?.[0]?.content?.find(part => part.type === 'input_text')?.text;
@@ -51,7 +62,7 @@ function usage(value: unknown): Usage {
   return Object.freeze({ inputTokens: number('input_tokens'), outputTokens: number('output_tokens'), totalTokens: number('total_tokens') });
 }
 function estimateMicros(observed: readonly Usage[]): number {
-  return observed.reduce((total, item) => total + Math.ceil((item.inputTokens ?? LIVE_MAX_INPUT_TOKENS) * 0.25 + (item.outputTokens ?? LIVE_MAX_OUTPUT_TOKENS) * 2), 0);
+  return observed.reduce((total, item) => total + Math.ceil((item.inputTokens ?? LIVE_MAX_INPUT_TOKENS) * 2.5 + (item.outputTokens ?? LIVE_MAX_OUTPUT_TOKENS) * 5), 0);
 }
 function withNodeOrigin<T>(run: () => Promise<T>): Promise<T> {
   const original = globalThis.fetch;
@@ -193,13 +204,13 @@ function compoundMockFetcher(fixture: GeneralImageCompoundQualificationFixture, 
 }
 
 async function runFixture(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, backendFetcher: typeof fetch): Promise<TaskReceipt> {
-  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: backendFetcher, workerId: 'qualification-worker' });
+  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: mockModelTransport(backendFetcher), workerId: 'qualification-worker' });
   const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'a'.repeat(64), workerId: 'qualification-worker' });
   await service.listen();
   let controller: ReturnType<typeof createGeneralImageTaskController> | null = null;
   try {
     const canvas = createQualificationCanvasStub(qualificationFixtureAssets(fixture).find(asset => asset.role === 'source')!); const activeController = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => `qualification-${fixture.id}` }); controller = activeController;
-    await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0 }));
+    await withNodeOrigin(async () => activeController.start({ goal: `Mechanical ${fixture.family} qualification.`, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
     const view = activeController.getSnapshot(); assert.equal(view.phase, 'ready');
     const publication = await activeController.keep(); assert.equal(publication.status, 'published');
     const pixels = canvas.publications[0]?.pixels; assert.ok(pixels); const bytes = decodeGeneralImagePixels(pixels); assert.ok(bytes);
@@ -210,7 +221,7 @@ async function runFixture(fixture: GeneralImageQualificationFixture, runner: Gen
 
 async function runCompound(fixture: GeneralImageCompoundQualificationFixture, runner: GeneralImageDockerRunner, socket: string): Promise<TaskReceipt> {
   const roles: string[] = [];
-  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: compoundMockFetcher(fixture, roles), workerId: 'qualification-compound' });
+  const backend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: mockModelTransport(compoundMockFetcher(fixture, roles)), workerId: 'qualification-compound' });
   const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'e'.repeat(64), workerId: 'qualification-compound' });
   await service.listen();
   const source = qualificationFixtureAssets(fixture.stepOne).find(asset => asset.role === 'source')!;
@@ -219,7 +230,7 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
   try {
     await withNodeOrigin(async () => controller.start({
       goal: 'Place the supplied artwork exactly, then recolour its marked band.', assets: qualificationFixtureAssets(fixture.stepOne),
-      binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: 'qualification-source-1', sharePreviews: true, maxImageCostMicros: 0,
+      binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: 'qualification-source-1', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000,
     }));
     assert.equal(controller.getSnapshot().phase, 'ready');
     const firstPublication = await controller.keep();
@@ -264,22 +275,22 @@ async function runCompound(fixture: GeneralImageCompoundQualificationFixture, ru
 }
 
 async function explicitKeepAndStop(fixture: GeneralImageQualificationFixture, runner: GeneralImageDockerRunner, socket: string): Promise<Readonly<{ explicitKeep: string; stop: string }>> {
-  const humanBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: (async () => outputProposal(pythonCandidate(fixture))) as typeof fetch, workerId: 'qualification-human' });
+  const humanBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: mockModelTransport((async () => outputProposal(pythonCandidate(fixture))) as typeof fetch), workerId: 'qualification-human' });
   const humanService = createGeneralImageWorkerService({ backend: humanBackend, runner, origin: ORIGIN, token: 'c'.repeat(64), workerId: 'qualification-human' });
   await humanService.listen();
   let explicitKeep = 'not-run';
   try {
     const canvas = createQualificationCanvasStub(qualificationFixtureAssets(fixture).find(asset => asset.role === 'source')!); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(humanService.pairUri), canvas.port, { createTaskId: () => 'qualification-explicit-keep' });
-    await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 }));
+    await withNodeOrigin(async () => controller.start({ goal: 'Keep requires a human action when previews are withheld.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
     assert.equal(controller.getSnapshot().phase, 'ready'); assert.equal((await controller.keep()).status, 'invalid');
     explicitKeep = (await controller.keep('human')).status; assert.equal(explicitKeep, 'published'); controller.dispose();
   } finally { await humanService.close(); }
-  const stopBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: (async () => outputProposal({ kind: 'experiment', program: endlessProgram(), explanation: 'Exercise Stop against an active OCI program.' })) as typeof fetch, workerId: 'qualification-stop' });
+  const stopBackend = createGeneralImageProviderBackend({ environment: { OPENAI_API_KEY: 'qualification-mock-key' }, fetcher: mockModelTransport((async () => outputProposal({ kind: 'experiment', program: endlessProgram(), explanation: 'Exercise Stop against an active OCI program.' })) as typeof fetch), workerId: 'qualification-stop' });
   const stopService = createGeneralImageWorkerService({ backend: stopBackend, runner, origin: ORIGIN, token: 'd'.repeat(64), workerId: 'qualification-stop' });
   await stopService.listen();
   try {
     const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(stopService.pairUri), createQualificationCanvasStub().port, { createTaskId: () => 'qualification-stop' });
-    const start = withNodeOrigin(async () => controller.start({ goal: 'Stop must revoke an active program.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0 }));
+    const start = withNodeOrigin(async () => controller.start({ goal: 'Stop must revoke an active program.', assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
     await waitForWorkerContainer(socket); controller.stop(); await start;
     assert.equal(controller.getSnapshot().phase, 'stopped'); await waitForWorkerRemoval(socket); assert.deepEqual(await workerContainers(socket, true), []); controller.dispose(); return Object.freeze({ explicitKeep, stop: 'stopped' });
   } finally { await stopService.close(); assert.deepEqual(await workerContainers(socket, true), []); }
@@ -314,6 +325,7 @@ async function runLive(input: Options): Promise<void> {
   if (input.maxCalls < 1 || input.maxCostMicros < LIVE_CALL_RESERVE_MICROS) throw new Error(`Live qualification requires --max-calls >= 1 and --max-cost-micros >= ${LIVE_CALL_RESERVE_MICROS} for one conservative full-context reserve.`);
   const observed: Usage[] = []; const responses: Array<ReturnType<typeof qualificationProviderResponse>> = []; const reservation = createLiveCallReservation(input.maxCostMicros, input.maxCalls);
   const fetcher: typeof fetch = async (url, init) => {
+    if (String(url) !== 'https://api.openai.com/v1/responses') return await fetch(url, init);
     if (!reservation.reserve()) throw new Error('The explicit live allowance or call cap cannot reserve another provider dispatch.');
     const response = await fetch(url, init); const clone = response.clone();
     try { const payload: unknown = await clone.json(); responses.push(qualificationProviderResponse(response.status, payload)); observed.push(usage(payload)); } catch { responses.push(qualificationProviderResponse(response.status, null)); observed.push({ inputTokens: null, outputTokens: null, totalTokens: null }); }
@@ -330,7 +342,7 @@ async function runLive(input: Options): Promise<void> {
     const service = createGeneralImageWorkerService({ backend, runner, origin: ORIGIN, token: 'b'.repeat(64), workerId: 'qualification-live' }); await service.listen();
     try {
         const canvas = createQualificationCanvasStub(); const controller = createGeneralImageTaskController(createGeneralImageWorkerClient(service.pairUri), canvas.port, { createTaskId: () => 'qualification-live-development' });
-      await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0 }));
+      await withNodeOrigin(async () => controller.start({ goal: placementGoal, assets: qualificationFixtureAssets(fixture), binding: { documentId: 'qualification-document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: input.maxCostMicros }));
       const view = controller.getSnapshot(); const candidate = view.candidates.at(-1); const bytes = candidate === undefined ? null : decodeGeneralImagePixels(candidate.pixels);
       const oracle = bytes === null ? null : fixtureReceipt(fixture, { width: candidate!.pixels.width, height: candidate!.pixels.height, rgba: bytes }).oracle;
       process.stdout.write(JSON.stringify({ mode: 'live', fixtureId: fixture.id, phase: view.phase, modelCalls: view.modelCalls, providerCalls: reservation.calls, responses, observedUsage: observed, conservativeReserveMicros: LIVE_CALL_RESERVE_MICROS, reservedMicros: reservation.reservedMicros, costEstimateMicros: estimateMicros(observed), allowanceMicros: input.maxCostMicros, imageEdits: 'disabled', oracle, result: oracle?.passed === true ? 'criteria-met' : 'criteria-unmet', nativePublication: 'Not attempted; browser/GPU publication remains a separate proof.' }) + '\n');

@@ -4,6 +4,8 @@
  * result or gives generated programs a network path.
  */
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
+import { parseProviderUsage, resolveRoutingPolicy, upperModelCostMicros } from './providerRouting';
 
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -15,6 +17,9 @@ import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
   type GeneralImageProposal,
+  type GeneralImageModelReceipt,
+  type GeneralImageModelRoutingPolicy,
+  type GeneralImageModelTurnResult,
   type GeneralImageServiceRequest,
   type GeneralImageServiceResult,
   type GeneralImageWorkerStatus,
@@ -22,7 +27,6 @@ import {
 
 const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
 const OPENAI_IMAGES_EDITS_ENDPOINT = 'https://api.openai.com/v1/images/edits';
-const DEFAULT_MODEL = 'gpt-6-luna';
 const DEFAULT_IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 const MAX_PROVIDER_RESPONSE_BYTES = 512 * 1024;
 const MAX_IMAGE_PROVIDER_RESPONSE_BYTES = GENERAL_IMAGE_MAX_WIRE_BYTES;
@@ -33,7 +37,7 @@ const OPENAI_IMAGE_MAX_HEIGHT = 2160;
 
 export interface GeneralImageProviderBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
-  propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageProposal>;
+  propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
 }
 
@@ -52,6 +56,8 @@ export interface GeneralImageProviderOptions {
   readonly imageService?: GeneralImageImageServiceConfiguration | null;
   readonly model?: string;
   readonly workerId: string;
+  readonly maxRepairCallsPerTask?: number;
+  readonly maxConcurrentModelCalls?: number;
 }
 
 function validString(value: unknown, maximum: number, minimum = 0): value is string {
@@ -286,22 +292,59 @@ function apiKey(environment: GeneralImageProviderEnvironment): string {
 
 export function createGeneralImageProviderBackend(options: GeneralImageProviderOptions): GeneralImageProviderBackend {
   const key = apiKey(options.environment);
-  const model = options.model?.trim() || DEFAULT_MODEL;
   const imageService = serviceConfiguration(options.imageService);
   const fetcher = options.fetcher ?? fetch;
+  const configuration = { model: options.model, maxRepairCallsPerTask: options.maxRepairCallsPerTask, maxConcurrentModelCalls: options.maxConcurrentModelCalls };
+  const unavailableCore = { routine: { model: 'unavailable', maxCostMicrosPerCall: 21_000 }, repair: { model: 'unavailable', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: options.maxRepairCallsPerTask ?? 8, maxConcurrentModelCalls: options.maxConcurrentModelCalls ?? 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+  const unavailablePolicy: GeneralImageModelRoutingPolicy = Object.freeze({ policyId: createHash('sha256').update(JSON.stringify(unavailableCore)).digest('hex'), ...unavailableCore, routine: Object.freeze(unavailableCore.routine), repair: Object.freeze(unavailableCore.repair) });
+  let resolution: { controller: AbortController; promise: Promise<GeneralImageModelRoutingPolicy>; waiters: number; settled: boolean } | null = null;
+  const routing = async (signal: AbortSignal): Promise<GeneralImageModelRoutingPolicy> => {
+    if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (!resolution) {
+      const controller = new AbortController();
+      const state = { controller, promise: Promise.resolve(unavailablePolicy), waiters: 0, settled: false };
+      state.promise = resolveRoutingPolicy(fetcher, key, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]), configuration).then(
+        value => { state.settled = true; return value; },
+        error => { state.settled = true; if (resolution === state) resolution = null; throw error; },
+      );
+      resolution = state;
+    }
+    const current = resolution;
+    return await new Promise<GeneralImageModelRoutingPolicy>((resolve, reject) => {
+      let settled = false;
+      current.waiters += 1;
+      const finish = () => {
+        if (settled) return false;
+        settled = true; signal.removeEventListener('abort', abort); current.waiters -= 1;
+        if (!current.settled && current.waiters === 0) { current.controller.abort(); if (resolution === current) resolution = null; }
+        return true;
+      };
+      const abort = () => { if (finish()) reject(new DOMException('The operation was aborted.', 'AbortError')); };
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+      void current.promise.then(value => { if (finish()) resolve(value); }, error => { if (finish()) reject(error); });
+    });
+  };
 
   return {
     async status(signal) {
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      let modelRouting = unavailablePolicy; let providerReady = false;
+      if (key) {
+        try { modelRouting = await routing(signal); providerReady = true; }
+        catch (error) { if (signal.aborted) throw error; }
+      }
       return {
-        version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'openai', model,
-        providerReady: key.length > 0,
-        imageService: key.length > 0 && imageService !== null
+        version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: 'openai', model: modelRouting.routine.model, modelRouting,
+        providerReady,
+        imageService: providerReady && imageService !== null
           ? { provider: 'openai', model: imageService.model?.trim() || DEFAULT_IMAGE_MODEL, maxCostMicrosPerCall: imageService.maxCostMicrosPerCall }
           : null,
       };
     },
-    async propose(request, signal) {
+    async propose(request, signal, deadlineAt) {
+      const active = () => { if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw new DOMException('The operation was aborted.', 'AbortError'); };
+      active();
       if (!key) throw new Error('The configured model provider is unavailable.');
       if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
       const content: Array<Record<string, string>> = [{ type: 'input_text', text: requestMetadata(request) }];
@@ -311,29 +354,62 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
         content.push({ type: 'input_text', text: JSON.stringify({ assetId: preview.assetId, role: preview.role, width: preview.width, height: preview.height, crop: preview.crop ?? null }) });
         content.push({ type: 'input_image', image_url: imageUrl, detail: 'high' });
       }
-      const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
-        method: 'POST', signal, redirect: 'error',
-        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request)) } }, max_output_tokens: 8192, store: false }),
+      let modelRouting: GeneralImageModelRoutingPolicy;
+      try { modelRouting = await routing(signal); }
+      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      active();
+      if (request.routingPolicyId !== modelRouting.policyId || (request.role === 'critic' && request.routing.route !== 'routine')) throw new GeneralImageModelTurnError('provider-refused');
+      const selected = modelRouting[request.routing.route];
+      const body = { model: selected.model, instructions: instructions(request.role), input: [{ role: 'user', content }], text: { format: { type: 'json_schema', name: 'general_image_proposal', strict: true, schema: responseSchema(request.role, request.planAllowed, inspectionAssetIds(request)) } }, max_output_tokens: modelRouting.maxOutputTokens, service_tier: 'default', store: false };
+      const headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+      const countResponse = await fetcher(`${OPENAI_RESPONSES_ENDPOINT}/input_tokens`, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), redirect: 'error', headers,
+        body: JSON.stringify({ model: body.model, instructions: body.instructions, input: body.input, text: body.text }),
       });
-      if (!response.ok) throw new GeneralImageModelTurnError('provider-refused');
-      let payload: unknown;
-      try {
-        payload = await boundedJson(response);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') throw error;
-        throw new GeneralImageModelTurnError('invalid-json');
+      if (!countResponse.ok) { await countResponse.body?.cancel(); throw new GeneralImageModelTurnError('provider-refused'); }
+      let countValue: unknown;
+      try { countValue = await boundedJson(countResponse, 65_536); }
+      catch (error) { if (signal.aborted) throw error; throw new GeneralImageModelTurnError('provider-refused'); }
+      if (!isRecord(countValue) || !finiteInteger(countValue.input_tokens, 0, modelRouting.maxInputTokens)) throw new GeneralImageModelTurnError('provider-refused');
+      const reservedMicros = upperModelCostMicros(selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
+      if (reservedMicros > selected.maxCostMicrosPerCall || reservedMicros > request.maxModelCostMicros) throw new GeneralImageModelTurnError('provider-refused');
+      active();
+      const response = await fetcher(OPENAI_RESPONSES_ENDPOINT, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), redirect: 'error', headers, body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        if (response.status === 400 || response.status === 404) {
+          try {
+            const failure = await boundedJson(response, 65_536);
+            if (isRecord(failure) && isRecord(failure.error) && failure.error.code === 'model_not_found') resolution = null;
+          } catch { /* An uncertain error never triggers another generation. */ }
+        } else await response.body?.cancel();
+        throw new GeneralImageModelTurnError('provider-refused');
       }
+      let payload: unknown;
+      try { payload = await boundedJson(response); }
+      catch (error) {
+        if (signal.aborted || error instanceof DOMException) throw error;
+        if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-json');
+        throw new GeneralImageModelTurnError('provider-refused');
+      }
+      if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      if (!isRecord(payload) || payload.model !== selected.model || (payload.status !== 'completed' && payload.status !== 'incomplete') || (payload.service_tier !== undefined && payload.service_tier !== 'default')) throw new GeneralImageModelTurnError('provider-refused');
+      const usage = parseProviderUsage(payload.usage, selected.model, countValue.input_tokens, modelRouting.maxOutputTokens);
+      if (payload.usage !== undefined && usage === null) throw new GeneralImageModelTurnError('provider-refused');
+      const receipt: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: modelRouting.policyId, route: request.routing.route, model: selected.model, reservedMicros: usage && payload.service_tier === 'default' ? reservedMicros : selected.maxCostMicrosPerCall, usage: payload.service_tier === 'default' ? usage : null };
       const failureReason = responseFailureReason(payload);
-      if (failureReason !== null) throw new GeneralImageModelTurnError(failureReason);
+      if (failureReason !== null) throw new GeneralImageModelTurnError(failureReason, receipt);
       const outputText = extractOutputText(payload);
-      if (outputText === null) throw new GeneralImageModelTurnError('output-incomplete');
+      if (outputText === null) throw new GeneralImageModelTurnError('output-incomplete', receipt);
       let parsed: unknown;
-      try { parsed = JSON.parse(outputText) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json'); }
-      const proposal = modelProposal(parsed, request.role);
-      if (proposal.kind === 'inspect' && proposal.views.some(view => !inspectionAssetIds(request).includes(view.assetId))) throw new GeneralImageModelTurnError('invalid-proposal');
-      if (proposal.kind === 'plan' && !request.planAllowed) throw new GeneralImageModelTurnError('invalid-proposal');
-      return proposal;
+      try { parsed = JSON.parse(outputText) as unknown; } catch { throw new GeneralImageModelTurnError('invalid-json', receipt); }
+      let proposal: GeneralImageProposal;
+      try { proposal = modelProposal(parsed, request.role); }
+      catch (error) { if (error instanceof GeneralImageModelTurnError) throw new GeneralImageModelTurnError(error.reason, receipt); throw error; }
+      if (proposal.kind === 'inspect' && proposal.views.some(view => !inspectionAssetIds(request).includes(view.assetId))) throw new GeneralImageModelTurnError('invalid-proposal', receipt);
+      if (proposal.kind === 'plan' && !request.planAllowed) throw new GeneralImageModelTurnError('invalid-proposal', receipt);
+      return { proposal, receipt };
     },
     async imageEdit(request, signal) {
       if (!key || imageService === null) throw new Error('The optional image service is unavailable.');

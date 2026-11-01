@@ -15,8 +15,8 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
-const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, imageService: null };
-const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, error: null };
+const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
+const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null };
 const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Candidate result', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'pending', reviewSummary: '', reviewRevision: null, requirementIds: [], metRequirementIds: [] };
 type PairWorker = (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
 
@@ -80,7 +80,30 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
-    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0 })));
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 })));
+  });
+
+  it('submits an edited model allowance separately from the image-service allowance', async () => {
+    const task = controller();
+    await pairTask(task);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumModelCost }), { target: { value: '3.25' } });
+    fireEvent.click(screen.getByLabelText(SETUP_COPY.imageServices));
+    fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumCost }), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ maxModelCostMicros: 3_250_000, maxImageCostMicros: 1_500_000 })));
+  });
+
+  it('explains when the selected model allowance cannot reserve an initial request', async () => {
+    const task = controller();
+    await pairTask(task);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumModelCost }), { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(COPY.modelAllowanceRequired('$0.021'))).toBeTruthy();
+    expect(task.start).not.toHaveBeenCalled();
   });
 
   it('requires a fresh capture when the current selection treatment changes', async () => {

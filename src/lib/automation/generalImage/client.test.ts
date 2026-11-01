@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
 import { GeneralImageWorkerUpdateRequiredError } from './errors';
-import { GENERAL_IMAGE_PROTOCOL } from './types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
+const policy = { policyId: 'a'.repeat(64), routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
 afterEach(() => vi.unstubAllGlobals());
@@ -12,7 +13,7 @@ describe('paired image worker transport', () => {
   });
   it('does no request at construction and authenticates a metadata-only status request', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'unavailable', provider: 'gemini', model: 'configured', providerReady: false, imageService: null })));
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'unavailable', provider: 'gemini', model: 'configured', providerReady: false, modelRouting: policy, imageService: null })));
     vi.stubGlobal('fetch', fetcher);
     const client = createGeneralImageWorkerClient(uri);
     expect(fetcher).not.toHaveBeenCalled();
@@ -27,7 +28,26 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"kind":"shell","command":"bad"}')));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toThrow('invalid response');
   });
-  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
+  it('preserves a verified failure receipt and does not turn admission exhaustion into a retryable error', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: 'configured', reservedMicros: 5000, usage: null };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'invalid-json', receipt }), { status: 422 })));
+    const client = createGeneralImageWorkerClient(uri);
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-json', receipt });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-repair-limit-reached' }), { status: 409 })));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'model-repair-limit-reached', receipt: null });
+  });
+  it('quarantines malformed receipts instead of treating them as unknown spend', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const client = createGeneralImageWorkerClient(uri);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'invalid-json', receipt: { reservedMicros: -1 } }), { status: 422 })));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-model-receipt' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, receipt: { reservedMicros: -1 } }))));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-model-receipt' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{')));
+    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-model-receipt' });
+  });
+  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version, workerId: 'worker' }))));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);

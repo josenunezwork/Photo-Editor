@@ -900,3 +900,34 @@ install-precache, standalone/hosted Agent, non-Agent, source-shape, privacy and 
 limits remain unchanged. Exact-limit and one-byte-over tests continue to enforce
 the new finite boundary. Final artifact measurements and headroom belong in the
 quality spec and qualification receipt, including the final planner-feedback fix.
+
+
+## 11. Disclosed model routing and request receipts — 2026-10-31
+
+The owner requested implemented model routing, then emphasized speed and quality,
+looser configurable allowances and parallel independent model requests. The
+reachable image-task surface now discloses routine and repair models, accepts a
+separate model allowance, validates exact routing receipts and preserves unknown
+spend across Stop and continuation. These controls and protocol parsers remain
+inside the explicit first-use Agent family; provider catalog checks, token
+preflight and concurrent network supervision remain Node-only.
+
+Matched quiet builds on Node 24.20.0 / zlib 1.3.2.1-motley-42c2f19 measure
+**797,646 bytes** at baseline `8b66561eb` and **800,222 bytes** for the combined
+routing implementation: **2,576 bytes** of compressed growth. The image-task
+chunk accounts for 2,563 bytes; changed chunk-reference compression accounts for
+the remaining 13. The same eleven Agent chunks are measured. The existing
+799 kB fence correctly rejects the 1,222-byte overage; the red build and matched
+source/chunk inventories are retained in the routing qualification artifacts.
+
+The added bytes implement current visible sharing/cost decisions and exact
+validation of paid-call receipts. Moving these already optional callers to
+another chunk does not reduce the measured family aggregate, and removing these
+checks would discard requested behavior. Root assigns a finite **802 kB** Agentic
+Agent ceiling within the requested feature, leaving **1,778 bytes** at the measured
+snapshot. This is an implementation decision, not a claim of separate owner
+approval of a numeric budget or of improved loading speed. Entry, boot,
+install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and
+WASM limits remain binding and unchanged. Exact-threshold and one-byte-over tests
+continue to enforce the finite Agentic boundary. Final measurements and source
+bindings belong to the routing specification and qualification receipt.

@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Image tasks disclose routine and repair models, use Terra — latest for checked repairs while keeping routine planning and review on Luna — latest, and retain a separate editable model allowance with per-request receipts. Independent tasks can run model calls in parallel without overlapping their dependent steps.
 - Image tasks can use a captured selection, request and refine local SAM object masks, inspect overlays, combine regions, and constrain local or optional image-service edits without widening the original edit area. A separately configured SAM 3.1 MPS backend adds text-based instance discovery alongside SAM 2.1.
 - Image tasks can stage editable masked adjustments, object cutouts, text behind a subject, and isolated-object framing. Keep preserves the reviewed native layer stack in one reversible history command.
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.

@@ -8,10 +8,12 @@ import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { createGeneralImageProviderBackend } from './provider';
+import { createRoutingPolicy } from './providerRouting';
+const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-terra');
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
 const request: GeneralImageModelRequest = {
-  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', planAllowed: true, goal: 'replace the old logo',
+  version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'replace the old logo',
   assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [],
   feedback: '', shareEvidence: false, remainingInspections: 4, observations: [], userDirections: [], previousProgram: null, remainingExperiments: 8, imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Replace the old logo.', status: 'open' }], step: 1,
 };
@@ -19,13 +21,17 @@ const signal = new AbortController().signal;
 
 function provider(fetcher: typeof fetch, imageService = false) {
   return createGeneralImageProviderBackend({
-    environment: { OPENAI_API_KEY: 'test-key' }, fetcher, workerId: 'worker-1',
+    environment: { OPENAI_API_KEY: 'test-key' }, fetcher: async (url, init) => {
+      if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }] }));
+      if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
+      return fetcher(url, init);
+    }, workerId: 'worker-1',
     imageService: imageService ? { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' } : null,
   });
 }
 
 function proposalResponse(value: unknown): Response {
-  return new Response(JSON.stringify({ status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
 type SchemaNode = { additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[]; items?: SchemaNode; enum?: readonly string[] };
@@ -50,7 +56,7 @@ describe('general image provider backend', () => {
   it('does not send pixels when preview sharing is omitted', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: ['replacement asset'] }));
     const result = await provider(fetcher).propose(request, signal);
-    expect(result.kind).toBe('finish');
+    expect(result.proposal.kind).toBe('finish');
     const init = fetcher.mock.calls[0]?.[1];
     expect(JSON.stringify(init?.body)).not.toContain(source.rgbaBase64);
     expect(JSON.stringify(init?.body)).not.toContain('input_image');
@@ -58,7 +64,7 @@ describe('general image provider backend', () => {
 
   it('normalizes the strict nullable target-region sentinel before proposal parsing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure the source.', targetRegionId: null, requirementIds: null }));
-    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'experiment' });
+    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment' } });
   });
 
   it.each([
@@ -67,7 +73,7 @@ describe('general image provider backend', () => {
     { adjustment: 'hue-saturation', values: { hue: [-1, -1, -1, -1, -1, -1, -1], saturation: [0, 0, 0, 0, 0, 0, 0], lightness: [1, 1, 1, 1, 1, 1, 1], overlap: 1 } },
   ])('accepts the canonical native $adjustment envelope', async ({ adjustment, values }) => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'compose', plan: { kind: 'masked-adjustment', regionId: 'region_1', adjustment, values, name: 'Local adjustment' }, explanation: 'Apply locally.', requirementIds: null }));
-    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'compose', plan: { adjustment, values } });
+    await expect(provider(fetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'compose', plan: { adjustment, values } } });
   });
 
   it('does not send previews or program reports when visual evidence sharing is disabled, but retains normalized diagnostics', async () => {
@@ -266,9 +272,9 @@ describe('general image provider backend', () => {
 
   it('normalizes null attribution arrays without treating them as satisfaction', async () => {
     const plannerFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the first requirement.', requirementIds: null }));
-    await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ kind: 'experiment', requirementIds: [] });
+    await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment', requirementIds: [] } });
     const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
-    await expect(provider(criticFetcher).propose({ ...request, role: 'critic' }, signal)).resolves.toMatchObject({ kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] });
+    await expect(provider(criticFetcher).propose({ ...request, role: 'critic' }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] } });
   });
 
   it('rejects malformed model output before it can become a proposal', async () => {
@@ -277,9 +283,9 @@ describe('general image provider backend', () => {
   });
 
   it('classifies malformed JSON, incomplete output, refusals, and role mismatches without provider text', async () => {
-    const malformed = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status: 'completed', output_text: '{' }), { status: 200 }));
+    const malformed = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: '{' }), { status: 200 }));
     await expect(provider(malformed).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'invalid-json' });
-    const incomplete = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), { status: 200 }));
+    const incomplete = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }), { status: 200 }));
     await expect(provider(incomplete).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'output-incomplete' });
     const refusal = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ output: [{ content: [{ type: 'refusal', refusal: 'private details' }] }] }), { status: 200 }));
     await expect(provider(refusal).propose(request, signal)).rejects.toMatchObject({ name: 'GeneralImageModelTurnError', reason: 'provider-refused' });

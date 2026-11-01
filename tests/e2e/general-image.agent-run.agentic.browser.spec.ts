@@ -7,12 +7,20 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agen
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
+import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 const worker = 'http://127.0.0.1:48732';
 const pairing = `${worker}/#${'a'.repeat(64)}`;
-const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'deterministic fixture', model: 'fixture', providerReady: true, imageService: null };
+const routingPolicy = { policyId: 'd'.repeat(64), routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'deterministic fixture', model: routingPolicy.routine.model, modelRouting: routingPolicy, providerReady: true, imageService: null };
+
+function withModelReceipt(request: GeneralImageModelRequest, response: unknown): unknown {
+  const route = request.routing.route;
+  const receipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: routingPolicy.policyId, route, model: routingPolicy[route].model, reservedMicros: routingPolicy[route].maxCostMicrosPerCall, usage: null };
+  return isRecord(response) && response.code === 'model-turn-refused' ? { ...response, receipt } : { proposal: response, receipt };
+}
 
 async function openTask(page: Page) {
   await page.locator('[data-agent-run-topbar-shortcut]').click();
@@ -306,6 +314,7 @@ test('general task repairs a candidate and publishes exact transparent output wi
       if (!checking && candidateAttempts > 1) candidate = output;
       response = { kind: 'candidate', pixels: output, report: { summary: 'Detached image candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await prepare(page);
@@ -322,6 +331,13 @@ test('general task repairs a candidate and publishes exact transparent output wi
   await expect(panel.getByRole('region', { name: COPY.candidates, exact: true }).getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(phaseStatus(panel, 'ready')).toBeVisible();
   expect(turns.map(turn => turn.role)).toEqual(['planner', 'critic', 'planner', 'critic']);
+  expect(turns.map(turn => turn.routing.route)).toEqual(['routine', 'routine', 'repair', 'routine']);
+  expect(turns[2]?.routing.reason).toBe('candidate-revision');
+  expect(turns.every(turn => turn.routingPolicyId === routingPolicy.policyId && turn.maxModelCostMicros === 5_000_000)).toBe(true);
+  await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
+  await panel.getByText(PROGRESS_COPY.modelReceipts, { exact: true }).click();
+  await expect(panel.getByText(routingPolicy.repair.model, { exact: false }).last()).toBeVisible();
+  await panel.getByText(PROGRESS_COPY.details, { exact: true }).click();
   expect(turns.every(turn => turn.previews.length > 0)).toBe(true);
   expect(turns.filter(turn => turn.role === 'critic').every(turn => turn.journal.length === 0 && turn.observations.length === 0)).toBe(true);
   expect(turns[2]?.previousProgram).toContain('def edit(images, context):');
@@ -368,6 +384,7 @@ test('Stop rejects a late computation without changing native history', async ({
       response = { kind: 'candidate', pixels: { width, height, rgbaBase64 }, report: { summary: 'Late result.', measurements: {} } };
     }
     if (path.endsWith('/cancel')) cancelled = true;
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response }).catch(() => undefined);
     if (path.endsWith('/experiment')) lateResponseSettled = true;
   });
@@ -421,6 +438,7 @@ test('investigation shares admitted findings and exact close-ups while keeping t
         ? { kind: 'observation', report: { summary: 'author-only-local-report', measurements: { 'target x': 3 } } }
         : { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'author-only-candidate-report', measurements: { confidence: 1 } } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ status: code, json: response });
   });
   await prepare(page);
@@ -492,6 +510,7 @@ test('repair feedback stays bounded through inspection and measurement while an 
         response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Route-controlled candidate.', measurements: { changed: 1 } } };
       }
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -547,6 +566,7 @@ test('withheld visual evidence requires explicit human review before native publ
       const source = request.assets.find(asset => asset.role === 'source')!;
       response = { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'Local program finding remains on device.', measurements: { tested: 1 } } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -645,6 +665,7 @@ test('compound assignment keeps overlay and transparency steps with current-sour
       candidates.push(candidate);
       response = { kind: 'candidate', pixels: candidate, report: { summary: 'Compound fixture candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -748,6 +769,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
       candidateBytes.push(Buffer.from(bytes));
       response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Whole candidate fixture.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -872,6 +894,7 @@ test('the cost field keeps its exact name and allowance description before and a
       const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
       response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Fixture candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -918,6 +941,7 @@ test('Keep Going continues from an accepted result without resetting the bounded
       for (let offset = 0; offset < bytes.length; offset += 4) if ((offset / 4) % request.assets.find(asset => asset.role === 'source')!.width < request.assets.find(asset => asset.role === 'source')!.width / 2) bytes.set([40, 180, 80, 255], offset);
       response = { kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Retained candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -961,6 +985,7 @@ test('zero-change and repeated rejected candidates skip critic calls while the p
       if (planners > 1) bytes.set([40, 180, 80, 255], 0);
       response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Private worker report.', measurements: { changed: planners > 1 ? 1 : 0 } } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
   await prepare(page);
@@ -1018,6 +1043,7 @@ test('a clarification keeps the question current, sends exact option and freefor
       const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
       response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Clarification candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
 
@@ -1108,6 +1134,7 @@ test('a deferred planner keeps the captured source staged until a real selected 
       experiments.push(request);
       response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'A deliberately changed candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response });
   });
 
@@ -1200,6 +1227,7 @@ test('a stopped continuation retains its kept step and rejects a late planner be
       response = { kind: 'candidate', pixels: { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') }, report: { summary: 'Checked color candidate.', measurements: {} } };
     }
     if (path.endsWith('/cancel')) cancellations.push((route.request().postDataJSON() as { taskId: string }).taskId);
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response }).catch(() => undefined);
     if (delayed) lateResponseSettled = true;
   });
@@ -1256,6 +1284,7 @@ test('a held candidate queues only the latest direction and delivers it when rev
       const source = request.assets.find(asset => asset.role === 'source')!;
       response = { kind: 'candidate', pixels: changedFixturePixels(source), report: { summary: 'Deferred candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response }).catch(() => undefined);
   });
   await prepare(page);
@@ -1316,6 +1345,7 @@ test('each-candidate pace permits human Keep from held and preserves native Undo
       const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
       response = { kind: 'candidate', pixels: changedFixturePixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Paced candidate.', measurements: {} } };
     }
+    if (path.endsWith('/turn')) response = withModelReceipt(route.request().postDataJSON() as GeneralImageModelRequest, response);
     await route.fulfill({ json: response }).catch(() => undefined);
   });
   await prepare(page);

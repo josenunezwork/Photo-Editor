@@ -127,8 +127,8 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
 // selection uses the built artifact's exact CSP markers, never ambient build variables.
 // Task-bound SAM regions and native compositions remain charged to the explicit
 // first-use Agent family. Native inference and weights never enter this graph.
-// The matched-build justifications are in docs/plan/18-bundle-fence-history.md sections 9 and 10.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 799 * KB;
+// The matched-build justifications are in docs/plan/18-bundle-fence-history.md sections 9 through 11.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 802 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

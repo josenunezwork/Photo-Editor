@@ -1938,7 +1938,7 @@ the existing SAM 2.1 path. Native composition staging renders a candidate withou
 changing the document, and Keep publishes the exact staged resources in one checked
 history command. Stop and stale-source/intent transitions retire staged resources.
 
-The v5 request carries browser-controlled planning availability and a separate,
+The current request carries browser-controlled planning availability and a separate,
 share-gated regional pixel aggregate for the independent critic. Native candidates
 use bounded repair and incumbent retention; released resources leave comparison
 previews rather than Keep authority. Text staging refuses zero visible glyph
@@ -1946,6 +1946,19 @@ coverage before installing resources. Background blur that must exclude subject
 sampling uses the existing isolated raster route; native Gaussian and project
 format semantics stay unchanged. The follow-up design and evidence are recorded
 in [the SAM quality spec](../.codex/gia-sam-quality.md).
+
+The v6 model-turn boundary adds a strict proposal/receipt envelope and fixed routing
+policy. The controller selects routine or repair from typed current-intent outcomes;
+model prose cannot choose a recipient or model. Luna — latest handles routine work
+and independent criticism; Terra — latest remains latched through a bounded repair
+episode. Separate model reservations belong to the assignment, survive uncertain
+outcomes and are reconciled only against exact task/intent/policy receipts. The worker
+independently enforces the monetary grant and per-route call quota. A process-scoped
+catalog resolution pins known-priced models before Start. Independent task turns share
+a configurable model pool, while per-task FIFO and a single local compute/SAM pool
+preserve dependencies and resource ownership. Cancellation retires only the exact
+task; shutdown settles every active and queued operation. See
+[the routing specification](../.codex/gia-model-routing.md).
 
 The assignment coordinator retains a bounded requirement ledger and kept-step receipts in memory
 across explicit continuation tasks. Each task has its own deadline and worker grant; image-service

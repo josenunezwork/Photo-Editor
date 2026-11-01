@@ -720,3 +720,15 @@ planning. Estimated generation charges across 29 calls, including prior trials,
 are $0.01449–$0.02367; all $0.50 of conservative reservations remain accounted for.
 No further paid trial calls, push or deployment are part of this round. Owned
 model/worker services and the test compute profile are stopped.
+
+
+### General Image stage routing — 2026-10-31
+
+🔵 Implementing [disclosed stage routing](.codex/gia-model-routing.md): Luna —
+latest for routine work and independent review, Terra — latest for checked repair
+episodes, a separate editable $5 assignment model allowance, exact local receipts
+and configurable independent-task concurrency (four by default). Repair calls
+default to eight within the existing 24-call task ceiling. Intent changes and
+Continue preserve spend; unavailable models and receipt failures never silently
+substitute another model or renew authority. Source/selection protection, Stop,
+Keep and history remain binding. Frozen combined qualification is pending.

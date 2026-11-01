@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { isRepairableGeneralImageModelTurnFailure } from './errors';
+import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
+import { parseGeneralImageModelTurnResult } from './protocol';
+
+const policy = { policyId: 'a'.repeat(64), routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'repair', model: 'gpt-6.1-terra', reservedMicros: 41210, usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 10, cacheWriteTokens: 80, estimatedCostMicros: 350 } };
+
+describe('model routing wire contracts', () => {
+  it('admits only typed reasons consistent with the selected route', () => {
+    expect(parseGeneralImageRouting({ route: 'routine', reason: 'routine' })).toEqual({ route: 'routine', reason: 'routine' });
+    expect(parseGeneralImageRouting({ route: 'repair', reason: 'candidate-revision' })).toEqual({ route: 'repair', reason: 'candidate-revision' });
+    expect(parseGeneralImageRouting({ route: 'routine', reason: 'no-progress' })).toBeNull();
+    expect(parseGeneralImageRouting({ route: 'repair', reason: 'routine' })).toBeNull();
+    expect(parseGeneralImageRouting({ route: 'repair', reason: { toString: null } })).toBeNull();
+    expect(parseGeneralImageRouting({ route: 'repair', reason: 'execution-failure', model: 'other' })).toBeNull();
+  });
+  it('requires a bounded, complete fixed policy', () => {
+    expect(parseGeneralImageModelRoutingPolicy(policy)).toEqual(policy);
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxConcurrentModelCalls: 9 })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, maxInputTokens: 64001 })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, policyId: 'arbitrary' })).toBeNull();
+    expect(parseGeneralImageModelRoutingPolicy({ ...policy, repair: { ...policy.repair, extra: true } })).toBeNull();
+  });
+  it('rejects malformed receipts and extra authority in a model turn', () => {
+    expect(parseGeneralImageModelReceipt(receipt)).toEqual(receipt);
+    expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, cachedInputTokens: 40 } })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, usage: { ...receipt.usage, estimatedCostMicros: 50000 } })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, intentEpoch: -1 })).toBeNull();
+    expect(parseGeneralImageModelReceipt({ ...receipt, intentEpoch: 100 })?.intentEpoch).toBe(100);
+    const proposal = { kind: 'finish', outcome: 'partial', summary: 'Review.', unmet: [] };
+    expect(parseGeneralImageModelTurnResult({ proposal, receipt })).toEqual({ proposal, receipt });
+    expect(parseGeneralImageModelTurnResult({ proposal, receipt, commands: ['publish'] })).toBeNull();
+  });
+  it('never retries exhaustion, a changed policy, or provider failure as malformed output', () => {
+    expect(isRepairableGeneralImageModelTurnFailure('invalid-json')).toBe(true);
+    for (const reason of ['provider-refused', 'model-budget-exhausted', 'model-repair-limit-reached', 'routing-policy-changed', 'model-provider-unavailable', 'invalid-model-receipt'] as const) expect(isRepairableGeneralImageModelTurnFailure(reason)).toBe(false);
+  });
+});

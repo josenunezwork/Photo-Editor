@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -20,7 +21,7 @@ function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30,
 function fixture() {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = {
@@ -42,7 +43,7 @@ function input(source: GeneralImageAsset, options: { sharePreviews?: boolean; ma
     binding: { documentId: 'doc-1', revision: 2, generation: 3 },
     sourceKey: null,
     sharePreviews: options.sharePreviews ?? true,
-    maxImageCostMicros: options.maxImageCostMicros ?? 0,
+    maxImageCostMicros: options.maxImageCostMicros ?? 0, maxModelCostMicros: 5_000_000,
   } as const;
 }
 
@@ -66,14 +67,14 @@ describe('general image adaptive feedback boundaries', () => {
   it('counts distinct hard-valid revise and reject attempts and projects raw verdicts with attempted IDs', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce(plan(['Improve color.', 'Preserve texture.']))
-      .mockResolvedValueOnce(experiment('first', ['req-1']))
-      .mockResolvedValueOnce(critique('revise', 'FIRST_REVISE_SENTINEL', [], ['req-1']))
-      .mockResolvedValueOnce(experiment('second', ['req-2']))
-      .mockResolvedValueOnce(critique('reject', 'SECOND_REJECT_SENTINEL', [], ['req-2']))
-      .mockResolvedValueOnce(experiment('third', ['req-1', 'req-2']))
-      .mockResolvedValueOnce(critique('revise', 'THIRD_REVISE_SENTINEL', [], ['req-1', 'req-2']))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The bounded attempts are recorded.', unmet: ['repair'] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.', 'Preserve texture.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'FIRST_REVISE_SENTINEL', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('second', ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('reject', 'SECOND_REJECT_SENTINEL', [], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('third', ['req-1', 'req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'THIRD_REVISE_SENTINEL', [], ['req-1', 'req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The bounded attempts are recorded.', unmet: ['repair'] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce(candidate([35, 20, 30, 255], 'First candidate.'))
       .mockResolvedValueOnce(candidate([40, 25, 30, 255], 'Second candidate.'))
@@ -96,15 +97,15 @@ describe('general image adaptive feedback boundaries', () => {
   it('resets after acceptance, advances on a later observation, preserves same-task steering, and clears on a new assignment', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce(plan(['Improve color.', 'Preserve texture.']))
-      .mockResolvedValueOnce(experiment('first', ['req-1']))
-      .mockResolvedValueOnce(critique('revise', 'Revise the first result.', [], ['req-1']))
-      .mockResolvedValueOnce(experiment('accepted', ['req-1']))
-      .mockResolvedValueOnce(critique('accept', 'ACCEPTED_RESET_SENTINEL', ['req-1'], ['req-2']))
-      .mockResolvedValueOnce(experiment('measure', ['req-2']))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'Measurement complete.', unmet: ['req-2'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The same task direction is recorded.', unmet: ['req-2'] })
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The new assignment is recorded.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.', 'Preserve texture.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'Revise the first result.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('accepted', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('accept', 'ACCEPTED_RESET_SENTINEL', ['req-1'], ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('measure', ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Measurement complete.', unmet: ['req-2'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The same task direction is recorded.', unmet: ['req-2'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The new assignment is recorded.', unmet: [] }));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce(candidate([35, 20, 30, 255], 'First candidate.'))
       .mockResolvedValueOnce(candidate([45, 30, 30, 255], 'Accepted candidate.'))
@@ -126,14 +127,14 @@ describe('general image adaptive feedback boundaries', () => {
 
   it('keeps verdict and attempted IDs before a bounded note and excludes adaptive history from critic, experiment, and image-edit payloads', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
     const longNote = `PROJECTION_NOTE_SENTINEL ${'n'.repeat(500)}`;
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce(plan(['Improve color.', 'Repair the subject.']))
-      .mockResolvedValueOnce(experiment('local-method', ['req-1']))
-      .mockResolvedValueOnce(critique('revise', longNote, [], ['req-1']))
-      .mockResolvedValueOnce({ kind: 'image-edit', prompt: 'Repair the subject.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.', requirementIds: ['req-2'] })
-      .mockResolvedValueOnce(critique('accept', 'Service result accepted.', ['req-1', 'req-2'], []));
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.', 'Repair the subject.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('local-method', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', longNote, [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Repair the subject.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.', requirementIds: ['req-2'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('accept', 'Service result accepted.', ['req-1', 'req-2'], [])));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255], 'Local candidate.'));
     vi.mocked(worker.imageEdit).mockResolvedValueOnce({ pixels: pixels([45, 30, 30, 255]), summary: 'Service candidate.', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound' });
 
@@ -163,8 +164,8 @@ describe('general image adaptive feedback boundaries', () => {
   it('keeps pending and unreviewed attempts neutral and private when visual sharing is disabled', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)
-      .mockResolvedValueOnce(experiment('private-unreviewed', ['req-1']))
-      .mockResolvedValueOnce({ kind: 'finish', outcome: 'partial', summary: 'The private result remains local.', unmet: [] });
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('private-unreviewed', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The private result remains local.', unmet: [] }));
     vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255], 'PRIVATE_UNREVIEWED_RESULT_SENTINEL'));
 
     await controller.start(input(source, { sharePreviews: false }));

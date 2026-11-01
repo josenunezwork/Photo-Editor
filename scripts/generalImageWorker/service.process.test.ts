@@ -5,15 +5,20 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { Sam2CleanupUncertainError } from './sam2Runner';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService } from './service';
-import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import type { GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, type Sam2Response } from '@/lib/segmentation/sam2Protocol';
 const origin = 'http://127.0.0.1:38481'; const token = 'a'.repeat(64);
-const payload: GeneralImageModelRequest = { version: 'general-image-v5', taskId: 'task', intentEpoch: 0, role: 'planner', planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
+const policy = { policyId: 'b'.repeat(64), routine: { model: 'routine', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 } as const;
+function turnResult(request: GeneralImageModelRequest, proposal: GeneralImageProposal, reservedMicros = 1000): GeneralImageModelTurnResult {
+ return { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros, usage: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 10 } } };
+}
+
+const payload: GeneralImageModelRequest = { version: 'general-image-v6', taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
 async function fixture() {
  const port = await freePort();
- const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v5', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: 'fixture', providerReady: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => request.role === 'critic' ? ({ kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] }) : ({ kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
+ const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v6', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  const samResponse: Sam2Response = { version: SAM2_VERSION, requestId: 'sam_1', sourceSha256: 'a'.repeat(64), width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } };
  const sam2 = { status: vi.fn(async () => ({ version: SAM2_VERSION, state: 'ready' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' as const })), segment: vi.fn(async () => samResponse), close: vi.fn(async () => undefined) };
@@ -32,7 +37,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('status')).status).toBe(503);
   expect(backend.propose).not.toHaveBeenCalled();
  });
- it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4'])('refuses obsolete %s requests before granting a task', async (version) => {
+ it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();
   const response = await call('turn', { ...payload, version });
   expect(response.status).toBe(426);
@@ -44,7 +49,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('status', null, { Origin: 'https://untrusted.example' })).status).toBe(403);
   expect((await call('status', null, { Authorization: 'Bearer wrong' })).status).toBe(403);
   expect((await call('status')).status).toBe(200);
-  expect(await (await call('turn', payload)).json()).toMatchObject({kind:'question'});
+  expect(await (await call('turn', payload)).json()).toMatchObject({proposal: {kind:'question'}, receipt: { route:'routine' }});
   expect((await call('turn', {...payload,role:'critic',planAllowed:false,requirements:[{ id: 'req-1', text: 'Restore color' }],imageServicesAllowed:false})).status).toBe(200);
  });
  it('keeps SAM metadata and prompted masks behind the same paired boundary', async () => {
@@ -63,7 +68,7 @@ describe('paired worker HTTP boundary', () => {
    const sha256 = createHash('sha256').update(bytes).digest('hex');
    sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
    const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-   const request = { version: 'general-image-v5', taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
+   const request = { version: 'general-image-v6', taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
    const response = await call('region', request);
    expect(response.status).toBe(200);
    expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM2_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
@@ -88,7 +93,7 @@ describe('paired worker HTTP boundary', () => {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-  const request = { version: 'general-image-v5' as const, taskId: 'task', intentEpoch: 1, assets: [source] };
+  const request = { version: 'general-image-v6' as const, taskId: 'task', intentEpoch: 1, assets: [source] };
   const result = await client.region!({ ...request, operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } }, signal);
   expect(result).toMatchObject({ outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ taskId: 'task', sourceSha256: sha256, provenance: 'model', modelId: SAM2_MODEL_ID, alpha8Base64: '/w==' }] });
   expect(result.regions[0]?.maskSha256).toBe(createHash('sha256').update(Buffer.from([255])).digest('hex'));
@@ -103,12 +108,12 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn', task)).status).toBe(200);
   const sha256 = createHash('sha256').update(Buffer.from([10, 20, 30, 255])).digest('hex');
   sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
-  const region = { version: 'general-image-v5', taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
+  const region = { version: 'general-image-v6', taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
   expect((await call('region', region)).status).toBe(200);
-  const edit = { version: 'general-image-v5', taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', maxCostMicros: 250000 };
+  const edit = { version: 'general-image-v6', taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', maxCostMicros: 250000 };
   expect((await call('image-edit', edit)).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
-  const experiment = { version: 'general-image-v5', taskId: 'task', intentEpoch: 1, program: 'def edit(images, context): return {}', targetRegionId: 'region_1_1', assets: [source, mask] };
+  const experiment = { version: 'general-image-v6', taskId: 'task', intentEpoch: 1, program: 'def edit(images, context): return {}', targetRegionId: 'region_1_1', assets: [source, mask] };
   expect((await call('experiment', experiment)).status).toBe(409);
   expect(runner.experiment).not.toHaveBeenCalled();
  });
@@ -120,22 +125,310 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('cancel',{taskId:'future'})).status).toBe(200);
   expect((await call('turn',{...payload,taskId:'future'})).status).toBe(409);
  });
- it('keeps the operation slot while cancellation waits for provider settlement', async () => {
+ it('cancels only the requested task while independent model turns run', async () => {
   const {call,backend} = await fixture();
-  let finish!:()=>void;
-  backend.propose = vi.fn<GeneralImageWorkerBackend['propose']>(async (_request,signal) => { await new Promise<void>(resolve => {finish=resolve;signal.addEventListener('abort',()=>resolve(),{once:true});}); return {kind:'question',question:'stale',options:[]}; });
-  const turn=call('turn',payload); await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(1));
-  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(409);
-  expect((await call('status')).status).toBe(200);
-  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(409);
+  let finishSecond!: () => void;
+  backend.propose = vi.fn<GeneralImageWorkerBackend['propose']>(async (request, signal) => {
+   await new Promise<void>(resolve => { if (request.taskId === 'second') finishSecond = resolve; else signal.addEventListener('abort', () => resolve(), { once: true }); });
+   return turnResult(request, {kind:'question',question:'Result',options:[]});
+  });
+  const first = call('turn',payload);
+  const second = call('turn',{...payload,taskId:'second'});
+  await vi.waitFor(() => expect(backend.propose).toHaveBeenCalledTimes(2));
   expect((await call('cancel',{taskId:'task'})).status).toBe(200);
-  expect((await turn).status).toBe(409); finish();
+  expect((await first).status).toBe(409);
+  finishSecond();
+  expect((await second).status).toBe(200);
   expect((await call('turn',payload)).status).toBe(409);
+ });
+ it('runs four independent model turns while a fifth waits without a provider dispatch', async () => {
+  const {call,backend} = await fixture();
+  const finish = new Map<string, () => void>();
+  backend.propose = vi.fn<GeneralImageWorkerBackend['propose']>(async (request, signal) => {
+   await new Promise<void>(resolve => { finish.set(request.taskId, resolve); signal.addEventListener('abort', () => resolve(), { once: true }); });
+   return turnResult(request, {kind:'question',question:'Result',options:[]});
+  });
+  const calls = Array.from({length:4}, (_, index) => call('turn',{...payload,taskId:`parallel-${index}`}));
+  await vi.waitFor(() => expect(backend.propose).toHaveBeenCalledTimes(4));
+  calls.push(call('turn',{...payload,taskId:'parallel-4'}));
+  await vi.waitFor(() => expect(vi.mocked(backend.status).mock.calls.length).toBeGreaterThanOrEqual(9));
+  expect(finish.has('parallel-4')).toBe(false);
+  finish.get('parallel-0')!();
+  await vi.waitFor(() => expect(backend.propose).toHaveBeenCalledTimes(5));
+  for (const done of finish.values()) done();
+  expect((await Promise.all(calls)).map(response => response.status)).toEqual([200,200,200,200,200]);
+ });
+ it('keeps the same task FIFO behind a local experiment while other model work proceeds', async () => {
+  const {call,backend,runner} = await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  let finish!: () => void;
+  runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async (request, signal) => {
+   await new Promise<void>(resolve => { finish = resolve; signal.addEventListener('abort', () => resolve(), { once: true }); });
+   return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
+  });
+  const experiment = { version:'general-image-v6',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
+  const first = call('experiment',experiment);
+  await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
+  const blocked = call('turn',payload);
+  const other = call('turn',{...payload,taskId:'other'});
+  expect((await other).status).toBe(200);
+  expect(vi.mocked(backend.propose).mock.calls.map(([request]) => request.taskId)).toEqual(['task','other']);
+  finish();
+  expect((await first).status).toBe(200);
+  expect((await blocked).status).toBe(200);
+  expect(vi.mocked(backend.propose).mock.calls.map(([request]) => request.taskId)).toEqual(['task','other','task']);
+ });
+ it('serializes local compute across tasks and cancellation releases the next task', async () => {
+  const {call,runner} = await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  expect((await call('turn',{...payload,taskId:'second'})).status).toBe(200);
+  const finish = new Map<string, () => void>();
+  runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async (request, signal) => {
+   await new Promise<void>(resolve => { finish.set(request.taskId, resolve); signal.addEventListener('abort', () => resolve(), {once:true}); });
+   return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
+  });
+  const experiment = { version:'general-image-v6',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
+  const first=call('experiment',experiment);
+  await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
+  const second=call('experiment',{...experiment,taskId:'second'});
+  const unrelated=call('turn',{...payload,taskId:'third'});
+  expect((await unrelated).status).toBe(200);
+  expect(runner.experiment).toHaveBeenCalledTimes(1);
+  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+  expect((await first).status).toBe(409);
+  await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(2));
+  finish.get('second')!();
+  expect((await second).status).toBe(200);
+ });
+ it('limits repair dispatches without resetting them on a new intent', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  for (let i=1;i<=8;i+=1) expect((await call('turn',{...payload,intentEpoch:i,routing:{route:'repair',reason:'candidate-revision'}})).status).toBe(200);
+  const denied=await call('turn',{...payload,intentEpoch:9,routing:{route:'repair',reason:'no-progress'}});
+  expect(denied.status).toBe(409);expect(await denied.json()).toEqual({code:'model-repair-limit-reached'});
+  expect(backend.propose).toHaveBeenCalledTimes(9);
+ });
+ it('reconciles a bound receipt but retains the ceiling for a mismatched receipt', async () => {
+  const {call,backend}=await fixture();
+  const limited={...payload,maxModelCostMicros:22000};
+  expect((await call('turn',limited)).status).toBe(200);
+  expect((await call('turn',limited)).status).toBe(200);
+  const denied=await call('turn',limited);expect(denied.status).toBe(409);
+  expect(await denied.json()).toEqual({code:'model-budget-exhausted'});
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async request => ({...turnResult(request,{kind:'question',question:'Result',options:[]}),receipt:{...turnResult(request,{kind:'question',question:'Result',options:[]}).receipt,taskId:'other'}}));
+  const other={...payload,taskId:'bad-receipt',maxModelCostMicros:21000};
+  expect((await call('turn',other)).status).toBe(502);
+  expect((await call('turn',other)).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+ });
+ it('refuses an unknown-usage receipt that tries to reduce the reservation', async () => {
+  const {call,backend}=await fixture();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async request=>{
+   const result=turnResult(request,{kind:'question',question:'Result',options:[]},1);
+   return {...result,receipt:{...result.receipt,usage:null}};
+  });
+  const limited={...payload,maxModelCostMicros:21000};
+  expect((await call('turn',limited)).status).toBe(502);
+  const denied=await call('turn',limited);
+  expect(denied.status).toBe(409);expect(await denied.json()).toEqual({code:'model-budget-exhausted'});
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+ });
+ it('accepts an unknown-usage receipt only at the entire tier ceiling', async () => {
+  const {call,backend}=await fixture();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async request=>{
+   const result=turnResult(request,{kind:'question',question:'Result',options:[]},21000);
+   return {...result,receipt:{...result.receipt,usage:null}};
+  });
+  const limited={...payload,maxModelCostMicros:21000};
+  const result=await call('turn',limited);expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({receipt:{reservedMicros:21000,usage:null}});
+  expect((await call('turn',limited)).status).toBe(409);
+ });
+ it('pins the entire resolved routing policy and rejects later changes', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  const original=await backend.status(new AbortController().signal);
+  vi.mocked(backend.status).mockResolvedValue({...original,modelRouting:{...policy,maxRepairCallsPerTask:7}});
+  const response=await call('turn',payload);
+  expect(response.status).toBe(409);expect(await response.json()).toEqual({code:'routing-policy-changed'});
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+ });
+ it('pins the disclosed policy before the first task, including fields beyond the policy ID', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('status')).status).toBe(200);
+  const original=await backend.status(new AbortController().signal);
+  vi.mocked(backend.status).mockResolvedValue({...original,modelRouting:{...policy,maxRepairCallsPerTask:7}});
+  const response=await call('turn',payload);
+  expect(response.status).toBe(409);expect(await response.json()).toEqual({code:'routing-policy-changed'});
+  expect(backend.propose).not.toHaveBeenCalled();
+ });
+ it('cancels a queued task without spending or affecting independent turns', async () => {
+  const {call,backend}=await fixture();
+  const finish=new Map<string,()=>void>();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal)=>{
+   await new Promise<void>(resolve=>{finish.set(request.taskId,resolve);signal.addEventListener('abort',()=>resolve(),{once:true});});
+   return turnResult(request,{kind:'question',question:'Result',options:[]});
+  });
+  const running=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`running-${index}`}));
+  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(4));
+  const queued=call('turn',{...payload,taskId:'queued'});
+  expect((await call('cancel',{taskId:'queued'})).status).toBe(200);
+  expect((await queued).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(4);
+  for(const done of finish.values())done();
+  expect((await Promise.all(running)).every(response=>response.status===200)).toBe(true);
+ });
+ it('keeps cancel available while a status probe waits for local inference', async () => {
+  const {call,runner}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  runner.experiment=vi.fn<GeneralImageComputeRunner['experiment']>(async (request,signal)=>{
+   await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+   return {kind:'observation',report:{summary:'Stopped.',measurements:{}}};
+  });
+  const input={version:'general-image-v6',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+  const compute=call('experiment',input);
+  await vi.waitFor(()=>expect(runner.experiment).toHaveBeenCalledTimes(1));
+  const status=call('status'); const secondStatus=call('sam/status');
+  expect((await Promise.race([status, secondStatus])).status).toBe(429);
+  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+  expect((await compute).status).toBe(409);
+  expect((await Promise.all([status, secondStatus])).map(response=>response.status).sort()).toEqual([200,429]);
+ });
+ it('rejects a repair route for a critic and does not dispatch it', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',{...payload,role:'critic',planAllowed:false,requirements:[{id:'req-1',text:'Restore color'}],routing:{route:'repair',reason:'candidate-revision'}})).status).toBe(400);
+  expect(backend.propose).not.toHaveBeenCalled();
+ });
+ it('retains the complete reservation on an unknown provider failure', async () => {
+  const {call,backend}=await fixture();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async()=>{throw new Error('transport unavailable');});
+  const limited={...payload,maxModelCostMicros:21000};
+  expect((await call('turn',limited)).status).toBe(502);
+  const denied=await call('turn',limited);
+  expect(denied.status).toBe(409);expect(await denied.json()).toEqual({code:'model-budget-exhausted'});
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+ });
+ it('reconciles a bound refusal receipt and retains it for the caller', async () => {
+  const {call,backend}=await fixture();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async request=>{throw new GeneralImageModelTurnError('invalid-json',turnResult(request,{kind:'question',question:'Result',options:[]}).receipt);});
+  const limited={...payload,maxModelCostMicros:22000};
+  const first=await call('turn',limited);
+  expect(first.status).toBe(422);expect(await first.json()).toMatchObject({code:'model-turn-refused',reason:'invalid-json',receipt:{taskId:'task',reservedMicros:1000}});
+  expect((await call('turn',limited)).status).toBe(422);
+  expect((await call('turn',limited)).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(2);
+ });
+ it('does not dispatch a queued turn after its absolute request deadline', async () => {
+  const {call,backend}=await fixture();
+  const finish=new Map<string,()=>void>();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal)=>{
+   await new Promise<void>(resolve=>{finish.set(request.taskId,resolve);signal.addEventListener('abort',()=>resolve(),{once:true});});
+   return turnResult(request,{kind:'question',question:'Result',options:[]});
+  });
+  const running=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`deadline-${index}`}));
+  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(4));
+  const queued=call('turn',{...payload,taskId:'deadline-queued'});
+  await vi.waitFor(()=>expect(vi.mocked(backend.status).mock.calls.length).toBeGreaterThanOrEqual(9));
+  const date=vi.spyOn(Date,'now').mockReturnValue(Date.now()+90_001);
+  try {
+   finish.get('deadline-0')!();
+   expect((await queued).status).toBe(409);
+   expect(backend.propose).toHaveBeenCalledTimes(4);
+  } finally { date.mockRestore(); }
+  for(const done of finish.values())done();
+  await Promise.all(running);
+ });
+ it('rechecks the routing policy when a queued slot becomes available', async () => {
+  const {call,backend}=await fixture();
+  const finish=new Map<string,()=>void>();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal)=>{
+   await new Promise<void>(resolve=>{finish.set(request.taskId,resolve);signal.addEventListener('abort',()=>resolve(),{once:true});});
+   return turnResult(request,{kind:'question',question:'Result',options:[]});
+  });
+  const running=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`active-${index}`}));
+  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(4));
+  const queued=call('turn',{...payload,taskId:'waiting'});
+  await vi.waitFor(()=>expect(backend.status).toHaveBeenCalledTimes(9));
+  const original=await backend.status(new AbortController().signal);
+  vi.mocked(backend.status).mockResolvedValue({...original,modelRouting:{...policy,maxRepairCallsPerTask:7}});
+  finish.get('active-0')!();
+  expect((await queued).status).toBe(409);
+  expect(backend.propose).toHaveBeenCalledTimes(4);
+  for(const done of finish.values())done();
+  expect((await Promise.all(running)).every(response=>response.status===200)).toBe(true);
+ });
+ it('bounds pending operations while leaving cancellation controls available', async () => {
+  const {call,backend}=await fixture();
+  const finish=new Map<string,()=>void>();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal)=>{
+   await new Promise<void>(resolve=>{finish.set(request.taskId,resolve);signal.addEventListener('abort',()=>resolve(),{once:true});});
+   return turnResult(request,{kind:'question',question:'Result',options:[]});
+  });
+  const turns=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`bounded-${index}`}));
+  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(4));
+  turns.push(...Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`bounded-${index+4}`})));
+  await vi.waitFor(()=>expect(vi.mocked(backend.status).mock.calls.length).toBeGreaterThanOrEqual(12));
+  expect(backend.propose).toHaveBeenCalledTimes(4);
+  const denied=await call('turn',{...payload,taskId:'over-cap'});
+  expect(denied.status).toBe(429);
+  expect((await call('cancel',{taskId:'bounded-0'})).status).toBe(200);
+  await vi.waitFor(()=>expect(backend.propose).toHaveBeenCalledTimes(5));
+  while (finish.size < 8) {
+   const previous = finish.size;
+   for (const done of finish.values()) done();
+   await vi.waitFor(()=>expect(finish.size).toBeGreaterThan(previous));
+  }
+  for (const done of finish.values()) done();
+  const statuses=(await Promise.all(turns)).map(response=>response.status);
+  expect(statuses[0]).toBe(409);expect(statuses.slice(1).every(status=>status===200)).toBe(true);
+ });
+ it('exposes unavailable model providers explicitly without dispatch', async () => {
+  const {call,backend}=await fixture();
+  const current=await backend.status(new AbortController().signal);
+  vi.mocked(backend.status).mockResolvedValue({...current,providerReady:false});
+  const response=await call('turn',payload);
+  expect(response.status).toBe(503);expect(await response.json()).toEqual({code:'model-provider-unavailable'});
+  expect(backend.propose).not.toHaveBeenCalled();
+ });
+ it('does not allow a new task to start directly on the repair route', async () => {
+  const {call,backend}=await fixture();
+  const response=await call('turn',{...payload,routing:{route:'repair',reason:'execution-failure'}});
+  expect(response.status).toBe(409);expect(backend.propose).not.toHaveBeenCalled();
+ });
+ it('quarantines the worker if exact local-compute cleanup fails', async () => {
+  const {call,runner,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  runner.experiment=vi.fn<GeneralImageComputeRunner['experiment']>(async (_request,signal)=>{
+   await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+   return {kind:'observation',report:{summary:'Stopped.',measurements:{}}};
+  });
+  runner.cancel=vi.fn(async()=>{throw new Error('cleanup uncertain');});
+  const input={version:'general-image-v6',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+  const compute=call('experiment',input);
+  await vi.waitFor(()=>expect(runner.experiment).toHaveBeenCalledTimes(1));
+  expect((await call('cancel',{taskId:'task'})).status).toBe(502);
+  expect((await compute).status).toBe(409);
+  expect((await call('turn',{...payload,taskId:'other'})).status).toBe(503);
+  expect(backend.propose).toHaveBeenCalledTimes(1);
+ });
+ it('drains active and queued turns during service shutdown', async () => {
+  const {call,backend}=await fixture();
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async (request,signal) => {
+   await new Promise<void>(resolve => signal.addEventListener('abort',() => resolve(),{once:true}));
+   return turnResult(request,{kind:'question',question:'Result',options:[]});
+  });
+  const turns=Array.from({length:4},(_,index)=>call('turn',{...payload,taskId:`closing-${index}`}));
+  await vi.waitFor(() => expect(backend.propose).toHaveBeenCalledTimes(4));
+  turns.push(call('turn',{...payload,taskId:'closing-4'}));
+  await vi.waitFor(() => expect(vi.mocked(backend.status).mock.calls.length).toBeGreaterThanOrEqual(9));
+  await service!.close();service=null;
+  expect((await Promise.all(turns)).map(response=>response.status)).toEqual([409,409,409,409,409]);
+  expect(backend.propose).toHaveBeenCalledTimes(4);
  });
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:'general-image-v5',taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,maxCostMicros:249999};
+  const edit={version:'general-image-v6',taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,maxCostMicros:249999};
   expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
   await call('image-edit',{...edit,maxCostMicros:250000});
   expect((await call('image-edit',{...edit,maxCostMicros:250000})).status).toBe(409);expect(backend.imageEdit).toHaveBeenCalledTimes(1);
@@ -145,13 +438,13 @@ describe('paired worker HTTP boundary', () => {
   backend.propose = vi.fn(async () => { throw new GeneralImageModelTurnError('invalid-json'); });
   const response = await call('turn', payload);
   expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({ code: 'model-turn-refused', reason: 'invalid-json' });
+  expect(await response.json()).toEqual({ code: 'model-turn-refused', reason: 'invalid-json', receipt: null });
  });
  it('returns an observation as a closed successful experiment outcome', async () => {
   const {call,runner} = await fixture();
   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } }));
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v5', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v6', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   const response = await call('experiment', experiment);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } });
@@ -167,7 +460,7 @@ describe('paired worker HTTP boundary', () => {
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v5', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v6', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   expect((await call('experiment', experiment)).status).toBe(200);
   const preview = { assetId: 'candidate', role: 'candidate', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 1, height: 1 };
   expect((await call('turn', { ...payload, role: 'critic', planAllowed: false, requirements: [{ id: 'req-1', text: 'Restore color' }], imageServicesAllowed: false, previews: [preview] })).status).toBe(200);

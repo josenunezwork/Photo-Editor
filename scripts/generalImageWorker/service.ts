@@ -2,19 +2,21 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Sam2CleanupUncertainError } from './sam2Runner';
 import { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
+import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageModelTurnResult, type GeneralImageModelReceipt, type GeneralImageServiceRequest, type GeneralImageServiceResult, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
+import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import type { GeneralImageRegionCapability, GeneralImageRegionOutcome, GeneralImageRegionResource, GeneralImageRegionResult } from '@/lib/automation/generalImage/regionTypes';
 import { SAM2_CHECKPOINT_SHA256, SAM2_MODEL_ID, SAM2_VERSION, parseSam2Request, type Sam2Request, type Sam2Response, type Sam2Status } from '@/lib/segmentation/sam2Protocol';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 
 export interface GeneralImageWorkerBackend {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
-  propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageProposal>;
+  propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
 }
 export interface GeneralImageComputeRunner {
@@ -27,9 +29,9 @@ export interface Sam2WorkerRunner { status(signal: AbortSignal): Promise<Sam2Sta
 export interface Sam31WorkerRunner { status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
-const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128;
-interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; calls: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
-interface Operation { taskId: string | null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null }
+const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
+interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
+interface Operation { taskId: string | null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -114,26 +116,52 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const port = options.port ?? PORT; const origin = options.origin ?? 'http://127.0.0.1:5173'; const token = options.token ?? randomBytes(32).toString('hex');
   if (!/^[a-f0-9]{64}$/.test(token) || !allowedOrigin(origin) || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid local worker pairing configuration.');
   const grants = new Map<string, TaskGrant>(); const revokedUnknown = new Set<string>();
-  let active: Operation | null = null; let controls = 0; let closing = false;
+  const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler();
+  let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true; grant.regions = null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
-  const sweepExpired = (): void => { const now = Date.now(); for (const grant of grants.values()) if (!grant.revoked && grant.expires <= now) retireGrant(grant); };
+  const sweepExpired = (): void => { const now = Date.now(); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
-    if (!operation.cleanup) operation.cleanup = operation.taskId ? options.runner.cancel(operation.taskId) : Promise.resolve();
+    if (!operation.cleanup) operation.cleanup = operation.computeStarted && operation.taskId ? options.runner.cancel(operation.taskId) : Promise.resolve();
     return operation.cleanup;
+  };
+  const settleOperation = async (operation: Operation): Promise<void> => {
+    const [cleaned] = await Promise.allSettled([cleanup(operation), operation.settled]);
+    if (cleaned?.status === 'rejected') throw cleaned.reason;
   };
   const cancel = async (id: string): Promise<void> => {
     const grant = grants.get(id);
     if (grant) retireGrant(grant);
     else { if (revokedUnknown.size >= MAX_TASKS && !revokedUnknown.has(id)) throw new Error('task-limit'); revokedUnknown.add(id); }
-    const operation = active?.taskId === id ? active : null;
-    if (operation) {
-      operation.controller.abort();
-      await cleanup(operation);
-      await operation.settled;
-    }
+    const matching = [...operations].filter(operation => operation.taskId === id);
+    for (const operation of matching) operation.controller.abort();
+    const results = await Promise.allSettled(matching.map(settleOperation));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
+  };
+  const pinPolicy = (policy: GeneralImageModelRoutingPolicy): boolean => {
+    const identity = JSON.stringify(policy);
+    if (fixedPolicy !== null && fixedPolicy !== identity) return false;
+    fixedPolicy = identity; scheduler.setModelLimit(policy.maxConcurrentModelCalls);
+    return true;
+  };
+  const routingPolicy = async (signal: AbortSignal): Promise<GeneralImageModelRoutingPolicy | null> => {
+    const status = await options.backend.status(signal);
+    const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
+    if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (!policy || status.model !== policy.routine.model) return null;
+    return pinPolicy(policy) ? policy : null;
+  };
+  const bindReceipt = (raw: unknown, request: GeneralImageModelRequest, policy: GeneralImageModelRoutingPolicy, ceiling: number): GeneralImageModelReceipt | null => {
+    const receipt = parseGeneralImageModelReceipt(raw);
+    const expected = policy[request.routing.route].model;
+    if (!receipt || receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.policyId !== policy.policyId || receipt.route !== request.routing.route || receipt.model !== expected || receipt.reservedMicros > ceiling) return null;
+    if (receipt.usage === null && receipt.reservedMicros !== ceiling) return null;
+    if (receipt.usage && (receipt.usage.inputTokens > policy.maxInputTokens || receipt.usage.outputTokens > policy.maxOutputTokens)) return null;
+    return receipt;
   };
   const liveGrant = (id: string): TaskGrant | null => {
     const grant = grants.get(id);
@@ -188,14 +216,25 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
     if (!exactOrigin || credential.length !== expected.length || !timingSafeEqual(credential, expected)) { send(response, 403, { code: 'forbidden' }); return; }
     if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
-    let operation: Operation | null = null; let control = false; let timer: ReturnType<typeof setTimeout> | null = null;
+    let operation: Operation | null = null; let control: 'status' | 'cancel' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
+    let releaseTask: (() => void) | null = null; let releaseSlot: (() => void) | null = null;
+    const requestDeadline = Date.now() + 90_000;
     const controller = new AbortController();
+    const beforeDeadline = (grant?: TaskGrant): boolean => {
+      if (Date.now() >= requestDeadline || (grant && Date.now() >= grant.expires)) {
+        if (grant) {
+          retireGrant(grant);
+          for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
+        }
+        controller.abort();
+      }
+      return !controller.signal.aborted && !closing;
+    };
     const disconnect = () => {
       if (response.writableEnded) return;
       controller.abort();
       if (operation?.taskId) {
-        const grant = grants.get(operation.taskId); if (grant) grant.revoked = true;
-        void cleanup(operation).catch(() => undefined);
+        void cancel(operation.taskId).catch(() => undefined);
       }
     };
     request.once('aborted', disconnect); response.once('close', disconnect);
@@ -204,53 +243,92 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
       const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/sam/segment'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
-      if (isControl) { if (controls >= 2) { send(response, 429, { code: 'busy' }, origin); return; } controls += 1; control = true; }
-      else {
-        if (active) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        let settle!: () => void;
-        operation = { taskId: null, controller, cleanup: null, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
-        active = operation;
+      if (isControl) {
+        control = path === '/v1/cancel' ? 'cancel' : 'status';
+        if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
+        if (control === 'status') statusControls += 1; else cancelControls += 1;
       }
-      timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, 90_000);
-      if (path === '/v1/status') {
-        const status = await options.backend.status(controller.signal);
-        const ready = await options.runner.available();
-        const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
-        const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-        if (!controller.signal.aborted) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable', regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
-        return;
-      }
-      if (path === '/v1/sam/status') {
-        const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
-        if (!controller.signal.aborted) send(response, 200, status, origin);
+      else { if (pending >= MAX_PENDING) { send(response, 429, { code: 'busy' }, origin); return; } pending += 1; }
+      let settle!: () => void;
+      operation = { taskId: null, controller, cleanup: null, computeStarted: false, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
+      operations.add(operation);
+      timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
+      if (path === '/v1/status' || path === '/v1/sam/status') {
+        releaseSlot = await scheduler.acquireLocal(controller.signal);
+        if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
+        if (!beforeDeadline()) throw new Error('cancelled');
+        if (path === '/v1/status') {
+          const status = await options.backend.status(controller.signal);
+          const displayedPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
+          if (status.providerReady && (!displayedPolicy || status.model !== displayedPolicy.routine.model || !pinPolicy(displayedPolicy))) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+          const ready = await options.runner.available();
+          const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
+          const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
+          if (beforeDeadline()) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable', regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
+        } else {
+          const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
+          if (beforeDeadline()) send(response, 200, status, origin);
+        }
         return;
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
-      if (controller.signal.aborted) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (!beforeDeadline()) throw new Error('cancelled');
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        await cancel(record.taskId); send(response, 200, { cancelled: true }, origin); return;
+        await cancel(record.taskId); if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin); return;
+      }
+      if (path !== '/v1/sam/segment') {
+        if (!isExactDataRecord(value) || typeof value.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(value.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        operation.taskId = value.taskId;
+        const existing = grants.get(value.taskId);
+        if (existing) armTaskDeadline(existing);
+        releaseTask = await scheduler.acquireTask(value.taskId, controller.signal);
+        if (!beforeDeadline(existing)) throw new Error('cancelled');
+      }
+      const turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
+      if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+      const policy = turn ? await routingPolicy(controller.signal) : null;
+      if (turn && (!policy || turn.routingPolicyId !== policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+      releaseSlot = turn ? await scheduler.acquireModel(controller.signal) : await scheduler.acquireLocal(controller.signal);
+      if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
+      if (turn) {
+        const currentPolicy = await routingPolicy(controller.signal);
+        if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
+        if (!currentPolicy || JSON.stringify(currentPolicy) !== JSON.stringify(policy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       }
       if (path === '/v1/turn') {
-        const parsed = parseGeneralImageModelRequest(value);
-        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const parsed = turn!; const admittedPolicy = policy!;
         let grant = grants.get(parsed.taskId);
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
-        if (!grant && parsed.role === 'planner' && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
-        grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, calls: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, regions: null };
+        if (!grant && parsed.role === 'planner' && parsed.routing.route === 'routine' && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
+          grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, regions: null };
           grants.set(parsed.taskId, grant);
         }
-        if (!grant || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        grant.calls += 1; operation!.taskId = parsed.taskId;
+        if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+        if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
+        const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
+        if (grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
+        grant.calls += 1; grant.repairCalls += Number(parsed.routing.route === 'repair'); grant.modelCost += ceiling;
         armTaskDeadline(grant);
         try {
-          const result = parseGeneralImageProposalForRole(await options.backend.propose(parsed, controller.signal), parsed.role);
-          if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
+          const result = parseGeneralImageModelTurnResult(await options.backend.propose(parsed, controller.signal, Math.min(requestDeadline, grant.expires)));
+          const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role);
+          const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
+          if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
+          if (!proposal || !receipt) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          grant.modelCost -= ceiling - receipt.reservedMicros;
+          send(response, 200, { proposal, receipt }, origin);
         } catch (error) {
-          if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError) send(response, 422, { code: 'model-turn-refused', reason: error.reason }, origin);
-          else if (!controller.signal.aborted) send(response, 502, { code: 'worker-failed' }, origin);
+          if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
+          if (error instanceof GeneralImageModelTurnError) {
+            const receipt = error.receipt === null ? null : bindReceipt(error.receipt, parsed, admittedPolicy, ceiling);
+            if (error.receipt !== null && receipt === null) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+            if (receipt !== null) grant.modelCost -= ceiling - receipt.reservedMicros;
+            send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt }, origin);
+          } else send(response, 502, { code: 'worker-failed' }, origin);
         }
         return;
       }
@@ -259,14 +337,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!parsed || !grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const result = await region(parsed, grant, controller.signal);
-        if (!controller.signal.aborted) send(response, result ? 200 : 409, result ?? { code: 'region-unavailable' }, origin);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 409, result ?? { code: 'region-unavailable' }, origin);
         return;
       }
       if (path === '/v1/sam/segment') {
         const parsed = parseSam2Request(value);
         if (!parsed || !options.sam2) { send(response, 400, { code: 'invalid-request' }, origin); return; }
         const result = await options.sam2.segment(parsed, controller.signal);
-        if (!controller.signal.aborted) send(response, 200, result, origin);
+        if (beforeDeadline()) send(response, 200, result, origin);
         return;
       }
       if (path === '/v1/experiment') {
@@ -278,9 +356,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const assets = targetMask === null ? parsed.assets : [...parsed.assets.filter(asset => asset.role !== 'mask'), targetMask];
+        operation.computeStarted = true;
         const result = parseGeneralImageExperimentOutcome(await options.runner.experiment({ ...parsed, assets }, controller.signal));
         const enforced = result && targetMask ? enforceEffectiveMask(result, registry.sourceAsset(), targetMask) : result;
-        if (!controller.signal.aborted) send(response, enforced ? 200 : 502, enforced ?? { code: 'invalid-worker-result' }, origin);
+        if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, enforced ? 200 : 502, enforced ?? { code: 'invalid-worker-result' }, origin);
         return;
       }
       const parsed = parseGeneralImageServiceRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
@@ -291,16 +370,24 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const status = await options.backend.status(controller.signal); const ceiling = status.imageService?.maxCostMicrosPerCall ?? 0;
-      if (controller.signal.aborted || liveGrant(parsed.taskId) !== grant || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
       const result = parseGeneralImageServiceResult(await options.backend.imageEdit({ ...parsed, mask: targetMask ?? parsed.mask }, controller.signal));
-      if (!controller.signal.aborted) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
+      if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
       function armTaskDeadline(granted: TaskGrant): void {
         if (timer) clearTimeout(timer);
-        timer = setTimeout(() => { granted.revoked = true; controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, Math.min(90_000, granted.expires - Date.now())));
+        timer = setTimeout(() => {
+          retireGrant(granted);
+          for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
+          if (operation) void cleanup(operation).catch(() => undefined);
+        }, Math.max(1, Math.min(requestDeadline, granted.expires) - Date.now()));
       }
     } catch (error) {
-      if (error instanceof Sam2CleanupUncertainError) closing = true;
+      if (error instanceof Sam2CleanupUncertainError) {
+        closing = true;
+        for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+      }
+      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {
@@ -308,23 +395,29 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);
       if (operation) {
         try { if (controller.signal.aborted || operation.cleanup) await cleanup(operation); }
-        finally { if (active === operation) active = null; operation.settle(); }
+        catch {
+          closing = true;
+          for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+        }
+        finally { releaseSlot?.(); releaseTask?.(); operations.delete(operation); operation.settle(); }
       }
-      if (control) controls -= 1;
+      if (control === 'status') statusControls -= 1;
+      else if (control === 'cancel') cancelControls -= 1;
+      else if (operation) pending -= 1;
     }
   }
-  server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 5_000; server.maxConnections = 8;
+  server.headersTimeout = 10_000; server.requestTimeout = 35_000; server.keepAliveTimeout = 5_000; server.maxConnections = 16;
   return {
     pairUri: `http://${HOST}:${port}#${token}`, token,
     listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); resolve(); }); }),
     async close() {
       closing = true;
       clearInterval(expirySweep);
-      const operation = active;
-      operation?.controller.abort();
-      let cleanupError: unknown;
-      try { if (operation) { await cleanup(operation); await operation.settled; } }
-      catch (error) { cleanupError = error; }
+      const activeOperations = [...operations];
+      for (const operation of activeOperations) operation.controller.abort();
+      const cleanupResults = await Promise.allSettled(activeOperations.map(settleOperation));
+      let cleanupError: unknown = cleanupResults.find(result => result.status === 'rejected')?.status === 'rejected'
+        ? (cleanupResults.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       const shutdown = await Promise.allSettled([options.sam2?.close() ?? Promise.resolve(), options.sam31?.close() ?? Promise.resolve(), options.runner.drain?.() ?? Promise.resolve()]);
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
