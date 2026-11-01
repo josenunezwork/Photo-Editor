@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
+import type { GeneralImageMethodRetrievalContext } from '@/lib/automation/generalImage/methodRetrieval';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 
 interface Props {
+  readonly retrievalContext?: GeneralImageMethodRetrievalContext;
   readonly projectId: string | null;
   readonly projects: readonly Readonly<{ id: string; name: string }>[];
   readonly onProjectChange: (projectId: string | null) => void;
@@ -23,7 +25,7 @@ interface Props {
 }
 
 /** This view requests storage only on an explicit gesture and keeps model text inert. */
-export function GeneralImageMethods({ projectId, projects, onProjectChange, starting, selectionMode, onSelectionModeChange, admitted, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
+export function GeneralImageMethods({ retrievalContext, projectId, projects, onProjectChange, starting, selectionMode, onSelectionModeChange, admitted, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
   const id = useId();
   const [library, setLibrary] = useState<readonly GeneralImageMethodVersion[] | null>(null);
   const [libraryFence, setLibraryFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
@@ -108,11 +110,17 @@ export function GeneralImageMethods({ projectId, projects, onProjectChange, star
     {methods.map(method => {
       const definition = controller?.inspectMethod?.(method.methodId, method.contentDigest) ?? null;
       const key = keyOf(method);
-      return <article key={key} className="grid gap-1 rounded border border-border p-2">
+      const requirements = controller?.getSnapshot().requirements ?? [];
+      const reviewedTexts = (method.latestTrial?.requirementIds ?? []).flatMap(id => {
+        const requirement = requirements.find(item => item.id === id);
+        return requirement ? [requirement.text] : [];
+      });
+      return <article key={key} data-method-status={method.status} data-method-id={method.methodId} data-method-digest={method.contentDigest} className="grid gap-1 rounded border border-border p-2">
         <p className="break-words text-primary">{method.name} · {COPY.version(method.version)}</p>
         <p>{COPY.status[method.status]} · {COPY.trials(method.trials)}{method.retired ? ` · ${COPY.retired}` : ''}{method.origin ? ` · ${COPY.origin[method.origin]}` : ''}</p>
+        {definition ? <><p className="break-words">{COPY.purposeSummary(definition.definition.purpose)}</p><p className="break-words">{COPY.applicabilitySummary(definition.definition.appliesWhen)}</p></> : null}
         {method.latestTrial?.summary ? <p className="break-words">{method.latestTrial.summary}</p> : null}
-        {method.latestTrial?.requirementIds.length ? <p>{COPY.testedRequirements(method.latestTrial.requirementIds)}</p> : null}
+        {reviewedTexts.length ? <p className="break-words">{COPY.reviewedRequirements(reviewedTexts)}</p> : null}
         {definition ? <MethodInspector version={definition} /> : null}
         {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
         {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
@@ -125,7 +133,7 @@ export function GeneralImageMethods({ projectId, projects, onProjectChange, star
         {!started ? <><p>{COPY.projectDisclosure}</p><fieldset className="grid gap-1" disabled={busy || starting}><legend className="text-primary">{COPY.selectionMode}</legend><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'automatic'} onChange={() => onSelectionModeChange('automatic')} />{COPY.automatic}</label><p>{COPY.automaticMeaning}</p><label className="flex min-h-11 items-center gap-2 text-primary"><input name={`${id}-mode`} type="radio" checked={selectionMode === 'manual'} onChange={() => onSelectionModeChange('manual')} />{COPY.manual}</label></fieldset></> : <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p>{COPY.noIncluded}</p>}</details>}
         {!started && library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
         {!started && library?.length === 0 ? <p>{COPY.empty}</p> : null}
-        {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library) : library)?.map(version => {
+        {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library, retrievalContext) : library)?.map(version => {
           const key = keyOf(version);
           const checked = selected.some(item => keyOf(item) === key);
           return <article className="grid gap-1 rounded border border-border p-2" key={key}>

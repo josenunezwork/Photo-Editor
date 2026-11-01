@@ -177,3 +177,32 @@ returned a mask; the verbose include/exclude paragraph returned no matches.
 Planner guidance now requests concise visual concepts and uses geometric or
 mask operations for spatial constraints. Activity labels distinguish a requested
 region/composition from actual retained results, including zero matches.
+
+## Owner-directed efficiency implementation
+
+The owner prioritizes implementation and bounded parallel specialist work, with
+cumulative API ceilings of $100 for OpenAI and $50 for Gemini. Prior campaign
+calls, failures and reservations remain retained; no historical spending resets.
+These evaluation ceilings do not change a user's per-task image-service grant.
+
+Astra's review and the real recolor trial identify two avoidable recovery loops.
+A validated, unretired method may receive another fresh trial after a failed
+trial when parameters, source or masks change. Invocable does not mean tested:
+exact repeated failed invocations are refused, and saving and method proof still
+require current independent acceptance. Eight selected methods and eight
+cumulatively created versions have separate capacities; retirement restores
+neither creation capacity nor trial allowance. Catalog metadata remains bounded
+at sixteen, with executable content disclosed progressively.
+
+Region dispatches reserve task-wide capacity before execution, including errors,
+malformed results and zero matches. Steering clears source-bound handles without
+renewing the eight-call quota. Planners receive remaining region operations and
+method creations; exhausted proposal kinds are removed from the response schema.
+Critics receive neither planning budget. Remote catalog status does not occupy
+the local compute slot needed for SAM or OCI work.
+
+Project retrieval ranks latest versions locally using the request and known
+asset/capability hints before the eight-method cutoff. The preview and Start use
+the same captured retrieval context. Ranking is advisory and does not establish
+applicability, override manual choices or replace a fresh invocation and review.
+Method cards show purpose, applicability and readable latest-review criteria.

@@ -208,6 +208,44 @@ describe('general image provider backend', () => {
     await expect(provider(vi.fn<typeof fetch>(async () => proposalResponse(crop(512)))).propose({ ...request, shareEvidence: true }, signal)).resolves.toMatchObject({ proposal: { kind: 'inspect' } });
   });
 
+  it('discloses remaining region capacity and removes unavailable region proposals', async () => {
+    const finish = () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] });
+    const exhausted = vi.fn<typeof fetch>(async () => finish());
+    await provider(exhausted).propose({ ...request, remainingRegionOperations: 0 }, signal);
+    expect(metadata(exhausted).remainingRegionOperations).toBe(0);
+    expect(outbound(exhausted).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('region'))).toBe(false);
+    expect(outbound(exhausted).instructions).toContain('when it is zero do not request a region operation');
+    expect(outbound(exhausted).instructions).toContain('finish partially if no available approach can meet the goal');
+    const available = vi.fn<typeof fetch>(async () => finish());
+    await provider(available).propose({ ...request, remainingRegionOperations: 1 }, signal);
+    expect(metadata(available).remainingRegionOperations).toBe(1);
+    expect(outbound(available).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('region'))).toBe(true);
+    const legacy = vi.fn<typeof fetch>(async () => finish());
+    await provider(legacy).propose(request, signal);
+    expect(metadata(legacy)).not.toHaveProperty('remainingRegionOperations');
+    expect(outbound(legacy).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('region'))).toBe(true);
+  });
+
+  it('discloses method creation capacity and removes creation at exhaustion', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(fetcher).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, remainingMethodCreations: 0 }, signal);
+    expect(metadata(fetcher).remainingMethodCreations).toBe(0);
+    expect(JSON.stringify(outbound(fetcher).text.format.schema)).not.toContain('method-create');
+    expect(outbound(fetcher).instructions).toContain('When it is zero do not create another version');
+  });
+
+  it('does not send region capacity to the critic', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] }));
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, remainingRegionOperations: 0, remainingMethodCreations: 0 }, signal);
+    expect(metadata(fetcher)).not.toHaveProperty('remainingRegionOperations');
+    expect(metadata(fetcher)).not.toHaveProperty('remainingMethodCreations');
+  });
+
+  it('rejects region proposals after region attempts are exhausted', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Segment.', requirementIds: null }));
+    await expect(provider(fetcher).propose({ ...request, remainingRegionOperations: 0 }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+  });
+
   it('rejects a crop ID outside its advertised inspection grammar', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'inspect', views: [{ assetId: 'unadmitted', rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
     await expect(provider(fetcher).propose({ ...request, shareEvidence: true }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });

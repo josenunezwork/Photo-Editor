@@ -1,7 +1,7 @@
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
-export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
+export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
 export type GeneralImageMethodScalar = number | boolean | string;
 export type GeneralImageMethodParameter =
   | Readonly<{ name: string; type: 'number'; min: number; max: number; default: number }>

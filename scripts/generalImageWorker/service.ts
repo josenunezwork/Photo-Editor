@@ -255,17 +255,21 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       operations.add(operation);
       timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
       if (path === '/v1/status' || path === '/v1/sam/status') {
-        releaseSlot = await scheduler.acquireLocal(controller.signal);
-        if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
+        const backendStatus = path === '/v1/status' ? await options.backend.status(controller.signal) : null;
         if (!beforeDeadline()) throw new Error('cancelled');
-        if (path === '/v1/status') {
-          const status = await options.backend.status(controller.signal);
-          const displayedPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
-          if (status.providerReady && (!displayedPolicy || status.model !== displayedPolicy.routine.model || !pinPolicy(displayedPolicy))) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+        if (backendStatus) {
+          const displayedPolicy = parseGeneralImageModelRoutingPolicy(backendStatus.modelRouting);
+          if (backendStatus.providerReady && (!displayedPolicy || backendStatus.model !== displayedPolicy.routine.model || !pinPolicy(displayedPolicy))) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+        }
+        releaseSlot = await scheduler.acquireLocal(controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        if (backendStatus) {
           const ready = await options.runner.available();
+          if (!beforeDeadline()) throw new Error('cancelled');
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
+          if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...status, runtime: ready ? 'ready' : 'unavailable', regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);

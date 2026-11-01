@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
-import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement } from './generalImageRegionState';
+import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation } from './generalImageRegionState';
 
 function region(id: string, parentIds: readonly string[] = []): GeneralImageRegionResource {
   return {
@@ -19,9 +19,24 @@ describe('general image task region state', () => {
     state = recordGeneralImageTaskRegionRefinement(state, 'b');
     state = addGeneralImageTaskRegions(state, [region('c', ['b'])]);
 
-    expect(generalImageTaskRegionRefinementDepth(state, 'a')).toBe(1);
+    expect(generalImageTaskRegionRefinementDepth(state, 'a')).toBe(2);
     expect(generalImageTaskRegionRefinementDepth(state, 'b')).toBe(2);
     expect(generalImageTaskRegionRefinementDepth(state, 'c')).toBe(2);
+  });
+
+  it('charges sibling refinements to the same root even when a dispatch fails', () => {
+    let state = addGeneralImageTaskRegions(createGeneralImageTaskRegionState(), [region('a')]);
+    state = recordGeneralImageTaskRegionRefinement(state, 'a');
+    state = addGeneralImageTaskRegions(state, [region('b', ['a'])]);
+    state = recordGeneralImageTaskRegionRefinement(state, 'a');
+    expect(generalImageTaskRegionRefinementDepth(state, 'b')).toBe(2);
+  });
+  it('keeps task dispatch spend across intent release, resetting only on a fresh task', () => {
+    let state = reserveGeneralImageTaskRegionOperation(createGeneralImageTaskRegionState());
+    state = releaseGeneralImageTaskRegions(state);
+    expect(state.operations).toBe(1);
+    expect(state.resources.size).toBe(0);
+    expect(releaseGeneralImageTaskRegions().operations).toBe(0);
   });
 
   it('refuses a cyclic lineage rather than resetting its allowance', () => {

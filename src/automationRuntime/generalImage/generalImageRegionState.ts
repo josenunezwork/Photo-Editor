@@ -22,44 +22,55 @@ export function addGeneralImageTaskRegions(
     ...state,
     references: Object.freeze([...resources.values()].map(({ alpha8Base64: _alpha8Base64, ...reference }) => Object.freeze(reference))),
     resources,
-    operations: state.operations + 1,
   });
 }
 
-export function recordGeneralImageTaskRegionRefinement(
-  state: GeneralImageTaskRegionState,
-  regionId: string,
-): GeneralImageTaskRegionState {
+/** A dispatch consumes task capacity before the worker can fail or be cancelled. */
+export function reserveGeneralImageTaskRegionOperation(state: GeneralImageTaskRegionState): GeneralImageTaskRegionState {
+  return Object.freeze({ ...state, operations: state.operations + 1 });
+}
+
+function regionRoot(state: GeneralImageTaskRegionState, regionId: string): string | null {
+  const seen = new Set<string>();
+  let current = regionId;
+  while (true) {
+    if (seen.has(current)) return null;
+    seen.add(current);
+    const region = state.resources.get(current);
+    if (!region) return null;
+    const parent = region.provenance === 'derived' ? region.parentIds[0] : region.parentIds.length === 1 ? region.parentIds[0] : undefined;
+    if (parent === undefined) return current;
+    current = parent;
+  }
+}
+
+export function recordGeneralImageTaskRegionRefinement(state: GeneralImageTaskRegionState, regionId: string): GeneralImageTaskRegionState {
+  const root = regionRoot(state, regionId);
+  if (root === null) return state;
   const refinements = new Map(state.refinements);
-  refinements.set(regionId, (refinements.get(regionId) ?? 0) + 1);
+  refinements.set(root, (refinements.get(root) ?? 0) + 1);
   return Object.freeze({ ...state, refinements });
 }
 
-/** Lineage depth prevents fresh child handles from resetting the per-target repair allowance. */
+/** Both lineage depth and root-wide reservations constrain refinement. */
 export function generalImageTaskRegionRefinementDepth(state: GeneralImageTaskRegionState, regionId: string): number {
+  const root = regionRoot(state, regionId);
+  if (root === null) return GENERAL_IMAGE_REGION_DEPTH_REFUSAL;
   const visiting = new Set<string>();
-  const resolved = new Map<string, number>();
   const depth = (id: string): number => {
-    const cached = resolved.get(id);
-    if (cached !== undefined) return cached;
     if (visiting.has(id)) return GENERAL_IMAGE_REGION_DEPTH_REFUSAL;
     visiting.add(id);
     const region = state.resources.get(id);
-    if (region === undefined) { visiting.delete(id); return 0; }
-    const direct = state.refinements.get(id) ?? 0;
-    const parents = region.parentIds.map(parentId => depth(parentId));
-    const result = parents.includes(GENERAL_IMAGE_REGION_DEPTH_REFUSAL)
-      ? GENERAL_IMAGE_REGION_DEPTH_REFUSAL
-      : direct + (parents.length === 0 ? 0 : Math.max(...parents));
-    visiting.delete(id);
-    resolved.set(id, result);
-    return result;
+    if (!region) return GENERAL_IMAGE_REGION_DEPTH_REFUSAL;
+    if (region.provenance === 'derived' || region.parentIds.length !== 1) return 0;
+    const parent = depth(region.parentIds[0]!);
+    return parent === GENERAL_IMAGE_REGION_DEPTH_REFUSAL ? parent : parent + 1;
   };
-  return depth(regionId);
+  return Math.max(depth(regionId), state.refinements.get(root) ?? 0);
 }
 
 const GENERAL_IMAGE_REGION_DEPTH_REFUSAL = Number.MAX_SAFE_INTEGER;
 
-export function releaseGeneralImageTaskRegions(): GeneralImageTaskRegionState {
-  return createGeneralImageTaskRegionState();
+export function releaseGeneralImageTaskRegions(state?: GeneralImageTaskRegionState): GeneralImageTaskRegionState {
+  return state === undefined ? createGeneralImageTaskRegionState() : Object.freeze({ references: Object.freeze([]), resources: new Map(), operations: state.operations, refinements: new Map(state.refinements) });
 }

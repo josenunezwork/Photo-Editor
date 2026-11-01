@@ -55,7 +55,7 @@ export class GeneralImageMethods {
 
   async create(value: unknown, parentDigest: string | null, model: string, route: 'routine' | 'repair'): Promise<GeneralImageMethodVersion | null> {
     const definition = parseGeneralImageMethodDefinition(value);
-    if (!definition || this.entries.length >= GENERAL_IMAGE_METHOD_LIMITS.methods) return null;
+    if (!definition || this.remainingCreations() === 0) return null;
     const parent = parentDigest === null ? null : this.entries.find(entry => entry.version.contentDigest === parentDigest);
     if (parentDigest !== null && !parent) return null;
     const contentDigest = await digestGeneralImageMethodDefinition(definition);
@@ -70,10 +70,8 @@ export class GeneralImageMethods {
   find(methodId: string, contentDigest: string): GeneralImageMethodVersion | null {
     return this.entries.find(entry => !entry.retired && entry.version.methodId === methodId && entry.version.contentDigest === contentDigest)?.version ?? null;
   }
-  reusable(methodId: string, contentDigest: string): GeneralImageMethodVersion | null {
-    const entry = this.entries.find(item => !item.retired && item.version.methodId === methodId && item.version.contentDigest === contentDigest);
-    return entry && (entry.selected || entry.trials.some(trial => trial.outcome === 'tested-here')) ? entry.version : null;
-  }
+  reusable(methodId: string, contentDigest: string): GeneralImageMethodVersion | null { return this.find(methodId, contentDigest); }
+  remainingCreations(): number { return GENERAL_IMAGE_METHOD_LIMITS.createdVersions - this.entries.filter(entry => !entry.selected).length; }
   load(methodId: string, contentDigest: string): boolean {
     this.loaded = this.find(methodId, contentDigest);
     return this.loaded !== null;
@@ -124,6 +122,8 @@ export class GeneralImageMethods {
       digestGeneralImageMethodInvocation(invocation), pixelsDigest(source), protection ? pixelsDigest(protection) : Promise.resolve(null),
       Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await pixelsDigest(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
+    const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && trial.invocationDigest === invocationDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests));
+    if (previousFailure) return null;
     const invocationId = `${this.id()}-${++this.invocationSequence}`;
     const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
     entry.trials.push(trial);

@@ -161,6 +161,16 @@ only on a model-requested method-load. Later library changes cannot widen
 that task collection. New source
 and intent always require fresh candidate checks and review.
 
+The bounded assignment catalog separates eight selected versions from eight
+cumulatively created versions. A validated, unretired artifact may be tried
+again with changed inputs after a failed trial; an exact failed invocation is
+not repeated. This does not establish tested status, permit saving or carry
+acceptance across images. Latest project versions are ranked locally against
+the task before the selected-version cutoff; these are retrieval hints only.
+Task-wide region reservations count every dispatch and survive intent changes.
+Optional planner-only remaining-capacity metadata narrows offered actions;
+the worker's independent quotas remain authoritative.
+
 The worker resolves Terra — latest for bounded familiar planning, Sol — latest
 for novel method development and repair, Luna — latest for independent routine
 criticism, and Sol — latest for one explicitly uncertain second review. Typed

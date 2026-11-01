@@ -40,7 +40,7 @@ describe('assignment method trials', () => {
     methods.review('task-1', 'candidate-1', 0, 'model', false, []);
     methods.review('task-2', 'candidate-1', 0, 'model', true, ['req-1']);
     expect(methods.views()[0]?.status).toBe('failed-here');
-    expect(methods.reusable(method.methodId, method.contentDigest)).toBeNull();
+    expect(methods.reusable(method.methodId, method.contentDigest)).toEqual(method);
     const different = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
     const second = (await methods.begin(method, invocation, [different], 'task-3', 0, null))!;
     await methods.attach(second.invocationId, 'candidate-1', different, ['req-1']);
@@ -49,6 +49,37 @@ describe('assignment method trials', () => {
     methods.review('task-2', 'candidate-1', 0, 'model', false, []);
     expect(methods.views()[0]?.status).toBe('tested-here');
     expect(methods.export(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-1']))).not.toBeNull();
+  });
+
+  it('allows a failed method to retry with changed inputs but blocks the exact failed tuple', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const first = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    methods.finish(first.invocationId, 'failed-here');
+    expect(methods.reusable(method.methodId, method.contentDigest)).toEqual(method);
+    expect(methods.export(method.methodId, method.contentDigest, 'task-1', 0, new Set())).toBeNull();
+    expect(await methods.begin(method, invocation, [asset], 'task-1', 0, null)).toBeNull();
+    const changed = { ...invocation, parameters: [{ name: 'amount', value: 0.7 }] };
+    const retry = await methods.begin(method, changed, [asset], 'task-1', 0, null);
+    expect(retry).not.toBeNull();
+    expect(await methods.begin(method, invocation, [asset], 'task-1', 1, null)).not.toBeNull();
+    expect(await methods.begin(method, invocation, [asset], 'task-1', 0, 'c'.repeat(64))).not.toBeNull();
+    const changedSource = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+    expect(await methods.begin(method, invocation, [changedSource], 'task-1', 0, null)).not.toBeNull();
+    const protection: GeneralImageAsset = { ...asset, id: 'mask', role: 'mask' };
+    expect(await methods.begin(method, invocation, [asset, protection], 'task-1', 0, null)).not.toBeNull();
+  });
+  it('keeps eight selected methods separate from eight immutable creations, including retired versions', async () => {
+    let id = 0; const source = new GeneralImageMethods(() => `source-${++id}`);
+    const selected = [];
+    for (let index = 0; index < 8; index += 1) selected.push((await source.create({ ...definition, name: `Saved ${index}` }, null, 'test-sol', 'repair'))!);
+    const methods = new GeneralImageMethods(() => `new-${++id}`);
+    expect(await methods.addSelected(selected)).toBe(true);
+    for (let index = 0; index < 8; index += 1) expect(await methods.create({ ...definition, name: `New ${index}` }, null, 'test-sol', 'repair')).not.toBeNull();
+    expect(methods.metadata()).toHaveLength(16);
+    expect(methods.remainingCreations()).toBe(0);
+    expect(methods.retire(selected[0]!.methodId, selected[0]!.contentDigest)).toBe(true);
+    expect(await methods.create({ ...definition, name: 'Overflow' }, null, 'test-sol', 'repair')).toBeNull();
   });
 
   it('admits host-generated UUIDs beginning with digits', async () => {

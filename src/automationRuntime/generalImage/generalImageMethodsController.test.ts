@@ -96,6 +96,31 @@ describe('method controller integration', () => {
     expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
   });
 
+  it('retries a failed method with changed parameters and independently reviews the fresh result', async () => {
+    const revisedDefinition: GeneralImageMethodDefinition = { ...definition, parameters: [{ name: 'amount', type: 'number', min: 0, max: 1, default: 0.2 }] };
+    const firstInvocation = { parameters: [{ name: 'amount', value: 0.2 }], referenceBindings: [] };
+    const secondInvocation = { parameters: [{ name: 'amount', value: 0.7 }], referenceBindings: [] };
+    const first: GeneralImageProposal = { kind: 'method-create', definition: revisedDefinition, invocation: firstInvocation, parentDigest: null, requirementIds: ['req-1'] };
+    const { controller, worker } = fixture([]);
+    let turn = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      turn += 1;
+      if (turn === 1) return response(request, { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Plan.' });
+      if (turn === 2) return response(request, first);
+      if (turn === 3) return response(request, { kind: 'critique', verdict: 'revise', summary: 'Not warm enough.', issues: ['Increase warmth'], unmetRequirementIds: ['req-1'] });
+      if (turn === 4 || turn === 5) { const method = request.methods![0]!; return response(request, { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: turn === 4 ? firstInvocation : secondInvocation, requirementIds: ['req-1'] }); }
+      return response(request, accept);
+    });
+    vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels, report: { summary: 'Too weak.', measurements: {} } }).mockResolvedValueOnce({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(80, 20, 30, 255)) }, report: { summary: 'Warmer.', measurements: {} } });
+    await controller.start(input);
+    expect(worker.experiment).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(2);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'tested-here', trials: 2 }] });
+    const method = controller.getSnapshot().methods![0]!;
+    expect(await controller.exportMethod!(method.methodId, method.contentDigest)).not.toBeNull();
+    expect(vi.mocked(worker.propose).mock.calls[4]![0].feedback).toContain('exact invocation has already failed');
+  });
+
   it('does not turn human approval of a one-off edit into method proof', async () => {
     const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm and test.' };
     const experiment: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): pass', explanation: 'Warm.', requirementIds: ['req-1'] };

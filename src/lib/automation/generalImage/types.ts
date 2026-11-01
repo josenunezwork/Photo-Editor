@@ -93,6 +93,10 @@ export interface GeneralImageModelRequest {
   readonly previousProgram: string | null;
   readonly shareEvidence: boolean;
   readonly remainingInspections: number;
+  /** Planner-only remaining task-wide region dispatches; worker admission remains authoritative. */
+  readonly remainingRegionOperations?: number;
+  /** Planner-only remaining assignment-created method versions. */
+  readonly remainingMethodCreations?: number;
   readonly observations: readonly GeneralImageObservation[];
   readonly userDirections: readonly string[];
   readonly remainingExperiments: number;

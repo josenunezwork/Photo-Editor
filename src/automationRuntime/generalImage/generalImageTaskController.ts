@@ -52,7 +52,7 @@ import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageMo
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { measureGeneralImageRegion, verifiedGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, type GeneralImageTaskRegionState } from './generalImageRegionState';
+import { addGeneralImageTaskRegions, createGeneralImageTaskRegionState, generalImageTaskRegionRefinementDepth, recordGeneralImageTaskRegionRefinement, releaseGeneralImageTaskRegions, reserveGeneralImageTaskRegionOperation, type GeneralImageTaskRegionState } from './generalImageRegionState';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Contracts and pixel helpers — Pure validation and pixel handling precede task ownership.
@@ -427,7 +427,7 @@ export function createGeneralImageTaskController(
     repairBrief = null; transientNote = null; routingReason = 'routine';
     releaseStagedCompositions();
     candidateRegions.clear();
-    regionState = releaseGeneralImageTaskRegions();
+    regionState = releaseGeneralImageTaskRegions(regionState);
     regionPreviews = [];
     set({ intentRevision: revision, requirements: reopened, incumbentCandidateId: null, notice: null, regions: Object.freeze([]), regionPreviews });
     return revision;
@@ -710,6 +710,8 @@ export function createGeneralImageTaskController(
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
+      remainingRegionOperations: worker.region === undefined ? 0 : GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations,
+      remainingMethodCreations: methods.remainingCreations(),
       observations: plannerObservations(),
       userDirections: directionsFor('planner'),
       requirements: Object.freeze(view.requirements.map(({ id, text, status, proof }) => ({ id, text, status, ...(proof ? { proof } : {}) }))),
@@ -1082,7 +1084,7 @@ export function createGeneralImageTaskController(
         const trial = await trialMethods.begin(version, proposed.invocation, admittedAssets, view.taskId!, requestRevision, regionDigest);
         if (!live(runEpoch) || trialMethods !== methods) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); return; }
         if (requestRevision !== view.intentRevision) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-        if (!trial) { feedback = 'The method parameters or admitted references are invalid.'; syncMethods(); continue; }
+        if (!trial) { feedback = 'The method parameters or admitted references are invalid, the trial limit is exhausted, or the exact invocation has already failed. Change the inputs or choose another method.'; syncMethods(); continue; }
         pendingMethod = trial; syncMethods();
         if (version.definition.artifact.kind === 'python') {
           proposal = { kind: 'experiment', program: version.definition.artifact.program, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(proposed.invocation.targetRegionId ? { targetRegionId: proposed.invocation.targetRegionId } : {}) };
@@ -1094,8 +1096,7 @@ export function createGeneralImageTaskController(
       }
       if (proposal.kind === 'region') {
         if (worker.region === undefined || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.operations >= GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations) {
-          feedback = 'Object segmentation is unavailable or its bounded allowance is exhausted. Use an admitted local method, ask a question, or finish.';
-          continue;
+          restoreIncumbent(); fail(runEpoch, 'Object segmentation is unavailable or its bounded allowance is exhausted.', 'partial'); return;
         }
         if (proposal.operation.kind === 'segment') {
           const operation = proposal.operation;
@@ -1120,6 +1121,10 @@ export function createGeneralImageTaskController(
         journal('plan', proposal.explanation);
         const active = beginRequest('region');
         try {
+          if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+          regionState = reserveGeneralImageTaskRegionOperation(regionState);
+          if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
           const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation }, abort!.signal);
           if (!live(runEpoch)) return;
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before using the returned object region.'; continue; }
@@ -1160,7 +1165,6 @@ export function createGeneralImageTaskController(
           }
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions);
-          if (proposal.operation.kind === 'refine') regionState = recordGeneralImageTaskRegionRefinement(regionState, proposal.operation.regionId);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           journal('experiment', outcomeSummary, undefined, undefined, 'region');
           setNote(`${outcomeSummary} They are available for inspection or a bounded edit.`, 'result', requestRevision);

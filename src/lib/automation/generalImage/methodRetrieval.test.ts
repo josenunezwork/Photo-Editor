@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { rankImageMethods } from './methodRetrieval';
+import type { GeneralImageMethodVersion } from './methodTypes';
+
+function method(id: string, purpose: string, options: { name?: string; appliesWhen?: string; excludes?: string; guidance?: string; references?: number; composition?: boolean } = {}): GeneralImageMethodVersion {
+  return {
+    methodId: id, version: 1, contentDigest: id, parentDigest: null, provenance: { model: 'test', route: 'repair' },
+    definition: {
+      schema: 'general-image-method-v1', name: options.name ?? 'Technique', purpose, appliesWhen: options.appliesWhen ?? '',
+      excludes: options.excludes ?? '', guidance: options.guidance ?? '', parameters: [],
+      referenceSlots: Array.from({ length: options.references ?? 0 }, (_, index) => ({ name: `ref${index}`, required: true })),
+      artifact: options.composition ? { kind: 'composition', plan: {} as never, bindings: [] } : { kind: 'python', program: '' },
+    },
+  };
+}
+
+describe('local image-method retrieval', () => {
+  it('ranks matching names, purpose, applicability and guidance ahead of unrelated method IDs', () => {
+    const unrelated = method('a', 'Background blur');
+    for (const related of [
+      method('z', '', { name: 'Truck recolor' }), method('z', 'Recolor a truck'),
+      method('z', '', { appliesWhen: 'Truck recoloring' }), method('z', '', { guidance: 'Inspect truck paint' }),
+    ]) {
+      expect(rankImageMethods([unrelated, related], { goal: 'Make the truck blue' })[0]).toBe(related);
+    }
+  });
+
+  it('does not treat words in a short negative clause as a desired topic', () => {
+    const tone = method('z', 'Lift shadow tones');
+    const recolor = method('a', 'Recolor the truck');
+    expect(rankImageMethods([recolor, tone], { goal: 'Do not recolor the truck, lift shadows' })[0]).toBe(tone);
+    expect(rankImageMethods([recolor, tone], { goal: "Don't recolor the truck; lift shadows" })[0]).toBe(tone);
+  });
+
+  it('uses exclusions as a mild ranking signal rather than a filter or proof', () => {
+    const conflicting = method('a', 'Recolor a truck', { excludes: 'Curved surface' });
+    const noConflict = method('b', 'Recolor a truck');
+    const ranked = rankImageMethods([conflicting, noConflict], { goal: 'Recolor this curved truck' });
+    expect(ranked).toEqual([noConflict, conflicting]);
+    expect(rankImageMethods([conflicting], { goal: 'Recolor this curved truck' })).toEqual([conflicting]);
+  });
+
+  it('accounts only for known missing capabilities and leaves unknown capabilities unpenalized', () => {
+    const refMethod = method('a', 'Replace logo', { references: 2 });
+    const localMethod = method('b', 'Replace logo');
+    expect(rankImageMethods([refMethod, localMethod], { goal: 'Replace logo' })[0]).toBe(refMethod);
+    expect(rankImageMethods([refMethod, localMethod], { goal: 'Replace logo', referenceCount: 0 })[0]).toBe(localMethod);
+    // Existing invocation rules allow the same admitted asset to bind multiple slots.
+    expect(rankImageMethods([refMethod, localMethod], { goal: 'Replace logo', referenceCount: 1 })[0]).toBe(refMethod);
+    const composition = method('a', 'Add title', { composition: true });
+    const raster = method('b', 'Add title');
+    expect(rankImageMethods([composition, raster], { goal: 'Add title', supportsRegions: false })[0]).toBe(raster);
+    expect(rankImageMethods([composition, raster], { goal: 'Add title' })[0]).toBe(composition);
+  });
+
+  it('uses method IDs to break ties deterministically', () => {
+    const a = method('a', 'Some method');
+    const b = method('b', 'Another method');
+    expect(rankImageMethods([b, a], { goal: '' })).toEqual([a, b]);
+  });
+});

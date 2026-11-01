@@ -280,6 +280,39 @@ describe('paired worker HTTP boundary', () => {
   for(const done of finish.values())done();
   expect((await Promise.all(running)).every(response=>response.status===200)).toBe(true);
  });
+ it('does not hold the local compute slot while status waits on the model catalog', async () => {
+  const {call,backend,runner}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  const statusValue=await backend.status(new AbortController().signal);
+  let entered!:()=>void; let release!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  vi.mocked(backend.status).mockImplementationOnce(async()=>{entered();await blocked;return statusValue;});
+  const pendingStatus=call('status');
+  try {
+   await started;
+   const input={version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+   const result=await Promise.race([call('experiment',input),new Promise<null>(resolve=>setTimeout(()=>resolve(null),1000))]);
+   expect(result).not.toBeNull();
+   expect(result?.status).toBe(200);
+   expect(runner.experiment).toHaveBeenCalledTimes(1);
+  } finally { release(); await pendingStatus; }
+ });
+ it('does not start local status work after shutdown while the catalog is pending', async () => {
+  const {call,backend,runner}=await fixture();
+  const statusValue=await backend.status(new AbortController().signal);
+  let entered!:()=>void; let release!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  vi.mocked(backend.status).mockImplementationOnce(async()=>{entered();await blocked;return statusValue;});
+  const pendingStatus=call('status').catch(()=>null);
+  await started;
+  const closing=service!.close();
+  release();
+  await closing; service=null;
+  await pendingStatus;
+  expect(runner.available).not.toHaveBeenCalled();
+ });
  it('keeps cancel available while a status probe waits for local inference', async () => {
   const {call,runner}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
