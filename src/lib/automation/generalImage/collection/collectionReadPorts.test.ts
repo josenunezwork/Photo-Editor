@@ -73,7 +73,7 @@ describe('checked collection history readers', () => {
   it('issues immutable canonical low-alpha source/result tokens and rejects copied or substituted objects', async () => {
     const { reads, input, sourceBytes, resultBytes } = await fixture();
     const source = (await reads.readSource(input))!; const result = (await reads.readResult(input))!;
-    expect(Object.isFrozen(source)).toBe(true); expect(Object.isFrozen(result.identity)).toBe(true);
+    expect(Object.isFrozen(source)).toBe(true); expect(Object.isFrozen(source.png)).toBe(true); expect(Object.isFrozen(result.identity)).toBe(true);
     expect(new Uint8Array(await source.png.arrayBuffer())).toEqual(sourceBytes);
     expect(new Uint8Array(await result.png.arrayBuffer())).toEqual(resultBytes);
     expect((await decodeRgba8Png(new Uint8Array(await result.png.arrayBuffer()))).data).toEqual(candidate);

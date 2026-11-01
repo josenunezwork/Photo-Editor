@@ -19,8 +19,8 @@ type ReadKind = 'source' | 'result' | 'canary';
 interface Issuance { readonly input: ReadInput; readonly metadata: string; readonly tokenMetadata: string }
 
 function freezeData<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !(value instanceof Blob)) {
-    for (const child of Object.values(value)) freezeData(child);
+  if (value !== null && typeof value === 'object') {
+    if (!(value instanceof Blob)) for (const child of Object.values(value)) freezeData(child);
     Object.freeze(value);
   }
   return value;
