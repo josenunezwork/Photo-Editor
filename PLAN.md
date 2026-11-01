@@ -795,3 +795,19 @@ appearance-only requests; a mask does not authorize redesign. Then add progress-
 strategy change and review headroom, asking only for genuinely new input or authority,
 followed by checked failed-item handoff, reuse audits, bounded scaling after a
 heterogeneous pilot, and the coverage gap.
+
+### Efficient Image Repair — 2026-11-01
+
+The [authorized continuation](.codex/gia-efficient-repair.md) implements the first
+four next steps above: appearance-preservation guidance, planner-only strategy
+feedback, pure mandatory-review affordability checks, and explicit individual
+repair from a checked failed set source. New repair documents retain their exact
+capture identity, original goal and visual requirements. Worker address is
+prefilled; Check Worker and Start remain explicit, with fresh sharing choices.
+The set row and successful siblings are unchanged. Source generation changes,
+stale captures, cancellation and publication without capture remain distinct.
+
+Combined qualification is in progress. This continuation has made no new paid
+provider requests and does not yet establish improved live visual quality. The
+historical coverage-floor failure, heterogeneous scaling and 500-image production
+readiness remain open; prior campaign results above are unchanged.

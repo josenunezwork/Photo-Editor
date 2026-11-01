@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Failed or interrupted image-set items can open their original photo in a new document for individual repair. The new task retains its goal and visual requirements, with a fresh Start and sharing choices.
 - Image tasks can test, version and explicitly save reusable project methods, including bounded image-service recipes. A new or unqualified method example receives goal-bound expert review; compatible reuse still receives a fresh review.
 - **Edit a Set** pilots a saved source-only method on up to 12 selected photos. Test and review the first photo before continuing, then open accepted results as new single-layer editable documents. Provider sharing and allowances are disclosed before work starts.
 - Image tasks disclose their model routes and retain a separate editable model allowance with per-request receipts. Familiar methods use Terra — latest; novel method development and repairs use Sol — latest. Independent tasks can run model calls in parallel without overlapping their dependent steps.
@@ -26,6 +27,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Image tasks favor structure-preserving operations for appearance edits and independently check object identity inside the edited area. Repeated reviewed failures inform the next planning turn; automatic method trials check required review capacity before computing.
 - Settled set items retain bounded negative critic findings, and stopped or interrupted items show readable states without automatic repair.
 - Task-created masked adjustments retain their captured edit area independently of the live selection. Native projects containing this setting use format version 6; ordinary documents retain their previous format version.
 - Image-task routine review uses Luna — latest; new or unqualified method examples and each new set's first photo receive decisive Sol — latest review. Optional image editing retains Sunburst — latest.

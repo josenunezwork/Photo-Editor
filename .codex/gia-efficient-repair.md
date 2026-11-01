@@ -60,4 +60,16 @@ Gemini credential remains in Keychain, with no shared-key fallback.
 
 ## Status
 
-Implementation in progress. Prior campaign results do not qualify these changes.
+All four packages are implemented in the isolated integration branch. Independent
+source review resolved changed-source plateau carryover, the per-method example
+cap, explicit manual-review holds, post-await cancellation, permanent-document
+publication honesty and stale canvas-generation captures. The UI preserves the
+known worker address, prevents navigation during a pending repair and hands focus
+to the new intake. Original goal/visual criteria remain open requirements; failure
+history is planner-only and sharing-gated.
+
+Final controller verify:quick passed 870 tests across 61 files; final backend
+verify:quick passed 2,037 tests across 145 files. Combined type/browser/bundle and
+product qualification are pending. Prior campaign results do not qualify these
+changes. No new paid provider calls have run; Gemini key access timed out before
+any request and prior ledger holds remain unchanged.
