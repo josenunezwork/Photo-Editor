@@ -9,7 +9,7 @@ export interface CollectionSourceIdentity {
   readonly sourcePixelDigest: string;
   readonly width: number;
   readonly height: number;
-  readonly decodeRevision: string;
+  readonly decodeRevision: typeof COLLECTION_DECODE_REVISION;
 }
 export interface CollectionSourceDescriptor {
   readonly memberId: string;
@@ -75,12 +75,13 @@ export class CollectionSourceRegistry {
   /** A complete inert census; unsuccessful and duplicate selections retain their host identities. */
   async census(sources: readonly CollectionSelectedSource[], options: CollectionSourceCurrentness & { readonly onProgress?: (entry: CollectionCensusEntry, completed: number, total: number) => void }): Promise<readonly CollectionCensusEntry[]> {
     if (sources.length < 1 || sources.length > 500 || this.#sources.size !== 0) throw new Error('collection-source-count');
-    const selected = [...sources];
+    const selected = sources.map(source => Object.freeze({ ...source }));
     if (new Set(selected.map(source => source.memberId)).size !== selected.length || new Set(selected.map(source => source.ordinal)).size !== selected.length || selected.some(source => !source.memberId || source.memberId.length > 240 || !Number.isSafeInteger(source.ordinal) || source.ordinal < 0)) throw new Error('collection-source-identity');
     return this.#exclusive(options, async current => {
       const entries: CollectionCensusEntry[] = [];
       const seen = new Map<string, string>();
       const attached = new Map<string, CollectionSelectedSource>();
+      let metadataBytes = 2;
       for (const source of selected) {
         assertCollectionSourceCurrent(current);
         const base = { memberId: source.memberId, ordinal: source.ordinal, name: source.file.name.slice(0, 240) };
@@ -99,7 +100,8 @@ export class CollectionSourceRegistry {
           entry = Object.freeze({ ...base, status: 'failed', reason: error instanceof CollectionSourceError || error instanceof CollectionInspectionError ? error.reason : 'decode', originalSha256: error instanceof CollectionInspectionError ? error.originalSha256 : null, encodedBytes: source.file.size });
         }
         entries.push(entry);
-        if (new TextEncoder().encode(JSON.stringify(entries)).byteLength > 4 * 1024 * 1024) throw new Error('collection-metadata-limit');
+        metadataBytes += new TextEncoder().encode(JSON.stringify(entry)).byteLength + (entries.length > 1 ? 1 : 0);
+        if (metadataBytes > 4 * 1024 * 1024) throw new Error('collection-metadata-limit');
         options.onProgress?.(entry, entries.length, selected.length);
         assertCollectionSourceCurrent(current);
       }
@@ -110,6 +112,8 @@ export class CollectionSourceRegistry {
 
   /** Reselection proves exact bytes and decoded identity, never names or timestamps. */
   async reattach(source: CollectionSelectedSource, expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<void> {
+    source = Object.freeze({ ...source });
+    expected = Object.freeze({ ...expected, sourceIdentity: Object.freeze({ ...expected.sourceIdentity }) });
     return this.#exclusive(options, async current => {
       if (source.memberId !== expected.memberId || source.ordinal !== expected.ordinal || this.#sources.size >= 500 && !this.has(source.memberId)) throw new CollectionSourceRequiredError(expected.memberId);
       const { identity } = await this.#inspect(source, current);
@@ -119,7 +123,37 @@ export class CollectionSourceRegistry {
     });
   }
 
+  /** Matches explicit reselections one-to-one by exact source identity, independent of labels and order. */
+  async reattachCensus(files: readonly File[], expected: readonly CollectionSourceDescriptor[], options: CollectionSourceCurrentness): Promise<readonly Readonly<{ memberId: string; status: 'restored' | 'source-required' }>[]> {
+    if (files.length > 500 || expected.length > 500 || new Set(expected.map(member => member.memberId)).size !== expected.length) throw new Error('collection-source-count');
+    const selected = [...files];
+    const descriptors = expected.map(member => Object.freeze({ ...member, sourceIdentity: Object.freeze({ ...member.sourceIdentity }) }));
+    return this.#exclusive(options, async current => {
+      const restored = new Map<string, CollectionSelectedSource>();
+      for (const file of selected) {
+        assertCollectionSourceCurrent(current);
+        let identity: CollectionSourceIdentity;
+        try {
+          const inspected = await this.#inspect({ memberId: '', ordinal: 0, file }, current);
+          identity = inspected.identity;
+        } catch {
+          assertCollectionSourceCurrent(current);
+          continue;
+        }
+        assertCollectionSourceCurrent(current);
+        const matched = descriptors.find(member => !restored.has(member.memberId) && sameIdentity(identity, member.sourceIdentity));
+        if (matched) restored.set(matched.memberId, Object.freeze({ memberId: matched.memberId, ordinal: matched.ordinal, file }));
+      }
+      assertCollectionSourceCurrent(current);
+      const combinedIds = new Set([...this.#sources.keys(), ...restored.keys()]);
+      if (combinedIds.size > 500) throw new Error('collection-source-count');
+      for (const [id, source] of restored) this.#sources.set(id, source);
+      return Object.freeze(descriptors.map(member => Object.freeze({ memberId: member.memberId, status: restored.has(member.memberId) ? 'restored' as const : 'source-required' as const })));
+    });
+  }
+
   async stage(memberId: string, expected: CollectionSourceDescriptor, options: CollectionSourceCurrentness): Promise<CollectionStagedSource> {
+    expected = Object.freeze({ ...expected, sourceIdentity: Object.freeze({ ...expected.sourceIdentity }) });
     return this.#exclusive(options, async current => {
       const source = this.#sources.get(memberId);
       if (!source || memberId !== expected.memberId || source.ordinal !== expected.ordinal) throw new CollectionSourceRequiredError(memberId);

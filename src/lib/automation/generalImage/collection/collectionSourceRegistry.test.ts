@@ -78,6 +78,18 @@ describe('collection source registry', () => {
     for (const lease of leases) lease.release();
   });
 
+  it('reattaches out-of-order explicit selections by identity with one selection per duplicate member', async () => {
+    const registry = new CollectionSourceRegistry();
+    const first = source(0); const second = source(1, new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]));
+    const entries = await registry.census([first, second, source(2)], current);
+    const descriptors = entries.flatMap(entry => entry.status === 'failed' ? [] : [entry.descriptor]);
+    registry.clear();
+    expect(await registry.reattachCensus([second.file, first.file], descriptors, current)).toEqual([
+      { memberId: first.memberId, status: 'restored' }, { memberId: second.memberId, status: 'restored' }, { memberId: 'member-2', status: 'source-required' },
+    ]);
+    expect(registry.has('member-2')).toBe(false);
+  });
+
   it('revokes census and stage after awaited reads without publishing partial capabilities', async () => {
     const registry = new CollectionSourceRegistry(); const input = source();
     let alive = true;
