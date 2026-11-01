@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
@@ -58,7 +59,7 @@ describe('provider-neutral admitted model contract', () => {
   });
 
   it('shares only planner preparation capability metadata and preserves independent critic privacy', () => {
-    const methodRegionPreparation = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
+    const methodRegionPreparation = { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
     const planner = prepareGeneralImageModelContract({ ...request, methodRegionPreparation });
     expect(JSON.parse(planner.metadata).methodRegionPreparation).toEqual(methodRegionPreparation);
     const critic = prepareGeneralImageModelContract({ ...request, role: 'critic', methodRegionPreparation });
@@ -70,7 +71,7 @@ describe('provider-neutral admitted model contract', () => {
   });
 
   it('offers V3 authoring only for an advertised valid ready preparation capability', () => {
-    const capability = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
+    const capability = { version: GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA, ready: true, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
     const repair = { ...request, routing: { route: 'repair' as const, reason: 'execution-failure' as const } };
     const schema = (changes: Partial<GeneralImageModelRequest>) => JSON.stringify(prepareGeneralImageModelContract({ ...repair, ...changes }).schema);
     expect(schema({ methodRegionPreparation: capability })).toContain('general-image-method-v3');
