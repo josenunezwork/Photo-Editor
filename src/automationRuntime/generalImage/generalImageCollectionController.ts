@@ -323,6 +323,8 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
           if (!current() || !await verifyGeneralImageCollectionSelectionRequest(selectionRequest, snapshot.manifest) || !current()) throw new Error(COLLECTION_RUNTIME_COPY.selectionChanged);
           snapshot = await store.reserveSampleSelection({ fence: snapshot.fence, expectedRevision: snapshot.revision, stillAuthorized: current }, owned);
           if (!current()) throw new Error(COLLECTION_RUNTIME_COPY.stopped);
+          const reservedSelection = snapshot.selection;
+          const reservedFence = snapshot.fence;
           set({ snapshot, phase: 'selecting' });
           selectionWork = worker.selectTrial(selectionRequest, signal);
           const selectionResult = await selectionWork;
@@ -330,7 +332,9 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
           const selected = await verifyGeneralImageCollectionSelection(selectionRequest, snapshot.manifest, receipt, selectionResult, current);
           selectionPixels.fill(0); selectionPixels = null;
           if (!selected || !isVerifiedGeneralImageCollectionSelection(selected) || !current()) throw new Error(COLLECTION_RUNTIME_COPY.selectionChanged);
-          snapshot = await store.recordSampleSelection({ fence: snapshot.fence, expectedRevision: snapshot.revision, result: selected.receipt, stillAuthorized: current }, owned);
+          const latest = await store.read(reservedFence.projectId, reservedFence.collectionId);
+          if (!latest || !current() || !sameCollectionData(latest.fence, reservedFence) || !sameCollectionData(latest.selection, reservedSelection) || !sameCollectionData(latest.parentReceipt, receipt)) throw new Error(COLLECTION_RUNTIME_COPY.selectionChanged);
+          snapshot = await store.recordSampleSelection({ fence: latest.fence, expectedRevision: latest.revision, result: selected.receipt, stillAuthorized: current }, owned);
           if (!current()) throw new Error(COLLECTION_RUNTIME_COPY.stopped);
           parent = selected.receipt; set({ snapshot });
           if (selected.chosenMemberId === null || parent.selection?.state !== 'selected' || snapshot.selection?.status !== 'selected') {

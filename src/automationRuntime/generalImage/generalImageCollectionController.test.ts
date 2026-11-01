@@ -52,7 +52,7 @@ async function fixture(count = 500, sample = false) {
   const registry = { has: vi.fn((_memberId: string) => true), remove: vi.fn(), stage: vi.fn(async (_memberId: string, descriptor: { memberId: string; ordinal: number; sourceIdentity: GeneralImageCollectionImageMember['source'] }) => { order.push('stage'); return { descriptor, pngBlob: png, release: vi.fn() }; }) };
   let sequence = 0; const controller = createGeneralImageCollectionController(worker, store, registry, undefined, { createId: () => `id-${++sequence}` });
   const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, names: members.map(member => ({ memberId: member.memberId, name: 'Photo' })), ...(sheetPng ? { selectionSheetPng: sheetPng } : {}) };
-  return { controller, worker, store, registry, input, sheetPng, order, rows, png, parent, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
+  return { controller, worker, store, registry, input, sheetPng, order, rows, png, parent, advanceHeaderRevision: () => { snapshot = { ...snapshot, revision: snapshot.revision + 1 }; }, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
 }
 
 async function sampleSelection(f: Awaited<ReturnType<typeof fixture>>, chosenIndex = 1): Promise<GeneralImageCollectionReceipt> {
@@ -79,7 +79,9 @@ describe('bounded collection runtime', () => {
     expect(f.controller.getSnapshot().phase).toBe('selecting');
     expect(f.store.reserveStage).not.toHaveBeenCalled(); expect(f.store.reserveAttempt).not.toHaveBeenCalled();
     expect(f.order).toEqual(['selection-reserved', 'selection-called']);
+    f.advanceHeaderRevision(); const headerRevision = (await f.store.read('project', 'collection'))!.revision;
     finish(selected); expect(await starting).toBe(true);
+    expect(vi.mocked(f.store.recordSampleSelection).mock.calls[0]![0].expectedRevision).toBe(headerRevision);
     await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledOnce());
     expect(f.order.indexOf('selection-recorded')).toBeLessThan(f.order.indexOf('reserve-stage'));
     const input = vi.mocked(runGeneralImageCollectionItem).mock.calls[0]![1];
