@@ -73,7 +73,7 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10')) throw new GeneralImageWorkerUpdateRequiredError();
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
     async propose(input, signal) {

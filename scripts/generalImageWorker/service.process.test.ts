@@ -205,7 +205,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('status')).status).toBe(503);
   expect(backend.propose).not.toHaveBeenCalled();
  });
- it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7', 'general-image-v8', 'general-image-v9', 'general-image-v10'])('refuses obsolete %s requests before granting a task', async (version) => {
+ it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7', 'general-image-v8', 'general-image-v9', 'general-image-v10', 'general-image-v11'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();
   const response = await call('turn', { ...payload, version });
   expect(response.status).toBe(426);
