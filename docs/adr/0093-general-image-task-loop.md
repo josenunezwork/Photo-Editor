@@ -134,3 +134,32 @@ Parallelism is limited to independent model requests. No candidate may be
 reviewed before it exists, no task may run concurrent turns, and cancellation
 retires the exact task without cancelling a different task's independent call.
 Model reservations and receipts remain distinct from image-service accounting.
+
+
+## Model-created methods amendment — 2026-10-31
+
+The owner explicitly authorized models creating, testing and reusing their own
+skills in the editor across varied tasks. The [implementation contract](../../.codex/gia-model-skills.md)
+extends the existing bounded experiment grammar under general-image-v7. A method
+is immutable inert data: applicability, scalar parameters, named admitted
+reference slots and one bounded OCI Python artifact. Method create/use/load/retire
+proposals do not grant filesystem, shell, tool installation or publication access.
+Every invocation resolves fresh admitted source/mask/references and runs through
+the existing sandbox, candidate invariants and independent review. Browser-owned
+digest-bound trial records establish tested status; model-authored claims cannot.
+
+Job methods remain bounded assignment context. Explicit Save to Project after a
+successful reviewed trial creates a separate device-local, project-scoped record;
+this does not widen reviewed V3 procedure skills, retain pixels or task handles,
+upload memory, or promote globally. An explicit new-task selection discloses
+selected method code and applicability to the paired model provider. New source
+and intent always require fresh candidate checks and review.
+
+The worker resolves Terra — latest for bounded familiar planning, Sol — latest
+for novel method development and repair, Luna — latest for independent routine
+criticism, and Sol — latest for one explicitly uncertain second review. Typed
+routes and immutable receipts bind concrete models and conservative pricing.
+A negative critic verdict never triggers reviewer shopping. Independent model
+requests may run in parallel; dependent task turns and shared compute remain
+ordered. Existing sharing, exact source/protection, Stop, spend, deadline, native
+Keep and history authority remain mandatory.

@@ -1,0 +1,119 @@
+# Model-Created Image Skills
+
+## Read first and ownership
+
+Read AGENTS.md, PLAN.md, docs/agents/automation-contracts.md,
+docs/agents/e2e-discipline.md and docs/agents/bundle-audit.md first.
+Owner-authorized on 2026-10-31. Baseline main is
+`d210cf394cac2b494843ae5e936cc815ee60aa46`; tracked clean, unrelated
+`.artifacts/` retained. Integration branch is `codex/general-image-skills` in
+`/private/tmp/photo-editor-skill-engine`. No push or deployment is authorized.
+Root owns this spec, ADR amendments, integration, PLAN and qualification.
+Each implementation lane has a separate checkout and exclusive file ownership.
+
+## Why and goal
+
+General Image v6 exposes single-use experiment programs and retains only one
+previous program. It has no method artifact, test ledger or reusable library.
+The matched 500-image rebrand evaluation found Sol's developed method passed
+377 proxy checks versus Terra's 273, but both failed all synthetic occlusions;
+this motivates dynamic method ownership and applicability checks, not a general
+quality claim. The existing reviewed ProcedureSkill schema is human-reviewed
+V3 native grammar and must not become a container for arbitrary Python.
+
+Implement reachable model-created, tested and reused skills for diverse image
+work. A skill is an immutable bounded method with applicability, parameters and
+actual trial evidence. Sol — latest develops unfamiliar methods; Terra — latest
+applies familiar methods; Luna — latest provides routine independent review;
+Sol — latest handles explicitly inconclusive independent review. The browser
+owns state, routes, evidence, cancellation, spend and publication. Ordinary
+single edits can use existing operations without creating a skill.
+
+## Contract
+
+1. V7 is a strict peer boundary. Add a separate `methodTypes` and `methodProtocol`
+   family alongside existing General Image contracts. Never parse Markdown as
+   execution authority or load host paths, packages, tools or shell commands.
+2. A definition contains schema, name, purpose, appliesWhen, excludes, bounded
+   typed scalar parameters, named reference slots and a Python program artifact.
+   Browser assigns immutable identity/version/content digest. Parameter values
+   are JSON context in the existing OCI program input, never code interpolation.
+   Source, mask and named reference bindings are resolved from this task only.
+3. Proposals are method-create (definition plus invocation), method-use (id,
+   digest and fresh invocation), method-retire (id,digest,reason), and bounded
+   method-load when progressive disclosure requires the selected artifact.
+   Creating automatically tests the exact version once. No model can claim a
+   tested state. New versions have distinct immutable content identities.
+4. Host-owned trial evidence binds method/content and invocation digests,
+   task/intent/source/reference/mask/candidate digests and actual outcome.
+   Accepted means local invariants plus current independent visual acceptance
+   or explicit human review; a model report is never proof. Revise/reject,
+   failed execution, no-change and stale intent remain visible failures.
+5. Reuse always creates and reviews a fresh current-task candidate. A previous
+   successful trial narrows retrieval but never proves a new image correct.
+   Task-scoped region handles, consent, authority, bindings and pixels never
+   persist in method definitions. Region use requires a fresh current handle.
+6. At most eight assignment methods, sixteen trials per method, eight scalar
+   parameters and four named references, with existing program bound retained.
+   Catalog metadata is bounded and separate from source; selected source only
+   is disclosed when needed. Critics never receive method code, author notes,
+   trial history, planner journal or model-routing reasons.
+7. Job methods are automatic within the admitted assignment. Save to Project
+   is an explicit UI operation after a successful reviewed trial; saved records
+   remain device-local and project-scoped. Use a separate record/database from
+   reviewed V3 procedure skills. Verify digests on reload, bound storage, allow
+   deletion, and require project identity rather than substituting document ID.
+   No automatic global promotion or Cloud backup. Loading for a new Start is
+   explicit and shares selected code/applicability with the paired provider.
+8. Routes bind routine Terra, repair/development Sol, critic Luna and
+   expert-critic Sol in the immutable priced policy and exact receipts. Initial
+   unconstrained planning may start on Sol; admitted proven methods use Terra.
+   Typed failures may route method repair directly to Sol. Models cannot name
+   or select identities. Catalog resolves latest once per family/worker session;
+   unknown price/model is unavailable, never an older fallback.
+9. Critique adds explicit uncertain with a closed reason. Allow at most one
+   independent Sol second review of the same candidate/intent after uncertain;
+   absent pixels require inspection or human review, never guessing. A negative
+   verdict is not a reason to seek acceptance from another reviewer.
+10. Existing source/protection, exact native currentness, Stop/epoch, sharing,
+    deadlines/calls/allowances, no-op/repeat, independent critic, Keep, history
+    and image-service consent controls remain authoritative. Parallelism is for
+    independent work, never dependent task turns or overlapping compute.
+
+## Implementation lanes
+
+- Contract owner: `src/lib/automation/generalImage/{types,protocol,modelRouting}`
+  and new method contracts/parsers/helpers/tests. Coordinate exact exported
+  interfaces before consumers. Root integrates contract first.
+- Worker owner: `scripts/generalImageWorker/` provider schema/instructions,
+  four-route policy/prices, service binding, OCI parameter transport and tests.
+- Runtime/library owner: `src/automationRuntime/generalImage/`, new local method
+  library persistence module outside old reviewed memory, controller APIs and
+  tests. Do not edit UI or shared contracts owned by the contract lane.
+- UI owner: `src/ui/automation/agentRun/generalImage/` and necessary narrow canvas
+  host props; method activity/status, explicit project save/load/delete and tests.
+  New source UI stays lazy and uses copy modules/design tokens.
+
+Each lane reports outcome, files/symbols, exact checks and unresolved risks;
+record factual design deviations here. No lane edits PLAN or a sibling's files.
+
+## Acceptance and evaluation
+
+Focused tests prove strict method/route admission, immutable digest/version,
+parameter/reference binding, corrupt/quota storage, stale source/intent/Stop,
+actual trial transitions, repair, reuse with fresh review, critic independence
+and single uncertainty escalation, explicit retention and negative activation.
+Run Node 24.20.0 `npm run verify:quick` before each coherent commit. Freeze the
+combined tree for `npm install && npm run gate`, then built-agentic/browser and
+privacy checks. Browser suites run serially, with no source edits during runs.
+Any bundle increase needs measured attribution and a finite justified fence.
+
+Use a new prospective bounded live API ledger, separate from the closed logo
+benchmark. Test actual edited outputs in varied tasks: object recolor with SAM,
+background/edge treatment, layout/text composition, and applying one tested
+method to a different image. Include an ordinary edit that should not make a
+skill and an unsuitable reuse that must remain unverified or fail. Retain
+actual routes/requests/receipts/costs, skill creation/test/reuse evidence,
+source/masks/output and visual review. Compare local invariants separately from
+semantic quality. No result count is a substitute for inspecting the images.
+Report unsupported cases and provider/quality limits honestly.

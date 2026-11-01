@@ -750,3 +750,13 @@ install, other-artifact, privacy and WASM fences are unchanged. Qualification
 receipts are retained under `.artifacts/retained/gia-model-routing-20261031/`.
 No push or deployment occurred. Test services are stopped; existing older image
 workers require update/restart and pairing for the strict v6 protocol.
+
+
+### 🔵 Model-Created Image Skills — 2026-10-31
+
+Owner-authorized [implementation](.codex/gia-model-skills.md) adds bounded
+model-created methods, host-owned trials, fresh reviewed reuse and explicit local
+project retention. Astra-guided routing uses Sol for novel methods/repair, Terra
+for proven methods and Luna for independent routine review. Implementation and
+varied actual-image qualification are in progress; no new quality or landing
+claim is made yet.
