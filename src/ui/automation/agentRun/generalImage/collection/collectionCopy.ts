@@ -93,6 +93,7 @@ export const COLLECTION_COPY = {
   allowanceAmounts: (model: string, image: string, total: string) => `Model ${model} · image service ${image} · total ${total}`,
   renewDestination: 'Allow Delivery to Saved Folder',
   downloadRequested: 'Download handoff requested. Disk delivery is unconfirmed; the verified result remains retained.',
+  noReattachmentCandidates: 'No currently eligible unattempted photos are available for reattachment.',
   sourcesAttached: 'Matching originals are attached. Choose Resume to continue eligible unattempted photos under the original allowance.',
   retryDelivery: 'Review New Output Name',
   retryTitle: 'Retry Uncertain Delivery',

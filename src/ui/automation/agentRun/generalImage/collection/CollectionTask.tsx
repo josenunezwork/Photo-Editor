@@ -23,6 +23,7 @@ import { CollectionCounts } from './CollectionCounts';
 import { CollectionCanary } from './CollectionCanary';
 import { CollectionStoredPage } from './CollectionStoredPage';
 import { CollectionInspection } from './CollectionInspection';
+import { readCollectionReattachmentCandidates, collectionReattachmentReadiness } from './collectionReattachment';
 import { collectionResumeMode } from './collectionResumeMode';
 import { sameCollectionUiContext } from './collectionCurrentness';
 import { isCollectionExecutionReady, isCollectionMethodEligible, prepareCollectionManifest } from './collectionPrepare';
@@ -181,9 +182,15 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     if (!snapshot || busy || active || !files.length || files.length > 500) return;
     const original = snapshot; const request = new AbortController(); pending.current?.abort(); pending.current = request; setBusy(true); setError(null);
     try {
-      const expected = original.manifest.members.flatMap(member => member.kind === 'image' ? [{ memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }] : []);
-      const result = await registry.current.reattachCensus(files, expected, { signal: request.signal, isCurrent: () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original) });
-      if (current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original)) { setReattached(result.some(item => item.status === 'restored')); setNotice(result.some(item => item.status === 'restored') ? COPY.sourcesAttached : null); setError(result.some(item => item.status === 'source-required') ? COPY.someSourcesRequired : null); }
+      const isCurrent = () => current(request, original.fence.projectId) && sameCollectionUiContext(currentSnapshot.current, original);
+      const expected = await readCollectionReattachmentCandidates(store, original, isCurrent);
+      if (!expected || !isCurrent()) throw new Error('stale');
+      if (!expected.length) { setReattached(false); setNotice(COPY.noReattachmentCandidates); return; }
+      await registry.current.reattachCensus(files, expected, { signal: request.signal, isCurrent });
+      const remaining = await readCollectionReattachmentCandidates(store, original, isCurrent);
+      if (!remaining || !isCurrent()) throw new Error('stale');
+      const readiness = collectionReattachmentReadiness(remaining, memberId => registry.current.has(memberId));
+      setReattached(readiness.ready); setNotice(readiness.ready ? COPY.sourcesAttached : null); setError(readiness.missing ? COPY.someSourcesRequired : null);
     } catch { if (current(request, original.fence.projectId)) setError(COPY.error); }
     finally { if (pending.current === request && mounted.current) { pending.current = null; setBusy(false); } }
   }
