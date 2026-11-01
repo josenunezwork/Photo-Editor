@@ -4,6 +4,7 @@
  * bytes commit together. Stored data never restores worker or open authority.
  * See `.codex/gia-image-cohorts.md`.
  */
+import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -286,6 +287,38 @@ async function readSource(fence: GeneralImageCohortFence, itemId: string): Promi
   await runImageCohortTransaction(fence.projectId, 'readonly', (incarnation, rows) => requireRow(fence, incarnation, rows));
   return item.sourcePng;
 }
+const issuedRepairSources = new WeakSet<object>();
+function repairItem(row: StoredCohort, request: RepairSourceRequest): StoredItem {
+  const item = currentItem(row, request);
+  return item.state === 'needs-repair' || item.state === 'unresolved' ? item : refuse('stale');
+}
+async function isRepairSourceCurrent(source: CheckedRepairSource): Promise<boolean> {
+  try {
+    if (!issuedRepairSources.has(source)) return false;
+    return await runImageCohortTransaction(source.fence.projectId, 'readonly', (incarnation, rows) => {
+      const row = requireRow(source.fence, incarnation, rows);
+      const item = repairItem(row, source);
+      return row.manifestDigest === source.manifestDigest && item.sourcePngDigest === source.sourcePngDigest
+        && item.sourcePixelDigest === source.sourcePixelDigest && item.width === source.width && item.height === source.height;
+    });
+  } catch { return false; }
+}
+async function readRepairSource(input: RepairSourceRequest): Promise<CheckedRepairSource | null> {
+  const request = { ...input, fence: Object.freeze({ ...input.fence }) };
+  const row = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!row || !sameFence(row.fence, request.fence)) return null;
+  let item: StoredItem;
+  try { item = repairItem(row, request); } catch { return null; }
+  await verifyManifest(row);
+  if ((await checkedPng(item.sourcePng, item.width, item.height, item.sourcePixelDigest)).pngDigest !== item.sourcePngDigest) refuse('corrupt');
+  const source: CheckedRepairSource = Object.freeze({ ...request, manifestDigest: row.manifestDigest, png: item.sourcePng,
+    name: item.name, width: item.width, height: item.height, sourcePngDigest: item.sourcePngDigest, sourcePixelDigest: item.sourcePixelDigest,
+    context: Object.freeze({ projectId: request.fence.projectId, goal: row.manifest.goal,
+      visualRequirements: Object.freeze(row.manifest.visualRequirements.map(requirement => Object.freeze({ ...requirement }))),
+      methodHint: Object.freeze({ methodId: row.manifest.method.methodId, contentDigest: row.manifest.method.contentDigest }), failureReason: item.reason }) });
+  issuedRepairSources.add(source);
+  return await isRepairSourceCurrent(source) ? source : null;
+}
 async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
   const fence = { ...input.fence }; const itemId = input.itemId; const expectedRevision = input.expectedRevision;
   const reservedBytes = input.reservedBytes; const budget = { ...input.budget };
@@ -405,5 +438,5 @@ async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageC
   });
 }
 
-export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource,
+export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readRepairSource, isRepairSourceCurrent,
   reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });

@@ -1,3 +1,4 @@
+import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import type { GeneralImageCohortBudgets, GeneralImageCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 
@@ -61,6 +62,8 @@ export interface GeneralImageCohortStorePort {
   create(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   read(projectId: string, cohortId: string): Promise<GeneralImageCohortSnapshot | null>;
   list(projectId: string): Promise<readonly GeneralImageCohortSnapshot[]>;
+  readRepairSource(request: RepairSourceRequest): Promise<CheckedRepairSource | null>;
+  isRepairSourceCurrent(source: CheckedRepairSource): Promise<boolean>;
   readSource(fence: GeneralImageCohortFence, itemId: string): Promise<Blob>;
   reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   markDispatched(input: GeneralImageCohortItemWrite, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;

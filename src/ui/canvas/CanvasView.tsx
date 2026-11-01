@@ -1,3 +1,4 @@
+import { REPAIR_SOURCE_COPY } from './agent/generalImage/repairSourceCopy';
 import { sam2EntryCopy } from '@/lib/selection/sam2SelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
@@ -5557,6 +5558,25 @@ export function CanvasView() {
     },
   ), []);
 
+  const repairOpenBusyRef = useRef(false);
+  const openGeneralImageRepairSource = useCallback(async (request: import('@/lib/automation/generalImage/repairTypes').RepairSourceRequest, signal: AbortSignal) => {
+    if (repairOpenBusyRef.current) return { status: 'not-opened' as const, reason: REPAIR_SOURCE_COPY.busy };
+    repairOpenBusyRef.current = true;
+    try {
+      const { openGeneralImageRepairSource: openRepair } = await import('./agent/generalImage/openGeneralImageRepairSource');
+      return await openRepair(request, signal, {
+        open: (file, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication) => openImageInDocumentTab(file, 'open', { recordRecent: false, beforeRepairPublication, repairPublicationStillAllowed, onRepairPublication }),
+        capture: generalImage.capture,
+        generationIsCurrent: generation => canvasGenerationRef.current === generation && compositorRef.current !== null,
+        ownerIsCurrent: owner => {
+          const state = useEditorStore.getState();
+          return activeDocumentTabIdRef.current === owner.tabId && state.document === owner.document?.deref()
+            && state.documentReplacementEpoch === owner.epoch;
+        },
+      });
+    } finally { repairOpenBusyRef.current = false; }
+  }, [activeDocumentTabIdRef, generalImage, openImageInDocumentTab]);
+
   const snapshotComposite = useCallback(
     async (
       { background, documentId, expectedDocument, expectedRevision, includeDataUrl = true, includeSourceRawDigest = false, maxBytes, maxEdge, minEdge, rect, scope = 'document' }: CompositeSnapshotRequest = {},
@@ -9024,6 +9044,7 @@ export function CanvasView() {
       withTransientImageDocument,
       withRevertedDocumentState,
       openFileByMode,
+      openGeneralImageRepairSource,
       openFileList,
       openFolderPicker,
       openDocumentInTab,

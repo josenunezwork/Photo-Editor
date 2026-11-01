@@ -1,3 +1,4 @@
+import { REPAIR_SOURCE_COPY } from '@/ui/canvas/agent/generalImage/repairSourceCopy';
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -25,7 +26,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome } from '@/lib/document/documentTabTransitionOutcome';
+import { observeDocumentTabTransition, type DocumentTabTransitionObserver, type DocumentTabTransitionOutcome, type DocumentTabTransitionOwner } from '@/lib/document/documentTabTransitionOutcome';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
@@ -160,7 +161,13 @@ interface OpenProjectRuntimeOptions {
 
 type OpenPublicationEffect = () => void;
 
-interface LifecycleOpenOptions extends OpenImageFileOptions {
+interface RepairOpenOptions extends OpenImageFileOptions {
+  beforeRepairPublication?: () => Promise<void>;
+  repairPublicationStillAllowed?: () => boolean;
+  onRepairPublication?: (owner: DocumentTabTransitionOwner) => void;
+}
+
+interface LifecycleOpenOptions extends RepairOpenOptions {
   /** Holds feedback and Recents metadata until the tab transaction publishes. */
   deferPublication?: (effect: OpenPublicationEffect) => void;
 }
@@ -247,6 +254,7 @@ export interface DocumentIOPorts {
       preserveFailedPublication?: () => boolean;
       /** Runs outside the tab transaction after a successful tab publication. */
       afterPublished?: () => void;
+      onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
     },
   ) => Promise<boolean>;
   /**
@@ -488,6 +496,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           },
         );
         try {
+          await options.beforeRepairPublication?.();
+          if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error(REPAIR_SOURCE_COPY.cancelled);
           setLoadedDocument(nextDocument, {
             dirty: false,
             savedProjectName: null,
@@ -1192,6 +1202,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       beforePending?: (transitionToken: DocumentTransitionToken, source: Readonly<{ document: EditorDocument | null; tabId: string }>) => Promise<void> | void;
       preserveFailedPublication?: () => boolean;
       afterPublished?: () => void;
+      onPermanentPublication?: (owner: DocumentTabTransitionOwner) => void;
     } = {},
   ): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
@@ -1279,9 +1290,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       captureLiveDocumentTab(nextTabId);
+      try { options.onPermanentPublication?.(Object.freeze({ tabId: nextTabId, document: new WeakRef(documentAfter), epoch: useEditorStore.getState().documentReplacementEpoch })); } catch { /* Observer cannot change publication. */ }
       // Library callers can own a revocable presentation claim independently
       // of this completed native Open. Other entry points still reveal the canvas.
-      if (options.preserveHubOnOpen !== true) setHubOpen(false);
+      if (options.preserveHubOnOpen !== true) {
+        if (options.onPermanentPublication) {
+          try { setHubOpen(false); } catch { /* The published document remains owned by its tab. */ }
+        } else setHubOpen(false);
+      }
       operationSucceeded = true;
       return true;
     } catch (error) {
@@ -1361,7 +1377,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const openImageInDocumentTab = useCallback(async (
     file: File,
     mode: FilePickerMode = 'open',
-    options: OpenImageFileOptions = {},
+    options: RepairOpenOptions = {},
     retainBusyOnSuccess = false,
     transitionToken?: DocumentTransitionToken,
   ): Promise<boolean> => {
@@ -1406,6 +1422,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
         preserveHubOnOpen: options.preserveHubOnOpen,
         transitionToken,
+        onPermanentPublication: options.onRepairPublication,
         afterPublished: () => flushOpenPublicationEffects(publicationEffects),
       },
     );

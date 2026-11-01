@@ -1,3 +1,4 @@
+import type { OpenGeneralImageRepairSourceResult, RepairSourceRequest } from '@/lib/automation/generalImage/repairTypes';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { LayeredExportAction } from '@/lib/project/layeredExportWorkflow';
 import type { ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
@@ -298,6 +299,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Runs a variant on an isolated document/history branch and restores it. */
   withRevertedDocumentState: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
+  openGeneralImageRepairSource?: (request: RepairSourceRequest, signal: AbortSignal) => Promise<OpenGeneralImageRepairSourceResult>;
   openFileByMode: (file: File, mode: 'open' | 'place', options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
   openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;

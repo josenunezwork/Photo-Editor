@@ -84,6 +84,21 @@ async function accepted(row: GeneralImageCohortSnapshot): Promise<GeneralImageCo
 const usage = () => runImageCohortTransaction('project', 'readonly', (_incarnation, rows) => cohortQuotaUsage(rows));
 
 describe('device-local cohort storage', () => {
+  it('reads only a current settled repair source and revokes it on lifecycle change', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      const request = () => ({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision });
+      expect(await store.readRepairSource(request())).toBeNull();
+      row = await store.commitItem({ ...request(), state: 'needs-repair', reason: 'Needs adjustment' }, lease);
+      const source = await store.readRepairSource(request());
+      expect(source?.context).toMatchObject({ goal: row.manifest.goal, failureReason: 'Needs adjustment', visualRequirements: row.manifest.visualRequirements });
+      expect(await store.isRepairSourceCurrent(source!)).toBe(true);
+      expect(await store.readRepairSource({ ...request(), expectedRevision: 1 })).toBeNull();
+      row = await store.stop(row.fence, lease);
+      expect(await store.isRepairSourceCurrent(source!)).toBe(false);
+    });
+  });
+
   it('retains exact low-alpha PNGs, settles output bytes and opens ready output after Stop', async () => {
     const input = await fixture();
     await store.withLease('cohort-1', async lease => {

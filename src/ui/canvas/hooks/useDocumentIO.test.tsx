@@ -399,6 +399,22 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(ports.showToast).toHaveBeenCalledWith('decoder failed after publication', 'error');
   });
 
+  it('reports the exact permanent document owner during the tab transition', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const opened = createBlankDocument(8, 8, 'Opened');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(source)));
+    const observer = vi.fn();
+    await expect(result.current.runAsNewDocumentTab('Opened', async token => {
+      useEditorStore.getState().setDocument(opened, { transitionToken: token });
+    }, { onPermanentPublication: observer })).resolves.toBe(true);
+    const owner = observer.mock.calls[0]![0];
+    expect(owner.document.deref()).toBe(opened);
+    expect(owner.tabId).toBe(useDocumentTabsStore.getState().activeTabId);
+    expect(owner.epoch).toBe(useEditorStore.getState().documentReplacementEpoch);
+  });
+
   it('does not publish Recents or success feedback when the post-loader tab-memory capture rolls back', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
