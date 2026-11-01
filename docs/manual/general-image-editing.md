@@ -88,6 +88,14 @@ After a valid negative review on a later eligible photo, the model may propose o
 
 Inspect **Settings Adjustment Activity** and **Settings Adjustment History** for the recorded findings, adjusted settings, and final outcome. Rejected-result previews are not retained in history. This option permits one bounded settings adjustment, with no further automatic repair cycle.
 
+## Review collection photos and edit an exception
+
+Collection photos appear in pages of up to 25 small previews. Switch **Preview display** between **Before** and **After**, then use **Inspect** on an individual photo for available full-size detail. Retained before/after previews remain available after delivery, but full-size result bytes may no longer be retained. A **Full-size image unavailable** message does not invalidate the recorded delivery status. Older entries may have only a result preview. These display previews do not approve results or confirm delivery.
+
+When collection work is inactive, **Edit Individually** is available for photos marked **Needs repair** or **Unresolved**. It opens the exact original as a new editable document. If the original is unavailable locally, **Choose Original Photo** asks for that one matching file; you do not need to reattach the entire collection or Resume processing.
+
+The original collection request becomes an editable draft for the ordinary task. Review it alongside the separately recorded historical outcome, attach needed references with **Add Reference**, and review fresh sharing and allowance before explicitly choosing **Start Task**. **Back to Collection** leaves the original collection outcome, attempt, delivery history, and costs intact, even if the individual edit succeeds. Opening this task does not retry the collection item or transfer its allowance.
+
 ## Deliver collection results
 
 Read **Image Processing** and **PNG Delivery** separately. A **Verified results** outcome can still be **Awaiting delivery**. **Written and checked** confirms the delivered PNG bytes, while visual acceptance still depends on the result review.
@@ -108,6 +116,8 @@ Opening **Edit a Collection** or **Saved Collections** reads local history witho
 2. Choose **Reattach Original Photos**. Sources must match the originals; changed or missing files remain visible exceptions.
 3. Choose **Resume Unattempted Photos** to continue eligible, proven unattempted photos under the original allowance. Resume does not retry dispatched or uncertain work.
 
+If a stopped trial still has its retained review checkpoint, **Resume Trial Review** reopens that review without reattaching all original files. It does not process another photo or continue the collection automatically; inspect the trial and explicitly decide whether to continue.
+
 For **Delivery uncertain**, inspect the recorded details and use **Check Previous Write** when available. Checking compares the recorded output with the retained verified PNG; it writes no file and does not rerun image processing. A matching PNG can be recorded as written. If the previous write remains unconfirmed, **Review New Output Name** offers a new filename; **Write New PNG** writes the retained verified result after your review. The previous output stays unchanged. Do not rerun image processing simply because delivery is uncertain.
 
 A set’s **Needs Attention** filter helps isolate failures. **Repair Individually** opens an original for a new single-photo task; review the request, source, sharing, and allowance before Start. Outside the optional single settings adjustment, a collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
@@ -117,6 +127,8 @@ A set’s **Needs Attention** filter helps isolate failures. **Repair Individual
 ## Understand allowances and pauses
 
 Model, image-service, and total allowances cover the whole set or collection. Collection Resume retains the original limits and accounting. **Original allowance**, **Reserved or used**, **Current conservative holds**, and **Remaining allowance** explain what remains available.
+
+**Collection Progress** separates verified results, photos in progress, unattempted photos, exceptions, and delivery states. **Accounted total including current holds** includes retained charges and conservative reservations; it is not an invoice. **Configured Models and Providers** lists recipients pinned to this collection, rather than reporting a model call currently in progress.
 
 Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
 
