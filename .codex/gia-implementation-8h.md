@@ -10,7 +10,7 @@ integration branch; qualified main retains the previous executable source.
 
 Baseline production is 6bf3cdd66; continuation notes are on main48a26791a. Original
 cumulative caps remain $100 OpenAI and $50 Gemini. Retained reservations at phase
-start are $97.06 / $16.50, leaving $2.94 / $33.50; no resets or refunds. No new paid
+start are $97.06 / $16.50, leaving $2.94 / $33.50; no resets or refunds. Paid API
 calls were initially paused during implementation. On 2026-11-01 the owner clarified
 that only long code/browser test suites should wait; real-image API experiments
 may continue in parallel. A sole experiment owner now reconciles the original
@@ -438,3 +438,41 @@ one UI-neutral helper. Existing wrappers retain their limits/currentness/error
 behavior, and the controller's different origin sampler is untouched. No measured
 bundle saving is claimed. The Agent aggregate still counts all on-demand roots;
 chunking cannot hide new features from that budget. No threshold was changed.
+
+
+## V4 integration and resumed experiment evidence
+
+V4 contracts, witness, ordinary/finite runtime, worker preparation/service/broker,
+Library and collection persistence, provider grammar and UI are integrated. The
+separate inert rollback branch is `codex/gia-v4-readonly-precursor-20261101` at
+`e84e17ffa92371c63cbed725ea59b4863b13530a`; it includes the corrected slot grammar
+and V4 collection history readers but excludes live capability/save admission.
+It is unqualified, not a released rollback target. The combined source review is
+frozen at 7b936abeb. Ordinary wire retains its original protection mask solely for
+existing grant/registry verification; Python still receives the issued effective
+mask after the common dispatcher strips the original. No extra pixel pin or quota
+increase was introduced.
+
+The owner clarified that long code/browser suites should wait. At this combined
+checkpoint root permits one brief TypeScript compile observation to expose
+integration mistakes while API experiments continue. This does not run unit or
+browser suites or establish qualification. Any subsequent correction and brief
+recheck must remain bounded; the unchanged full landing gate remains deferred.
+
+Resumed experiment artifacts live at
+`/private/tmp/photo-editor-image-experiment-20261101-wave1`, `wave2` and `wave3`.
+Wave1 used one Gemini image call and one expert critique; wave2 used one independent
+neutral critique with detail crops. Both critics accepted the navy truck edit;
+strict inspection still questioned handle/trim preservation. Wave3 used candidate-
+bound SAM and isolated reference-pixel restoration: exactly one complete 533-pixel
+mask, zero outside-mask and alpha changes, but visible pale boundary contamination.
+The repair was refused and its paid critique skipped. Equal dimensions and exact
+pixel/source identity did not establish semantic boundary correspondence.
+Planner/critic guidance now explains this limitation; no improvement claim follows.
+
+After these three waves, original-ledger replay shows $97.57 OpenAI retained with
+$2.43 remaining, and $18.00 Gemini retained with $32.00 remaining. New holds were
+$0.51/$1.50; these are not invoices. Wave4 may add at most two independent $1.50
+Gemini edits and two full $0.41 expert reservations after native support inspection,
+inside those original remaining balances. The sole experiment owner coordinates
+all reservations and records actual overlap, outcomes and uncertainty.
