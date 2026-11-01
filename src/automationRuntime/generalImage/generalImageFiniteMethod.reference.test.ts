@@ -35,7 +35,7 @@ async function fixture(prepared = false, referenceValue = 200) {
   const candidate = encodeGeneralImagePixels(2, 1, new Uint8Array([30, 20, 30, 255, 40, 50, 60, 255]))!;
   const requirements = [{ id: 'req-1', text: 'Reference logo is visible' }];
   let input: GeneralImageFiniteMethodInput = { kind: 'collection', task: { method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'planner', route: 'repair' } }, goal: 'Use the reference', visualRequirements: requirements, routingPolicy: GENERAL_IMAGE_TEST_POLICY, imageService: null, serviceContextDigest: null, budgets: { modelMicros: 1_000_000, imageMicros: 0, totalMicros: 1_000_000 } }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), requirementsDigest: await digestGeneralImageCollectionVisualRequirements(requirements), taskId: 'task', source, reference, signal, budget: { reserve: vi.fn(async () => ({ dispatched: vi.fn(), releaseNotSent: vi.fn() })) }, isCanary: true,
-    preview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }), previewCrop: async (_pixels, assetId, role, crop) => ({ assetId, role, width: crop.width, height: crop.height, crop, dataUrl: 'data:image/png;base64,AA==' }) };
+    preview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }), previewCrop: async (pixels, assetId, role, crop) => ({ assetId, role, width: crop.width, height: crop.height, crop: { ...crop, sourceWidth: pixels.width, sourceHeight: pixels.height }, dataUrl: 'data:image/png;base64,AA==' }) };
   const prepareWorker = { prepareMethodRegion: vi.fn(async (request: GeneralImageMethodRegionPreparationRequest, _signal: AbortSignal, _capability?: unknown): Promise<GeneralImageMethodRegionPreparationResult> => {
     const mask = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 0]);
     const witness = (await createGeneralImageMethodReferenceWitness('logo', reference.asset))!;
@@ -66,7 +66,7 @@ describe('reference-bearing finite collection execution', () => {
       expect(request.previews.filter(preview => preview.assetId === 'collection-reference' && !preview.crop)).toHaveLength(1);
       expect(request.previousProgram).toBeNull(); expect(request.journal).toEqual([]);
     }
-    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toContainEqual(expect.objectContaining({ assetId: 'collection-reference', role: 'reference', crop: { x: 0, y: 1, width: 1, height: 1 } }));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].previews).toContainEqual(expect.objectContaining({ assetId: 'collection-reference', role: 'reference', crop: { x: 0, y: 1, width: 1, height: 1, sourceWidth: 1, sourceHeight: 2 } }));
     const finalTurn = await vi.mocked(worker.propose).mock.results[1]!.value;
     if (result.status !== 'ready') throw new Error('Expected accepted fixture');
     expect(result.reviewReceiptId).toBe(await digestGeneralImageCollectionReviewReceipt(finalTurn, { sourcePixelDigest: await digestGeneralImagePixels(f.input.source), candidatePixelDigest: result.candidateDigest, visualRequirementsDigest: f.input.requirementsDigest, referenceSetDigest: f.reference.referenceSetDigest }));

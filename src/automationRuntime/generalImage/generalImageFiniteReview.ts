@@ -7,7 +7,7 @@ import { deriveGeneralImageCollectionRepairNegative } from '@/lib/automation/gen
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
 import type { VerifiedGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 import { GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS, type CheckedGeneralImageFiniteNegative, type GeneralImageFiniteMethodInput, type GeneralImageFiniteMethodResult, type GeneralImageFiniteMethodWorker } from './generalImageFiniteTypes';
