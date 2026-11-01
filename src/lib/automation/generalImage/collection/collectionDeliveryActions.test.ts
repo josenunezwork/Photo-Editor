@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Blob } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { createCollectionDeliveryActions } from './collectionDeliveryActions';
 import { isIssuedGeneralImageCollectionDeliveryObservation } from './collectionProtocol';
-import type { GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryObservation } from './collectionTypes';
+import type { GeneralImageCollectionDeliveryIntent, GeneralImageCollectionDeliveryObservation, GeneralImageCollectionImageMember } from './collectionTypes';
 import type { GeneralImageCollectionCheckedResult, GeneralImageCollectionDestinationRecord, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort, GeneralImageCollectionWriteIntent, GeneralImageCollectionItemSnapshot } from './collectionStoreTypes';
 import type { CollectionFilesystem } from './collectionFilesystem';
 
@@ -11,12 +12,31 @@ const selection = { memberId: 'member', expectedRevision: 1 };
 const control = { isCurrent: () => true };
 
 async function fixture() {
-  const snapshot = {
-    fence: { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 },
-    stopped: false, manifest: { members: [{ kind: 'image', memberId: 'member', index: 0 }] },
-  } as unknown as GeneralImageCollectionSnapshot;
   const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])], { type: 'image/png' });
   const digest = await sha256Blob(png);
+  const member: GeneralImageCollectionImageMember = {
+    kind: 'image', memberId: 'member', index: 0,
+    source: { originalSha256: digest, sourcePixelDigest: digest, width: 1, height: 1, encodedBytes: png.size, decodeRevision: 'general-image-raster-decode-v1' },
+    invocation: { parameters: [], referenceBindings: [] }, invocationDigest: digest,
+  };
+  const budget = { modelMicros: 1_000_000, imageMicros: 0, totalMicros: 1_000_000 };
+  const zero = { modelMicros: 0, imageMicros: 0, totalMicros: 0 };
+  const snapshot: GeneralImageCollectionSnapshot = {
+    fence: { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 },
+    revision: 1, createdAt: 1, stopped: false, manifestDigest: digest,
+    manifest: {
+      schema: 'general-image-collection-v1', collectionId: 'collection', members: [member],
+      method: { methodId: 'method', version: 1, contentDigest: digest, parentDigest: null,
+        definition: { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the image', appliesWhen: 'An image is available', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } },
+        provenance: { model: 'test', route: 'repair' } },
+      goal: 'Tint the image', visualRequirements: [{ id: 'tint', text: 'Visible tint' }], sharePreviews: true,
+      shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY,
+      budgets: budget, canaryPolicy: { kind: 'first-eligible' },
+    },
+    counts: { total: 1, images: 1, unsupported: 0, duplicates: 0, unattempted: 0, active: 0, ready: 1, needsRepair: 0, unresolved: 0, awaitingDelivery: 1, written: 0, deliveryUncertain: 0, handoffRequested: 0, sourceRequired: 0 },
+    parentReceipt: null, retainedBudget: zero, ledgerRevision: 1, heldBudget: zero, remainingBudget: budget,
+    committedBytes: png.size, reservedBytes: 0, metadataBytes: 0,
+  };
   const result: GeneralImageCollectionCheckedResult = { fence: snapshot.fence, memberId: 'member', revision: 1, png, identity: {
     collectionId: 'collection', memberId: 'member', attemptId: 'attempt', executionEpoch: 1,
     manifestDigest: digest, sourceOriginalSha256: digest, sourcePixelDigest: digest, methodContentDigest: digest,
@@ -30,10 +50,17 @@ async function fixture() {
     requestPermission: vi.fn(async () => 'granted' as const), hasEntry: vi.fn(async () => false), createDirectory: vi.fn(async () => directory),
     createFile: vi.fn(async () => ({} as FileSystemFileHandle)),
     readFile: vi.fn(async () => new File([disk ?? png], 'output.png')),
-    openWritable: vi.fn(async () => ({ write: async (bytes: Blob) => { disk = bytes; }, close: async () => undefined, abort: async () => undefined } as FileSystemWritableFileStream)),
+    openWritable: vi.fn(async () => Object.assign(new WritableStream<FileSystemWriteChunkType>(), {
+      write: async (bytes: FileSystemWriteChunkType) => {
+        if (!(bytes instanceof Blob)) throw new Error('fixture-expects-png-blob');
+        disk = bytes;
+      },
+      close: async () => undefined, abort: async () => undefined,
+      seek: async (_position: number) => undefined, truncate: async (_size: number) => undefined,
+    }) satisfies FileSystemWritableFileStream),
   };
   const methods = {
-    read: vi.fn(async () => snapshot), readPage: vi.fn(async (_input: Readonly<{ offset: number; limit: number }>) => [] as readonly GeneralImageCollectionItemSnapshot[]), readDestination: vi.fn(async () => saved),
+    read: vi.fn(async () => snapshot), readPage: vi.fn(async (_input: Readonly<{ offset: number; limit: number }>): Promise<readonly GeneralImageCollectionItemSnapshot[]> => []), readDestination: vi.fn(async () => saved),
     saveDestination: vi.fn(async (_fence: unknown, record: GeneralImageCollectionDestinationRecord) => { saved = record; }),
     readResult: vi.fn(async () => result), isResultCurrent: vi.fn(async () => true),
     issueDeliveryPermit: vi.fn(async () => ({})), issueReviewedDeliveryRetryPermit: vi.fn(async () => ({})),
@@ -44,7 +71,11 @@ async function fixture() {
   const store = methods as unknown as GeneralImageCollectionStorePort;
   const handoff = vi.fn();
   const actions = createCollectionDeliveryActions({ filesystem, store, handoff, randomUUID: () => id });
-  return { snapshot, result, filesystem, methods, handoff, actions };
+  const ready: GeneralImageCollectionItemSnapshot = {
+    member, memberId: member.memberId, name: 'Image', revision: result.revision, executionState: 'ready', deliveryState: 'awaiting-destination',
+    sourceRequired: false, attemptId: result.identity.attemptId, taskId: 'task', deadlineAt: null, result: result.identity, reason: null, deliveryIntent: null,
+  };
+  return { snapshot, result, ready, filesystem, methods, handoff, actions };
 }
 
 describe('collection delivery actions', () => {
@@ -112,11 +143,11 @@ describe('collection delivery actions', () => {
 
   it('bulk delivery skips uncertain and unfinished entries and signals each observed outcome', async () => {
     const f = await fixture();
-    const ready = { memberId: 'member', revision: 1, executionState: 'ready', deliveryState: 'awaiting-destination', result: f.result.identity };
+    const ready = f.ready;
     f.methods.readPage.mockResolvedValue([
       ready, { ...ready, deliveryState: 'write-intent' }, { ...ready, deliveryState: 'delivery-uncertain' },
       { ...ready, deliveryState: 'written' }, { ...ready, executionState: 'needs-repair' },
-    ] as readonly GeneralImageCollectionItemSnapshot[]);
+    ]);
     await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
     const onProgress = vi.fn();
     expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });
@@ -127,8 +158,8 @@ describe('collection delivery actions', () => {
 
   it('Stop during bulk delivery prevents remaining entries from acquiring permits', async () => {
     const f = await fixture();
-    const ready = { memberId: 'member', revision: 1, executionState: 'ready', deliveryState: 'awaiting-destination', result: f.result.identity };
-    f.methods.readPage.mockResolvedValue([ready, ready] as readonly GeneralImageCollectionItemSnapshot[]);
+    const ready = f.ready;
+    f.methods.readPage.mockResolvedValue([ready, ready]);
     await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
     const onProgress = vi.fn(() => { f.actions.revoke(); });
     expect(await f.actions.deliverAvailable(f.snapshot, { ...control, onProgress })).toEqual({ written: 1, uncertain: 0 });

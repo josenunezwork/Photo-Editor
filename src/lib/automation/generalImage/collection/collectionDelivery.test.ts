@@ -27,11 +27,16 @@ async function fixture() {
   let existing = false;
   let disk: Blob | undefined;
   let staged: Blob | undefined;
-  const stream = {
-    write: vi.fn(async (data: Blob) => { events.push('write'); staged = data; }),
+  const stream = Object.assign(new WritableStream<FileSystemWriteChunkType>(), {
+    write: vi.fn(async (data: FileSystemWriteChunkType) => {
+      if (!(data instanceof Blob)) throw new Error('fixture-expects-png-blob');
+      events.push('write'); staged = data;
+    }),
     close: vi.fn(async () => { events.push('close'); disk = staged; }),
     abort: vi.fn(async () => { events.push('abort'); }),
-  };
+    seek: vi.fn(async (_position: number) => undefined),
+    truncate: vi.fn(async (_size: number) => undefined),
+  }) satisfies FileSystemWritableFileStream;
   const filesystem: CollectionFilesystem = {
     supported: true,
     pickDirectory: vi.fn(async () => destination.directory),
@@ -45,7 +50,7 @@ async function fixture() {
       if (!disk) throw new DOMException('missing', 'NotFoundError');
       return new File([disk], entry.fileName);
     }),
-    openWritable: vi.fn(async () => { events.push('open'); return stream as FileSystemWritableFileStream; }),
+    openWritable: vi.fn(async () => { events.push('open'); return stream; }),
   };
   const store: CollectionDeliveryStore<object> = {
     readVerifiedResult: vi.fn(async () => result),
@@ -155,7 +160,7 @@ describe('checked collection delivery', () => {
 
   it('checks Stop again after the permission query yields', async () => {
     const f = await fixture();
-    f.filesystem.permission = vi.fn(async () => { f.stop(); return 'granted'; });
+    f.filesystem.permission = vi.fn(async () => { f.stop(); return 'granted' as const; });
     await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry)).rejects.toThrow('stopped');
     expect(f.store.beginIntent).not.toHaveBeenCalled();
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
