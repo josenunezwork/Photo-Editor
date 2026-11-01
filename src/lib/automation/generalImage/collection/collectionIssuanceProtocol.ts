@@ -1,3 +1,5 @@
+import type { GeneralImageCollectionRepairContext, GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
+import { parseGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, parseGeneralImageCollectionRepairContext } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { COLLECTION_JSON_BUDGET as BUDGET } from './collectionGuards';
 import { parseGeneralImageCollectionReceipt, parseGeneralImageCollectionItemReceipt, parseGeneralImageCollectionResultIdentity, parseGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionDeliveryIntent, parseGeneralImageCollectionDeliveryObservation } from './collectionReceiptProtocol';
@@ -45,3 +47,26 @@ export const issueGeneralImageCollectionDeliveryIntent = intent.issue;
 export const isIssuedGeneralImageCollectionDeliveryIntent = intent.isIssued;
 export const issueGeneralImageCollectionDeliveryObservation = delivery.issue;
 export const isIssuedGeneralImageCollectionDeliveryObservation = delivery.isIssued;
+
+const repairNegative = issuer(value => parseGeneralImageCollectionRepairNegative(value));
+const repairProof = issuer(parseGeneralImageCollectionRepairProof);
+const issuedRepairTraces = new WeakMap<object, Readonly<{ trace: string; context: string }>>();
+export const issueGeneralImageCollectionRepairNegative = repairNegative.issue;
+export const isIssuedGeneralImageCollectionRepairNegative = repairNegative.isIssued;
+export const issueGeneralImageCollectionRepairProof = repairProof.issue;
+export const isIssuedGeneralImageCollectionRepairProof = repairProof.isIssued;
+export function issueGeneralImageCollectionRepairTrace(value: unknown, context: GeneralImageCollectionRepairContext): GeneralImageCollectionRepairTrace | null {
+  const trace = parseGeneralImageCollectionRepairTrace(value);
+  const admitted = parseGeneralImageCollectionRepairContext(context);
+  if (!trace || !admitted) return null;
+  if ('variant' in trace && (trace.variant.sourcePixelDigest !== admitted.sourcePixelDigest || trace.variant.methodContentDigest !== admitted.methodContentDigest || trace.variant.originalInvocationDigest !== admitted.originalInvocationDigest || trace.variant.proposalReceipt.taskId !== admitted.taskId || trace.variant.deadlineAt !== admitted.deadlineAt)) return null;
+  if (trace.phase === 'declined' && trace.proposalReceipt && trace.proposalReceipt.taskId !== admitted.taskId) return null;
+  const result = frozen(trace);
+  issuedRepairTraces.set(result, { trace: canonicalStableJson(result, BUDGET), context: canonicalStableJson(admitted, BUDGET) });
+  return result;
+}
+export function isIssuedGeneralImageCollectionRepairTrace(value: unknown, context: GeneralImageCollectionRepairContext): value is GeneralImageCollectionRepairTrace {
+  if (value === null || typeof value !== 'object') return false;
+  const issued = issuedRepairTraces.get(value); const admitted = parseGeneralImageCollectionRepairContext(context);
+  try { return !!issued && !!admitted && issued.trace === canonicalStableJson(value, BUDGET) && issued.context === canonicalStableJson(admitted, BUDGET); } catch { return false; }
+}

@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionRepairPolicy, GeneralImageCollectionRepairProof, GeneralImageCollectionRepairTrace, GeneralImageCollectionRepairProposeRequest, GeneralImageCollectionRepairProposeResult, GeneralImageCollectionRepairExecuteRequest, GeneralImageCollectionRepairExecutionResult } from './collectionRepairTypes';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodInvocation, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageCohortBudgets } from '@/lib/automation/generalImage/cohortTypes';
@@ -35,6 +36,7 @@ export interface GeneralImageCollectionManifest {
   readonly serviceContextDigest: string | null;
   readonly routingPolicy: GeneralImageModelRoutingPolicy;
   readonly budgets: GeneralImageCollectionBudgets;
+  readonly numericRepair?: GeneralImageCollectionRepairPolicy;
   readonly canaryPolicy: Readonly<{ kind: 'first-eligible' }>;
 }
 export interface GeneralImageCollectionCapability { readonly version: typeof GENERAL_IMAGE_COLLECTION_SCHEMA; readonly ready: boolean }
@@ -110,6 +112,7 @@ export interface GeneralImageCollectionResultIdentity {
   readonly sourcePixelDigest: string;
   readonly methodContentDigest: string;
   readonly invocationDigest: string;
+  readonly repair?: GeneralImageCollectionRepairProof;
   readonly resolvedInvocationDigest?: string;
   readonly serviceContextDigest?: string;
   readonly preparation?: GeneralImageMethodRegionPreparationSummary;
@@ -130,6 +133,7 @@ export interface GeneralImageCollectionItemResultRequest {
   readonly taskId: string;
   readonly outcome: 'ready' | 'needs-repair' | 'unresolved';
   readonly result: GeneralImageCollectionResultIdentity | null;
+  readonly repair?: GeneralImageCollectionRepairTrace;
   readonly reason: string | null;
 }
 export interface GeneralImageCollectionItemResultReceipt {
@@ -142,6 +146,7 @@ export interface GeneralImageCollectionItemResultReceipt {
   readonly retained: GeneralImageCollectionBudgets;
   readonly conclusive: boolean;
   readonly result: GeneralImageCollectionResultIdentity | null;
+  readonly repair?: GeneralImageCollectionRepairTrace;
 }
 export interface GeneralImageCollectionRetireRequest { readonly version: 'general-image-v13'; readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string }
 export interface GeneralImageCollectionRetireReceipt { readonly collectionBinding: GeneralImageCollectionExecutionBinding; readonly taskId: string; readonly retired: true; readonly ledgerRevision: number }
@@ -168,6 +173,8 @@ export interface GeneralImageCollectionWorkerPort {
   stopCollection(input: GeneralImageCollectionParentRequest, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   settleItem(input: GeneralImageCollectionItemResultRequest, signal: AbortSignal): Promise<GeneralImageCollectionItemResultReceipt>;
   retireItem(input: GeneralImageCollectionRetireRequest, signal: AbortSignal): Promise<GeneralImageCollectionRetireReceipt>;
+  proposeRepair?(input: GeneralImageCollectionRepairProposeRequest, signal: AbortSignal): Promise<GeneralImageCollectionRepairProposeResult>;
+  executeRepair?(input: GeneralImageCollectionRepairExecuteRequest, signal: AbortSignal): Promise<GeneralImageCollectionRepairExecutionResult>;
   propose(input: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;
   experiment(input: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   imageEdit(input: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;

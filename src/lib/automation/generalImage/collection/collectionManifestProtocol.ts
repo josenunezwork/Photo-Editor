@@ -1,3 +1,4 @@
+import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -30,7 +31,7 @@ export function parseGeneralImageCollectionMember(value: unknown): GeneralImageC
 }
 export function parseGeneralImageCollectionManifest(value: unknown): GeneralImageCollectionManifest | null {
   try { canonicalStableJson(value, BUDGET); } catch { return null; }
-  const v = readExactDataRecord(value, { required: ['schema', 'collectionId', 'members', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets', 'canaryPolicy'] });
+  const v = readExactDataRecord(value, { required: ['schema', 'collectionId', 'members', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets', 'canaryPolicy'], optional: ['numericRepair'] });
   const members = v ? readDenseDataArray(v.members, LIMIT.members)?.map(parseGeneralImageCollectionMember) : null;
   const method = v ? parseGeneralImageMethodVersion(v.method) : null;
   const routingPolicy = v ? parseGeneralImageModelRoutingPolicy(v.routingPolicy) : null;
@@ -42,6 +43,8 @@ export function parseGeneralImageCollectionManifest(value: unknown): GeneralImag
     || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !requirements?.length || canary?.kind !== 'first-eligible') return null;
   const artifact = method.definition.artifact;
   if (artifact.kind === 'image-service' ? !v.shareImageService || !imageService || !hash(v.serviceContextDigest) || (artifact.target !== 'task-allowed-area' && method.definition.schema !== 'general-image-method-v3') : v.shareImageService || v.imageService !== null || v.serviceContextDigest !== null) return null;
+  const numericRepair = v.numericRepair === undefined ? null : parseGeneralImageCollectionRepairPolicy(v.numericRepair, method.definition);
+  if (v.numericRepair !== undefined && !numericRepair) return null;
   const valid = members as GeneralImageCollectionMember[];
   if (new Set(valid.map(member => member.memberId)).size !== valid.length) return null;
   for (let index = 0; index < valid.length; index++) {
@@ -56,7 +59,7 @@ export function parseGeneralImageCollectionManifest(value: unknown): GeneralImag
   }
   const visualRequirements = requirements.map(value => { const x = readExactDataRecord(value, { required: ['id', 'text'] }); return x && id(x.id) && !x.id.startsWith('method-req-') && text(x.text, 300) ? { id: x.id, text: x.text } : null; });
   if (visualRequirements.some(requirement => !requirement) || new Set(visualRequirements.map(requirement => requirement?.id)).size !== visualRequirements.length) return null;
-  return { schema: SCHEMA, collectionId: v.collectionId, members: valid, method, goal: v.goal, visualRequirements: visualRequirements as NonNullable<typeof visualRequirements[number]>[], sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets, canaryPolicy: { kind: 'first-eligible' } };
+  return { schema: SCHEMA, collectionId: v.collectionId, members: valid, method, goal: v.goal, visualRequirements: visualRequirements as NonNullable<typeof visualRequirements[number]>[], sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets, ...(numericRepair ? { numericRepair } : {}), canaryPolicy: { kind: 'first-eligible' } };
 }
 export function digestGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: SCHEMA }); }
 export function digestGeneralImageCollectionVisualRequirements(value: GeneralImageCollectionManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' }); }
@@ -67,13 +70,14 @@ export function parseGeneralImageCollectionAdmission(value: unknown): GeneralIma
 }
 export async function verifyGeneralImageCollectionAdmission(value: GeneralImageCollectionAdmission): Promise<boolean> {
   const parsed = parseGeneralImageCollectionAdmission(value);
-  if (!parsed || await digestGeneralImageCollectionManifest(parsed.manifest) !== parsed.manifestDigest || await digestGeneralImageMethodDefinition(parsed.manifest.method.definition) !== parsed.manifest.method.contentDigest) return false;
-  if (parsed.manifest.imageService && await digestGeneralImageImageServiceContext(parsed.manifest.imageService) !== parsed.manifest.serviceContextDigest) return false;
-  for (const member of parsed.manifest.members) if (member.kind === 'image' && await digestGeneralImageMethodInvocation(member.invocation) !== member.invocationDigest) return false;
-  return true;
+  return !!parsed && await digestGeneralImageCollectionManifest(parsed.manifest) === parsed.manifestDigest && await verifyGeneralImageCollectionManifest(parsed.manifest);
 }
 
+/** Census history remains valid without an executable member; live admission checks eligibility separately. */
 export async function verifyGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<boolean> {
   const manifest = parseGeneralImageCollectionManifest(value);
-  return !!manifest && await verifyGeneralImageCollectionAdmission({ version: 'general-image-v13', manifest, manifestDigest: await digestGeneralImageCollectionManifest(manifest) });
+  if (!manifest || await digestGeneralImageMethodDefinition(manifest.method.definition) !== manifest.method.contentDigest) return false;
+  if (manifest.imageService && await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest) return false;
+  for (const member of manifest.members) if (member.kind === 'image' && await digestGeneralImageMethodInvocation(member.invocation) !== member.invocationDigest) return false;
+  return true;
 }
