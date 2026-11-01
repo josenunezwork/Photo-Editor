@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA as REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION as REFERENCE_REVISION, GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
 import { describe, expect, it } from 'vitest';
 import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import { hasKnownImageMethodStructuralIncompatibility } from './methodRetrieval';
@@ -42,6 +42,27 @@ describe('method structural compatibility diagnostics', () => {
       const context = { goal: '', methodRegionPreparation: advertised };
       expect(inspectGeneralImageMethodCompatibility(prepared, context).checks).toContainEqual({ state: 'unavailable', reason });
       expect(hasKnownImageMethodStructuralIncompatibility(prepared, context)).toBe(true);
+    }
+  });
+
+  it('requires the separate V4 reference preparation capability without demanding a carried region', () => {
+    const referencePrepared = { ...method, definition: { ...method.definition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'logo', required: true }], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck logo' }], matches: 'exactly-one', target: 'inside' } } } satisfies GeneralImageMethodVersion;
+    const referenceCapability = { version: REFERENCE_SCHEMA, ready: true, executionRevision: REFERENCE_REVISION, models: [model] };
+    const context = { goal: 'Replace the logo', referenceCount: 1, supportsRegions: false };
+    expect(inspectGeneralImageMethodCompatibility(referencePrepared, { ...context, methodRegionPreparation: capability }).checks).toContainEqual({ state: 'unavailable', reason: 'preparation-unknown' });
+    expect(hasKnownImageMethodStructuralIncompatibility(referencePrepared, context)).toBe(true);
+    expect(inspectGeneralImageMethodCompatibility(referencePrepared, { ...context, methodPreparedReference: referenceCapability }).state).toBe('available');
+    expect(hasKnownImageMethodStructuralIncompatibility(referencePrepared, { ...context, methodPreparedReference: referenceCapability })).toBe(false);
+    expect(inspectGeneralImageMethodCompatibility(referencePrepared, { ...context, referenceCount: 0, methodPreparedReference: referenceCapability }).checks).toContainEqual({ state: 'unavailable', reason: 'references-missing' });
+    for (const [advertised, reason] of [
+      [{ ...referenceCapability, ready: false }, 'preparation-not-ready'],
+      [{ ...referenceCapability, models: [{ ...model, modelId: 'another' }] }, 'preparation-model-missing'],
+      [{ ...referenceCapability, models: [{ ...model, checkpointSha256: 'c'.repeat(64) }] }, 'preparation-checkpoint-mismatch'],
+      [{ ...referenceCapability, models: [{ ...model, executionRevision: 'another' }] }, 'preparation-revision-mismatch'],
+      [{ ...referenceCapability, models: [] }, 'preparation-invalid'],
+    ] as const) {
+      expect(inspectGeneralImageMethodCompatibility(referencePrepared, { ...context, methodPreparedReference: advertised }).checks).toContainEqual({ state: 'unavailable', reason });
+      expect(hasKnownImageMethodStructuralIncompatibility(referencePrepared, { ...context, methodPreparedReference: advertised })).toBe(true);
     }
   });
 

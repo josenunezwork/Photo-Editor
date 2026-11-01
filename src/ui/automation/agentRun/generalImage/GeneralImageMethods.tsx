@@ -85,7 +85,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       if (!mounted.current || currentProject.current !== project || currentController.current !== controller || preparedCapability.current !== capability) return false;
       const current = controller.getSnapshot();
       const currentEvidence = evidence ? controller.methodEvidence?.(method.methodId, method.contentDigest) : null;
-      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest && currentEvidence.serviceContextDigest === evidence.serviceContextDigest && currentEvidence.qualification === evidence.qualification && sameGeneralImageMethodQualification(currentEvidence.qualification, checkedQualification))
+      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest && currentEvidence.serviceContextDigest === evidence.serviceContextDigest && currentEvidence.qualification === evidence.qualification && sameGeneralImageMethodQualification(currentEvidence.qualification, checkedQualification, capability))
         && captured.taskId !== null && current.taskId === captured.taskId && current.intentRevision === captured.intentRevision
         && !current.pendingDirection && !['stopped', 'expired', 'failed'].includes(current.phase)
         && !!current.methods?.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest && item.status === 'tested-here' && !item.retired);
@@ -96,7 +96,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       const version = await controller.exportMethod(method.methodId, method.contentDigest);
       if (!version || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       const currentEvidence = controller.methodEvidence(method.methodId, method.contentDigest);
-      checkedQualification = parseGeneralImageMethodQualification(currentEvidence?.qualification);
+      checkedQualification = parseGeneralImageMethodQualification(currentEvidence?.qualification, capability);
       evidence = currentEvidence && checkedQualification ? { ...currentEvidence } : null;
       if (!evidence || checkedQualification?.methodContentDigest !== method.contentDigest || checkedQualification.serviceContextDigest !== (evidence.serviceContextDigest ?? null) || typeof evidence.sourceDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.sourceDigest) || (version.definition.artifact.kind === 'image-service' && (typeof evidence.serviceContextDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.serviceContextDigest))) || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       const store = await import('@/lib/automation/generalImage/methodLibrary');
@@ -193,7 +193,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       return <article key={key} data-method-status={method.status} data-method-id={method.methodId} data-method-digest={method.contentDigest} className="grid gap-1 rounded border border-border p-2">
         <p className="break-words text-primary">{method.name} · {COPY.version(method.version)}</p>
         <p>{COPY.status[method.status]} · {COPY.trials(method.trials)}{method.retired ? ` · ${COPY.retired}` : ''}{method.origin ? ` · ${COPY.origin[method.origin]}` : ''}</p>
-        <p>{qualificationLabel(method.qualification)}</p>
+        <p>{qualificationLabel(method.qualification, retrievalContext?.methodPreparedReference)}</p>
         {definition ? <><p className="break-words">{COPY.purposeSummary(definition.definition.purpose)}</p><p className="break-words">{COPY.applicabilitySummary(definition.definition.appliesWhen)}</p></> : null}
         {method.latestTrial?.summary ? <p className="break-words">{method.latestTrial.summary}</p> : null}
         {reviewedTexts.length ? <p className="break-words">{COPY.reviewedRequirements(reviewedTexts)}</p> : null}
@@ -217,7 +217,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
           const checked = selected.some(item => keyOf(item) === key);
           return <article className="grid gap-1 rounded border border-border p-2" key={key}>
             {selectionMode === 'manual' ? <label className="flex min-h-11 items-center gap-2 text-primary"><input aria-label={COPY.select(version.definition.name)} type="checkbox" checked={checked} disabled={busy || starting || (!checked && selected.length >= 8 && !selected.some(item => item.methodId === version.methodId))} onChange={event => onSelectedChange(event.target.checked ? [...selected.filter(item => item.methodId !== version.methodId), version] : selected.filter(item => keyOf(item) !== key), libraryFence)} />{COPY.select(version.definition.name)} · {COPY.version(version.version)}</label> : <p className="text-primary">{COPY.includedVersion(version.definition.name, version.version)}</p>}
-            <p>{qualificationLabel(libraryEvidence.find(item => keyOf(item) === key)?.summary.qualification)}</p>
+            <p>{qualificationLabel(libraryEvidence.find(item => keyOf(item) === key)?.summary.qualification, retrievalContext?.methodPreparedReference)}</p>
             <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={libraryLearning.find(item => keyOf(item) === key)?.observations ?? []} disabled={busy || starting} onRemove={index => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, index); }} />
             {libraryLearning.find(item => keyOf(item) === key)?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => { const record = libraryLearning.find(item => keyOf(item) === key); if (record) void removeObservation(record, null); }}>{LEARNING_COPY.clear}</button></> : null}
             <MethodInspector version={version} context={retrievalContext} />
@@ -233,8 +233,8 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
   </section>;
 }
 
-function qualificationLabel(qualification: GeneralImageMethodEvidence['qualification'] | null | undefined): string {
-  const checked = parseGeneralImageMethodQualification(qualification);
+function qualificationLabel(qualification: GeneralImageMethodEvidence['qualification'] | null | undefined, capability?: GeneralImageMethodRetrievalContext['methodPreparedReference']): string {
+  const checked = parseGeneralImageMethodQualification(qualification, capability);
   return checked?.basis === 'expert' ? COPY.expertExample : checked?.basis === 'human' ? COPY.humanExample : COPY.unqualifiedExample;
 }
 

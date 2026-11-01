@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
+import type { GeneralImageMethodPreparedReferenceSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
@@ -167,6 +168,27 @@ describe('GeneralImageMethods', () => {
     rendered.rerender(<GeneralImageMethods {...props} started={false} controller={null} methods={[]} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.load }));
     await waitFor(() => expect(store.listProjectMethods).toHaveBeenCalledWith('project-1', capability));
+  });
+
+  it('uses the actual ready V4 capability for qualification labels, save admission and continued authorization', async () => {
+    const model = { modelId: 'sam', checkpointSha256: 'b'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' };
+    const preparedVersion = { ...version, definition: { ...version.definition, schema: 'general-image-method-v4', referenceSlots: [{ name: 'logo', required: true }], regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'the logo' }], matches: 'exactly-one', target: 'inside' } } } satisfies GeneralImageMethodVersion;
+    const capability = { version: 'general-image-method-prepared-reference-v1' as const, executionRevision: 'sam-source-reference-preparation-v1' as const, ready: true, models: [model] };
+    const preparation: GeneralImageMethodPreparedReferenceSummary = { proofRevision: 'sam-source-reference-v1', methodContentDigest: preparedVersion.contentDigest, originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: 'c'.repeat(64), sourceSha256: 'c'.repeat(64), protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model, completedOperations: 1, logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'prepared-1', supportKey: 'e'.repeat(64), referenceWitness: { slotName: 'logo', width: 1, height: 1, pixelDigest: 'f'.repeat(64), canonicalPngDigest: '1'.repeat(64), canonicalPngBytes: 100, decodeRevision: 'general-image-raster-decode-v1' }, referenceWitnessDigest: '2'.repeat(64) };
+    const qualification: GeneralImageMethodQualification = { schema: 'general-image-method-qualification-v1', methodContentDigest: preparedVersion.contentDigest, serviceContextDigest: null, scopeDigest: 'b'.repeat(64), sourceDigest: preparation.sourceDigest, candidateDigest: 'd'.repeat(64), preparation, basis: 'human', expertReceipt: null };
+    const preparedEvidence = { ...evidence, qualification, preparation };
+    const preparedSummary = { ...summary, qualification };
+    const preparedController: GeneralImageTaskController = { ...controller, exportMethod: vi.fn(async () => preparedVersion), inspectMethod: () => preparedVersion, methodEvidence: () => preparedEvidence, getSnapshot: () => ({ ...controller.getSnapshot(), methods: [preparedSummary] }) };
+    const props = { retrievalContext: { goal: '', referenceCount: 1, methodPreparedReference: capability }, projectId: 'project-1', projects, onProjectChange: vi.fn(), starting: false, selectionMode: 'manual' as const, onSelectionModeChange: vi.fn(), admitted: [], assignmentProjectId: 'project-1', assignmentFence: fence, started: true, controller: preparedController, methods: [preparedSummary], selected: [], onSelectedChange: vi.fn() };
+    const rendered = render(<GeneralImageMethods {...props} />);
+    expect(screen.getByText(COPY.humanExample)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, preparedVersion, expect.any(Function), preparedEvidence, capability));
+    const stillAuthorized = store.saveProjectMethod.mock.calls[0]![3];
+    expect(stillAuthorized()).toBe(true);
+    rendered.rerender(<GeneralImageMethods {...props} retrievalContext={{ ...props.retrievalContext, methodPreparedReference: { ...capability, ready: false } }} />);
+    expect(stillAuthorized()).toBe(false);
+    expect(screen.getByText(COPY.unqualifiedExample)).toBeTruthy();
   });
 
   it('saves only a tested method using the fence captured for the assignment', async () => {
