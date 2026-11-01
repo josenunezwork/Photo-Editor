@@ -6,6 +6,7 @@ import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSou
 import { digestGeneralImageCollectionVisualRequirements, isIssuedGeneralImageCollectionReceipt, isIssuedGeneralImageCollectionItemReceipt,
   isIssuedGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionBudgets, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionResultIdentity } from './collectionProtocol';
 import { collectionSelectionForParentReceipt, interruptedCollectionSelection } from './collectionSamplePersistence';
+import { releaseWrittenCanaryAfterContinue } from './collectionCanaryRetention';
 import { collectionId, collectionItemSnapshot, META_ATTEMPT_BYTES, readCollectionSpool, type StoredCollectionItem } from './collectionStoredRecords';
 import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionItemWrite, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from './collectionStoreTypes';
@@ -61,8 +62,9 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         const over = !collectionBudgetWithin(receipt.retained, state.header.manifest.budgets);
         const header = { ...state.header, ...(selection ? { selection } : {}), parentReceipt: receipt, retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),
           stopped: receipt.stopped || over || selection?.status === 'blocked', ownerLeaseEpoch: epoch, ...(nextEpoch ? { fence: { ...state.header.fence, generation: state.header.fence.generation + 1 } } : {}) };
-        const items = nextEpoch ? state.items.filter(item => item.executionState === 'unattempted').map(item => ({ ...item, revision: item.revision + 1, leaseEpoch: null, reservedBytes: 0, sourceRequired: true })) : undefined;
-        return { header, items, result: fresh => detached(collectionSnapshot(fresh)) };
+        const release = releaseWrittenCanaryAfterContinue(state, receipt);
+        const items = [...(nextEpoch ? state.items.filter(item => item.executionState === 'unattempted').map(item => ({ ...item, revision: item.revision + 1, leaseEpoch: null, reservedBytes: 0, sourceRequired: true })) : []), ...release.items];
+        return { header, items, deleteSpool: release.deleteSpool, result: fresh => detached(collectionSnapshot(fresh)) };
       });
     },
     async reserveStage(value, lease) {
