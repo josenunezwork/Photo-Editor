@@ -1,0 +1,146 @@
+import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import { isRecord } from '@/lib/guards';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
+import { GENERAL_IMAGE_COPY as COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageMethodsCopy';
+
+const worker = 'http://127.0.0.1:48732';
+const pairing = `${worker}/#${'a'.repeat(64)}`;
+const policy = { policyId: 'd'.repeat(64), routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'deterministic fixture', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null };
+const definition: GeneralImageMethodDefinition = {
+  schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Color treatment', purpose: 'Apply a controlled color treatment', appliesWhen: 'The requested treatment applies to the entire image', excludes: 'A protected region is required', guidance: 'Preserve the source alpha.',
+  parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], referenceSlots: [],
+  artifact: { kind: 'python', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy(), "summary": "fixture", "measurements": {}}' },
+};
+const invocation = { parameters: [{ name: 'strength', value: 0.5 }], referenceBindings: [] };
+
+async function openTask(page: Page) {
+  await page.addInitScript(() => window.localStorage.clear());
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
+  const png = new PNG({ width: 32, height: 24 });
+  for (let i = 0; i < png.data.length; i += 4) png.data.set([160, 80, 40, 255], i);
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles({ name: 'method-fixture.png', mimeType: 'image/png', buffer: PNG.sync.write(png) });
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().structure.layerCount)).toBe(1);
+  await page.locator('[data-agent-run-topbar-shortcut]').click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  const launch = host.getByRole('button', { name: COPY.launch, exact: true });
+  if (!await launch.isVisible()) await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await launch.click();
+  return page.locator('[data-general-image-task="true"]');
+}
+
+async function expectCapturedPixels(page: Page, expected: Buffer) {
+  const panel = page.locator('[data-general-image-task="true"]');
+  const capture = panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true });
+  if (!await capture.isVisible()) {
+    const showSetup = panel.getByRole('button', { name: SETUP_COPY.showSetup, exact: true });
+    if (await showSetup.isVisible()) await showSetup.click();
+  }
+  await capture.click();
+  await expect(capture).toBeEnabled();
+  await expect.poll(async () => {
+    const url = await panel.locator('img').first().getAttribute('src').catch(() => null);
+    if (!url?.startsWith('data:image/png;base64,')) return 256;
+    const actual = PNG.sync.read(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')).data;
+    return actual.length === expected.length ? Math.max(...actual.map((value, index) => Math.abs(value - expected[index]!))) : 256;
+  }).toBeLessThanOrEqual(1);
+}
+
+function changedPixels(source: GeneralImagePixels, color: readonly number[]): GeneralImagePixels {
+  const bytes = Buffer.from(source.rgbaBase64, 'base64');
+  for (let index = 0; index < bytes.length; index += 4) bytes.set(color, index);
+  return { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') };
+}
+
+test('created method is independently reviewed and reused with a fresh trial and native history', async ({ page }, testInfo) => {
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  const results: GeneralImagePixels[] = [];
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      if (request.role === 'critic') {
+        response = request.step === 1 && request.routing.route === 'critic'
+          ? { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'The candidate needs another independent look.', issues: [], metRequirementIds: [], unmetRequirementIds: ['req-1'] }
+          : { kind: 'critique', verdict: 'accept', summary: 'The candidate meets the requested treatment.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      } else if (request.step === 1) {
+        response = { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: ['req-1'] };
+      } else {
+        const method = request.methods?.[0];
+        expect(method).toBeDefined();
+        response = { kind: 'method-use', methodId: method!.methodId, contentDigest: method!.contentDigest, invocation: { ...invocation, parameters: [{ name: 'strength', value: 0.8 }] }, requirementIds: ['req-1'] };
+      }
+      response = { proposal: response, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: null } };
+    }
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      const source = request.assets.find(asset => asset.role === 'source')!;
+      const pixels = changedPixels(source, experiments.length === 1 ? [40, 180, 80, 255] : [80, 100, 220, 255]);
+      results.push(pixels);
+      response = { kind: 'candidate', pixels, report: { summary: 'Fixture candidate.', measurements: {} } };
+    }
+    await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+
+  const panel = await openTask(page);
+  await panel.getByRole('textbox', { name: SETUP_COPY.goal, exact: true }).fill('Apply a color treatment to this image.');
+  await panel.getByLabel(SETUP_COPY.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP_COPY.checkWorker, exact: true }).click();
+  await panel.getByRole('button', { name: SETUP_COPY.useCurrentPhoto, exact: true }).click();
+  await panel.getByRole('checkbox', { name: SETUP_COPY.previews, exact: false }).check();
+  await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+  const keep = panel.getByRole('button', { name: COPY.keep, exact: true });
+  await expect(keep).toBeEnabled();
+  await panel.getByRole('button', { name: METHODS_COPY.open, exact: true }).click();
+  await expect(panel.getByText(METHODS_COPY.status['tested-here'], { exact: false })).toBeVisible();
+  expect(turns.slice(0, 3).map(turn => turn.routing.route)).toEqual(['repair', 'critic', 'expert-critic']);
+  expect(experiments).toHaveLength(1);
+  expect(experiments[0]?.method?.contentDigest).toMatch(/^[a-f0-9]{64}$/);
+  for (const critic of turns.filter(turn => turn.role === 'critic')) {
+    expect(critic.previousProgram).toBeNull();
+    expect(critic.journal).toEqual([]);
+    expect(critic.observations).toEqual([]);
+    expect(isRecord(critic) && Object.hasOwn(critic, 'methods')).toBe(false);
+    expect(isRecord(critic) && Object.hasOwn(critic, 'loadedMethod')).toBe(false);
+  }
+  await keep.click();
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
+  await panel.getByRole('textbox', { name: COPY.continuationDirection, exact: true }).fill('Apply a stronger version of the treatment.');
+  await panel.getByRole('button', { name: COPY.continueAssignment, exact: true }).click();
+  await expect(keep).toBeEnabled();
+  expect(experiments).toHaveLength(2);
+  expect(experiments[1]?.taskId).not.toBe(experiments[0]?.taskId);
+  expect(experiments[1]?.method?.contentDigest).toBe(experiments[0]?.method?.contentDigest);
+  expect(experiments[1]?.method?.invocationDigest).not.toBe(experiments[0]?.method?.invocationDigest);
+  const firstOutput = Buffer.from(results[0]!.rgbaBase64, 'base64');
+  const freshSource = Buffer.from(experiments[1]!.assets.find(asset => asset.role === 'source')!.rgbaBase64, 'base64');
+  expect(Math.max(...freshSource.map((value, index) => Math.abs(value - firstOutput[index]!)))).toBeLessThanOrEqual(1);
+  await expect(panel.getByText(METHODS_COPY.trials(2), { exact: false })).toBeVisible();
+  await keep.click();
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(2);
+  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  await expectCapturedPixels(page, Buffer.from(results[1]!.rgbaBase64, 'base64'));
+  await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.redoCount)).toBe(1);
+  await expectCapturedPixels(page, Buffer.from(results[0]!.rgbaBase64, 'base64'));
+  await panel.getByRole('heading', { name: COPY.title, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.redoCount)).toBe(0);
+  await expectCapturedPixels(page, Buffer.from(results[1]!.rgbaBase64, 'base64'));
+  await testInfo.attach('method-lifecycle-fixture', { body: JSON.stringify({ routes: turns.map(turn => turn.routing.route), taskIds: experiments.map(experiment => experiment.taskId), contentDigests: experiments.map(experiment => experiment.method?.contentDigest), invocationDigests: experiments.map(experiment => experiment.method?.invocationDigest), nativeUndoRedo: true, provider: 'mock loopback worker' }), contentType: 'application/json' });
+});

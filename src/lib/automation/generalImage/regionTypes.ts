@@ -44,7 +44,7 @@ export type GeneralImageRegionReference =
 
 /** The raw source-bound alpha payload is legal only on the paired-worker/browser path. */
 export type GeneralImageRegionResource = GeneralImageRegionReference & Readonly<{ alpha8Base64: string }>;
-export interface GeneralImageRegionRequest<Asset> { readonly version: 'general-image-v6'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
+export interface GeneralImageRegionRequest<Asset> { readonly version: 'general-image-v7'; readonly taskId: string; readonly intentEpoch: number; readonly assets: readonly Asset[]; readonly operation: GeneralImageRegionOperation }
 /** Returned masks describe source regions. Dispatch computes effective edit support separately. */
 export interface GeneralImageRegionOutcome {
   readonly kind: 'alternatives' | 'instances' | 'derived';

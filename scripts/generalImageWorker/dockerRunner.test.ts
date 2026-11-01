@@ -2,17 +2,20 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageDockerRunner, type GeneralImageSpawn } from './dockerRunner';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => true })) }));
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
-const input = { version: 'general-image-v6' as const, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+const input = { version: 'general-image-v7' as const, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
 function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number } = {}) {
-  const calls: string[][] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
+  const calls: string[][] = []; const inputs: string[] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
   const finish = (child: ReturnType<GeneralImageSpawn>, output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
   const spawn: GeneralImageSpawn = (_command, args) => {
     const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
     child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
     calls.push([...args]); const command = args.slice(2).join(' ');
+    if (command.startsWith('start ')) child.stdin.on('data', chunk => inputs.push(String(chunk)));
     queueMicrotask(() => {
       if (command.startsWith('info ')) finish(child, JSON.stringify({ OSType: 'linux', MemoryLimit: true, PidsLimit: true, CpuCfsQuota: true }));
       else if (command.startsWith('image inspect ')) finish(child, image);
@@ -27,7 +30,7 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failed
       else finish(child, '', 1);
     }); return child;
   };
-  return { spawn, calls, finishCreate: () => { if (created) finish(created, container); } };
+  return { spawn, calls, inputs, finishCreate: () => { if (created) finish(created, container); } };
 }
 afterEach(() => vi.useRealTimers());
 describe('isolated Docker lifecycle', () => {
@@ -37,6 +40,16 @@ describe('isolated Docker lifecycle', () => {
     expect(fake.calls.find(call => call.includes('create'))).toEqual(expect.arrayContaining(['--network', 'none', '--read-only', '--cap-drop', 'ALL', '--user', '65534:65534', image]));
     expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
     await runner.available(); expect(fake.calls.filter(call => call.includes('image'))).toHaveLength(1);
+  });
+  it('transports verified method arguments as JSON data without changing the program', async () => {
+    const fake = fakeDocker(); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Shade', purpose: 'Shade pixels', appliesWhen: 'A source is present', excludes: '', guidance: '', parameters: [{ name: 'label', type: 'text', maxLength: 50, default: '' }], referenceSlots: [], artifact: { kind: 'python', program: input.program } };
+    const invocation: GeneralImageMethodInvocation = { parameters: [{ name: 'label', value: 'quote " and \\n remain data' }], referenceBindings: [] };
+    const method = { definition, invocation, contentDigest: await digestGeneralImageMethodDefinition(definition), invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+    await expect(runner.experiment({ ...input, method }, new AbortController().signal)).resolves.toMatchObject({ kind: 'candidate' });
+    const sent = JSON.parse(fake.inputs.join('')) as { program: string; methodContext: unknown };
+    expect(sent.program).toBe(input.program);
+    expect(sent.methodContext).toEqual({ parameters: { label: invocation.parameters[0]!.value }, referenceBindings: {} });
   });
   it('waits for in-flight creation on every cancellation caller and never starts it', async () => {
     const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });

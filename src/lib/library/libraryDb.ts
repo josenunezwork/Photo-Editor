@@ -92,12 +92,14 @@ const DB_NAME = 'gimpshop-library';
 // record, so a v1/v2 `projects` or `recentAssets` row is already a valid v3 one.
 // Version 4 (ADR 0078) adds the client-only creative example companion store.
 // Version 5 (ADR 0083) adds the separate context companion store without backfill.
-// Rollback requires this v5-compatible opener/cleanup/accounting; a v4 binary
-// cannot open an installed v5 database. Never downgrade or rewrite old rows.
-const DB_VERSION = 5;
+// Version 6 adds project-owned image method records, removed with their project.
+// Rollback requires a v6-compatible opener and cleanup; older binaries cannot
+// open an installed v6 database. Never downgrade or rewrite old rows.
+const DB_VERSION = 6;
 const PROJECTS_STORE = 'projects';
 const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
 const CREATIVE_CONTINUITY_STORE = 'creativeContinuity';
+const IMAGE_METHODS_STORE = 'imageMethods';
 const RECENT_ASSETS_STORE = 'recentAssets';
 const PROVIDER_KEYS_STORE = 'providerKeys';
 const KEY_PATH = 'id';
@@ -211,11 +213,11 @@ const libraryDb = createIndexedDbEnvelope({
   upgrade: (db) => {
 
       // Every upgrade this database has ever needed is additive: v2 only added
-      // *optional* fields to existing records; v3 through v5 add empty stores,
-      // so there is nothing to migrate — a v1 record is already a valid v5
+      // *optional* fields to existing records; v3 through v6 add empty stores,
+      // so there is nothing to migrate — a v1 record is already a valid v6
       // record. We therefore run the same idempotent, oldVersion-agnostic
       // store-creation as the initial install (guarded by `contains`), which
-      // covers a fresh v5 install and an in-place open from any older
+      // covers a fresh v6 install and an in-place open from any older
       // version with one code path.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
@@ -237,6 +239,10 @@ const libraryDb = createIndexedDbEnvelope({
         const store = db.createObjectStore(CREATIVE_CONTINUITY_STORE, { keyPath: KEY_PATH });
         store.createIndex('projectId', 'projectId');
         store.createIndex('assignmentId', 'assignmentId');
+      }
+      if (!db.objectStoreNames.contains(IMAGE_METHODS_STORE)) {
+        const store = db.createObjectStore(IMAGE_METHODS_STORE, { keyPath: KEY_PATH });
+        store.createIndex('projectId', 'projectId');
       }
   },
   messages: LIBRARY_DB_MESSAGES,
@@ -491,7 +497,7 @@ async function transactProjectRows<T>(
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const stores = deleteCreativeProjectId === undefined && !readContext
-    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE];
+    ? PROJECTS_STORE : [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE];
   return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const projectRows = idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
@@ -524,6 +530,9 @@ async function transactProjectRows<T>(
         'Failed to scan creative continuity keys for project deletion.',
       )
       : Promise.resolve();
+    const methodCleanup = deleteCreativeProjectId !== undefined
+      ? deleteProjectCompanionRows(tx.objectStore(IMAGE_METHODS_STORE), deleteCreativeProjectId, imageMethodProjectId, 'Failed to scan image method keys for project deletion.')
+      : Promise.resolve();
     const [values, creativeValues, continuityValues, priorLifecycle] = await Promise.all([
       projectRows,
       creativeRows,
@@ -531,6 +540,7 @@ async function transactProjectRows<T>(
       lifecycleRow,
       creativeCleanup,
       continuityCleanup,
+      methodCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
     if (readContext) {
@@ -554,11 +564,11 @@ async function transactProjectRows<T>(
 export async function runCreativeExampleTransactionV1<T>(
   mode: IDBTransactionMode,
   work: (projects: readonly LibraryProject[], records: readonly unknown[], store: IDBObjectStore,
-    continuityRecords: readonly unknown[], continuityStore: IDBObjectStore) => T,
+    continuityRecords: readonly unknown[], continuityStore: IDBObjectStore, methodRecords: readonly unknown[], methodStore: IDBObjectStore) => T,
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
   return libraryDb.transact(
-    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE],
+    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE],
     mode,
     async (tx) => {
       const store = tx.objectStore(CREATIVE_EXAMPLES_STORE);
@@ -569,10 +579,13 @@ export async function runCreativeExampleTransactionV1<T>(
       const examples = idbRequestResult(store.getAll(), 'Failed to scan creative example rows.');
       const continuityStore = tx.objectStore(CREATIVE_CONTINUITY_STORE);
       const continuity = idbRequestResult(continuityStore.getAll(), 'Failed to scan creative continuity rows.');
-      const [projectValues, exampleValues, continuityValues] = await Promise.all([
+      const methodStore = tx.objectStore(IMAGE_METHODS_STORE);
+      const methods = idbRequestResult(methodStore.getAll(), 'Failed to scan project image methods.');
+      const [projectValues, exampleValues, continuityValues, methodValues] = await Promise.all([
         projects,
         examples,
         continuity,
+        methods,
       ]);
       return work(
         (projectValues as unknown[]).filter(isLibraryProject),
@@ -580,9 +593,36 @@ export async function runCreativeExampleTransactionV1<T>(
         store,
         continuityValues as unknown[],
         continuityStore,
+        methodValues as unknown[],
+        methodStore,
       );
     },
   );
+}
+
+/** Method rows use a project-bound primary key so deletion does not trust mutable row fields. */
+export function imageMethodProjectId(key: IDBValidKey): string | null {
+  if (typeof key !== 'string') return null;
+  try {
+    const parts: unknown = JSON.parse(key);
+    return Array.isArray(parts) && ((parts.length === 4 && parts[0] === 'image-method') || (parts.length === 2 && parts[0] === 'image-method-fence')) && typeof parts[1] === 'string' ? parts[1] : null;
+  } catch { return null; }
+}
+
+/** Project identity, forget fence and method writes share a transaction with project deletion. */
+export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore) => T): Promise<T> {
+  requireIdb('access project image methods');
+  return libraryDb.transact([PROJECTS_STORE, IMAGE_METHODS_STORE], mode, async tx => {
+    const store = tx.objectStore(IMAGE_METHODS_STORE);
+    const projects = tx.objectStore(PROJECTS_STORE);
+    const [project, identity, rows] = await Promise.all([
+      idbRequestResult(projects.get(projectId), 'Failed to read the image method project.'),
+      idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image method project identity.'),
+      idbRequestResult(store.getAll(), 'Failed to read project image methods.'),
+    ]);
+    const incarnation = isLibraryProject(project) && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
+    return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store);
+  });
 }
 
 /** Primary keys remain the ownership authority even if a secondary index is corrupt. */

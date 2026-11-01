@@ -137,12 +137,12 @@ describe('provider key store', () => {
     expect(await listStoredProviders()).toEqual(['openai']);
   });
 
-  it('creates the complete v5 schema through the public provider-key entry', async () => {
+  it('creates the complete v6 schema through the public provider-key entry', async () => {
     await setProviderKey('openai', KEY);
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 5,
-      stores: ['creativeContinuity', 'creativeExamples', 'projects', 'providerKeys', 'recentAssets'],
+      version: 6,
+      stores: ['creativeContinuity', 'creativeExamples', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });

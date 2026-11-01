@@ -24,7 +24,7 @@ function enqueue(worker: GeneralImageWorkerPort, ...proposals: GeneralImagePropo
 function routes(worker: GeneralImageWorkerPort) { return vi.mocked(worker.propose).mock.calls.map(([request]) => request.routing); }
 
 describe('model routing and reservations', () => {
-  it('keeps a repair episode across inspection and returns the candidate critic to the routine model', async () => {
+  it('keeps a repair episode across inspection and returns the candidate critic to the independent critic model', async () => {
     const { worker, controller } = fixture();
     enqueue(worker, edit,
       { kind: 'critique', verdict: 'revise', summary: 'Needs work.', issues: ['Edge.'] },
@@ -33,12 +33,12 @@ describe('model routing and reservations', () => {
     vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: pixel(30), report: { summary: 'First.', measurements: {} } }).mockResolvedValueOnce({ kind: 'candidate', pixels: pixel(60), report: { summary: 'Repair.', measurements: {} } });
     await controller.start(input);
     expect(routes(worker)).toEqual([
-      { route: 'routine', reason: 'routine' }, { route: 'routine', reason: 'routine' },
+      { route: 'repair', reason: 'method-development' }, { route: 'critic', reason: 'critic' },
       { route: 'repair', reason: 'candidate-revision' }, { route: 'repair', reason: 'candidate-revision' },
-      { route: 'routine', reason: 'routine' },
+      { route: 'critic', reason: 'critic' },
     ]);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 5, modelCostMicros: 5000, modelAllowanceMicros: 5_000_000 });
-    expect(controller.getSnapshot().modelReceipts.map(receipt => receipt.route)).toEqual(['routine', 'routine', 'repair', 'repair', 'routine']);
+    expect(controller.getSnapshot().modelReceipts.map(receipt => receipt.route)).toEqual(['repair', 'critic', 'repair', 'repair', 'critic']);
     controller.dispose();
   });
 
@@ -47,7 +47,7 @@ describe('model routing and reservations', () => {
     enqueue(worker, { kind: 'plan', requirements: ['Repair the broken model and retry.'], summary: 'Failed repair.' }, edit, finish);
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
     await controller.start(input);
-    expect(routes(worker)).toEqual([{ route: 'routine', reason: 'routine' }, { route: 'routine', reason: 'routine' }, { route: 'repair', reason: 'execution-failure' }]);
+    expect(routes(worker)).toEqual([{ route: 'repair', reason: 'method-development' }, { route: 'repair', reason: 'method-development' }, { route: 'repair', reason: 'execution-failure' }]);
     controller.dispose();
   });
 
@@ -57,7 +57,7 @@ describe('model routing and reservations', () => {
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } });
     await controller.start(input);
     expect(routes(worker).filter(route => route.route === 'repair')).toHaveLength(8);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 9 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 8 });
     expect(controller.getSnapshot().summary).toBe(MODEL_COPY.repairLimit);
     controller.dispose();
   });
@@ -69,7 +69,7 @@ describe('model routing and reservations', () => {
     enqueue(worker, finish);
     vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixel(30), report: { summary: 'First.', measurements: {} } });
     await controller.start(input);
-    expect(routes(worker).map(route => route.route)).toEqual(['routine', 'routine', 'repair', 'repair']);
+    expect(routes(worker).map(route => route.route)).toEqual(['repair', 'critic', 'repair', 'repair']);
     expect(controller.getSnapshot()).toMatchObject({ modelCalls: 4, modelCostMicros: 4000 });
     expect(controller.getSnapshot().modelReceipts).toHaveLength(4);
     controller.dispose();
@@ -80,7 +80,7 @@ describe('model routing and reservations', () => {
     controller.subscribe(() => { if (controller.getSnapshot().activeRequest?.kind === 'planner') controller.stop(); });
     await controller.start(input);
     expect(worker.propose).not.toHaveBeenCalled();
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 21_000 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 210_000 });
     controller.dispose();
   });
 
@@ -91,7 +91,7 @@ describe('model routing and reservations', () => {
     const run = controller.start(input);
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     controller.stop(); release(edit); await run;
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 21_000, modelCalls: 1 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCostMicros: 210_000, modelCalls: 1 });
     expect(controller.getSnapshot().modelReceipts).toHaveLength(0);
     expect(worker.experiment).not.toHaveBeenCalled();
     controller.dispose();
@@ -111,7 +111,7 @@ describe('model routing and reservations', () => {
     const { worker, controller } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => ({ ...generalImageTestTurn(request, edit), receipt: { ...generalImageTestTurn(request, edit).receipt, taskId: 'other' } }));
     await controller.start(input);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', modelCalls: 1, modelCostMicros: 21_000 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', modelCalls: 1, modelCostMicros: 210_000 });
     expect(controller.getSnapshot().modelReceipts).toHaveLength(0);
     expect(worker.experiment).not.toHaveBeenCalled();
     controller.dispose();
@@ -139,7 +139,7 @@ describe('model routing and reservations', () => {
     await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
     expect(controller.steer('Change direction.')).toBe('queued');
     reject(new Error('old failure')); await run;
-    expect(routes(worker).map(route => route.route)).toEqual(['routine', 'routine']);
+    expect(routes(worker).map(route => route.route)).toEqual(['repair', 'routine']);
     controller.dispose();
   });
 
@@ -147,7 +147,7 @@ describe('model routing and reservations', () => {
     const { worker, controller } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => ({ ...generalImageTestTurn(request, edit), receipt: { ...generalImageTestTurn(request, edit).receipt, usage: null } }));
     await controller.start(input);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', modelCostMicros: 21_000, modelCalls: 1 });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', modelCostMicros: 210_000, modelCalls: 1 });
     expect(worker.experiment).not.toHaveBeenCalled();
     controller.dispose();
   });
@@ -173,8 +173,8 @@ describe('model routing and reservations', () => {
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     expect(controller.steer('Use a new direction.')).toBe('queued');
     reject(new GeneralImageModelTurnError('invalid-model-receipt')); await run;
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 2, modelCostMicros: 22_000 });
-    expect(routes(worker).map(route => route.route)).toEqual(['routine', 'routine']);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 2, modelCostMicros: 211_000 });
+    expect(routes(worker).map(route => route.route)).toEqual(['repair', 'routine']);
     expect(controller.steer('Another direction.')).toBe('started');
     controller.stop(); controller.dispose();
   });
@@ -217,7 +217,7 @@ describe('model routing and reservations', () => {
     const { worker, controller } = fixture();
     vi.mocked(worker.propose).mockRejectedValueOnce(new Error('Connection failed.'));
     await controller.start(input);
-    expect(controller.getSnapshot()).toMatchObject({ modelCalls: 1, modelCostMicros: 21_000 });
+    expect(controller.getSnapshot()).toMatchObject({ modelCalls: 1, modelCostMicros: 210_000 });
     expect(worker.propose).toHaveBeenCalledTimes(1);
     controller.dispose();
   });
@@ -230,8 +230,8 @@ describe('model routing and reservations', () => {
     await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(1));
     expect(controller.steer('Make it warmer.')).toBe('queued');
     release(edit); await run;
-    expect(routes(worker).map(route => route.route)).toEqual(['routine', 'routine']);
-    expect(controller.getSnapshot()).toMatchObject({ modelCostMicros: 22_000, modelCalls: 2 });
+    expect(routes(worker).map(route => route.route)).toEqual(['repair', 'routine']);
+    expect(controller.getSnapshot()).toMatchObject({ modelCostMicros: 211_000, modelCalls: 2 });
     expect(controller.getSnapshot().modelReceipts).toHaveLength(1);
     controller.dispose();
   });

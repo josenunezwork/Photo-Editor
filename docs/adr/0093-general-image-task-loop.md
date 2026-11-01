@@ -142,17 +142,23 @@ The owner explicitly authorized models creating, testing and reusing their own
 skills in the editor across varied tasks. The [implementation contract](../../.codex/gia-model-skills.md)
 extends the existing bounded experiment grammar under general-image-v7. A method
 is immutable inert data: applicability, scalar parameters, named admitted
-reference slots and one bounded OCI Python artifact. Method create/use/load/retire
+reference slots and one bounded OCI Python artifact or ADR 0096 closed native
+composition template. Method create/use/load/retire
 proposals do not grant filesystem, shell, tool installation or publication access.
 Every invocation resolves fresh admitted source/mask/references and runs through
 the existing sandbox, candidate invariants and independent review. Browser-owned
 digest-bound trial records establish tested status; model-authored claims cannot.
 
 Job methods remain bounded assignment context. Explicit Save to Project after a
-successful reviewed trial creates a separate device-local, project-scoped record;
+successful reviewed trial creates a separate device-local, project-scoped record, guarded at storage time by project liveness and lifecycle
+fences with atomic Delete/Forget cleanup;
 this does not widen reviewed V3 procedure skills, retain pixels or task handles,
-upload memory, or promote globally. An explicit new-task selection discloses
-selected method code and applicability to the paired model provider. New source
+upload memory, or promote globally. Explicit project selection and disclosed new-task Start freeze a bounded
+collection of up to eight latest saved versions, one per method, by exact
+digests. The default lets the agent choose among their catalog descriptions;
+a restrictive checklist remains available. Executable content is disclosed
+only on a model-requested method-load. Later library changes cannot widen
+that task collection. New source
 and intent always require fresh candidate checks and review.
 
 The worker resolves Terra — latest for bounded familiar planning, Sol — latest

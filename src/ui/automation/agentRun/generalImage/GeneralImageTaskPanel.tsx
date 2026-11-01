@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -11,6 +12,7 @@ import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
 import { generalImageModelMoney } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
 import { GeneralImageCompareView } from './GeneralImageCompareView';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
@@ -23,6 +25,8 @@ import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, gener
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
+  readonly projectId?: string | null;
+  readonly projects?: readonly Readonly<{ id: string; name: string }>[];
   readonly onClose: () => void;
   readonly pairWorker: (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
   readonly readAsset: (file: File, role: GeneralImageAssetRole) => Promise<GeneralImageAsset | null>;
@@ -34,6 +38,7 @@ interface PanelState {
   readonly view: GeneralImageTaskView | null;
   readonly error: string | null;
 }
+const GeneralImageMethods = lazy(() => import('./GeneralImageMethods').then(module => ({ default: module.GeneralImageMethods })));
 const MAX_ASSETS = 7;
 const DEFAULT_MODEL_ALLOWANCE_MICROS = 5_000_000;
 const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimenting', 'reviewing', 'publishing']);
@@ -67,7 +72,7 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
-export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId = null, projects = [], onClose, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -81,6 +86,16 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const id = useId();
   const focus = useFocusHandoffs<'question'>();
   const [pairing, setPairing] = useState(false);
+  const [methodsOpen, setMethodsOpen] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(initialProjectId);
+  const [selectedMethods, setSelectedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
+  const [selectedFence, setSelectedFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
+  const [assignmentProjectId, setAssignmentProjectId] = useState<string | null>(null);
+  const [assignmentFence, setAssignmentFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  const currentProjectId = useRef(projectId);
+  currentProjectId.current = projectId;
   const [goal, setGoal] = useState(initialGoal);
   const [pairingAddress, setPairingAddress] = useState('');
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>([]);
@@ -114,8 +129,12 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   const focusQuestionText = question?.text ?? null;
   const questionId = `${id}-question`;
   const costDisclosure = state.view && allowance !== null ? generalImageAssignmentCostDisclosure(state.view.imageCostMicros, allowance, state.worker?.imageService ?? null) : generalImageCostDisclosure(maxCostMicros, state.worker?.imageService ?? null);
-  const startDisabledReason = useMemo(() => loadingAsset || pairing ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < state.worker.modelRouting.routine.maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney(state.worker.modelRouting.routine.maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, source, sourceCapture, state.worker]);
+  const startDisabledReason = useMemo(() => loadingAsset || pairing || starting ? COPY.preparingTask : !goal.trim() ? COPY.goalRequired : !source || !sourceCapture ? COPY.noSource : !state.worker?.providerReady || state.worker.runtime !== 'ready' ? COPY.unavailable : maxModelCostMicros < (selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall ? COPY.modelAllowanceRequired(generalImageModelMoney((selectedMethods.length ? state.worker.modelRouting.routine : state.worker.modelRouting.repair).maxCostMicrosPerCall)) : null, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, source, sourceCapture, starting, state.worker]);
 
+  useEffect(() => { setSelectedMethods([]); setSelectedFence(null); }, [projectId]);
+  useEffect(() => {
+    if (projectId && !projects.some(project => project.id === projectId)) setProjectId(null);
+  }, [projectId, projects]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; pairingRequest.current?.abort(); captureRequest.current?.abort(); };
@@ -276,19 +295,40 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
   }
   async function start() {
     const controller = state.controller;
-    if (!controller || startDisabledReason !== null || !source || !sourceCapture) return;
+    if (!controller || startingRef.current || startDisabledReason !== null || !source || !sourceCapture) return;
     const taskAssets = preparedTaskAssets;
     if (!taskAssets) { setError(COPY.selectionCaptureInvalid); return; }
     if (taskAssets.length > MAX_ASSETS || taskAssets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) { setError(COPY.taskAssetLimit); return; }
+    startingRef.current = true;
+    setStarting(true);
     try {
+      let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
+      if (projectId) {
+        try {
+          const store = await import('@/lib/automation/generalImage/methodLibrary');
+          const result = await store.listProjectMethods(projectId);
+          if (result.status === 'ready') {
+            fence = result.fence;
+            if (selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
+              setError(METHODS_COPY.selectionChanged); return;
+            }
+          } else if (selectedMethods.length) { setError(METHODS_COPY.storageError); return; }
+        } catch { if (selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
+      }
+      if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller) return;
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
       controller.setPace(pace);
       setAllowance(nextAllowance);
+      setAssignmentProjectId(projectId);
+      setAssignmentFence(fence);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros });
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(selectedMethods.length ? { selectedMethods } : {}) });
     } catch {
       if (mounted.current) setError(COPY.unavailable);
+    } finally {
+      startingRef.current = false;
+      if (mounted.current) setStarting(false);
     }
   }
   function sendDirection() {
@@ -359,6 +399,10 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
     setMaxModelCostMicros(DEFAULT_MODEL_ALLOWANCE_MICROS);
     setAllowance(null);
     setDirection('');
+    setSelectedMethods([]);
+    setSelectedFence(null);
+    setAssignmentProjectId(null);
+    setAssignmentFence(null);
     await pair(true);
   }
   function requestNewAssignment() {
@@ -420,11 +464,15 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
           <span className="shrink-0 items-center rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[10px] leading-3 text-secondary inline-flex">{GENERAL_IMAGE_STATUS_COPY[view?.phase ?? 'idle']}</span>
         </div>
         <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 shrink-0`}
-          aria-label={COPY.close} disabled={!!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
+          aria-label={COPY.close} disabled={starting || !!view?.transitionPending} onClick={() => { revokeCapture(); onClose(); }}>{COPY.backToAsk}</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={false} /> : null}
+          {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={starting} /> : null}
+          {!view?.taskId ? (<section className="grid gap-1 border-t border-border py-2">
+            <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
+            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+          </section>) : null}
           {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
@@ -454,6 +502,11 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
               <Outcome view={view} selected={selected} review={review} />
+          <section className="grid gap-1 border-t border-border py-2">
+            <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
+            {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
+          </section>
+
               <GeneralImageProgress view={view} worker={state.worker} allowanceMicros={allowance}
                 onPaceChange={changePace} now={Date.now} />
               <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
@@ -497,7 +550,7 @@ export function GeneralImageTaskPanel({ initialGoal, onClose, pairWorker, readAs
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
-        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing} />
+        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting} />
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -572,7 +625,7 @@ function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView
   if (candidate.review === 'pending') return COPY.notYetModelReviewed;
   if (candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;
-  if (candidate.review === 'unreviewed') return sharePreviews ? COPY.criticUnavailable : COPY.notReviewed;
+  if (candidate.review === 'unreviewed') return sharePreviews ? COPY.reviewUnconfirmed : COPY.notReviewed;
   return COPY.modelRequestedChanges;
 }
 

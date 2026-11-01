@@ -35,9 +35,12 @@ single edits can use existing operations without creating a skill.
    family alongside existing General Image contracts. Never parse Markdown as
    execution authority or load host paths, packages, tools or shell commands.
 2. A definition contains schema, name, purpose, appliesWhen, excludes, bounded
-   typed scalar parameters, named reference slots and a Python program artifact.
+   typed scalar parameters, named reference slots and a Python program or closed native-composition artifact.
    Browser assigns immutable identity/version/content digest. Parameter values
    are JSON context in the existing OCI program input, never code interpolation.
+   Native artifacts use only ADR 0096 composition kinds with enumerated scalar
+   bindings, a fixed stored region placeholder and a fresh invocation region.
+   Final plans pass the existing composition parser; no arbitrary property paths.
    Source, mask and named reference bindings are resolved from this task only.
 3. Proposals are method-create (definition plus invocation), method-use (id,
    digest and fresh invocation), method-retire (id,digest,reason), and bounded
@@ -63,8 +66,11 @@ single edits can use existing operations without creating a skill.
    remain device-local and project-scoped. Use a separate record/database from
    reviewed V3 procedure skills. Verify digests on reload, bound storage, allow
    deletion, and require project identity rather than substituting document ID.
-   No automatic global promotion or Cloud backup. Loading for a new Start is
-   explicit and shares selected code/applicability with the paired provider.
+   No automatic global promotion or Cloud backup. A new Start explicitly binds a project and freezes up to eight latest saved
+   versions, one per method, under the disclosed default “Let the agent choose
+   project methods.” A restrictive checklist remains optional. Only catalog
+   metadata is sent initially; model-requested method-load discloses selected
+   executable content. Later library changes do not enter the grant.
 8. Routes bind routine Terra, repair/development Sol, critic Luna and
    expert-critic Sol in the immutable priced policy and exact receipts. Initial
    unconstrained planning may start on Sol; admitted proven methods use Terra.
@@ -117,3 +123,23 @@ actual routes/requests/receipts/costs, skill creation/test/reuse evidence,
 source/masks/output and visual review. Compare local invariants separately from
 semantic quality. No result count is a substitute for inspecting the images.
 Report unsupported cases and provider/quality limits honestly.
+
+
+> **DEVIATION (implementation, 2026-10-31):** The initial Python-only
+> description did not cover Astra's recommended reusable editable compositions.
+> Definitions also admit the existing ADR 0096 closed composition grammar with
+> fixed enumerated parameter fields and fresh task region binding. The actual
+> Ask host exposes an explicitly attached context project, not the initially
+> reported `handoffProjectId`; the UI verifies that project still exists.
+
+> **DEVIATION (implementation, 2026-10-31):** Requiring an unrelated Ask
+> assignment to consume project context would obstruct direct method reuse.
+> An optional explicit Library project selector also binds the methods library
+> before Start; capture its incarnation and Forget epoch with the task, so
+> changing projects cannot redirect an existing result's save.
+
+> **DEVIATION (implementation, 2026-10-31):** Astra's final product review
+> found that mandatory per-method checkboxes obstruct autonomous reuse. Explicit
+> project selection plus disclosed Start now freezes the bounded eligible
+> collection by exact digests; manual restriction remains optional. Saving
+> remains explicit, and loaded code and every trial keep existing fences.

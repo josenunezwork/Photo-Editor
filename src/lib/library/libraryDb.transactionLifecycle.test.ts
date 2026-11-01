@@ -89,6 +89,7 @@ function transactionHarness(
     projects,
     creativeExamples: examples,
     creativeContinuity: continuity,
+    imageMethods: { getAll: vi.fn(() => requestResult<unknown[]>([])) } as unknown as IDBObjectStore,
   };
   const abort = vi.fn(() => {
     if (options.abortThrows) throw new DOMException('already inactive', 'InvalidStateError');

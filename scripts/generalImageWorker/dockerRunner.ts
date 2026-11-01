@@ -1,3 +1,4 @@
+import { methodContext, validMethodExecution } from './methodExecution';
 import { randomBytes } from 'node:crypto';
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { stat } from 'node:fs/promises';
@@ -64,7 +65,7 @@ export class GeneralImageDockerRunner {
   }
   async experiment(value: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
     const request = parseGeneralImageExperimentRequest(value);
-    if (!request || this.jobs.size > 0) throw new GeneralImageRuntimeUnavailableError();
+    if (!request || !await validMethodExecution(request) || this.jobs.size > 0 || signal.aborted) throw new GeneralImageRuntimeUnavailableError();
     let settle!: () => void;
     const job: RunningJob = { name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`, containerId: null, cancelled: signal.aborted, created: false, cleanup: null, cleanupError: null, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
     this.jobs.set(request.taskId, job);
@@ -96,7 +97,7 @@ export class GeneralImageDockerRunner {
       let result: CommandResult;
       try {
         result = await this.command(['start', '--attach', '--interactive', job.containerId], {
-          input: JSON.stringify({ program: request.program, assets: request.assets }),
+          input: JSON.stringify({ program: request.program, assets: request.assets, ...(request.method ? { methodContext: methodContext(request) } : {}) }),
           timeout: GENERAL_IMAGE_LIMITS.experimentTimeoutMs,
           maximum: GENERAL_IMAGE_DOCKER_LIMITS.outputBytes,
           allowFailure: true,

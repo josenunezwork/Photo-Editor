@@ -1,3 +1,4 @@
+import { validMethodExecution } from './methodExecution';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Sam2CleanupUncertainError } from './sam2Runner';
@@ -273,7 +274,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -302,7 +303,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const parsed = turn!; const admittedPolicy = policy!;
         let grant = grants.get(parsed.taskId);
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
-        if (!grant && parsed.role === 'planner' && parsed.routing.route === 'routine' && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
+        if (!grant && parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development')) && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
           grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, regions: null };
           grants.set(parsed.taskId, grant);
         }
@@ -318,7 +319,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
-          if (!proposal || !receipt) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if (!proposal || !receipt || (proposal.kind === 'method-create' && parsed.routing.route !== 'repair')) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           grant.modelCost -= ceiling - receipt.reservedMicros;
           send(response, 200, { proposal, receipt }, origin);
         } catch (error) {
@@ -350,6 +351,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!await validMethodExecution(parsed, grant.assets) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;

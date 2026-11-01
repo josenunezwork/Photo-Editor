@@ -11,7 +11,7 @@ import { parseProjectContextMaterialV1, parseProjectContextPayloadV1 } from '@/l
 import type { LibraryProject, LibraryProjectBriefV1 } from './types';
 import { CREATIVE_CONTINUITY_OWNED_PREVIEW_PREFIX_V1, CREATIVE_CONTINUITY_PROJECT_LIFECYCLE_ID_V1, createCreativeCompanionAccountingV1,
   creativeContinuityKeyV1, creativeContinuityProjectEpochV1, creativeContinuityReservedRecordIdV1 } from './creativeCompanionActions';
-import { creativeCompanionProjectIdV1, creativeContinuityJsonBytes, creativeContinuityProjectIdV1,
+import { creativeCompanionProjectIdV1, creativeContinuityJsonBytes, creativeContinuityProjectIdV1, imageMethodProjectId,
   pushProjectDocumentVersionIfCapacityV1, runCreativeExampleTransactionV1 } from './libraryDb';
 import { commitPreparedCreativeExampleSaveV1, prepareCreativeExampleSaveV1, inspectCreativeExampleStorageV1, loadCreativeExamplesV1, type CreativeExampleTotalsV1,
   type CreativeExampleSnapshotResultV1 } from './creativeExampleDb';
@@ -396,7 +396,7 @@ export async function forgetProjectContextV1(input: Readonly<{
   if (!validId(input.projectId) || !positive(input.expectedProjectRevision)) return { code: 'refused', reason: 'invalid' };
   const request = { ...input };
   try {
-    const result = await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store, methods, methodStore) => {
       if (!projects.some(project => project.id === request.projectId)) return { code: 'refused', reason: 'project-missing' };
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return { code: 'refused', reason: 'corrupt-store' };
@@ -421,6 +421,8 @@ export async function forgetProjectContextV1(input: Readonly<{
       for (const value of contextRows) if (isExactDataRecord(value) && typeof value.id === 'string') store.delete(value.id);
       for (const value of companionRows) if (isExactDataRecord(value) && typeof value.id === 'string') exampleStore.delete(value.id);
       store.put(fence);
+      for (const value of methods) if (isExactDataRecord(value) && typeof value.id === 'string' && imageMethodProjectId(value.id) === request.projectId) methodStore.delete(value.id);
+      methodStore.put({ id: JSON.stringify(['image-method-fence', request.projectId]), epoch: crypto.randomUUID() });
       return { code: 'forgotten', projectRevision, fence: { epoch: fence.epoch, revision: fence.revision }, removed };
     });
     if (result.code === 'forgotten') announceProjectContextChangedV1(request.projectId);

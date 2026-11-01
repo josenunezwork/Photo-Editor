@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { GeneralImageMethods } from './generalImageMethods';
+import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+
+const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Warmth', purpose: 'Warm a photo', appliesWhen: 'Warmer tone requested', excludes: 'Preserve colors exactly', guidance: 'Preserve alpha.', parameters: [{ name: 'amount', type: 'number', min: 0, max: 1, default: 0.2 }], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
+const asset: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(10, 20, 30, 255)) };
+const invocation = { parameters: [{ name: 'amount', value: 0.5 }], referenceBindings: [] };
+
+describe('assignment method trials', () => {
+  it('only exports a reviewed actual trial, then requires a fresh test for another image', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
+    const method = await methods.create(definition, null, 'test-sol', 'repair');
+    expect(method).not.toBeNull();
+    const trial = await methods.begin(method!, invocation, [asset], 'task-1', 0, null);
+    expect(trial).not.toBeNull();
+    expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
+    await methods.attach(trial!.invocationId, 'candidate-1', { ...asset, rgbaBase64: btoa(String.fromCharCode(30, 20, 30, 255)) }, ['req-1']);
+    methods.review('candidate-1', 1, 'model', true, ['req-1']);
+    expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
+    methods.review('candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toEqual(method);
+    const second = new GeneralImageMethods(() => `id-${++id}`);
+    expect(await second.addSelected([method!])).toBe(true);
+    expect(second.export(method!.methodId, method!.contentDigest, 'task-2', 0, new Set(['candidate-1']))).toBeNull();
+    const reuse = await second.begin(method!, invocation, [asset], 'task-2', 0, null);
+    expect(reuse).not.toBeNull();
+    second.finish(reuse!.invocationId, 'failed-here');
+    expect(second.export(method!.methodId, method!.contentDigest, 'task-2', 0, new Set(['candidate-1']))).toBeNull();
+  });
+
+  it('admits host-generated UUIDs beginning with digits', async () => {
+    const methods = new GeneralImageMethods(() => '12345678-1234-4123-8123-123456789abc');
+    const version = await methods.create(definition, null, 'test-sol', 'repair');
+    expect(version?.methodId).toBe('method-12345678-1234-4123-8123-123456789abc');
+  });
+
+  it('rejects parameters outside the declared domain and partial or unrelated review', async () => {
+    const methods = new GeneralImageMethods(() => 'identifier');
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    expect(await methods.begin(method, { ...invocation, parameters: [{ name: 'amount', value: 2 }] }, [asset], 'task-1', 0, null)).toBeNull();
+    const trial = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    await methods.attach(trial.invocationId, 'candidate-1', asset, ['req-1', 'req-2']);
+    methods.review('candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.export(method.methodId, method.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
+    expect(methods.views()[0]).toMatchObject({ status: 'failed-here' });
+  });
+});

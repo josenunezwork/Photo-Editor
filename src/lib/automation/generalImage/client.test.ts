@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient, parseGeneralImagePairing } from './client';
 import { GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
-const policy = { policyId: 'a'.repeat(64), routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const policy = { policyId: 'a'.repeat(64), routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
 afterEach(() => vi.unstubAllGlobals());
@@ -47,7 +47,7 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{')));
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-model-receipt' });
   });
-  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
+  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6'])('refuses %s pairing responses with an explicit update requirement', async (version) => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version, workerId: 'worker' }))));
     await expect(createGeneralImageWorkerClient(uri).status(new AbortController().signal)).rejects.toBeInstanceOf(GeneralImageWorkerUpdateRequiredError);

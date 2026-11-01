@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 
 import { createGeneralImageProviderBackend } from './provider';
 import { createRoutingPolicy } from './providerRouting';
-const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-terra');
+const policy = createRoutingPolicy('gpt-6-luna', 'gpt-6.1-sol');
 
 const source = { id: 'source', name: 'source', role: 'source' as const, width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
 const request: GeneralImageModelRequest = {
@@ -22,10 +22,10 @@ const signal = new AbortController().signal;
 function provider(fetcher: typeof fetch, imageService = false) {
   return createGeneralImageProviderBackend({
     environment: { OPENAI_API_KEY: 'test-key' }, fetcher: async (url, init) => {
-      if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }] }));
+      if (String(url).endsWith('/v1/models')) return new Response(JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }] }));
       if (String(url).endsWith('/input_tokens')) return new Response(JSON.stringify({ input_tokens: 100 }));
       return fetcher(url, init);
-    }, workerId: 'worker-1',
+    }, workerId: 'worker-1', model: 'gpt-6-luna',
     imageService: imageService ? { maxCostMicrosPerCall: 250_000, model: 'gpt-image-2.5-sunburst' } : null,
   });
 }
@@ -91,7 +91,7 @@ describe('general image provider backend', () => {
 
   it('defensively removes planner evidence from a critic request', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false, previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', browserMeasurement: { changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 }, shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, previousProgram: 'critic-withheld-code', feedback: 'author feedback secret', browserMeasurement: { changedPixels: 4, totalPixels: 10, meanAbsoluteDelta: 12, maxOutsideMaskDelta: 0, opaquePixels: 4 }, shareEvidence: true, journal: [{ sequence: 1, stage: 'experiment', summary: 'author program secret' }], observations: [{ sequence: 1, report: { summary: 'author report secret', measurements: { changed: 1 } } }] }, signal);
     const body = JSON.stringify(outbound(fetcher));
     expect(body).not.toContain('author program secret');
     expect(body).not.toContain('author report secret');
@@ -108,10 +108,10 @@ describe('general image provider backend', () => {
     const evidence = { regionId: 'region-1', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), maskSha256: 'c'.repeat(64), protectionMaskSha256: null, insidePixels: 1, changedInsidePixels: 1, maxOutsideRegionDelta: 0, meanInsideLumaDelta: 10 };
     const reply = () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] });
     const shared = vi.fn<typeof fetch>(async () => reply());
-    await provider(shared).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: true, browserRegionMeasurement: evidence }, signal);
+    await provider(shared).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: true, browserRegionMeasurement: evidence }, signal);
     expect(metadata(shared).browserRegionMeasurement).toEqual(evidence);
     const withheld = vi.fn<typeof fetch>(async () => reply());
-    await provider(withheld).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: false, browserRegionMeasurement: evidence }, signal);
+    await provider(withheld).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: false, browserRegionMeasurement: evidence }, signal);
     expect(metadata(withheld).browserRegionMeasurement).toBeNull();
     const planner = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
     await provider(planner).propose({ ...request, shareEvidence: true, browserRegionMeasurement: evidence }, signal);
@@ -120,7 +120,7 @@ describe('general image provider backend', () => {
 
   it('describes the limits of the critic brightness aggregate', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
-    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);
     const guidance = outbound(fetcher).instructions;
     expect(guidance).toContain('alpha-weighted encoded-sRGB on a black reference');
     expect(guidance).toContain('does not establish visible change on every background or prove the mask identifies the intended object');
@@ -197,7 +197,7 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).text.format.strict).toBe(true);
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toEqual(['proposal']);
-    expect(schema.properties.proposal.anyOf).toHaveLength(8);
+    expect(schema.properties.proposal.anyOf).toHaveLength(12);
     for (const choice of schema.properties.proposal.anyOf) {
       expect(choice.additionalProperties).toBe(false);
       expect(choice.required.length).toBeGreaterThan(0);
@@ -240,21 +240,40 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('An image-service output has no generated method');
   });
 
+  it('advertises method creation only on the expert authoring route', async () => {
+    const routineFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(routineFetcher).propose(request, signal);
+    expect(JSON.stringify(outbound(routineFetcher).text.format.schema)).not.toContain('method-create');
+    const expertFetcher = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(expertFetcher).propose({ ...request, routing: { route: 'repair', reason: 'method-development' } }, signal);
+    const expertSchema = JSON.stringify(outbound(expertFetcher).text.format.schema);
+    expect(expertSchema).toContain('method-create');
+    expect(expertSchema).toContain('method-region');
+  });
+
+  it('keeps method catalog and loaded source out of the independent critic payload', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Cannot distinguish the edge.', issues: [] }));
+    const metadataOnly = { methodId: 'method1', version: 1, contentDigest: 'a'.repeat(64), name: 'private-method-name', purpose: 'private-method-purpose', appliesWhen: 'matching', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' as const };
+    const result = await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, methods: [metadataOnly] }, signal);
+    expect(result.proposal).toMatchObject({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result' });
+    expect(JSON.stringify(metadata(fetcher))).not.toContain('private-method');
+  });
+
   it('omits plan proposals after the task admits a plan', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
     await provider(fetcher).propose({ ...request, planAllowed: false, shareEvidence: true }, signal);
     expect(metadata(fetcher).planAllowed).toBe(false);
-    expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf).toHaveLength(7);
+    expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf).toHaveLength(11);
     expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf.some(choice => choice.required.includes('requirements'))).toBe(false);
   });
 
   it('uses a critic-only schema that keeps attribution nullable and excludes plans', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The candidate meets the goal.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
-    await provider(fetcher).propose({ ...request, role: 'critic', planAllowed: false, shareEvidence: true }, signal);
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: true }, signal);
     const choices = outbound(fetcher).text.format.schema.properties.proposal.anyOf;
     expect(choices).toHaveLength(2);
     expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);
-    expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['kind', 'verdict', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+    expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
     expect(outbound(fetcher).instructions).toContain('it may be partial progress');
     expect(outbound(fetcher).instructions).toContain('every met and unmet requirement ID, including any regression');
     expect(outbound(fetcher).instructions).toContain('Never call the whole assignment complete until every requirement is met');
@@ -274,7 +293,7 @@ describe('general image provider backend', () => {
     const plannerFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the first requirement.', requirementIds: null }));
     await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment', requirementIds: [] } });
     const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
-    await expect(provider(criticFetcher).propose({ ...request, role: 'critic' }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] } });
+    await expect(provider(criticFetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] } });
   });
 
   it('rejects malformed model output before it can become a proposal', async () => {

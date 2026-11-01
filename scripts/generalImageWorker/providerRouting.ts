@@ -6,6 +6,7 @@ const CATALOG_ENDPOINT = 'https://api.openai.com/v1/models';
 const prices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = Object.freeze({
   'gpt-6-luna': { input: 0.25, output: 0.5 },
   'gpt-6.1-terra': { input: 2.5, output: 5 },
+  'gpt-6.1-sol': { input: 5, output: 10 },
 });
 const MAX_CATALOG_BYTES = 1024 * 1024;
 const DEFAULT_MAX_INPUT = 64_000;
@@ -27,7 +28,7 @@ export function upperModelCostMicros(model: string, inputTokens: number, outputT
   return Math.ceil(inputTokens * price.input + outputTokens * price.output);
 }
 function ceiling(model: string, value: number): number { const unit = model === 'gpt-6-luna' ? 1000 : 10000; return Math.ceil(value / unit) * unit; }
-function resolveFamily(ids: readonly string[], family: 'luna' | 'terra'): string {
+function resolveFamily(ids: readonly string[], family: 'luna' | 'terra' | 'sol'): string {
   const matches = ids.flatMap(id => {
     const match = new RegExp(`^gpt-(\\d+)(?:\\.(\\d+))?-${family}$`).exec(id);
     return match ? [{ id, major: Number(match[1]), minor: Number(match[2] ?? 0) }] : [];
@@ -37,17 +38,19 @@ function resolveFamily(ids: readonly string[], family: 'luna' | 'terra'): string
   if (!selected || !prices[selected]) throw new Error(`Current ${family} model or its price is unavailable.`);
   return selected;
 }
-export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}): GeneralImageModelRoutingPolicy {
+export function createRoutingPolicy(routine: string, repair: string, configuration: GeneralImageRoutingConfiguration = {}, critic = 'gpt-6-luna', expertCritic = repair): GeneralImageModelRoutingPolicy {
   const policy = {
     routine: { model: routine, maxCostMicrosPerCall: ceiling(routine, upperModelCostMicros(routine, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     repair: { model: repair, maxCostMicrosPerCall: ceiling(repair, upperModelCostMicros(repair, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    critic: { model: critic, maxCostMicrosPerCall: ceiling(critic, upperModelCostMicros(critic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
+    'expert-critic': { model: expertCritic, maxCostMicrosPerCall: ceiling(expertCritic, upperModelCostMicros(expertCritic, DEFAULT_MAX_INPUT, DEFAULT_MAX_OUTPUT)) },
     maxRepairCallsPerTask: option(configuration.maxRepairCallsPerTask, 8, 24),
     maxConcurrentModelCalls: option(configuration.maxConcurrentModelCalls, 4, 8),
     maxInputTokens: DEFAULT_MAX_INPUT,
     maxOutputTokens: DEFAULT_MAX_OUTPUT,
   };
   const policyId = createHash('sha256').update(JSON.stringify(policy)).digest('hex');
-  return Object.freeze({ policyId, ...policy, routine: Object.freeze(policy.routine), repair: Object.freeze(policy.repair) });
+  return Object.freeze({ policyId, ...policy, routine: Object.freeze(policy.routine), repair: Object.freeze(policy.repair), critic: Object.freeze(policy.critic), 'expert-critic': Object.freeze(policy['expert-critic']) });
 }
 export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, signal: AbortSignal, configuration: GeneralImageRoutingConfiguration = {}): Promise<GeneralImageModelRoutingPolicy> {
   if (!key || signal.aborted) throw new DOMException('Model catalog unavailable.', 'AbortError');
@@ -68,12 +71,13 @@ export async function resolveRoutingPolicy(fetcher: typeof fetch, key: string, s
   const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   if (!isRecord(data) || !Array.isArray(data.data) || data.data.length > 10000 || data.data.some(item => !isRecord(item) || typeof item.id !== 'string' || item.id.length > 128)) throw new Error('Model catalog is invalid.');
   const ids = data.data.map(item => item.id as string);
-  const latestRoutine = resolveFamily(ids, 'luna');
-  const repair = resolveFamily(ids, 'terra');
+  const latestRoutine = resolveFamily(ids, 'terra');
+  const repair = resolveFamily(ids, 'sol');
+  const critic = resolveFamily(ids, 'luna');
   const routine = configuration.model?.trim() || latestRoutine;
   if (!ids.includes(routine) || !prices[routine]) throw new Error('Configured model or its price is unavailable.');
   if (signal.aborted) throw new DOMException('Model catalog cancelled.', 'AbortError');
-  return createRoutingPolicy(routine, repair, configuration);
+  return createRoutingPolicy(routine, repair, configuration, critic, repair);
 }
 export function parseProviderUsage(value: unknown, model: string, counted: number, outputLimit: number): GeneralImageModelUsage | null {
   if (!isRecord(value) || !Number.isSafeInteger(value.input_tokens) || !Number.isSafeInteger(value.output_tokens)) return null;

@@ -3,13 +3,16 @@ import { isRepairableGeneralImageModelTurnFailure } from './errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
 import { parseGeneralImageModelTurnResult } from './protocol';
 
-const policy = { policyId: 'a'.repeat(64), routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const policy = { policyId: 'a'.repeat(64), routine: { model: 'gpt-6-luna', maxCostMicrosPerCall: 21000 }, repair: { model: 'gpt-6.1-terra', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'repair', model: 'gpt-6.1-terra', reservedMicros: 41210, usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 10, cacheWriteTokens: 80, estimatedCostMicros: 350 } };
 
 describe('model routing wire contracts', () => {
   it('admits only typed reasons consistent with the selected route', () => {
     expect(parseGeneralImageRouting({ route: 'routine', reason: 'routine' })).toEqual({ route: 'routine', reason: 'routine' });
     expect(parseGeneralImageRouting({ route: 'repair', reason: 'candidate-revision' })).toEqual({ route: 'repair', reason: 'candidate-revision' });
+    expect(parseGeneralImageRouting({ route: 'critic', reason: 'critic' })).toEqual({ route: 'critic', reason: 'critic' });
+    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'uncertain-review' })).toEqual({ route: 'expert-critic', reason: 'uncertain-review' });
+    expect(parseGeneralImageRouting({ route: 'expert-critic', reason: 'candidate-revision' })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'routine', reason: 'no-progress' })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'repair', reason: 'routine' })).toBeNull();
     expect(parseGeneralImageRouting({ route: 'repair', reason: { toString: null } })).toBeNull();

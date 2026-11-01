@@ -113,6 +113,22 @@ def main() -> dict[str, Any]:
         images[asset_id] = decode_pixels(asset)
     source = images.get("source")
     if source is None: refuse("source asset is required")
+    context: dict[str, Any] = {"sourceAssetId": "source"}
+    method_context = request.get("methodContext")
+    if method_context is not None:
+        if not isinstance(method_context, dict) or set(method_context) != {"parameters", "referenceBindings"}: refuse("method context is invalid")
+        parameters, bindings = method_context["parameters"], method_context["referenceBindings"]
+        if not isinstance(parameters, dict) or len(parameters) > 8 or not isinstance(bindings, dict) or len(bindings) > 4: refuse("method context exceeds limits")
+        for name, value in parameters.items():
+            if not isinstance(name, str) or not KEY.fullmatch(name): refuse("parameter name is invalid")
+            if isinstance(value, bool): continue
+            if isinstance(value, (int, float)) and math.isfinite(value): continue
+            if isinstance(value, str) and len(value) <= 1200: continue
+            refuse("parameter value is invalid")
+        for name, asset_id in bindings.items():
+            if not isinstance(name, str) or not KEY.fullmatch(name) or not isinstance(asset_id, str) or asset_id not in images: refuse("reference binding is invalid")
+        context["parameters"] = parameters
+        context["referenceBindings"] = bindings
     namespace: dict[str, Any] = {"__builtins__": __builtins__, "np": np}
     try:
         compiled = compile(program, "<general-image-program>", "exec")
@@ -123,7 +139,7 @@ def main() -> dict[str, Any]:
             exec(compiled, namespace, namespace)
             edit = namespace.get("edit")
             if not callable(edit): refuse("program must define edit(images, context)")
-            result = edit(images, {"sourceAssetId": "source"})
+            result = edit(images, context)
     except Exception as error:
         return diagnostic(error, "execute", program)
     try:

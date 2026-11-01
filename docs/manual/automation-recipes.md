@@ -102,7 +102,7 @@ other operating systems and runtime configurations need their own qualification.
    write the outcome in **Desired Result** below the photo preview. You can attach relevant reference images
    and, when the edit must be confined, one same-sized mask. Transparent mask pixels are protected;
    any nontransparent mask pixel is eligible to change. The mask must contain both protected and editable pixels.
-4. Read **Sharing and Allowance** alongside both resolved stage models. Routine planning and review use Luna — latest; checked repairs use Terra — latest. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
+4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. Explicitly ambiguous review may receive one independent Sol review. The separate model allowance defaults to $5 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
    remain withheld in that mode. Select **Share visual evidence with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
@@ -213,7 +213,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v6`; a V1, V2, V3, V4 or V5 worker
+are never automatically retried. Browser and worker must both use `general-image-v7`; a V1, V2, V3, V4, V5 or V6 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
@@ -241,6 +241,34 @@ checks establish protocol and confinement behavior; they do not establish paid p
 actual provider cost, or success on every visual task.
 
 ---
+
+### Methods Created by the Agent
+
+The agent can turn a repeatable technique into a bounded method, test its exact
+version, and apply it again with fresh parameters and image bindings. Methods
+can contain sandboxed Python or an existing editable native composition. A normal
+one-off edit can use the existing tools directly.
+
+Open **Methods Used** to inspect purpose, applicability, exclusions, guidance,
+parameters and trial status. **Tested here** means the current trial passed local
+checks and reviewed requirements; it does not guarantee another image. Each reuse
+creates a fresh candidate and review. Stop, protection and native Keep still apply.
+
+For reuse after this assignment, choose a real Library project in **Project for
+saved methods** before Start. After a successful reviewed trial, use **Save Method
+to Project**. This optional action saves the immutable definition and a small local
+evidence summary, without pixels or live task authority. It does not upload the
+method or silently save every result. An unsaved task can still use job methods.
+
+After choosing a project, **Let the agent choose project methods** includes up
+to eight latest saved versions for the next task. Expand the names to inspect
+that collection, or use **Choose specific methods** to restrict it. Start freezes
+the included versions: descriptions reach the planner, while executable content
+is supplied only when it requests a method. Later library changes cannot expand
+that task. Inclusion is a suggestion to try a method, and every use is checked. Delete
+removes a saved version; project Delete, Forget and Erase Local Data remove the
+corresponding records and revoke pending saves. The local library holds up to
+twenty methods with three versions each per project.
 
 ## Where automation lives
 

@@ -83,3 +83,21 @@ agree at Keep. Test actual images, model masks, layered results and Undo/Redo al
 with malformed inputs, cross-task/stale handles, Stop at awaits, preservation and
 model unavailability. The combined frozen tree must pass the repository landing
 gate; model and live-provider evidence remain separately attributed.
+
+
+## Reusable native method amendment — 2026-10-31
+
+The owner-authorized [method lifecycle](../../.codex/gia-model-skills.md) permits
+a reusable artifact containing one of this ADR's existing closed native
+composition plans. The stored region is a fixed placeholder; execution requires
+a freshly admitted current-task region and preserves its source/intent/mask
+checks. Only explicitly enumerated scalar fields of each existing plan kind can
+bind declared bounded parameters. Arbitrary property paths, command strings and
+operation lists remain inadmissible. Resolve parameters, then validate the final
+plan through the same composition parser and checked staging path.
+
+A template has no stored native capability or publish authority. Every use
+produces fresh staged pixels, current independent review and native Keep gates.
+Trial success on a prior source cannot satisfy a new task. Existing text
+visibility refusal, source protection, Stop, history, editable publication and
+revision checks remain mandatory. No new composition kind is introduced.

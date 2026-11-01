@@ -60,7 +60,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   modelAccepted: 'Model accepted this candidate from shared evidence.',
   modelRequestedChanges: 'Model did not accept this candidate. Review it yourself before keeping.',
   notReviewed: 'Unreviewed: no visual evidence was shared with the model.',
-  criticUnavailable: 'Unreviewed: critic unavailable.',
+  reviewUnconfirmed: 'Model review did not confirm this candidate. Review it yourself before keeping.',
   hardChecksPassed: 'Browser checks passed.',
   hardChecksFailed: 'Browser checks failed; this candidate cannot be kept.',
   unavailable: 'Worker unavailable. Check the pairing address and retry.',

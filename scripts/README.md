@@ -152,6 +152,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 |---|---|---|
 | `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
+| `generalImageWorker/methodExecution.ts`, `generalImageWorker/methodSchema.ts` | *(worker modules)* | Bind immutable methods and typed invocation data to admitted sandbox execution and closed model proposals. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |

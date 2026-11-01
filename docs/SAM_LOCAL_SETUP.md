@@ -96,14 +96,15 @@ for generated local experiments; native SAM readiness alone does not configure a
 LLM or a container runtime. See the [image-task manual](manual/automation-recipes.md)
 for provider sharing, allowances and runtime setup.
 
-Routine planning, SAM prompt selection and independent criticism use **Luna —
-latest**. Checked repair work uses **Terra — latest** and stays on that route
-through inspection and mask operations until it produces a candidate, asks for
-input or finishes. The worker resolves available model families once per session;
-concrete model IDs and the fixed routing policy appear before Start. Unknown
-pricing or an unavailable repair model produces an explicit refusal rather than a
-silent substitution. Optional image editing remains **Sunburst — latest** and is
-separately enabled.
+Familiar method planning and use run on **Terra — latest**. Novel method
+development and checked repair use **Sol — latest**, including the initial
+planning turn when no established method is selected. Independent ordinary
+criticism uses **Luna — latest**. An explicitly ambiguous result can receive one
+independent **Sol — latest** review; a negative verdict leads to repair.
+The worker resolves each available model family once per session; concrete IDs
+and the fixed policy appear before Start. Unknown pricing or unavailable models
+produce an explicit refusal. Optional image editing remains **Sunburst — latest**
+and is separately enabled.
 
 The model allowance defaults to **$5 per assignment**, editable before Start and
 separate from optional image services. Task usage shows per-route reservations
@@ -111,7 +112,7 @@ and provider usage estimates; these are not invoices. Continue receives the
 remaining assignment allowance. New directions do not renew spend or deadlines.
 
 Independent tasks can overlap model requests. The worker defaults to four model
-requests at once and eight Terra calls within each task's 24 total model calls.
+requests at once and eight Sol development or repair calls within each task's 24 total model calls.
 Operators can configure these limits when starting the worker:
 
 ```sh

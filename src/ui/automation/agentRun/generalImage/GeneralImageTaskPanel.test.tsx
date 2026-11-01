@@ -9,13 +9,18 @@ import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCo
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+
+const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
+vi.mock('@/lib/automation/generalImage/methodLibrary', () => methodStore);
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const source: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
-const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
+const worker: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'local', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), routine: { model: 'routine-model', maxCostMicrosPerCall: 21_000 }, repair: { model: 'repair-model', maxCostMicrosPerCall: 210_000 }, critic: { model: 'critic-model', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'expert-model', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8_192 }, imageService: null };
 const idle: GeneralImageTaskView = { taskId: null, assignmentId: null, step: 0, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'idle', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: null, startedAt: null, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: '', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null };
 const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: source, summary: 'Candidate result', measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 }, hardChecks: 'passed', review: 'pending', reviewSummary: '', reviewRevision: null, requirementIds: [], metRequirementIds: [] };
 type PairWorker = (address: string, signal: AbortSignal) => Promise<Readonly<{ controller: GeneralImageTaskController; status: GeneralImageWorkerStatus }> | null>;
@@ -52,6 +57,83 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('uses the selected project method only when its project fence is still current', async () => {
+    const task = controller();
+    const fence = { incarnation: 'incarnation', epoch: 'epoch' };
+    const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
+      definition: { schema: 'general-image-method-v1', name: 'Backdrop', purpose: 'Treat backdrop', appliesWhen: 'A backdrop is present', excludes: 'Complex occlusion', guidance: 'Protect the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } }, provenance: { model: 'test', route: 'repair' } };
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [version], fence });
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
+    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
+    fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ selectedMethods: [version] })));
+    expect(methodStore.listProjectMethods).toHaveBeenCalledTimes(2);
+  });
+
+  it('freezes the selected project methods while Start validates them', async () => {
+    const task = controller();
+    const fence = { incarnation: 'incarnation', epoch: 'epoch' };
+    const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
+      definition: { schema: 'general-image-method-v1', name: 'Backdrop', purpose: 'Treat backdrop', appliesWhen: 'A backdrop is present', excludes: 'Complex occlusion', guidance: 'Protect the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } }, provenance: { model: 'test', route: 'repair' } };
+    const other: GeneralImageMethodVersion = { ...version, methodId: 'method-2', contentDigest: 'b'.repeat(64), definition: { ...version.definition, name: 'Color' } };
+    const result = { status: 'ready' as const, methods: [version, other], fence };
+    let finishValidation: ((value: typeof result) => void) | null = null;
+    methodStore.listProjectMethods.mockReset().mockResolvedValueOnce(result).mockImplementationOnce(() => new Promise(resolve => { finishValidation = resolve; }));
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
+    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
+    const selected = await screen.findByLabelText(METHODS_COPY.select(version.definition.name)) as HTMLInputElement;
+    const unselected = screen.getByLabelText(METHODS_COPY.select(other.definition.name)) as HTMLInputElement;
+    fireEvent.click(selected);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    expect(selected.disabled).toBe(true);
+    expect(unselected.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: METHODS_COPY.remove(version.definition.name) }).hasAttribute('disabled')).toBe(true);
+    selected.click();
+    unselected.click();
+    expect(selected.checked).toBe(true);
+    expect(unselected.checked).toBe(false);
+    await waitFor(() => expect(finishValidation).not.toBeNull());
+    await act(async () => { (finishValidation as unknown as (value: typeof result) => void)(result); });
+    await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ selectedMethods: [version] })));
+  });
+
+  it('refuses to start with a selected method after its project incarnation changes', async () => {
+    const task = controller();
+    const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
+      definition: { schema: 'general-image-method-v1', name: 'Backdrop', purpose: 'Treat backdrop', appliesWhen: 'A backdrop is present', excludes: 'Complex occlusion', guidance: 'Protect the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } }, provenance: { model: 'test', route: 'repair' } };
+    methodStore.listProjectMethods.mockReset().mockResolvedValueOnce({ status: 'ready', methods: [version], fence: { incarnation: 'old', epoch: 'epoch' } }).mockResolvedValueOnce({ status: 'ready', methods: [version], fence: { incarnation: 'new', epoch: 'epoch' } });
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
+      readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
+    fireEvent.change(await screen.findByLabelText(METHODS_COPY.chooseProject), { target: { value: 'project-1' } });
+    fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.load }));
+    fireEvent.click(await screen.findByLabelText(METHODS_COPY.select(version.definition.name)));
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    expect(await screen.findByText(METHODS_COPY.selectionChanged)).toBeTruthy();
+    expect(task.start).not.toHaveBeenCalled();
+  });
   it('does not capture or pair until an explicit setup action', () => {
     const captureCurrentPhoto = vi.fn(async () => null);
     const pairWorker = vi.fn(async () => ({ controller: controller(), status: worker }));
@@ -102,7 +184,7 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(screen.getByText(/Photo\.png/)).toBeTruthy());
     fireEvent.change(screen.getByRole('spinbutton', { name: SETUP_COPY.maximumModelCost }), { target: { value: '0' } });
     expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByText(COPY.modelAllowanceRequired('$0.021'))).toBeTruthy();
+    expect(screen.getByText(COPY.modelAllowanceRequired('$0.21'))).toBeTruthy();
     expect(task.start).not.toHaveBeenCalled();
   });
 
@@ -354,6 +436,17 @@ describe('GeneralImageTaskPanel', () => {
     expect(identity?.textContent).toBe(`${COPY.candidate} 1`);
     expect(identity).toBeTruthy();
     expect(identity!.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('describes an inconclusive review without claiming the critic was unavailable', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByLabelText(SETUP_COPY.previews));
+    const inconclusive = { ...candidate, review: 'unreviewed' as const, reviewSummary: 'The edge is ambiguous.' };
+    await act(async () => { task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [inconclusive], selectedCandidateId: inconclusive.id }); });
+    const outcome = screen.getByRole('region', { name: COPY.outcome });
+    expect(outcome.textContent).toContain(COPY.reviewUnconfirmed);
+    expect(outcome.textContent).toContain(inconclusive.reviewSummary);
   });
 
   it('calls a held pending candidate unreviewed and does not announce reviewing', async () => {

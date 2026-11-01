@@ -144,6 +144,8 @@ export interface CreativeCompanionTransactionV1 {
       store: IDBObjectStore,
       continuityRecords: readonly unknown[],
       continuityStore: IDBObjectStore,
+      methodRecords: readonly unknown[],
+      methodStore: IDBObjectStore,
     ) => T,
   ): Promise<T>;
 }
@@ -223,9 +225,10 @@ export function createCreativeCompanionActions(
   return {
     deleteCreativeAssignmentDataV1: assignmentId => cleanupCreativeAssignments(assignmentId),
     clearCreativeAssignmentDataV1: () => cleanupCreativeAssignments(null),
-    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore) => {
+    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore, _methods, methodStore) => {
       store.clear();
       continuityStore.clear();
+      methodStore.clear();
       // Both content-free epochs fence work captured before Erase. Saved
       // Library projects and their human-authored briefs survive.
       store.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID() });

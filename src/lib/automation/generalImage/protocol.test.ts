@@ -39,14 +39,14 @@ describe('general image protocol', () => {
   it('rejects evidence reports without sharing and critic journals with any author history', () => {
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [{ sequence: 1, report: { summary: 'Local detail.', measurements: {} } }], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest(request)).toBeNull();
-    expect(parseGeneralImageModelRequest({ ...request, shareEvidence: true, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: false, journal: [{ sequence: 1, stage: 'experiment', summary: 'author text' }], observations: [] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, shareEvidence: true, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, journal: [{ sequence: 1, stage: 'experiment', summary: 'author text' }], observations: [] })).toBeNull();
   });
   it('retains a full prior program only for the planner projection', () => {
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: 'x'.repeat(32768), shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' as const }], step: 1 };
     expect(parseGeneralImageModelRequest(request)?.previousProgram).toHaveLength(32768);
     expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8064)] })?.userDirections[0]).toHaveLength(8064);
     expect(parseGeneralImageModelRequest({ ...request, userDirections: ['x'.repeat(8065)] })).toBeNull();
-    expect(parseGeneralImageModelRequest({ ...request, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: false, previousProgram: 'x' })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, previousProgram: 'x' })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, previousProgram: 'x'.repeat(32769) })).toBeNull();
   });
   it('requires no more than two valid inspection rectangles', () => {
@@ -61,7 +61,7 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposalForRole({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }, 'critic')).toMatchObject({ kind: 'inspect' });
     const planner = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner' as const, routingPolicyId: 'a'.repeat(64), routing: { route: 'routine' as const, reason: 'routine' as const }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1 };
     expect(parseGeneralImageModelRequest(planner)).toBeNull();
-    expect(parseGeneralImageModelRequest({ ...planner, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], previousProgram: null })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...planner, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], previousProgram: null })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...planner, version: 'general-image-v2' })).toBeNull();
   });
   it('admits only a structured critic browser measurement', () => {
@@ -70,15 +70,17 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest(base)?.browserMeasurement).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, browserMeasurement: null })?.browserMeasurement).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, browserMeasurement: measurement })).toBeNull();
-    const critic = { ...base, role: 'critic' as const, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair' }], browserMeasurement: measurement };
+    const critic = { ...base, role: 'critic' as const, routing: { route: 'critic' as const, reason: 'critic' as const }, planAllowed: false, requirements: [{ id: 'req-1', text: 'Repair' }], browserMeasurement: measurement };
     expect(parseGeneralImageModelRequest(critic)?.browserMeasurement).toEqual(measurement);
+    expect(parseGeneralImageModelRequest({ ...critic, methods: [] })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, loadedMethod: null })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, meanAbsoluteDelta: Number.NaN } })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, browserMeasurement: { ...measurement, authorText: 'do not share' } })).toBeNull();
   });
   it('accepts region evidence only for a shared critic and matching task region', () => {
     const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: ['original'], overlayPreviewId: null, provenance: 'derived', modelId: 'derived', checkpointSha256: null, score: null, scoreKind: null };
     const evidence = { regionId: region.id, sourceSha256: region.sourceSha256, candidateSha256: 'c'.repeat(64), maskSha256: region.maskSha256, protectionMaskSha256: null, insidePixels: 1, changedInsidePixels: 1, maxOutsideRegionDelta: 0, meanInsideLumaDelta: 10 };
-    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1, regions: [region], browserRegionMeasurement: evidence };
+    const base = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'critic', routingPolicyId: 'a'.repeat(64), routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal: 'Repair', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair' }], step: 1, regions: [region], browserRegionMeasurement: evidence };
     expect(parseGeneralImageModelRequest(base)?.browserRegionMeasurement).toEqual(evidence);
     expect(parseGeneralImageModelRequest({ ...base, planAllowed: true })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, shareEvidence: false })).toBeNull();

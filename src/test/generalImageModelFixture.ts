@@ -4,6 +4,8 @@ export const GENERAL_IMAGE_TEST_POLICY: GeneralImageModelRoutingPolicy = Object.
   policyId: 'a'.repeat(64),
   routine: Object.freeze({ model: 'test-routine', maxCostMicrosPerCall: 21_000 }),
   repair: Object.freeze({ model: 'test-repair', maxCostMicrosPerCall: 210_000 }),
+  critic: Object.freeze({ model: 'test-critic', maxCostMicrosPerCall: 21_000 }),
+  'expert-critic': Object.freeze({ model: 'test-expert-critic', maxCostMicrosPerCall: 210_000 }),
   maxRepairCallsPerTask: 24,
   maxConcurrentModelCalls: 4,
   maxInputTokens: 64_000,

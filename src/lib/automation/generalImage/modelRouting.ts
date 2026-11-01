@@ -8,22 +8,28 @@ const integer = (value: unknown, max: number): value is number => typeof value =
 
 export function parseGeneralImageRouting(value: unknown): Readonly<{ route: GeneralImageModelRoute; reason: GeneralImageRoutingReason }> | null {
   const v = readExactDataRecord(value, { required: ['route', 'reason'] });
-  if (!v || (v.route !== 'routine' && v.route !== 'repair') || typeof v.reason !== 'string' || !['routine', 'execution-failure', 'candidate-revision', 'no-progress'].includes(v.reason)) return null;
-  if ((v.route === 'routine') !== (v.reason === 'routine')) return null;
-  return { route: v.route, reason: v.reason as GeneralImageRoutingReason };
+  if (!v || typeof v.route !== 'string' || typeof v.reason !== 'string') return null;
+  const valid = (v.route === 'routine' && v.reason === 'routine')
+    || (v.route === 'repair' && ['method-development', 'execution-failure', 'candidate-revision', 'no-progress'].includes(v.reason))
+    || (v.route === 'critic' && v.reason === 'critic')
+    || (v.route === 'expert-critic' && v.reason === 'uncertain-review');
+  if (!valid) return null;
+  return { route: v.route as GeneralImageModelRoute, reason: v.reason as GeneralImageRoutingReason };
 }
 
 export function parseGeneralImageModelRoutingPolicy(value: unknown): GeneralImageModelRoutingPolicy | null {
-  const v = readExactDataRecord(value, { required: ['policyId', 'routine', 'repair', 'maxRepairCallsPerTask', 'maxConcurrentModelCalls', 'maxInputTokens', 'maxOutputTokens'] });
+  const v = readExactDataRecord(value, { required: ['policyId', 'routine', 'repair', 'critic', 'expert-critic', 'maxRepairCallsPerTask', 'maxConcurrentModelCalls', 'maxInputTokens', 'maxOutputTokens'] });
   const routine = v ? readExactDataRecord(v.routine, { required: ['model', 'maxCostMicrosPerCall'] }) : null;
   const repair = v ? readExactDataRecord(v.repair, { required: ['model', 'maxCostMicrosPerCall'] }) : null;
-  if (!v || !digest(v.policyId) || !routine || !repair || !model(routine.model) || !model(repair.model) || !integer(routine.maxCostMicrosPerCall, 100_000_000) || !routine.maxCostMicrosPerCall || !integer(repair.maxCostMicrosPerCall, 100_000_000) || !repair.maxCostMicrosPerCall || !integer(v.maxRepairCallsPerTask, 24) || !v.maxRepairCallsPerTask || !integer(v.maxConcurrentModelCalls, 8) || !v.maxConcurrentModelCalls || !integer(v.maxInputTokens, 64000) || !v.maxInputTokens || !integer(v.maxOutputTokens, 8192) || !v.maxOutputTokens) return null;
-  return Object.freeze({ policyId: v.policyId, routine: Object.freeze({ model: routine.model, maxCostMicrosPerCall: routine.maxCostMicrosPerCall }), repair: Object.freeze({ model: repair.model, maxCostMicrosPerCall: repair.maxCostMicrosPerCall }), maxRepairCallsPerTask: v.maxRepairCallsPerTask, maxConcurrentModelCalls: v.maxConcurrentModelCalls, maxInputTokens: v.maxInputTokens, maxOutputTokens: v.maxOutputTokens });
+  const critic = v ? readExactDataRecord(v.critic, { required: ['model', 'maxCostMicrosPerCall'] }) : null;
+  const expertCritic = v ? readExactDataRecord(v['expert-critic'], { required: ['model', 'maxCostMicrosPerCall'] }) : null;
+  if (!v || !critic || !expertCritic || !model(critic.model) || !model(expertCritic.model) || !integer(critic.maxCostMicrosPerCall, 100_000_000) || !critic.maxCostMicrosPerCall || !integer(expertCritic.maxCostMicrosPerCall, 100_000_000) || !expertCritic.maxCostMicrosPerCall || !digest(v.policyId) || !routine || !repair || !model(routine.model) || !model(repair.model) || !integer(routine.maxCostMicrosPerCall, 100_000_000) || !routine.maxCostMicrosPerCall || !integer(repair.maxCostMicrosPerCall, 100_000_000) || !repair.maxCostMicrosPerCall || !integer(v.maxRepairCallsPerTask, 24) || !v.maxRepairCallsPerTask || !integer(v.maxConcurrentModelCalls, 8) || !v.maxConcurrentModelCalls || !integer(v.maxInputTokens, 64000) || !v.maxInputTokens || !integer(v.maxOutputTokens, 8192) || !v.maxOutputTokens) return null;
+  return Object.freeze({ policyId: v.policyId, routine: Object.freeze({ model: routine.model, maxCostMicrosPerCall: routine.maxCostMicrosPerCall }), repair: Object.freeze({ model: repair.model, maxCostMicrosPerCall: repair.maxCostMicrosPerCall }), critic: Object.freeze({ model: critic.model, maxCostMicrosPerCall: critic.maxCostMicrosPerCall }), 'expert-critic': Object.freeze({ model: expertCritic.model, maxCostMicrosPerCall: expertCritic.maxCostMicrosPerCall }), maxRepairCallsPerTask: v.maxRepairCallsPerTask, maxConcurrentModelCalls: v.maxConcurrentModelCalls, maxInputTokens: v.maxInputTokens, maxOutputTokens: v.maxOutputTokens });
 }
 
 export function parseGeneralImageModelReceipt(value: unknown): GeneralImageModelReceipt | null {
   const v = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'policyId', 'route', 'model', 'reservedMicros', 'usage'] });
-  if (!v || !id(v.taskId) || !integer(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !digest(v.policyId) || (v.route !== 'routine' && v.route !== 'repair') || !model(v.model) || !integer(v.reservedMicros, 100_000_000) || !v.reservedMicros) return null;
+  if (!v || !id(v.taskId) || !integer(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !digest(v.policyId) || (v.route !== 'routine' && v.route !== 'repair' && v.route !== 'critic' && v.route !== 'expert-critic') || !model(v.model) || !integer(v.reservedMicros, 100_000_000) || !v.reservedMicros) return null;
   let usage: GeneralImageModelReceipt['usage'] = null;
   if (v.usage !== null) {
     const u = readExactDataRecord(v.usage, { required: ['inputTokens', 'outputTokens', 'cachedInputTokens', 'cacheWriteTokens', 'estimatedCostMicros'] });

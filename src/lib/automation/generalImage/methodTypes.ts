@@ -1,0 +1,85 @@
+import type { GeneralImageCompositionPlan } from './compositionTypes';
+
+export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
+export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
+export type GeneralImageMethodScalar = number | boolean | string;
+export type GeneralImageMethodParameter =
+  | Readonly<{ name: string; type: 'number'; min: number; max: number; default: number }>
+  | Readonly<{ name: string; type: 'boolean'; default: boolean }>
+  | Readonly<{ name: string; type: 'text'; maxLength: number; default: string }>;
+export interface GeneralImageMethodReferenceSlot { readonly name: string; readonly required: boolean }
+export type GeneralImageMethodCompositionField = 'brightness' | 'contrast' | 'stdDevX' | 'stdDevY' | 'overlap' | 'text' | 'color' | 'fontSize' | 'x' | 'y' | 'scale' | 'rotation' | 'name';
+export type GeneralImageMethodArtifact =
+  | Readonly<{ kind: 'python'; program: string }>
+  | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>;
+export interface GeneralImageMethodDefinition {
+  readonly schema: typeof GENERAL_IMAGE_METHOD_SCHEMA;
+  readonly name: string;
+  readonly purpose: string;
+  readonly appliesWhen: string;
+  readonly excludes: string;
+  readonly guidance: string;
+  readonly parameters: readonly GeneralImageMethodParameter[];
+  readonly referenceSlots: readonly GeneralImageMethodReferenceSlot[];
+  readonly artifact: GeneralImageMethodArtifact;
+}
+export interface GeneralImageMethodInvocation {
+  readonly parameters: readonly Readonly<{ name: string; value: GeneralImageMethodScalar }>[];
+  readonly referenceBindings: readonly Readonly<{ name: string; assetId: string }>[];
+  readonly targetRegionId?: string;
+}
+export interface GeneralImageMethodVersion {
+  readonly methodId: string;
+  readonly version: number;
+  readonly contentDigest: string;
+  readonly parentDigest: string | null;
+  readonly definition: GeneralImageMethodDefinition;
+  readonly provenance: Readonly<{ model: string; route: 'routine' | 'repair' }>;
+}
+export interface GeneralImageMethodMetadata {
+  readonly methodId: string;
+  readonly version: number;
+  readonly contentDigest: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly appliesWhen: string;
+  readonly excludes: string;
+  readonly parameters: readonly GeneralImageMethodParameter[];
+  readonly referenceSlots: readonly GeneralImageMethodReferenceSlot[];
+  readonly artifactKind: GeneralImageMethodArtifact['kind'];
+}
+export type GeneralImageMethodTrialOutcome = 'testing' | 'tested-here' | 'failed-here' | 'unreviewed';
+export interface GeneralImageMethodTrial {
+  readonly invocationId: string;
+  readonly methodDigest: string;
+  readonly invocationDigest: string;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly sourceDigest: string;
+  readonly referenceDigests: readonly Readonly<{ name: string; digest: string }>[];
+  readonly protectionDigest: string | null;
+  readonly effectiveRegionDigest: string | null;
+  readonly candidateId: string | null;
+  readonly candidateDigest: string | null;
+  readonly outcome: GeneralImageMethodTrialOutcome;
+  readonly review: Readonly<{ basis: 'model' | 'human'; requirementIds: readonly string[] }> | null;
+}
+export interface GeneralImageMethodExecution {
+  readonly definition: GeneralImageMethodDefinition;
+  readonly contentDigest: string;
+  readonly invocation: GeneralImageMethodInvocation;
+  readonly invocationDigest: string;
+}
+
+export interface GeneralImageMethodView {
+  readonly methodId: string;
+  readonly version: number;
+  readonly contentDigest: string;
+  readonly name: string;
+  readonly status: GeneralImageMethodTrialOutcome;
+  readonly trials: number;
+  readonly saved?: boolean;
+  readonly retired?: boolean;
+  readonly origin?: 'created' | 'reused';
+  readonly latestTrial?: Readonly<{ outcome: GeneralImageMethodTrialOutcome; requirementIds: readonly string[]; summary: string | null }> | null;
+}

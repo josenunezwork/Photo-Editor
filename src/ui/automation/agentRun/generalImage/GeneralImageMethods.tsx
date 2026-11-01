@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from 'react';
+import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
+import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
+
+interface Props {
+  readonly projectId: string | null;
+  readonly projects: readonly Readonly<{ id: string; name: string }>[];
+  readonly onProjectChange: (projectId: string | null) => void;
+  readonly starting: boolean;
+  readonly assignmentProjectId: string | null;
+  readonly assignmentFence: Readonly<{ incarnation: string; epoch: string }> | null;
+  readonly started: boolean;
+  readonly controller: GeneralImageTaskController | null;
+  readonly methods: readonly GeneralImageMethodView[];
+  readonly selected: readonly GeneralImageMethodVersion[];
+  readonly onSelectedChange: (methods: readonly GeneralImageMethodVersion[], fence: Readonly<{ incarnation: string; epoch: string }> | null) => void;
+}
+
+/** This view requests storage only on an explicit gesture and keeps model text inert. */
+export function GeneralImageMethods({ projectId, projects, onProjectChange, starting, assignmentProjectId, assignmentFence, started, controller, methods, selected, onSelectedChange }: Readonly<Props>) {
+  const [library, setLibrary] = useState<readonly GeneralImageMethodVersion[] | null>(null);
+  const [libraryFence, setLibraryFence] = useState<Readonly<{ incarnation: string; epoch: string }> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
+  const currentProject = useRef(projectId);
+  const currentController = useRef(controller);
+  const mounted = useRef(true);
+  currentProject.current = projectId;
+  currentController.current = controller;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { setLibrary(null); setLibraryFence(null); setMessage(null); setSaved(new Set()); setBusy(false); }, [projectId]);
+  const canSave = !!projectId && started && projectId === assignmentProjectId && assignmentFence !== null;
+  const keyOf = (method: Pick<GeneralImageMethodVersion, 'methodId' | 'contentDigest'>) => `${method.methodId}:${method.contentDigest}`;
+
+  async function load() {
+    if (!projectId || busy || starting) return;
+    const project = projectId;
+    setBusy(true); setMessage(null);
+    try {
+      const store = await import('@/lib/automation/generalImage/methodLibrary');
+      const result = await store.listProjectMethods(project);
+      if (currentProject.current !== project) return;
+      if (result.status !== 'ready') { setMessage(COPY.storageError); return; }
+      setLibraryFence(result.fence);
+      setLibrary(result.methods);
+    } catch { if (currentProject.current === project) setMessage(COPY.storageError); }
+    finally { if (currentProject.current === project) setBusy(false); }
+  }
+  async function save(method: GeneralImageMethodView) {
+    if (!projectId || !canSave || !assignmentFence || busy || !controller?.exportMethod || !controller.methodEvidence) return;
+    const project = projectId;
+    const captured = controller.getSnapshot();
+    let evidence: Readonly<{ basis: 'model' | 'human'; requirementCount: number }> | null = null;
+    const stillAuthorized = () => {
+      if (!mounted.current || currentProject.current !== project || currentController.current !== controller) return false;
+      const current = controller.getSnapshot();
+      const currentEvidence = evidence ? controller.methodEvidence?.(method.methodId, method.contentDigest) : null;
+      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount)
+        && captured.taskId !== null && current.taskId === captured.taskId && current.intentRevision === captured.intentRevision
+        && !current.pendingDirection && !['stopped', 'expired', 'failed'].includes(current.phase)
+        && !!current.methods?.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest && item.status === 'tested-here' && !item.retired);
+    };
+    if (!stillAuthorized()) { setMessage(COPY.saveUnavailable); return; }
+    setBusy(true); setMessage(null);
+    try {
+      const version = await controller.exportMethod(method.methodId, method.contentDigest);
+      if (!version || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
+      evidence = controller.methodEvidence(method.methodId, method.contentDigest);
+      if (!evidence || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
+      const store = await import('@/lib/automation/generalImage/methodLibrary');
+      if (!stillAuthorized()) return;
+      const result = await store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence);
+      if (currentProject.current !== project) return;
+      if (result.status !== 'saved' && result.status !== 'existing') { setMessage(COPY.saveError); return; }
+      setSaved(previous => new Set([...previous, keyOf(version)]));
+      setLibrary(previous => previous ? [...previous.filter(item => keyOf(item) !== keyOf(version)), version] : previous);
+      setMessage(COPY.saved);
+    } catch { if (currentProject.current === project) setMessage(COPY.saveError); }
+    finally { if (currentProject.current === project) setBusy(false); }
+  }
+  async function remove(version: GeneralImageMethodVersion) {
+    if (!projectId || !libraryFence || busy || starting) return;
+    const project = projectId;
+    setBusy(true); setMessage(null);
+    try {
+      const store = await import('@/lib/automation/generalImage/methodLibrary');
+      const result = await store.deleteProjectMethod(project, libraryFence, version.methodId, version.contentDigest);
+      if (currentProject.current !== project) return;
+      if (result.status !== 'deleted' && result.status !== 'missing') { setMessage(COPY.deleteError); return; }
+      const key = keyOf(version);
+      setLibrary(previous => previous?.filter(item => keyOf(item) !== key) ?? null);
+      onSelectedChange(selected.filter(item => keyOf(item) !== key), libraryFence);
+      setSaved(previous => new Set([...previous].filter(item => item !== key)));
+    } catch { if (currentProject.current === project) setMessage(COPY.deleteError); }
+    finally { if (currentProject.current === project) setBusy(false); }
+  }
+  return <section aria-label={COPY.open} className="grid gap-2 border-t border-border py-2 text-[12px] leading-5 text-secondary">
+    <p>{COPY.introduction}</p>
+    {started && methods.length === 0 ? <p>{COPY.none}</p> : null}
+    {methods.map(method => {
+      const definition = controller?.inspectMethod?.(method.methodId, method.contentDigest) ?? null;
+      const key = keyOf(method);
+      return <article key={key} className="grid gap-1 rounded border border-border p-2">
+        <p className="break-words text-primary">{method.name} · {COPY.version(method.version)}</p>
+        <p>{COPY.status[method.status]} · {COPY.trials(method.trials)}{method.retired ? ` · ${COPY.retired}` : ''}{method.origin ? ` · ${COPY.origin[method.origin]}` : ''}</p>
+        {method.latestTrial?.summary ? <p className="break-words">{method.latestTrial.summary}</p> : null}
+        {method.latestTrial?.requirementIds.length ? <p>{COPY.testedRequirements(method.latestTrial.requirementIds)}</p> : null}
+        {definition ? <MethodInspector version={definition} /> : null}
+        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
+        {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
+      </article>;
+    })}
+    <section aria-label={COPY.project} className="grid gap-2 border-t border-border pt-2">
+      <p className="font-medium text-primary">{COPY.project}</p>
+      {!started ? <label className="grid gap-1 text-primary">{COPY.chooseProject}<select className="focus-ring min-h-11 rounded border border-control bg-input px-2 text-primary" disabled={starting || busy} value={projectId ?? ''} onChange={event => { const id = event.target.value; onProjectChange(projects.some(project => project.id === id) ? id : null); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label> : null}
+      {!projectId ? <p>{COPY.projectUnavailable}</p> : started && !canSave ? <p>{projectId !== assignmentProjectId ? COPY.staleProject : COPY.storageError}</p> : <>
+        {!started ? <p>{COPY.projectDisclosure}</p> : null}
+        {!started && library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
+        {!started && library?.length === 0 ? <p>{COPY.empty}</p> : null}
+        {!started ? library?.map(version => {
+          const key = keyOf(version);
+          const checked = selected.some(item => keyOf(item) === key);
+          return <article className="grid gap-1 rounded border border-border p-2" key={key}>
+            <label className="flex min-h-11 items-center gap-2 text-primary"><input aria-label={COPY.select(version.definition.name)} type="checkbox" checked={checked} disabled={busy || starting || (!checked && selected.length >= 8)} onChange={event => onSelectedChange(event.target.checked ? [...selected, version] : selected.filter(item => keyOf(item) !== key), libraryFence)} />{COPY.select(version.definition.name)} · {COPY.version(version.version)}</label>
+            <MethodInspector version={version} />
+            <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void remove(version)}>{COPY.remove(version.definition.name)}</button>
+          </article>;
+        }) : null}
+        {!started && selected.length ? <p>{COPY.selected(selected.length)}</p> : null}
+      </>}
+    </section>
+    {message ? <p role="status" className="text-primary">{message}</p> : null}
+  </section>;
+}
+
+function MethodInspector({ version }: Readonly<{ version: GeneralImageMethodVersion }>) {
+  const definition = version.definition;
+  return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.inspect}</summary>
+    <dl className="grid gap-2 break-words"><div><dt className="text-primary">{COPY.purpose}</dt><dd>{definition.purpose}</dd></div><div><dt className="text-primary">{COPY.applies}</dt><dd>{definition.appliesWhen}</dd></div><div><dt className="text-primary">{COPY.excludes}</dt><dd>{definition.excludes}</dd></div><div><dt className="text-primary">{COPY.guidance}</dt><dd className="whitespace-pre-wrap">{definition.guidance}</dd></div>
+      {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}
+      {definition.referenceSlots.length ? <div><dt className="text-primary">{COPY.references}</dt><dd>{definition.referenceSlots.map(slot => `${slot.name} (${slot.required ? COPY.required : COPY.optional})`).join(', ')}</dd></div> : null}
+    </dl>
+    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : <p>{COPY.native}: {definition.artifact.plan.kind}</p>}
+  </details>;
+}
