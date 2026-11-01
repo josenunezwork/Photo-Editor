@@ -156,6 +156,7 @@ describe('CohortTask', () => {
     const button = await screen.findByRole('button', { name: COPY.repair('First.png') });
     fireEvent.click(button); fireEvent.click(button);
     expect(openRepair).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole('button', { name: COPY.newSet }) as HTMLButtonElement).disabled).toBe(true);
     expect(openRepair).toHaveBeenCalledWith({ fence: failed.fence, itemId: 'item-1', expectedRevision: 4 }, expect.any(AbortSignal));
     const draft = { status: 'ready', capture: {}, context: {}, owner: {}, isCurrent: () => true };
     await act(async () => { finish(draft); });

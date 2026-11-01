@@ -167,6 +167,48 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
     const pixels = PNG.sync.read(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')).data;
     return pixels[3] === 3 && Math.abs(pixels[0]! - 40) <= 1 && Math.abs(pixels[1]! - 180) <= 1 && Math.abs(pixels[2]! - 80) <= 1;
   }).toBe(true);
+  // Return to the settled set and repair the exception as a new individual task.
+  await panel.getByLabel(SETUP.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP.checkWorker, exact: true }).click();
+  await expect(panel.getByRole('button', { name: SET.entry, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: SET.entry, exact: true }).click();
+  const recoveredSet = page.getByRole('region', { name: SET.title, exact: true });
+  await recoveredSet.getByRole('combobox', { name: SET.project, exact: true }).selectOption({ label: 'Cohort fixture' });
+  await recoveredSet.getByRole('button', { name: SET.previousSet(goal), exact: true }).click();
+  const readCohorts = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-library');
+      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+    });
+    try {
+      const rows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = db.transaction('imageCohorts').objectStore('imageCohorts').getAll();
+        request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
+      });
+      return JSON.stringify(rows);
+    } finally { db.close(); }
+  });
+  const beforeRepair = await readCohorts();
+  const beforeTurns = turns.length; const beforeExperiments = experiments.length;
+  const tabsBeforeRepair = await page.locator('[data-document-tab]').count();
+  await recoveredSet.getByRole('button', { name: SET.repair('exception.png'), exact: true }).click();
+  await expect(panel.getByText(SET.repairReady, { exact: true })).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: SETUP.goal, exact: true })).toBeFocused();
+  await expect(panel.getByRole('textbox', { name: SETUP.goal, exact: true })).toHaveValue(goal);
+  await expect(panel.getByLabel(SETUP.pairingAddress, { exact: true })).toHaveValue(pairing);
+  await expect(panel.getByRole('button', { name: COPY.start, exact: true })).toBeDisabled();
+  await expect.poll(() => page.locator('[data-document-tab]').count()).toBe(tabsBeforeRepair + 1);
+  const repairedDocument = await page.evaluate(() => window.gimpshopAutomation!.getStatus().document!);
+  expect(repairedDocument.id).not.toBe(opened.id);
+  expect(repairedDocument.id).not.toBe(original.id);
+  await expect.poll(async () => {
+    const url = await panel.locator('img').first().getAttribute('src');
+    if (!url?.startsWith('data:image/png;base64,')) return false;
+    const pixels = PNG.sync.read(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')).data;
+    return hash(pixels) === hash(files[2]!.rgba);
+  }).toBe(true);
+  expect(turns).toHaveLength(beforeTurns); expect(experiments).toHaveLength(beforeExperiments);
+  expect(await readCohorts()).toBe(beforeRepair);
   await page.locator(`[data-document-tab="${originalTab}"] [role="tab"]`).click();
   await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().document?.id)).toBe(original.id);
   expect(await page.evaluate(() => window.gimpshopAutomation!.getStatus().document)).toEqual(original);
