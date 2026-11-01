@@ -229,7 +229,7 @@ describe('general image task controller', () => {
     await controller.start({ ...input(source), sharePreviews: true });
 
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [] });
-    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'region', summary: 'No object instances matched the requested prompt.' })]));
+    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'observation', summary: 'No object instances matched the requested prompt.' })]));
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).toContain('No object instances matched the requested prompt.');
   });
 

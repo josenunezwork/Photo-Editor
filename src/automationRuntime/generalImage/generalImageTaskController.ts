@@ -1088,7 +1088,7 @@ export function createGeneralImageTaskController(
         }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed });
-        journal('plan', proposal.explanation, undefined, undefined, 'region');
+        journal('plan', proposal.explanation);
         const active = beginRequest('region');
         try {
           const result = await worker.region({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: view.intentRevision, assets: input!.assets, operation: proposal.operation }, abort!.signal);
@@ -1101,7 +1101,7 @@ export function createGeneralImageTaskController(
             && (proposal.operation.kind !== 'derive' || (result.outcome.kind === 'derived' && result.outcome.matchedCount === 1 && result.outcome.returnedCount === 1 && !result.outcome.hasMore));
           if (validOutcome && result.regions.length === 0) {
             routingReason = 'no-progress';
-            journal('experiment', outcomeSummary, undefined, undefined, 'region');
+            journal('experiment', outcomeSummary, undefined, undefined, 'observation');
             setNote(outcomeSummary, 'result', requestRevision);
             feedback = input!.sharePreviews ? outcomeSummary : 'No usable local object region was retained. Choose another admitted action, ask a question, or finish.';
             continue;
@@ -1149,7 +1149,7 @@ export function createGeneralImageTaskController(
         if (regionMaskAsset(region) === null || input!.binding === null) { feedback = 'The selected object region is no longer valid.'; continue; }
         const claimed = requirementIds(proposal.requirementIds, view.requirements);
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed });
-        journal('plan', proposal.explanation, undefined, undefined, 'compose');
+        journal('plan', proposal.explanation);
         const active = beginRequest('compose');
         try {
           const pendingReleases = [...pendingCompositionReleases];

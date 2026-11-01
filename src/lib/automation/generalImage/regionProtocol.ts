@@ -1,6 +1,8 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { GeneralImageRegionDerivation, GeneralImageRegionOperation, GeneralImageRegionPrompt, GeneralImageRegionReference, GeneralImageRegionResource } from './regionTypes';
 
+export const GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS = 120;
+
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
 const SHA = /^[a-f0-9]{64}$/;
@@ -24,7 +26,7 @@ export function parseGeneralImageRegionPrompt(value: unknown): GeneralImageRegio
     return foreground && background && foreground.length + background.length <= 16 && (foreground.length > 0 || regionBox) ? { kind: 'geometric', foreground, background, box: regionBox } : null;
   }
   const text = readExactDataRecord(value, { required: ['kind', 'text', 'exemplarBox'] });
-  return text?.kind === 'text' && typeof text.text === 'string' && text.text.trim().length > 0 && text.text.length <= 300 && (text.exemplarBox === null || box(text.exemplarBox))
+  return text?.kind === 'text' && typeof text.text === 'string' && text.text.trim().length > 0 && text.text.length <= GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS && (text.exemplarBox === null || box(text.exemplarBox))
     ? { kind: 'text', text: text.text, exemplarBox: text.exemplarBox === null ? null : box(text.exemplarBox)! }
     : null;
 }

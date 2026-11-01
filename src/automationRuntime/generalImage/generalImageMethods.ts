@@ -83,7 +83,7 @@ export class GeneralImageMethods {
   metadata(): readonly GeneralImageMethodMetadata[] { return this.entries.filter(entry => !entry.retired).map(entry => generalImageMethodMetadata(entry.version)); }
   hasSelected(): boolean { return this.entries.some(entry => entry.selected && !entry.retired); }
   views(): readonly GeneralImageMethodView[] {
-    return this.entries.map(({ version, trials, selected, retired }) => { const trial = trials.at(-1); return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: version.definition.name, status: trial?.outcome ?? 'unreviewed', trials: trials.length, origin: selected ? 'reused' : 'created', retired, ...(selected ? { saved: true } : {}), latestTrial: trial ? { outcome: trial.outcome, requirementIds: trial.review?.requirementIds ?? [], summary: null } : null }; });
+    return this.entries.filter(entry => !entry.selected || entry.trials.length > 0).map(({ version, trials, selected, retired }) => { const trial = trials.at(-1); return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: version.definition.name, status: trial?.outcome ?? 'unreviewed', trials: trials.length, origin: selected ? 'reused' : 'created', retired, ...(selected ? { saved: true } : {}), latestTrial: trial ? { outcome: trial.outcome, requirementIds: trial.review?.requirementIds ?? [], summary: null } : null }; });
   }
   export(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): GeneralImageMethodVersion | null {
     const entry = this.entries.find(item => item.version.methodId === methodId && item.version.contentDigest === digest);

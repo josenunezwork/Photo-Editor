@@ -22,9 +22,12 @@ describe('assignment method trials', () => {
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toEqual(method);
     const second = new GeneralImageMethods(() => `id-${++id}`);
     expect(await second.addSelected([method!])).toBe(true);
+    expect(second.views()).toEqual([]);
+    expect(second.metadata()).toHaveLength(1);
     expect(second.export(method!.methodId, method!.contentDigest, 'task-2', 0, new Set(['candidate-1']))).toBeNull();
     const reuse = await second.begin(method!, invocation, [asset], 'task-2', 0, null);
     expect(reuse).not.toBeNull();
+    expect(second.views()[0]).toMatchObject({ origin: 'reused', status: 'testing', trials: 1 });
     second.finish(reuse!.invocationId, 'failed-here');
     expect(second.export(method!.methodId, method!.contentDigest, 'task-2', 0, new Set(['candidate-1']))).toBeNull();
   });

@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } from '@/lib/automation/generalImage/regionProtocol';
+import { SAM31_MAX_TEXT_CHARACTERS } from '@/lib/segmentation/sam31Protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { createGeneralImageProviderBackend } from './provider';
@@ -166,6 +168,27 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('inspect'))).toBe(false);
   });
 
+  it('advertises the accepted crop bounds and gives repair-capable guidance', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose({ ...request, shareEvidence: true }, signal);
+    const body = outbound(fetcher);
+    const inspect = body.text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
+    const rect = inspect?.properties?.views?.items?.properties?.rect;
+    expect(rect?.properties?.x).toEqual({ type: 'integer', minimum: 0 });
+    expect(rect?.properties?.y).toEqual({ type: 'integer', minimum: 0 });
+    expect(rect?.properties?.width).toEqual({ type: 'integer', minimum: 1, maximum: 512 });
+    expect(rect?.properties?.height).toEqual({ type: 'integer', minimum: 1, maximum: 512 });
+    expect(body.instructions).toContain('at most two crops, each 1 to 512 pixels on each edge');
+    expect(body.instructions).toContain('using source-pixel coordinates and staying wholly inside');
+    expect(body.instructions).toContain('When a preview already provides the whole image, inspect a specific detail');
+  });
+
+  it('rejects oversized crops while admitting a crop at the 512-pixel limit', async () => {
+    const crop = (width: number) => ({ kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width, height: 512 } }] });
+    await expect(provider(vi.fn<typeof fetch>(async () => proposalResponse(crop(513)))).propose({ ...request, shareEvidence: true }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+    await expect(provider(vi.fn<typeof fetch>(async () => proposalResponse(crop(512)))).propose({ ...request, shareEvidence: true }, signal)).resolves.toMatchObject({ proposal: { kind: 'inspect' } });
+  });
+
   it('rejects a crop ID outside its advertised inspection grammar', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'inspect', views: [{ assetId: 'unadmitted', rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
     await expect(provider(fetcher).propose({ ...request, shareEvidence: true }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
@@ -220,6 +243,11 @@ describe('general image provider backend', () => {
     const segment = region?.properties?.operation?.anyOf?.[0];
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
     expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
+    expect(textPrompt?.properties?.text).toEqual({ type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS });
+    expect(GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS).toBe(SAM31_MAX_TEXT_CHARACTERS);
+    expect(outbound(fetcher).instructions).toContain('concise visual noun phrase such as truck or car body');
+    expect(outbound(fetcher).instructions).toContain('not an include/exclude instruction paragraph');
+    expect(outbound(fetcher).instructions).toContain('existing protected mask for spatial constraints');
     expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');

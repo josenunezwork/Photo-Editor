@@ -931,3 +931,34 @@ install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and
 WASM limits remain binding and unchanged. Exact-threshold and one-byte-over tests
 continue to enforce the finite Agentic boundary. Final measurements and source
 bindings belong to the routing specification and qualification receipt.
+
+
+## 12. Tested image methods and project reuse — 2026-10-31
+
+The owner requested autonomous method creation, testing and reuse across varied
+image tasks. The reachable General Image workspace now admits immutable Python
+and native method definitions, verifies invocation bindings, records host-owned
+trials, independently reviews each new candidate, and offers explicit local
+project retention. Automatic project-method discovery freezes a disclosed
+collection at Start. The inspector remains lazy; no inference weights, provider
+credentials or Node transport enter the browser.
+
+Node 24.20.0 / zlib 1.3.2.1-motley-42c2f19 measure the qualified routing baseline
+`d210cf394` at **800,231 bytes** and the method implementation `1f3829eaf` at
+**810,008 bytes** for the same eleven Agent chunks: **9,777 bytes** growth. The
+image-task chunk grows from 47,982 to 57,613 bytes, accounting for **9,631 bytes**;
+changed references and compression in the other ten chunks account for 146.
+The prior qualified routing snapshot was 800,218 bytes; the freshly rebuilt
+matched baseline above is the comparison used here.
+The source maps place method contracts, lifecycle and reachable optional
+controls in the existing first-use image-task graph. Splitting those callers
+further would not shrink this aggregate.
+
+Root assigns a finite **812 kB** Agentic Agent ceiling for the requested feature,
+leaving **1,992 bytes** at this measured snapshot. This prices reachable behavior;
+it is not separate owner approval of a numeric allowance or a speed claim.
+The existing 802 kB fence correctly rejects the 8,008-byte overage. Exact-limit
+and one-byte-over tests continue to enforce the new finite limit. Entry, boot,
+install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and
+WASM fences remain binding. Full final qualification and later compression
+variation are recorded with the method implementation, not inferred here.

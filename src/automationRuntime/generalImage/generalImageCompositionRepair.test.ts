@@ -20,6 +20,33 @@ function fixture(now?: () => number, rejectCandidatePreview = false) {
 afterEach(() => vi.useRealTimers());
 
 describe('native composition review settlement', () => {
+  it('does not report a region update when segmentation fails', async () => {
+    const { controller, worker } = fixture();
+    vi.mocked(worker.region!).mockRejectedValueOnce(new Error('Region unavailable'));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Region unavailable.', unmet: ['Subject'] }));
+    await controller.start(input);
+    expect(worker.region).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().journal.some(entry => entry.event === 'region')).toBe(false);
+    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'plan', summary: 'Find subject.' })]));
+  });
+  it('does not report a staged composition when canvas staging fails', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(canvas.stageComposition!).mockRejectedValueOnce(new Error('Canvas unavailable'));
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Composition unavailable.', unmet: ['Light'] }));
+    await controller.start(input);
+    expect(canvas.stageComposition).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().journal.some(entry => entry.event === 'compose')).toBe(false);
+    expect(controller.getSnapshot().journal).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'plan', summary: 'Light subject.' })]));
+  });
+  it('records no-match segmentation as an observation, not an updated region', async () => {
+    const { controller, worker } = fixture();
+    vi.mocked(worker.region!).mockResolvedValueOnce({ regions: [], outcome: { kind: 'alternatives', matchedCount: 0, returnedCount: 0, hasMore: false } });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'No subject found.', unmet: ['Subject'] }));
+    await controller.start(input);
+    expect(controller.getSnapshot().journal.some(entry => entry.event === 'region')).toBe(false);
+    expect(controller.getSnapshot().journal.some(entry => entry.event === 'observation')).toBe(true);
+  });
+
   it('repairs a revised native candidate and releases the rejected stage', async () => {
     const { controller, worker, canvas } = fixture();
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.1), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('revise'))).mockImplementationOnce(async request => generalImageTestTurn(request, { ...compose(0.2), requirementIds: ['req-1'] } as GeneralImageProposal)).mockImplementationOnce(async request => generalImageTestTurn(request, review('accept', ['req-1'])));

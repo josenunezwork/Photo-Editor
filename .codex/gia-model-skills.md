@@ -143,3 +143,35 @@ Report unsupported cases and provider/quality limits honestly.
 > project selection plus disclosed Start now freezes the bounded eligible
 > collection by exact digests; manual restriction remains optional. Saving
 > remains explicit, and loaded code and every trial keep existing fences.
+
+## Initial qualification and measured bytes
+
+Node 24.20.0 per-commit verification passed 10,114 relevant cases, followed by
+177 cases for automatic project admission. The built-agentic method workflow
+passed create, uncertain routine review, independent expert review, Keep, exact
+artifact reuse with a fresh invocation/task, and native Undo/Redo. These mocked
+browser results are separate from real image quality. Actual OCI qualification
+passed typed parameter/reference transport, confinement, cancellation and recovery.
+
+The first paid recolor task received an unavailable SAM response and produced
+no mask or candidate. Two subsequent inspection crops exceeded the shared 512-pixel edge
+limit, which the provider schema did not advertise. Both calls returned complete
+HTTP 200 envelopes; the parser correctly rejected them. A pre-dispatch activity
+label incorrectly described the failed region attempt as an update; the retained
+HTTP evidence, not that label, establishes the failed native attempt. Provider instructions
+and schema now state the existing bound. Three generations remain in the fixed
+campaign ledger; this failed trial is retained rather than described as success.
+
+The measured Agentic Agent aggregate is 810,008 bytes against a finite 812,000
+ceiling; see [the written attribution](../docs/plan/18-bundle-fence-history.md#12-tested-image-methods-and-project-reuse--2026-10-31).
+The full landing gate and varied actual-image campaign remain pending.
+
+The native failure was a second protocol mismatch: General Image admitted a
+194-character text prompt, while the fixed SAM 3.1 adapter permits 120. The
+region parser and provider schema now share the browser-safe 120-character
+limit, tested against the native constant. Native code, checkpoint and runtime
+remain unchanged. Direct trusted MPS inference of the concise concept “truck”
+returned a mask; the verbose include/exclude paragraph returned no matches.
+Planner guidance now requests concise visual concepts and uses geometric or
+mask operations for spatial constraints. Activity labels distinguish a requested
+region/composition from actual retained results, including zero matches.

@@ -101,3 +101,9 @@ produces fresh staged pixels, current independent review and native Keep gates.
 Trial success on a prior source cannot satisfy a new task. Existing text
 visibility refusal, source protection, Stop, history, editable publication and
 revision checks remain mandatory. No new composition kind is introduced.
+
+Text prompts currently target the fixed SAM 3.1 capability and admit its
+120-character limit before dispatch. A test pins the browser-safe region limit
+to the Node-only native protocol without importing that runtime into the
+browser. This narrows the earlier generic 300-character ceiling; it does not
+change the fixed native implementation, checkpoint, mask or source authority.
