@@ -1,0 +1,27 @@
+import { dimensionText } from '@/lib/shell/copyFormat';
+
+export const COLLECTION_REFERENCE_COPY = {
+  title: 'Shared PNG Reference',
+  loading: 'Checking the retained reference…',
+  continueReference: 'Continue With the Fixed Reference',
+  choose: 'Choose one reference PNG',
+  sourceFirst: 'Choose the collection photos before preparing the fixed reference.',
+  limits: 'Use a PNG up to two megapixels. Its canonical retained PNG must fit within 8 MiB.',
+  preview: 'Shared reference preview',
+  remove: 'Remove Reference',
+  bindings: (names: readonly string[]) => `Used for: ${names.join(' · ')}`,
+  sharing: (provider: string, critic: string, expert: string) => `The paired local worker receives this exact PNG for every photo. The model reviewer (${provider} / ${critic} and ${expert}) receives a bounded reference preview with each review.`,
+  noImageService: 'Reference pixels are not shared with an image-generation service in this collection.',
+  sampleSourcesOnly: 'Sample trial selection sees source photos only; it does not receive this reference.',
+  immutable: 'The reference and its named bindings stay fixed after submission. A different reference requires a new collection.',
+  unavailable: 'This method needs an advertised ready shared-reference worker before it can start.',
+  required: 'The exact shared reference PNG is required before this collection can continue.',
+  restore: 'Restore the Exact Reference PNG',
+  restoreMeaning: 'Select the original reference PNG. Reattachment must match its original bytes and decoded pixels; it does not choose a replacement or restart processing.',
+  restored: 'The exact reference is restored. Choose the available Continue or Resume action to proceed.',
+  failed: 'The reference could not be prepared or does not match the fixed reference for this collection.',
+  missing: 'The retained reference is missing or could not be verified.',
+  dimensions: (width: number, height: number) => dimensionText(width, height),
+  digest: 'Fixed reference identity',
+  registering: 'Registering the fixed reference with the paired worker',
+} as const;

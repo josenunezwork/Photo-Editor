@@ -16,6 +16,13 @@ const census: readonly CollectionCensusEntry[] = [
 const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, collection: { version: 'general-image-collection-v1', ready: true } };
 
 describe('complete collection manifest preparation', () => {
+  it('refuses a reference method without an issued fixed PNG even when reference capability is ready', async () => {
+    const referenceDefinition = { ...definition, referenceSlots: [{ name: 'guide', required: true }] };
+    const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(referenceDefinition), parentDigest: null, definition: referenceDefinition, provenance: { model: 'test', route: 'repair' } };
+    const ready = { ...status, collectionReference: { version: 'general-image-collection-reference-v1' as const, executionRevision: 'fixed-png-reference-v1' as const, ready: true } };
+    expect(await prepareCollectionManifest({ census, method, status: ready, values: {}, goal: 'Match these photos', criteria: ['Match the fixed guide'], sharePreviews: true, shareImageService: false, budgets: { modelMicros: 20_000_000, imageMicros: 0, totalMicros: 20_000_000 } })).toBeNull();
+  });
+
   it('freezes explicit numeric adjustment policy inside the same original allowance and refuses unavailable support', async () => {
     const method: GeneralImageMethodVersion = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } };
     const budgets = { modelMicros: 20_000_000, imageMicros: 0, totalMicros: 20_000_000 };
