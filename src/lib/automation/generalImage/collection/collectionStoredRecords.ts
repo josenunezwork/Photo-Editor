@@ -1,7 +1,7 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { parseStoredCollectionPreparation } from './collectionPreparationStorage';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionIdFromKey, imageCollectionMetadataBytes,
   imageCollectionProjectIdFromKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
@@ -186,7 +186,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
   }
   const terminal = terminalValue === null ? null : parseGeneralImageCollectionItemResultReceipt(terminalValue);
   const deliveryIntent = item.deliveryIntent === null ? null : parseGeneralImageCollectionDeliveryIntent(item.deliveryIntent);
-  const preparation = Object.hasOwn(item, 'preparation') ? parseGeneralImageMethodRegionPreparationSummary(item.preparation) : null;
+  const preparation = Object.hasOwn(item, 'preparation') ? parseStoredCollectionPreparation(item.preparation, header.manifest, member) : null;
   // Metadata capacity bounds history cardinality; no compact outcome or uncertain write is evicted to make room.
   const attempts = readDenseDataArray(item.attempts, IMAGE_COLLECTION_METADATA_LIMIT_BYTES)?.map(parseAttempt);
   const deliveryHistory = readDenseDataArray(item.deliveryHistory, IMAGE_COLLECTION_METADATA_LIMIT_BYTES)?.map(parseGeneralImageCollectionDeliveryIntent);
@@ -229,7 +229,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
       || !sameData(terminal.collectionBinding, { collectionId: admission.collectionId, manifestDigest: admission.manifestDigest, admissionId: admission.admissionId, executionEpoch: admission.executionEpoch, memberId: admission.memberId, attemptId: admission.attemptId, ...(referenceSetDigest ? { referenceSetDigest } : {}) }))) throw new Error('Corrupt collection terminal binding.');
     if (repair) {
       const policy = header.manifest.numericRepair; const definition = header.manifest.method.definition;
-      if (!policy || header.manifest.sharedReference || definition.schema === 'general-image-method-v3' || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
+      if (!policy || header.manifest.sharedReference || (definition.schema === 'general-image-method-v3' || definition.schema === 'general-image-method-v4') || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
         || member.invocation.targetRegionId !== undefined || member.invocation.referenceBindings.length !== 0 || !admission || admission.isCanary
         || parent?.canaryMemberId === member.memberId || preparation) throw new Error('Ineligible collection repair history.');
       const negative = repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.negative : repair.negative;
@@ -250,10 +250,8 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
     if (result && (result.sourceOriginalSha256 !== member.source.originalSha256 || result.sourcePixelDigest !== member.source.sourcePixelDigest
       || result.methodContentDigest !== header.manifest.method.contentDigest || result.invocationDigest !== member.invocationDigest
       || result.visualRequirementsDigest !== admission?.visualRequirementsDigest || (result.serviceContextDigest ?? null) !== header.manifest.serviceContextDigest)) throw new Error('Corrupt collection result binding.');
-    if (preparation && (header.manifest.method.definition.schema !== 'general-image-method-v3' || preparation.methodContentDigest !== header.manifest.method.contentDigest
-      || preparation.originalInvocationDigest !== member.invocationDigest || preparation.sourceDigest !== member.source.sourcePixelDigest
-      || preparation.sourceSha256 !== member.source.sourcePixelDigest || !sameData(preparation.model, header.manifest.method.definition.regionPreparation.model))) throw new Error('Corrupt collection preparation binding.');
-    if (result && (header.manifest.method.definition.schema === 'general-image-method-v3' ? !preparation || !sameData(preparation, result.preparation) : result.preparation !== undefined)) throw new Error('Corrupt collection preparation result.');
+    if (result && ((header.manifest.method.definition.schema === 'general-image-method-v3' || header.manifest.method.definition.schema === 'general-image-method-v4')
+      ? !preparation || !sameData(preparation, result.preparation) : result.preparation !== undefined)) throw new Error('Corrupt collection preparation result.');
     if (parsedAttempts.some((attempt, position) => attempt.ledgerRevision > header.ledgerRevision || !parent || attempt.executionEpoch > parent.executionEpoch
       || position > 0 && (attempt.executionEpoch < parsedAttempts[position - 1]!.executionEpoch || attempt.ledgerRevision < parsedAttempts[position - 1]!.ledgerRevision))
       || new Set(parsedAttempts.map(attempt => attempt.attemptId)).size !== parsedAttempts.length || new Set(parsedAttempts.map(attempt => attempt.taskId)).size !== parsedAttempts.length) throw new Error('Corrupt collection attempt history.');

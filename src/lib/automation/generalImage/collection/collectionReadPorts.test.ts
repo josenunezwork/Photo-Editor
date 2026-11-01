@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
+import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -12,7 +14,7 @@ import { digestGeneralImageCollectionRepairNegative } from './collectionRepairPr
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from './collectionSelectionProtocol';
 import type { GeneralImageCollectionSamplePolicy, GeneralImageCollectionSelectionSettlement } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairProof } from './collectionRepairTypes';
-import { digestGeneralImageCollectionReferenceSet } from './collectionReferenceProtocol';
+import { digestGeneralImageCollectionReferenceSet, projectGeneralImageCollectionReferenceWitness } from './collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from './collectionReferenceStorage';
 import type { GeneralImageCollectionReferencePolicy } from './collectionReferenceTypes';
 import { createCollectionReadPorts } from './collectionReadPorts';
@@ -401,5 +403,37 @@ describe('reference-bound accepted collection results', () => {
     f.holder.value = { ...f.holder.value, header: { ...f.header, manifest: { ...f.header.manifest,
       sharedReference: { ...f.header.manifest.sharedReference!, canonicalPngDigest: hash(78) } } } };
     expect(await f.reads.isResultCurrent(result)).toBe(false); expect(await f.reads.readResult(f.input)).toBeNull();
+  });
+});
+
+
+describe('inert V4 collection canary reads', () => {
+  it('checks stored reference-aware support without requiring a live capability or issuing preparation', async () => {
+    const f = await referenceResultFixture(); const member = f.header.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+    const model = { modelId: 'sam', checkpointSha256: hash(9), executionRevision: 'native-v1' };
+    const definition: GeneralImageMethodDefinition = { ...f.header.manifest.method.definition, schema: 'general-image-method-v4', artifact: { kind: 'python', program: 'def edit(images, context): pass' },
+      referenceSlots: [{ name: 'logo', required: true }], regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' } };
+    const manifest = { ...f.header.manifest, method: { ...f.header.manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) } };
+    const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+    const witness = projectGeneralImageCollectionReferenceWitness(manifest.sharedReference!, 'logo')!;
+    const preparation = { methodContentDigest: manifest.method.contentDigest, originalInvocationDigest: member.invocationDigest, resolvedInvocationDigest: hash(30),
+      sourceDigest: member.source.sourcePixelDigest, sourceSha256: member.source.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: hash(31), model,
+      completedOperations: 1, logicalOperations: 1, supportOrigin: 'computed' as const, originPreparationId: 'preparation', supportKey: hash(32), proofRevision: 'sam-source-reference-v1' as const,
+      referenceWitness: witness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(witness) };
+    const terminal = { ...f.item.terminal!, collectionBinding: { ...f.item.terminal!.collectionBinding, manifestDigest }, result: { ...f.item.terminal!.result!, manifestDigest,
+      methodContentDigest: manifest.method.contentDigest, preparation, resolvedInvocationDigest: preparation.resolvedInvocationDigest } };
+    const item = { ...f.item, preparation, terminal, overlayPngDigest: await sha256Bytes(f.sourceBytes) };
+    const header = { ...f.header, manifest, manifestDigest, stopped: true, parentReceipt: { ...f.header.parentReceipt!, manifestDigest, stopped: true } };
+    const spool = { ...f.spool, overlayPng: png(f.sourceBytes) };
+    f.holder.value = { ...f.holder.value, header, items: [item], rows: { ...f.holder.value.rows, spool: [spool] } };
+    const result = (await f.reads.readResult(f.input))!; const canary = (await f.reads.readCanary(f.input))!;
+    expect(result.identity.preparation).toEqual(preparation); expect(canary.overlay).not.toBeNull(); expect(canary.preparation).toEqual(preparation);
+    expect(isIssuedGeneralImageMethodRegionPreparationSummary(canary.preparation)).toBe(false);
+    expect(await f.reads.isCanaryCurrent(canary)).toBe(true);
+    f.holder.value = { ...f.holder.value, rows: { ...f.holder.value.rows, spool: [{ ...spool, overlayPng: null }] } };
+    expect(await f.reads.readCanary(f.input)).toBeNull();
+    f.holder.value = { ...f.holder.value, rows: { ...f.holder.value.rows, spool: [spool] }, items: [{ ...item, preparation: { ...preparation, referenceWitnessDigest: hash(0) },
+      terminal: { ...terminal, result: { ...terminal.result, preparation: { ...preparation, referenceWitnessDigest: hash(0) } } } }] };
+    expect(await f.reads.readResult(f.input)).toBeNull(); expect(await f.reads.readCanary(f.input)).toBeNull();
   });
 });

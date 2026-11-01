@@ -5,7 +5,7 @@
  * invalidates the read. See ADR 0094.
  */
 import { sha256Blob } from '@/lib/automation/core/digest';
-import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { parseStoredCollectionPreparation } from './collectionPreparationStorage';
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng } from './collectionPixelCodec';
 import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { getGeneralImageCollectionCanaryMemberId, parseGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionManifest,
@@ -64,10 +64,10 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
   }
   if (kind === 'source' && (!spool.sourcePng || !item.sourcePngDigest)) return null;
   if (kind === 'canary' && (canaryMemberId !== member.memberId || canaryMemberId !== parent?.canaryMemberId || !spool.sourcePng || !item.sourcePngDigest)) return null;
-  const preparation = item.preparation === undefined ? undefined : parseGeneralImageMethodRegionPreparationSummary(item.preparation);
+  const preparation = item.preparation === undefined ? undefined : parseStoredCollectionPreparation(item.preparation, manifest, member);
   if (kind === 'canary' && (item.preparation !== undefined && !preparation
     || JSON.stringify(preparation ?? null) !== JSON.stringify(result?.preparation ?? null)
-    || manifest.method.definition.schema === 'general-image-method-v3' && (!preparation || !spool.overlayPng || !item.overlayPngDigest))) return null;
+    || (manifest.method.definition.schema === 'general-image-method-v3' || manifest.method.definition.schema === 'general-image-method-v4') && (!preparation || !spool.overlayPng || !item.overlayPngDigest))) return null;
   // Only the member's retained identities participate: unrelated progress does
   // not invalidate an immutable accepted result from an earlier execution epoch.
   const metadata = JSON.stringify({ fence: state.header.fence, manifestDigest: state.header.manifestDigest, member,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionMetadataBytes, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+import { isIssuedGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { isIssuedGeneralImageCollectionItemResultReceipt, isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
 import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS, GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA } from './collectionReferenceTypes';
@@ -533,5 +534,36 @@ describe('optional internal collection review preview records', () => {
     expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, reservedBytes: 1 }, spool)).toBe(false);
     expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, previewPngDigest: hash('0') }, spool)).toBe(false);
     for (const patch of [{ sourcePixelDigest: hash('0') }, { candidatePixelDigest: hash('0') }, { previewPngDigest: hash('0') }, { schema: 'old' }]) expect(isCollectionReviewPreviewThumbnailOnly(f.header, { ...item, reviewPreview: { ...metadata, ...patch } }, spool)).toBe(false);
+  });
+});
+
+
+describe('inert prepared-reference collection history', () => {
+  it('reads V4 accepted and failed preparation without issuance and rejects reference/source/proof substitutions', () => {
+    const f = referenceFixture(); const source = f.header.manifest.members[0]!; if (source.kind !== 'image') throw new Error('image');
+    const model = { modelId: 'sam', checkpointSha256: hash('9'), executionRevision: 'native-v1' };
+    const definition = { ...f.header.manifest.method.definition, schema: 'general-image-method-v4' as const, artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' },
+      referenceSlots: [{ name: 'logo', required: true as const }] as const, regionPreparation: { kind: 'sam-text' as const, model, queryParts: [{ kind: 'literal' as const, text: 'truck' }], matches: 'exactly-one' as const, target: 'inside' as const } };
+    const header: StoredCollectionHeader = { ...f.header, manifest: { ...f.header.manifest, method: { ...f.header.manifest.method, definition } } };
+    const policy = header.manifest.sharedReference!;
+    const preparation = { methodContentDigest: header.manifest.method.contentDigest, originalInvocationDigest: source.invocationDigest, resolvedInvocationDigest: hash('0'),
+      sourceDigest: source.source.sourcePixelDigest, sourceSha256: source.source.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: hash('1'), model,
+      completedOperations: 1, logicalOperations: 1, supportOrigin: 'computed' as const, originPreparationId: 'preparation', supportKey: hash('2'), proofRevision: 'sam-source-reference-v1' as const,
+      referenceWitness: { slotName: 'logo', width: policy.source.width, height: policy.source.height, pixelDigest: policy.source.sourcePixelDigest,
+        canonicalPngDigest: policy.canonicalPngDigest, canonicalPngBytes: policy.canonicalPngBytes, decodeRevision: policy.source.decodeRevision }, referenceWitnessDigest: hash('3') };
+    const item = { ...f.item, preparation, terminal: { ...f.item.terminal!, result: { ...f.item.terminal!.result!, preparation, resolvedInvocationDigest: preparation.resolvedInvocationDigest } } };
+    const rows = f.rows(header, item); const bytes = JSON.stringify(rows);
+    const loaded = readStoredCollectionItems(rows, readHeader(rows)!)[0]!;
+    expect(loaded.preparation).toEqual(preparation); expect(isIssuedGeneralImageMethodRegionPreparationSummary(loaded.preparation)).toBe(false);
+    expect(isIssuedGeneralImageCollectionItemResultReceipt(loaded.terminal)).toBe(false); expect(JSON.stringify(rows)).toBe(bytes);
+    const failed = { ...item, executionState: 'needs-repair', deliveryState: 'not-ready', terminal: { ...item.terminal, outcome: 'needs-repair', result: null } };
+    expect(readStoredCollectionItems(f.rows(header, failed), header)[0]!.preparation).toEqual(preparation);
+    for (const changed of [{ ...preparation, sourceDigest: hash('0') }, { ...preparation, protectionDigest: hash('0') },
+      { ...preparation, referenceWitness: { ...preparation.referenceWitness, slotName: 'other' } }, { ...preparation, referenceWitness: { ...preparation.referenceWitness, canonicalPngDigest: hash('0') } },
+      { ...preparation, proofRevision: 'sam-support-reuse-v1' }, { ...preparation, referenceWitnessDigest: undefined }]) {
+      expect(() => readStoredCollectionItems(f.rows(header, { ...item, preparation: changed }), header)).toThrow();
+    }
+    expect(() => readStoredCollectionItems(f.rows(header, { ...item, terminal: { ...item.terminal, result: { ...item.terminal.result, preparation: { ...preparation, supportKey: hash('0') } } } }), header)).toThrow();
+    expect(() => readStoredCollectionItems(f.rows(header, { ...item, repair: { phase: 'original-negative', negative: repairFixture().negative } }), header)).toThrow();
   });
 });
