@@ -349,7 +349,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const compatibleMethods = methods.filter(item => item.definition.referenceSlots.length === 0 && item.definition.artifact.kind !== 'composition' && (item.definition.schema === 'general-image-method-v3' || item.definition.artifact.kind === 'python' || item.definition.artifact.target === 'task-allowed-area'));
   const counts = snapshot?.counts;
   const criterionLines = criteria.split('\n').map(text => text.trim()).filter(Boolean);
-  const modelHoldsSupported = supportsCollectionDraftHolds(method, status, census, numericRepair, sampleTrial);
+  const modelHoldsSupported = supportsCollectionDraftHolds(method, status, census, numericRepair, sampleTrial, budgets);
   const criteriaValid = criterionLines.length <= 6 && criterionLines.every(text => text.length <= 300);
   return <section aria-label={COPY.title} className="flex h-full min-h-0 flex-col rounded border border-border bg-panel text-[12px] leading-5 text-primary">
     <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3"><h3 className="text-[13px] font-medium">{COPY.title}</h3><div className="flex flex-wrap gap-2">{active || busy || view?.phase === 'paused' || view?.phase === 'failed' ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => void stop()}>{COPY.stop}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={busy || active || view?.phase === 'paused' || view?.phase === 'failed'} onClick={onClose}>{COPY.back}</button></div></header>
