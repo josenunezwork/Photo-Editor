@@ -116,8 +116,8 @@ export function collectionRowsFor(rows: ImageCollectionRows, projectId: string, 
   const owned = (values: readonly unknown[]) => values.filter(value => imageCollectionProjectIdFromKey(rowId(value)) === projectId && imageCollectionIdFromKey(rowId(value)) === collectionId);
   return { headers: owned(rows.headers), items: owned(rows.items), sources: owned(rows.sources), spool: owned(rows.spool) };
 }
-export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId: string, collectionId: string): StoredCollectionHeader | null {
-  const raw = findRow(rows.headers, collectionHeaderKey(projectId, collectionId));
+export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId: string, collectionKey: string): StoredCollectionHeader | null {
+  const raw = findRow(rows.headers, collectionHeaderKey(projectId, collectionKey));
   if (raw === undefined) return null;
   const envelope = readExactDataRecord(raw, { required: ['id', 'storageVersion', 'data'] });
   const data = envelope ? readExactDataRecord(envelope.data, { required: ['fence', 'revision', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'parentReceipt', 'retainedBudget', 'ledgerRevision', 'ownerLeaseEpoch', 'metadataReservedBytes', 'balanceRevision'], optional: ['selection', 'reference'] }) : null;
@@ -126,7 +126,7 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   const manifest = parseGeneralImageCollectionManifest(data.manifest); const fence = parseFence(data.fence);
   const parent = data.parentReceipt === null ? null : parseGeneralImageCollectionReceipt(data.parentReceipt);
   const retained = parseGeneralImageCollectionBudgets(data.retainedBudget);
-  if (!manifest || manifest.collectionId !== collectionId || !fence || fence.projectId !== projectId || fence.collectionId !== collectionId
+  if (!manifest || manifest.collectionId !== collectionKey || !fence || fence.projectId !== projectId || fence.collectionId !== collectionKey
     || !collectionHash(data.manifestDigest) || !integer(data.revision) || data.revision < 1 || !integer(data.createdAt) || typeof data.stopped !== 'boolean'
     || !retained || data.parentReceipt !== null && !parent || !integer(data.metadataReservedBytes) || data.metadataReservedBytes > IMAGE_COLLECTION_METADATA_LIMIT_BYTES
     || !integer(data.ledgerRevision) || !integer(data.balanceRevision) || data.balanceRevision > data.ledgerRevision || !collectionId(data.ownerLeaseEpoch)) throw new Error('Corrupt collection header.');
@@ -136,10 +136,10 @@ export function readStoredCollectionHeader(rows: ImageCollectionRows, projectId:
   const hasReference = Object.hasOwn(data, 'reference');
   const reference = hasReference && manifest.sharedReference ? parseStoredCollectionReference(data.reference, manifest.sharedReference, parent) : null;
   if (manifest.sharedReference ? !reference : hasReference) throw new Error('Corrupt collection reference history.');
-  if (reference?.lastRegistration && (reference.lastRegistration.collectionId !== collectionId || reference.lastRegistration.manifestDigest !== data.manifestDigest)) throw new Error('Corrupt collection reference registration binding.');
+  if (reference?.lastRegistration && (reference.lastRegistration.collectionId !== collectionKey || reference.lastRegistration.manifestDigest !== data.manifestDigest)) throw new Error('Corrupt collection reference registration binding.');
   if (parent) {
     const eligible = manifest.members.filter(member => member.kind === 'image');
-    if (parent.collectionId !== collectionId || parent.manifestDigest !== data.manifestDigest || parent.ledgerRevision > data.ledgerRevision
+    if (parent.collectionId !== collectionKey || parent.manifestDigest !== data.manifestDigest || parent.ledgerRevision > data.ledgerRevision
       || parent.ledgerRevision > data.balanceRevision || !sampled && parent.canaryMemberId !== eligible[0]?.memberId
       || sampled && (parent.selection?.state === 'selected' ? !eligible.some(member => member.memberId === parent.canaryMemberId)
         : parent.canaryMemberId !== null || parent.continued || parent.authorizedMemberIds.length !== 0)
@@ -232,7 +232,7 @@ function parseItem(raw: unknown, header: StoredCollectionHeader, index: number):
       if (!policy || header.manifest.sharedReference || (definition.schema === 'general-image-method-v3' || definition.schema === 'general-image-method-v4') || definition.artifact.kind !== 'python' || definition.referenceSlots.length !== 0
         || member.invocation.targetRegionId !== undefined || member.invocation.referenceBindings.length !== 0 || !admission || admission.isCanary
         || parent?.canaryMemberId === member.memberId || preparation) throw new Error('Ineligible collection repair history.');
-      const negative = repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.negative : repair.negative;
+      const negative = 'variant' in repair ? repair.variant.negative : repair.negative;
       if (!parseGeneralImageCollectionRepairNegative(negative, header.manifest.visualRequirements)) throw new Error('Corrupt collection repair negative criteria.');
       const proposal = repair.phase === 'declined' ? repair.proposalReceipt : repair.phase === 'variant-issued' || repair.phase === 'repair-executed' ? repair.variant.proposalReceipt : null;
       if (proposal && (proposal.taskId !== item.taskId || proposal.policyId !== header.manifest.routingPolicy.policyId || proposal.model !== header.manifest.routingPolicy.routine.model

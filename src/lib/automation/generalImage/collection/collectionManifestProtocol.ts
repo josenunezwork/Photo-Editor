@@ -23,7 +23,7 @@ export function parseGeneralImageCollectionMember(value: unknown, referencePolic
     const x = readExactDataRecord(value, { required: ['memberId', 'index', 'kind', 'source', 'invocation', 'invocationDigest'], optional: ['duplicateOfMemberId'] });
     const source = x ? parseGeneralImageCollectionSourceIdentity(x.source) : null;
     const invocation = x ? parseGeneralImageMethodInvocation(x.invocation) : null;
-    return x && source && invocation && (referencePolicy ? canonicalStableJson(invocation.referenceBindings) === canonicalStableJson(referencePolicy.bindings) : invocation.referenceBindings.length === 0) && invocation.targetRegionId === undefined && hash(x.invocationDigest) && (x.duplicateOfMemberId === undefined || id(x.duplicateOfMemberId))
+    return x && source && invocation && (referencePolicy ? canonicalStableJson(invocation.referenceBindings, BUDGET) === canonicalStableJson(referencePolicy.bindings, BUDGET) : invocation.referenceBindings.length === 0) && invocation.targetRegionId === undefined && hash(x.invocationDigest) && (x.duplicateOfMemberId === undefined || id(x.duplicateOfMemberId))
       ? { memberId: v.memberId, index: v.index, kind: 'image', source, invocation, invocationDigest: x.invocationDigest, ...(typeof x.duplicateOfMemberId === 'string' ? { duplicateOfMemberId: x.duplicateOfMemberId } : {}) } : null;
   }
   const x = readExactDataRecord(value, { required: ['memberId', 'index', 'kind', 'originalSha256', 'encodedBytes', 'reason'] });

@@ -146,8 +146,12 @@ const internals: CollectionStoreInternals = {
 async function captureProjectTicket(projectId: string, methodFence: GeneralImageMethodFence): Promise<GeneralImageCollectionProjectTicket | null> {
   const expected = readExactDataRecord(methodFence, { required: ['incarnation', 'epoch'] });
   if (!collectionId(projectId) || !expected || !collectionId(expected.incarnation) || !collectionId(expected.epoch)) return null;
-  const lifecycle = await runImageCollectionTransaction(projectId, 'readonly', view => view.incarnation === expected.incarnation && collectionEpoch(view.methods, methodFenceKey(projectId)) === expected.epoch
-    ? { projectId, projectIncarnation: view.incarnation, methodEpoch: expected.epoch as string, forgetEpoch: collectionEpoch(view.rows.headers, collectionForgetKey(projectId)), eraseEpoch: collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) } : null);
+  const expectedIncarnation = expected.incarnation, methodEpoch = expected.epoch;
+  const lifecycle = await runImageCollectionTransaction(projectId, 'readonly', (view): Lifecycle | null => {
+    const projectIncarnation = view.incarnation;
+    if (projectIncarnation === null || projectIncarnation !== expectedIncarnation || collectionEpoch(view.methods, methodFenceKey(projectId)) !== methodEpoch) return null;
+    return { projectId, projectIncarnation, methodEpoch, forgetEpoch: collectionEpoch(view.rows.headers, collectionForgetKey(projectId)), eraseEpoch: collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) };
+  });
   if (!lifecycle) return null; const ticket = Object.freeze({}) as GeneralImageCollectionProjectTicket; tickets.set(ticket, lifecycle); return ticket;
 }
 async function create(input: GeneralImageCollectionCreateInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot> {
@@ -222,9 +226,11 @@ const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease
   readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,
   async delete(fence, lease) { assertLease(lease, fence.collectionId); await internals.load(fence);
     await runImageCollectionTransaction(fence.projectId, 'readwrite', view => { requireState(fence, view); assertLease(lease, fence.collectionId);
-      const own = collectionRowsFor(view.rows, fence.projectId, fence.collectionId); const remaining = Object.fromEntries(Object.entries(view.rows).map(([kind, rows]) => [kind, rows.filter(row => !isRecord(row) || !own[kind as keyof ImageCollectionRows].includes(row))])) as unknown as ImageCollectionRows;
+      const own = collectionRowsFor(view.rows, fence.projectId, fence.collectionId);
+      const remaining: ImageCollectionRows = { headers: view.rows.headers.filter(row => !own.headers.includes(row)), items: view.rows.items.filter(row => !own.items.includes(row)),
+        sources: view.rows.sources.filter(row => !own.sources.includes(row)), spool: view.rows.spool.filter(row => !own.spool.includes(row)) };
       const quota = sharedImageQuotaUsage(view.cohorts, remaining);
-      for (const [kind, rows] of Object.entries(own)) for (const row of rows) if (isRecord(row)) view.stores[kind as keyof ImageCollectionRows].delete(row.id as string);
+      for (const kind of ['headers', 'items', 'sources', 'spool'] as const) for (const row of own[kind]) if (isRecord(row) && typeof row.id === 'string') view.stores[kind].delete(row.id);
       view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota }); }); },
 };
 export const generalImageCollectionStore = Object.freeze(store);
