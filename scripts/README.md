@@ -154,6 +154,9 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/methodExecution.ts`, `generalImageWorker/methodSchema.ts` | *(worker modules)* | Bind immutable methods and typed invocation data to admitted sandbox execution and closed model proposals. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
+| `generalImageWorker/geminiImageService.ts` | *(worker module)* | Resolves a reviewed optional Gemini image recipient and validates canonical-canvas PNG output with exact protected-pixel restoration. |
+| `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |
+| `generalImageWorker/mixedBackend.ts`, `generalImageWorker/mixedBackend.test.ts` | *(worker module and tests)* | Combines OpenAI planning and criticism with one fixed optional image provider, preserving recipient identity. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
 | `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task and admits independent model calls through bounded abortable pools while serializing local computation. |

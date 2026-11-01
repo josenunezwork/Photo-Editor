@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { parseGeneralImageRegionResource } from './regionProtocol';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
@@ -17,6 +17,13 @@ describe('general image protocol', () => {
     expect(unscopedEdit).not.toHaveProperty('targetRegionId');
     const hostile = Object.defineProperty({}, 'kind', { get() { throw new Error('must not execute'); }, enumerable: true });
     expect(parseGeneralImageProposal(hostile)).toBeNull();
+  });
+  it('accepts only a closed image-service recipient descriptor', () => {
+    const imageService = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 1500000 };
+    const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source, mask: null, maxCostMicros: 1500000, imageService };
+    expect(parseGeneralImageServiceRequest(request)?.imageService).toEqual(imageService);
+    expect(parseGeneralImageServiceRequest({ ...request, imageService: { ...imageService, extra: true } })).toBeNull();
+    expect(parseGeneralImageServiceRequest({ ...request, imageService: { ...imageService, maxCostMicrosPerCall: 0 } })).toBeNull();
   });
   it('requires one unique source and a same-sized mask', () => {
     expect(parseGeneralImageAssets([source, source])).toBeNull();

@@ -206,3 +206,16 @@ asset/capability hints before the eight-method cutoff. The preview and Start use
 the same captured retrieval context. Ranking is advisory and does not establish
 applicability, override manual choices or replace a fresh invocation and review.
 Method cards show purpose, applicability and readable latest-review criteria.
+
+The same owner-directed pass admits a fixed optional Gemini image backend in
+the Node worker. OpenAI retains planner/critic routing. Exact image-service
+identity is bound into task admission and requests, without automatic recipient
+fallback. The adapter uses a currently catalog-resolved, known-priced efficient
+image model, stateless requests without tools, bounded response handling and a
+conservative full-model reservation. Its first scope pads an unscaled source
+into a supported canonical 1K canvas, checks exact returned dimensions, crops
+that mapping and restores source alpha and protected bytes. Larger images need
+a separately qualified resampling path. Only source and an explicit effective
+mask are sent; material-reference recipes and reusable generative artifacts are
+outside this narrow adapter. One meaningful texture/material task qualifies the
+seam; broad quality certification is not inferred.

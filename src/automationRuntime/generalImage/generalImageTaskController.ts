@@ -706,7 +706,7 @@ export function createGeneralImageTaskController(
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'planner', routingPolicyId: status!.modelRouting.policyId, routing: routingReason === 'routine' ? { route: 'routine', reason: 'routine' } : { route: 'repair', reason: routingReason }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: !planAdmitted, ...(planRequired && !planAdmitted ? { planRequired: true } : {}), goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), feedback: parts.join('\n').slice(0, MAX_MODEL_FEEDBACK_CHARACTERS), previousProgram: lastProgram.length > 0 ? lastProgram : null, remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
-      imageServicesAllowed: imageServiceCapacity(),
+      imageServicesAllowed: imageServiceCapacity(), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}),
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
@@ -747,7 +747,7 @@ export function createGeneralImageTaskController(
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert ? { route: 'expert-critic', reason: 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
       feedback: browserChecks(candidate), remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments - view.experiments,
-      imageServicesAllowed: false, maxImageCostMicros: input.maxImageCostMicros,
+      imageServicesAllowed: false, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: true, remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
       observations: [], userDirections: directionsFor('critic'),
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
@@ -1303,7 +1303,7 @@ export function createGeneralImageTaskController(
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         try {
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
@@ -1400,8 +1400,8 @@ export function createGeneralImageTaskController(
       const routingFingerprint = JSON.stringify(status.modelRouting);
       if (pairedStatus === null) { pairedStatus = status; pairedRoutingFingerprint = routingFingerprint; }
       else if (pairedRoutingFingerprint !== routingFingerprint || pairedStatus.workerId !== status.workerId || pairedStatus.provider !== status.provider || pairedStatus.model !== status.model
-        || pairedStatus.imageService?.provider !== status.imageService?.provider || pairedStatus.imageService?.model !== status.imageService?.model
-        || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService?.maxCostMicrosPerCall) {
+        || (status.imageService !== null && (pairedStatus.imageService?.provider !== status.imageService.provider || pairedStatus.imageService?.model !== status.imageService.model
+          || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService.maxCostMicrosPerCall))) {
         set({ notice: { kind: 'worker-changed', text: 'The paired worker changed during this assignment.' } }); fail(runEpoch, 'The paired worker changed during this assignment. Start a new task to review the new provider choices.'); return;
       }
       await run(runEpoch);

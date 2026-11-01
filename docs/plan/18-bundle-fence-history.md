@@ -974,3 +974,13 @@ at this measured snapshot. The witness and typed proof implement visible
 correctness demonstrated by the actual trials; no feature category or output
 root is exempted. All other byte/privacy/source-shape/WASM ceilings remain
 unchanged, and exact-limit/one-byte-over tests now use 813 kB.
+
+
+The owner-directed recovery, goal-aware retrieval, method-card and exact optional
+image-service identity changes measure **813,199 bytes** on the same toolchain,
+including a **60,827-byte** image-task chunk. The increment from the prior final
+snapshot is **1,209 bytes**, of which 1,203 are in the task chunk. Gemini's Node
+transport, inference and credentials remain absent from the browser graph. Root
+assigns a finite **815 kB** ceiling for these additional reachable behaviors,
+leaving **1,801 bytes**. Exact-limit and one-byte-over tests use the new value;
+all other artifact, boot, privacy, WASM and source-shape fences remain binding.

@@ -1,0 +1,30 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createGeneralImageMixedBackend, type GeneralImageImageService } from './mixedBackend';
+import type { GeneralImageWorkerBackend } from './service';
+
+const descriptor = { provider: 'gemini', model: 'reviewed-model', maxCostMicrosPerCall: 1_500_000 } as const;
+const plannerStatus = { version: 'general-image-v8', workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'planner', providerReady: true, modelRouting: { policyId: 'a'.repeat(64), routine: { model: 'planner', maxCostMicrosPerCall: 1 }, repair: { model: 'repair', maxCostMicrosPerCall: 1 }, critic: { model: 'critic', maxCostMicrosPerCall: 1 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 1 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 }, imageService: { provider: 'openai', model: 'other', maxCostMicrosPerCall: 4 } } as const;
+function fixture() {
+  const planner: GeneralImageWorkerBackend = { status: vi.fn(async () => plannerStatus), propose: vi.fn(async () => { throw new Error('unused'); }), imageEdit: vi.fn(async () => { throw new Error('wrong recipient'); }) };
+  const imageService: GeneralImageImageService = { status: vi.fn(async () => descriptor), imageEdit: vi.fn(async () => ({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'Edited', measurements: {}, chargedMicros: 1_500_000, costStatus: 'upper-bound' as const })) };
+  return { planner, imageService, mixed: createGeneralImageMixedBackend({ planner, imageService }) };
+}
+describe('selected image service backend', () => {
+  it('reports the selected image service alongside the existing planner and delegates only to it', async () => {
+    const { planner, imageService, mixed } = fixture(); const signal = new AbortController().signal;
+    expect(await mixed.status(signal)).toMatchObject({ provider: 'openai', model: 'planner', imageService: descriptor });
+    await mixed.imageEdit({ version: 'general-image-v8', taskId: 'task', intentEpoch: 0, prompt: 'Edit', source: { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, mask: null, maxCostMicros: 1_500_000 }, signal);
+    expect(imageService.imageEdit).toHaveBeenCalledTimes(1); expect(planner.imageEdit).not.toHaveBeenCalled();
+  });
+  it('keeps planner available when selected image service is unavailable without falling back', async () => {
+    const { imageService, mixed, planner } = fixture();
+    vi.mocked(imageService.status).mockRejectedValueOnce(new Error('unavailable'));
+    expect(await mixed.status(new AbortController().signal)).toMatchObject({ providerReady: true, imageService: null });
+    expect(planner.imageEdit).not.toHaveBeenCalled();
+  });
+  it('propagates caller cancellation during the image-service status lookup', async () => {
+    const { imageService, mixed } = fixture(); const abort = new AbortController();
+    vi.mocked(imageService.status).mockImplementationOnce(async () => { abort.abort(); throw new DOMException('cancelled', 'AbortError'); });
+    await expect(mixed.status(abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});

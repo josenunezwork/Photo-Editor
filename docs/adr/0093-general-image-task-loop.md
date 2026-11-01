@@ -180,6 +180,19 @@ requests may run in parallel; dependent task turns and shared compute remain
 ordered. Existing sharing, exact source/protection, Stop, spend, deadline, native
 Keep and history authority remain mandatory.
 
+The optional image recipient may be a fixed, explicitly selected Gemini backend
+while OpenAI remains the planner and critic. Each paired worker retains one
+immutable image provider, resolved model and per-call ceiling; a failed call
+never silently changes providers. Task grants and image requests bind that
+descriptor. Credentials stay in Node memory. Gemini requests are stateless,
+ungrounded and contain only the admitted source and optional effective mask.
+The initial geometry scope uses known canonical canvases that contain the
+unscaled source, validates exact returned PNG dimensions, crops recorded padding
+and restores protected bytes and alpha. Unsupported dimensions fail before
+provider dispatch; arbitrary resampling and implicit attachment sharing are not
+admitted. Generated output remains a candidate requiring independent review and
+browser-owned Keep. Generative pixels do not become a reusable method artifact.
+
 
 ## Visual and method proof amendment — 2026-10-31
 

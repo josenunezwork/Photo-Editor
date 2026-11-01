@@ -1,0 +1,128 @@
+import { describe, expect, it, vi } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { createGeminiImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
+
+const model = 'gemini-nano-banana-2.1';
+const cap = GEMINI_IMAGE_MIN_RESERVATION_MICROS;
+const pixels = encodeGeneralImagePixels(2, 2, Uint8Array.from([10, 20, 30, 42, 50, 60, 70, 255, 0, 0, 0, 0, 1, 2, 3, 4]))!;
+const source: GeneralImageAsset = { ...pixels, id: 'source', name: 'Source', role: 'source' };
+const mask: GeneralImageAsset = { ...encodeGeneralImagePixels(2, 2, Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 255]))!, id: 'mask', name: 'Mask', role: 'mask' };
+const request: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'test', intentEpoch: 0, prompt: 'Change the fabric.', source, mask, maxCostMicros: cap };
+const signal = () => new AbortController().signal;
+const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
+function output(data: string, overrides: Record<string, unknown> = {}) {
+  return new Response(JSON.stringify({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data }] }], ...overrides }), { status: 200 });
+}
+const canvasWidth = 1024, canvasHeight = 1024;
+const changed = new Uint8Array(canvasWidth * canvasHeight * 4);
+changed.fill(200);
+const image = Buffer.from(encodeRgba8Png({ width: canvasWidth, height: canvasHeight, data: changed })).toString('base64');
+
+function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
+
+describe('Gemini image service', () => {
+  it('resolves the catalog once, binds the selected model, and preserves protected pixels and alpha', async () => {
+    let body: Record<string, unknown> | null = null;
+    let headers: HeadersInit | undefined;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      headers = init.headers;
+      expect(init.redirect).toBe('error');
+      return output(image);
+    });
+    const adapter = service(fetcher);
+    const [first, second] = await Promise.all([adapter.status(signal()), adapter.status(signal())]);
+    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap });
+    expect(second).toEqual(first);
+    const result = await adapter.imageEdit(request, signal());
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
+    expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
+    expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
+    expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', aspect_ratio: '1:1', image_size: '1K' } });
+    const input = (body as unknown as { input: Array<{ type: string; data?: string }> }).input;
+    expect(input.filter(item => item.type === 'image')).toHaveLength(2);
+    const guide = await decodePngPixels(Buffer.from(input[3]!.data!, 'base64'));
+    const left = (511 * 1024 + 511) * 4;
+    expect(Array.from(guide.data.slice(left, left + 8))).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
+  });
+  it('uses an unscaled, centered non-square canvas and restores source alpha', async () => {
+    const sourcePixels = encodeGeneralImagePixels(3, 2, Uint8Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 33))!;
+    const tall = new Uint8Array(1264 * 848 * 4).fill(180);
+    const png = Buffer.from(encodeRgba8Png({ width: 1264, height: 848, data: tall })).toString('base64');
+    let ratio: unknown;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      ratio = (JSON.parse(String(init.body)) as { response_format: { aspect_ratio: string } }).response_format.aspect_ratio;
+      return output(png);
+    });
+    const result = await service(fetcher).imageEdit({ ...request, source: { ...source, ...sourcePixels }, mask: null }, signal());
+    expect(ratio).toBe('3:2');
+    expect(Array.from(decodeGeneralImagePixels(result.pixels)!)).toEqual(Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 180));
+  });
+  it('fails closed on unknown newer models or inadequate cost reservation', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }, { name: 'models/gemini-nano-banana-3.0-preview' }] })));
+    await expect(service(fetcher).status(signal())).rejects.toThrow('Latest Gemini image model or price');
+    expect(() => createGeminiImageService({ apiKey: 'key', maxCostMicrosPerCall: cap - 1 })).toThrow();
+    await expect(service(fetcher).imageEdit({ ...request, maxCostMicros: cap - 1 }, signal())).rejects.toThrow('not admitted');
+  });
+  it('rejects unsupported source geometry before sending data', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => catalog());
+    const huge = encodeGeneralImagePixels(2049, 769, new Uint8Array(2049 * 769 * 4))!;
+    await expect(service(fetcher).imageEdit({ ...request, source: { ...source, ...huge }, mask: null }, signal())).rejects.toThrow('dimensions');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('rejects incomplete, multiple or wrong-size output without forwarding an image', async () => {
+    const wrong = Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array(4) })).toString('base64');
+    const invalid = [
+      output(image, { status: 'in_progress' }),
+      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image }, { type: 'image', mime_type: 'image/png', data: image }] }] }),
+      output(wrong),
+      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image, uri: 'https://example.test/image' }] }] }),
+      output(image, { steps: [{ type: 'function_call', name: 'unexpected' }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image }] }] }),
+    ];
+    for (const response of invalid) {
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? response : catalog());
+      await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow('one admitted PNG');
+    }
+  });
+  it('discards a response that arrives after Stop', async () => {
+    let release!: (value: Response) => void, started!: () => void;
+    const dispatched = new Promise<void>(resolve => { started = resolve; });
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? new Promise(resolve => { release = resolve; started(); }) : catalog());
+    const adapter = service(fetcher), abort = new AbortController();
+    await adapter.status(signal());
+    const pending = adapter.imageEdit({ ...request, mask: null }, abort.signal);
+    await dispatched;
+    abort.abort();
+    release(output(image));
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('aborts the catalog lookup when its last waiter cancels', async () => {
+    let catalogSignal: AbortSignal | null = null;
+    const fetcher = vi.fn<typeof fetch>((_url, init) => {
+      catalogSignal = init?.signal ?? null;
+      return new Promise((_resolve, reject) => catalogSignal!.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError'))));
+    });
+    const adapter = service(fetcher), aborted = new AbortController();
+    const first = adapter.status(aborted.signal);
+    aborted.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect((catalogSignal as AbortSignal | null)?.aborted).toBe(true);
+  });
+  it('lets one waiter cancel without cancelling another catalog waiter', async () => {
+    let release!: (value: Response) => void;
+    const fetcher = vi.fn<typeof fetch>(() => new Promise(resolve => { release = resolve; }));
+    const adapter = service(fetcher), aborted = new AbortController();
+    const first = adapter.status(aborted.signal), second = adapter.status(signal());
+    aborted.abort();
+    release(catalog());
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toMatchObject({ model });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});

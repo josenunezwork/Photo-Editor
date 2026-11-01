@@ -90,6 +90,22 @@ encoder contexts replace it. Repeated point prompts can reuse that encoding.
 
 ## Using masks in an image task
 
+The optional image recipient can be selected at worker launch. For Gemini, load
+`OPENAI_API_KEY` and `GEMINI_API_KEY` locally through your key manager, then add
+`--image-provider gemini --image-cost-micros 1500000` to the worker command.
+Keys remain in Node; do not put them in a command argument or pairing address.
+The editor shows the recipient, resolved model and per-call reservation before
+you enable image services and set an allowance. The $1.50 reservation covers
+conservative full-model limits and is not an invoice or expected edit price.
+The worker checks the current model catalog once per session and refuses an
+unreviewed model or price. It never changes image providers after a failed call.
+
+The initial Gemini adapter supports unscaled images that fit a documented 1K
+canonical canvas. It rejects unsupported dimensions and unexpected image output.
+It sends only the task source and optional effective mask, restores protected
+pixels and source alpha, and returns a candidate for fresh review and Keep.
+Material-reference attachments are not forwarded by this adapter.
+
 Open Ask, choose **General Image Task**, and pair with the local worker. The worker
 also needs the existing planner-provider configuration and isolated compute runtime
 for generated local experiments; native SAM readiness alone does not configure an

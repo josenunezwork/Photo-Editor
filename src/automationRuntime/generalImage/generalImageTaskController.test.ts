@@ -373,6 +373,43 @@ describe('general image task controller', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', imageCostMicros: 0 });
   });
 
+  it('keeps the pinned image recipient while a temporary outage allows local correction', async () => {
+    const { controller, worker, source } = fixture();
+    const descriptor = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 10 };
+    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
+    vi.mocked(worker.status).mockResolvedValueOnce({ ...baseStatus, imageService: descriptor }).mockResolvedValueOnce({ ...baseStatus, imageService: null });
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'Local edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Good.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'correct', explanation: 'Local correction.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Corrected.', issues: [] }));
+    vi.mocked(worker.experiment)
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'First.', measurements: {} } })
+      .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([70, 80, 90, 255]), report: { summary: 'Corrected.', measurements: {} } });
+    await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 20 });
+    expect(controller.getSnapshot().phase).toBe('ready');
+    await controller.correct('Make it a little warmer.');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', experiments: 2 });
+    expect(vi.mocked(worker.propose).mock.calls[2]![0]).toMatchObject({ imageService: descriptor, imageServicesAllowed: false });
+    expect(worker.imageEdit).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it('rejects a different available image recipient after the assignment starts', async () => {
+    const { controller, worker, source } = fixture();
+    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
+    vi.mocked(worker.status).mockResolvedValueOnce({ ...baseStatus, imageService: { provider: 'gemini', model: 'original', maxCostMicrosPerCall: 10 } }).mockResolvedValueOnce({ ...baseStatus, imageService: { provider: 'gemini', model: 'changed', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'Local edit.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Good.', issues: [] }));
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'First.', measurements: {} } });
+    await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 20 });
+    await controller.correct('Make it a little warmer.');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', notice: { kind: 'worker-changed' } });
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    controller.dispose();
+  });
+
   it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
@@ -386,6 +423,8 @@ describe('general image task controller', () => {
 
     await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
     const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
+    expect(vi.mocked(worker.propose).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 });
+    expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].imageService).toEqual({ provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 });
     expect(vi.mocked(worker.propose).mock.calls[1]![0].browserCompositionEvidence).toBeUndefined();
     expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
     expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
