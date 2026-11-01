@@ -162,6 +162,13 @@ export class GeneralImageMethods {
     const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
     return binding?.entry.trials[binding.index]?.intentEpoch === intentEpoch;
   }
+  lookupQualification(methodContentDigest: string, serviceContextDigest: string | null, scopeDigest: string, invocationId?: string): boolean {
+    return this.entries.some(entry => entry.version.contentDigest === methodContentDigest && (invocationId === undefined || entry.trials.some(trial => trial.invocationId === invocationId)) && entry.qualifications.some(value => matchesGeneralImageMethodQualification(value, { methodContentDigest, serviceContextDigest, scopeDigest })));
+  }
+  hasQualificationCapacity(methodContentDigest: string, taskId: string, invocationId?: string): boolean {
+    const entry = this.entries.find(item => item.version.contentDigest === methodContentDigest && (invocationId === undefined || item.trials.some(trial => trial.invocationId === invocationId)));
+    return !!entry && (entry.qualificationAttempts.get(taskId)?.size ?? 0) < GENERAL_IMAGE_QUALIFICATION_LIMITS.candidateQualificationsPerVersion;
+  }
   qualificationRoute(taskId: string, candidateId: string, intentEpoch: number, scopeDigest: string): 'qualified' | 'required' | 'exhausted' | 'none' {
     const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
     const trial = binding?.entry.trials[binding.index];

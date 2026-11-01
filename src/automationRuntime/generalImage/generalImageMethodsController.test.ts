@@ -136,6 +136,26 @@ describe('method controller integration', () => {
     expect(vi.mocked(worker.propose).mock.calls[4]![0].feedback).toContain('exact invocation has already failed');
   });
 
+  it('refuses a third unqualified version trial before compute after its candidate cap', async () => {
+    const parameterized: GeneralImageMethodDefinition = { ...definition, parameters: [{ name: 'amount', type: 'number', min: 0, max: 1, default: 0.2 }] };
+    const invocations = [0.2, 0.5, 0.8].map(value => ({ parameters: [{ name: 'amount', value }], referenceBindings: [] }));
+    const { controller, worker } = fixture([]);
+    let planners = 0; let generated = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      if (request.role === 'critic') return response(request, { kind: 'critique', verdict: 'revise', summary: 'Needs work.', issues: [], unmetRequirementIds: ['req-1'] });
+      planners += 1;
+      if (planners === 1) return response(request, { kind: 'plan', requirements: ['Warm the photo'], summary: 'Plan.' });
+      if (planners === 2) return response(request, { kind: 'method-create', definition: parameterized, invocation: invocations[0]!, parentDigest: null, requirementIds: ['req-1'] });
+      const method = request.methods![0]!;
+      return response(request, { kind: 'method-use', methodId: method.methodId, contentDigest: method.contentDigest, invocation: invocations[planners - 2]!, requirementIds: ['req-1'] });
+    });
+    vi.mocked(worker.experiment).mockImplementation(async () => ({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(40 + generated++, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } }));
+    await controller.start(input);
+    expect(worker.experiment).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'critic')).toHaveLength(2);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', methods: [{ status: 'unreviewed', trials: 3 }] });
+  });
+
   it('requires fresh expert review when a correction changes the visual intent', async () => {
     const { controller, worker } = fixture([create, accept]);
     await controller.start(input);
@@ -151,6 +171,64 @@ describe('method controller integration', () => {
     const qualification = controller.methodEvidence!(method.methodId, method.contentDigest)!.qualification!;
     expect(qualification.scopeDigest).toBe(await digestGeneralImageMethodQualificationScope({ goal: input.goal, visualRequirements: [{ id: 'req-1', text: 'Warm the photo' }], userDirections: ['Preserve the original shadows.'] }));
   });
+  it('refuses automatic method compute when the remaining expert ceiling does not fit', async () => {
+    const { controller, worker } = fixture([create]);
+    await controller.start({ ...input, maxModelCostMicros: 101 });
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', methods: [{ status: 'unreviewed' }] });
+  });
+
+  it('allows an explicitly paced manual review when automatic expert review cannot fit', async () => {
+    const { controller, worker } = fixture([create]);
+    let finishExperiment!: (result: { kind: 'candidate'; pixels: typeof pixels; report: { summary: string; measurements: Record<string, number> } }) => void;
+    vi.mocked(worker.experiment).mockImplementation(() => new Promise(resolve => { finishExperiment = resolve; }));
+    controller.setPace('each-candidate');
+    const started = controller.start({ ...input, maxModelCostMicros: 101 });
+    await vi.waitFor(() => expect(worker.experiment).toHaveBeenCalledTimes(1));
+    controller.setPace('until-complete');
+    finishExperiment({ kind: 'candidate', pixels, report: { summary: 'Changed', measurements: {} } });
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+    expect(worker.experiment).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(2);
+    controller.stop();
+    await started;
+  });
+
+  it('honors a pending explicit hold as a manual-review path before method compute', async () => {
+    const { controller, worker } = fixture([]);
+    let resolveMethod!: (value: ReturnType<typeof response>) => void;
+    let calls = 0;
+    vi.mocked(worker.propose).mockImplementation(request => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(response(request, { kind: 'plan', requirements: ['Warm the photo'], summary: 'Warm.' }));
+      return new Promise(resolve => { resolveMethod = resolve; });
+    });
+    const started = controller.start({ ...input, maxModelCostMicros: 101 });
+    await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+    expect(controller.hold()).toBe(true);
+    const request = vi.mocked(worker.propose).mock.calls[1]![0];
+    resolveMethod(response(request, create));
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+    expect(worker.experiment).toHaveBeenCalledTimes(1);
+    controller.stop();
+    await started;
+  });
+
+  it('accounts for malformed planner response repair before method compute', async () => {
+    const { controller, worker } = fixture([]);
+    let calls = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      calls += 1;
+      if (calls === 1) return response(request, { kind: 'plan', requirements: ['Warm the photo'], summary: 'Warm.' });
+      if (calls === 2) throw new GeneralImageModelTurnError('invalid-json');
+      return response(request, create);
+    });
+    await controller.start({ ...input, maxModelCostMicros: 201 });
+    expect(worker.propose).toHaveBeenCalledTimes(3);
+    expect(worker.experiment).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().phase).toBe('partial');
+  });
+
   it('records an explicit human-approved method as a human qualification', async () => {
     const { controller, worker, canvas } = fixture([create]);
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'replacement', binding: input.binding, sourceKey: null });
@@ -303,6 +381,7 @@ describe('method controller integration', () => {
     vi.mocked(worker.experiment).mockImplementation(async () => ({ kind: 'candidate', pixels: { ...pixels, rgbaBase64: btoa(String.fromCharCode(40 + candidates++, 20, 30, 255)) }, report: { summary: 'Changed', measurements: {} } }));
     await controller.start(input);
     expect(critics).toBe(4);
+    expect(worker.experiment).toHaveBeenCalledTimes(2);
     expect(vi.mocked(worker.propose).mock.calls.filter(call => call[0].role === 'critic').every(call => call[0].routing.route === 'expert-critic')).toBe(true);
     expect(controller.getSnapshot().phase).toBe('partial');
     expect(controller.getSnapshot().methods?.at(-1)?.status).toBe('unreviewed');

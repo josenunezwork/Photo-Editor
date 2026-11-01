@@ -94,6 +94,84 @@ describe('general image adaptive feedback boundaries', () => {
     expect(planner.feedback).toContain('req-2');
   });
 
+  it('advises the planner after two reviewed failures for the same criterion and family', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'First.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('second', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('reject', 'Second.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: ['req-1'] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255])).mockResolvedValueOnce(candidate([40, 20, 30, 255]));
+    await controller.start(input(source));
+    const calls = vi.mocked(worker.propose).mock.calls.map(([request]) => request);
+    expect(calls).toHaveLength(6);
+    expect(calls.at(-1)?.feedback).toContain('Repeated reviewed failures for req-1 using python');
+    expect(calls.filter(request => request.role === 'critic').every(request => !request.feedback.includes('Repeated reviewed failures'))).toBe(true);
+  });
+
+  it('retains the plateau when an accepted candidate does not improve unmet coverage', async () => {
+    const { controller, worker, source } = fixture();
+    controller.setPace('until-complete');
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.', 'Preserve texture.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'First.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('second', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('reject', 'Second.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('third', ['req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('accept', 'Partial.', [], ['req-1', 'req-2'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: ['req-1', 'req-2'] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255])).mockResolvedValueOnce(candidate([40, 20, 30, 255])).mockResolvedValueOnce(candidate([45, 20, 30, 255]));
+    await controller.start(input(source));
+    expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].feedback).toContain('Repeated reviewed failures for req-1 using python');
+  });
+
+  it.each([false, true])('isolates continuation evidence when source pixels changed: %s', async changed => {
+    const { controller, worker, canvas, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('first', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('revise', 'First.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('second', ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('reject', 'Second.', [], ['req-1'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: ['req-1'] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Continued.', unmet: ['req-1'] }));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255])).mockResolvedValueOnce(candidate([40, 20, 30, 255]));
+    await controller.start(input(source));
+    controller.stop();
+    if (changed) vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 3 }, asset: asset('source', 'source', [11, 20, 30, 255]), sourceKey: null });
+    await controller.continueAssignment(null);
+    const feedback = vi.mocked(worker.propose).mock.calls.at(-1)![0].feedback;
+    expect(feedback.includes('Repeated reviewed failures')).toBe(!changed);
+  });
+
+  it.each([false, true])('seeds original criteria and gates repair context to planner when sharing is %s', async sharePreviews => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('fresh', ['original-criterion'])))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, critique('accept', 'Done.', ['original-criterion'], [])));
+    vi.mocked(worker.experiment).mockResolvedValueOnce(candidate([35, 20, 30, 255]));
+    const repairContext = { visualRequirements: [{ id: 'original-criterion', text: 'Preserve truck shape' }], methodHint: { methodId: 'prior-method', contentDigest: 'a'.repeat(64) }, failureReason: 'Prior result changed the truck.' };
+    await controller.start({ ...input(source, { sharePreviews }), repairContext });
+    const calls = vi.mocked(worker.propose).mock.calls.map(([request]) => request);
+    expect(calls[0]?.requirements).toMatchObject([{ id: 'original-criterion', text: 'Preserve truck shape' }]);
+    expect(calls[0]?.goal).toBe(input(source).goal);
+    expect(calls[0]?.userDirections).toEqual([]);
+    expect(calls[0]?.feedback.includes('Prior result changed the truck.')).toBe(sharePreviews);
+    expect(calls[0]?.feedback.includes('prior-method')).toBe(sharePreviews);
+    const criticRequest = calls.find(request => request.role === 'critic');
+    if (criticRequest) expect(JSON.stringify(criticRequest)).not.toContain('Prior result changed the truck.');
+  });
+
+  it('rejects malformed repair criteria before any worker call', async () => {
+    const { controller, worker, source } = fixture();
+    await controller.start({ ...input(source), repairContext: { visualRequirements: [{ id: 'method-req-1', text: 'Forged method proof' }], failureReason: null } });
+    expect(controller.getSnapshot().phase).toBe('failed');
+    expect(worker.status).not.toHaveBeenCalled();
+  });
+
   it('resets after acceptance, advances on a later observation, preserves same-task steering, and clears on a new assignment', async () => {
     const { controller, worker, source } = fixture();
     vi.mocked(worker.propose)

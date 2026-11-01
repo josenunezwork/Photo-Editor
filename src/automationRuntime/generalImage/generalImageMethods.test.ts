@@ -20,6 +20,8 @@ describe('assignment method trials', () => {
     await methods.attach(trial!.invocationId, 'candidate-1', { ...asset, rgbaBase64: btoa(String.fromCharCode(30, 20, 30, 255)) }, ['req-1']);
     methods.review('task-1', 'candidate-1', 1, 'model', true, ['req-1']);
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
+    expect(methods.lookupQualification(method!.contentDigest, null, scope)).toBe(false);
+    expect(methods.lookupQualification(method!.contentDigest, null, scope)).toBe(false);
     expect(methods.qualificationRoute('task-1', 'candidate-1', 0, scope)).toBe('required');
     methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1'], scope, expertReceipt('task-1'));
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toEqual(method);
@@ -71,9 +73,19 @@ describe('assignment method trials', () => {
     expect(methods.qualificationRoute('task-2', 'candidate-2', 0, scope)).toBe('required');
     methods.review('task-2', 'candidate-2', 0, 'model', true, ['req-1'], scope, expertReceipt('task-2'));
     const exemplar = methods.evidence(method.methodId, method.contentDigest, 'task-2', 0, new Set(['candidate-2']))!.qualification!;
+    const duplicate = { ...method, methodId: 'another-method' };
+    const selected = new GeneralImageMethods(() => `selected-${++id}`);
+    expect(await selected.addSelected([method, duplicate], [{ methodId: method.methodId, contentDigest: method.contentDigest, sourceDigest: exemplar.sourceDigest, qualification: exemplar }])).toBe(true);
+    const otherTrial = (await selected.begin(duplicate, invocation, [asset], 'selected-task', 0, null))!;
+    expect(selected.lookupQualification(method.contentDigest, null, scope)).toBe(true);
+    expect(selected.lookupQualification(method.contentDigest, null, scope, otherTrial.invocationId)).toBe(false);
     const source3 = { ...asset, rgbaBase64: btoa(String.fromCharCode(12, 20, 30, 255)) };
     const third = (await methods.begin(method, invocation, [source3], 'task-3', 0, null))!;
     await methods.attach(third.invocationId, 'candidate-3', { ...source3, rgbaBase64: btoa(String.fromCharCode(32, 20, 30, 255)) }, ['req-1']);
+    expect(methods.lookupQualification(method.contentDigest, null, scope)).toBe(true);
+    expect(methods.lookupQualification(method.contentDigest, null, 'c'.repeat(64))).toBe(false);
+    expect(methods.lookupQualification(method.contentDigest, 'd'.repeat(64), scope)).toBe(false);
+    expect(methods.lookupQualification('e'.repeat(64), null, scope)).toBe(false);
     expect(methods.qualificationRoute('task-3', 'candidate-3', 0, scope)).toBe('qualified');
     methods.review('task-3', 'candidate-3', 0, 'model', true, ['req-1'], scope);
     const reused = methods.evidence(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-3']))!;
@@ -100,6 +112,9 @@ describe('assignment method trials', () => {
       expect(methods.qualificationRoute(task, candidateId, 0, scope)).toBe('required');
       methods.review(task, candidateId, 0, 'model', false, [], scope);
     }
+    expect(methods.hasQualificationCapacity(method.contentDigest, 'task-0')).toBe(false);
+    expect(methods.hasQualificationCapacity(method.contentDigest, 'task-new')).toBe(true);
+    expect(methods.hasQualificationCapacity('f'.repeat(64), 'task-new')).toBe(false);
     const last = (await methods.begin(method, invocation, [asset], 'task-0', 0, null))!;
     await methods.attach(last.invocationId, 'candidate-last', asset, ['req-1']);
     expect(methods.qualificationRoute('task-0', 'candidate-last', 0, 'c'.repeat(64))).toBe('exhausted');
