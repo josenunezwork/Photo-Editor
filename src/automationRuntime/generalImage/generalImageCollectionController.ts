@@ -80,6 +80,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     control?.abort(); delivery?.revoke(); gate?.(); gate = null;
     const snapshot = view.snapshot, owned = lease, oldParent = parent, run = generation;
     stopping = (async () => {
+      if (snapshot && owned) { try { const saved = await store.stop(snapshot.fence, owned); if (generation === run) set({ snapshot: saved }); } catch { /* Deleted or stale ownership cannot authorize further publication. */ } }
       await Promise.all([...active.keys()].map(taskId => worker.cancel(taskId).catch(() => {})));
       if (oldParent) {
         try {
@@ -91,7 +92,6 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
           }
         } catch { /* The original durable holds remain conservative when stop accounting is unavailable. */ }
       }
-      if (snapshot && owned) { try { const latest = await store.read(snapshot.fence.projectId, snapshot.fence.collectionId); if (latest) { const saved = await store.stop(latest.fence, owned); if (generation === run) set({ snapshot: saved }); } } catch { /* Lifecycle invalidation already revokes further work. */ } }
     })();
     set({ phase: 'stopped' });
     return stopping;

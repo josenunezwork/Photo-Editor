@@ -139,6 +139,19 @@ describe('bounded collection runtime', () => {
     expect(f.store.reserveAttempt).not.toHaveBeenCalled();
     await f.controller.stop();
   });
+  it('persists local Stop revocation before waiting for the worker network response', async () => {
+    const f = await fixture(2);
+    let finish!: () => void;
+    vi.mocked(f.worker.stopCollection).mockImplementation(async () => { await new Promise<void>(resolve => { finish = resolve; }); return { ...f.parent, stopped: true }; });
+    await f.controller.start(f.input);
+    const stopped = f.controller.stop();
+    await vi.waitFor(() => expect(f.worker.stopCollection).toHaveBeenCalledOnce());
+    expect(f.store.stop).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.store.stop).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(f.worker.stopCollection).mock.invocationCallOrder[0]!);
+    expect(f.controller.getSnapshot().snapshot?.stopped).toBe(true);
+    finish(); await stopped;
+  });
+
   it('does not admit an attempt when Stop arrives during private source staging', async () => {
     const f = await fixture(2);
     let release!: () => void;
