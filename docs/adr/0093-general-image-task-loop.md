@@ -250,3 +250,14 @@ the same artifact plus fresh accepted evidence; same-source replay and
 self-authored claims cannot establish it. Existing sharing, budgets, source and
 protection checks, Stop, native Keep, history, project deletion and Forget fences
 remain unchanged. Earlier peer versions require update and re-pairing.
+
+## Expert method qualification amendment
+
+The owner-authorized [qualification specification](../../.codex/gia-method-qualification.md)
+requires decisive expert review of an unqualified method example and every new
+set canary before automatic promotion. Qualification binds the exact artifact,
+service context, visible requirement scope and reviewed source/candidate. Legacy
+evidence remains readable; explicit human acceptance remains distinct. Routine
+compatible reuse retains independent inexpensive review. Strict peerV11 carries
+truthful review reasons; model text cannot waive the host minimum. Existing
+budgets, Stop, lifecycle, checked publication and source fences remain unchanged.

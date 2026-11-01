@@ -69,6 +69,8 @@ organize related records and do not determine implementation status.
 | [`gia-method-proof.md`](gia-method-proof.md) | Separate visual acceptance from host-observed method testing and reuse |
 | [`gia-generative-methods.md`](gia-generative-methods.md) | Reusable generative recipes, checked first actions and explicit localization fallback |
 | [`gia-image-cohorts.md`](gia-image-cohorts.md) | Explicit compute-only image sets, canary reuse, aggregate budgets and new-document result opening |
+| [`gia-image-concurrency.md`](gia-image-concurrency.md) | Independent bounded remote-image work without blocking local SAM and Python |
+| [`gia-method-qualification.md`](gia-method-qualification.md) | Expert first-example qualification, cheap compatible reuse and stronger set canaries |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |
