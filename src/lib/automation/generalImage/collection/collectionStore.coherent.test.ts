@@ -1,12 +1,12 @@
 import { isRecord } from '@/lib/guards';
-import { collectionHeaderKey, collectionItemKey } from '@/lib/library/imageCollectionSchema';
+import { collectionHeaderKey, collectionItemKey, collectionSpoolKey, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodList } from '@/lib/automation/generalImage/methodLibrary';
-import { digestGeneralImageCollectionManifest } from './collectionProtocol';
+import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt } from './collectionProtocol';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
 import { generalImageCollectionStore as store } from './collectionStore';
 
@@ -76,6 +76,46 @@ describe('coherent collection progress reads', () => {
         });
       };
       await expect(store.read('project', 'collection')).rejects.toThrow();
+    });
+  });
+});
+
+
+describe('review tiles and the collection execution window', () => {
+  it('keeps thirteen retained display tiles charged while admitting the next source reservation', async () => {
+    const f = await fixture(); const input = await f.input('collection', 14);
+    await store.withLease('collection', async lease => {
+      const initial = await store.create(input, lease); const digest = 'd'.repeat(64);
+      await runImageCollectionTransaction('project', 'readwrite', view => {
+        const header = view.rows.headers.find(row => isRecord(row) && row.id === collectionHeaderKey('project', 'collection'));
+        if (!isRecord(header) || !isRecord(header.data)) throw new Error('fixture');
+        const parent = issueGeneralImageCollectionReceipt({ collectionId: 'collection', manifestDigest: input.manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1,
+          ledgerRevision: 2, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: input.manifest.members.map(member => member.memberId), canaryMemberId: 'member-0', continued: true, stopped: false })!;
+        view.stores.headers.put({ ...header, data: { ...header.data, parentReceipt: parent, ledgerRevision: 2, balanceRevision: 2 } });
+        for (const row of view.rows.items) {
+          if (!isRecord(row) || !isRecord(row.data) || typeof row.data.index !== 'number' || row.data.index >= 13) continue;
+          const member = input.manifest.members[row.data.index]!; if (member.kind !== 'image') throw new Error('fixture');
+          const identity = { collectionId: 'collection', manifestDigest: input.manifestDigest, memberId: member.memberId, attemptId: `attempt-${member.index}`, executionEpoch: 1,
+            sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: input.manifest.method.contentDigest,
+            invocationDigest: member.invocationDigest, candidatePixelDigest: digest, candidatePngDigest: digest, visualRequirementsDigest: digest, reviewReceiptId: digest };
+          const terminal = { collectionBinding: { collectionId: 'collection', manifestDigest: input.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: member.memberId, attemptId: identity.attemptId },
+            ledgerId: 'ledger', ledgerRevision: 2, taskId: `task-${member.index}`, outcome: 'ready', dispatch: 'dispatched', retained: parent.retained, conclusive: true, result: identity };
+          view.stores.items.put({ ...row, data: { ...row.data, executionState: 'ready', deliveryState: 'awaiting-destination', attemptId: identity.attemptId, taskId: terminal.taskId, deadlineAt: 100,
+            admission: { ...terminal.collectionBinding, ledgerId: 'ledger', ledgerRevision: 1, taskId: terminal.taskId, sourceIdentity: member.source,
+              methodContentDigest: input.manifest.method.contentDigest, invocationDigest: member.invocationDigest, visualRequirementsDigest: digest,
+              budgets: parent.retained, deadlineAt: 100, isCanary: member.index === 0 }, terminal, previewPngDigest: digest, reviewPreview: { schema: 'general-image-collection-review-preview-v1', width: 192, height: 96,
+              beforeRect: { x: 0, y: 0, width: 96, height: 96 }, afterRect: { x: 96, y: 0, width: 96, height: 96 }, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: digest, previewPngDigest: digest } } });
+          view.stores.spool.put({ id: collectionSpoolKey('project', 'collection', member.memberId), storageVersion: 1, sourcePng: null, resultPng: null, overlayPng: null,
+            previewPng: new Blob([new Uint8Array(64)], { type: 'image/png' }) });
+        }
+      });
+      const snapshot = (await store.read('project', 'collection'))!;
+      const member = input.manifest.members[13]!; if (member.kind !== 'image') throw new Error('fixture');
+      await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: 1, sourceIdentity: member.source, stillAuthorized: () => true }, lease);
+      await runImageCollectionTransaction('project', 'readonly', view => { expect(imageCollectionUsage(view.rows).committedBytes).toBe(13 * 64); });
+      expect((await store.readReviewPage({ fence: initial.fence, offset: 0, limit: 25 })).every(entry => entry.preview === null)).toBe(true);
+      await store.delete(snapshot.fence, lease);
+      await runImageCollectionTransaction('project', 'readonly', view => { expect(imageCollectionUsage(view.rows).committedBytes).toBe(0); });
     });
   });
 });

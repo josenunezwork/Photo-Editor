@@ -6,6 +6,7 @@
  * write; lifecycle and item revision checks apply inside every transaction.
  * See ADR 0094 for the separate browser-owned filesystem boundary.
  */
+import { retainedCollectionReviewSpool } from './collectionReviewRetention';
 import { isRecord } from '@/lib/guards';
 import { collectionSourceKey, isOpaqueImageCollectionHandle } from '@/lib/library/imageCollectionSchema';
 import { digestGeneralImageCollectionResultIdentity, isIssuedGeneralImageCollectionDeliveryObservation,
@@ -224,9 +225,10 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
         const item = checkedIntent(state, token);
         const spool = readCollectionSpool(state.rows, state.header, item.memberId);
         const retain = shouldRetainUncontinuedCanary(state, item);
+        const review = retain ? null : retainedCollectionReviewSpool(state.header, item, spool);
         return { items: replaceItem(state, { ...item, revision: item.revision + 1, deliveryState: 'written', reservedBytes: 0,
-          metadataHoldBytes: releaseIntentHold(item), ...(retain ? {} : { sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }), reason: null }),
-        ...(retain ? {} : { deleteSpool: [spool.id] }), result: () => { intents.delete(token); } };
+          metadataHoldBytes: releaseIntentHold(item), ...(retain ? {} : { sourcePngDigest: null, previewPngDigest: review ? item.previewPngDigest : null, overlayPngDigest: null }), reason: null }),
+        ...(retain ? {} : review ? { spool: [review] } : { deleteSpool: [spool.id] }), result: () => { intents.delete(token); } };
       });
     },
     async markDeliveryUncertain(token, reason) {

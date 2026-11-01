@@ -10,6 +10,8 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { createCollectionDeliveryPersistence } from './collectionDeliveryPersistence';
 import { releaseWrittenCanaryAfterContinue, shouldRetainUncontinuedCanary } from './collectionCanaryRetention';
 import { createCollectionReadPorts } from './collectionReadPorts';
+import { createCollectionReviewReadPorts } from './collectionReviewReadPorts';
+import { createCollectionReviewPreview, isCollectionReviewPreviewThumbnailOnly } from './collectionReviewPreview';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionResultIdentity, digestGeneralImageCollectionVisualRequirements,
   issueGeneralImageCollectionDeliveryObservation, issueGeneralImageCollectionReceipt } from './collectionProtocol';
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from './collectionSelectionProtocol';
@@ -130,9 +132,52 @@ async function fixture(sampled = false, prepared = false, continued = false) {
   };
 }
 
+async function attachReviewTile(f: Awaited<ReturnType<typeof fixture>>) {
+  const review = await createCollectionReviewPreview(f.spool.sourcePng, f.spool.resultPng, { width: 2, height: 1,
+    sourcePixelDigest: f.identity.sourcePixelDigest, candidatePixelDigest: f.identity.candidatePixelDigest });
+  f.change(state => ({ ...state, items: state.items.map(item => ({ ...item, reviewPreview: review.metadata, previewPngDigest: review.metadata.previewPngDigest })),
+    rows: { ...state.rows, spool: state.rows.spool.map(row => isRecord(row) && row.id === f.spool.id ? { ...row, previewPng: review.png } : row) } }));
+  return { review, reader: createCollectionReviewReadPorts(f.ports) };
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('written collection canary retention', () => {
+  it('keeps bound review tiles quota-counted after ordinary delivery while releasing full-size authority', async () => {
+    const f = await fixture(false, false, true); const { review, reader } = await attachReviewTile(f);
+    const token = (await reader.readReviewPage({ fence: f.state().header.fence, offset: 0, limit: 25 }))[0]!.preview!;
+    await f.deliver();
+    const current = f.state(); const row = current.rows.spool.find(row => isRecord(row) && row.id === f.spool.id);
+    expect(row).toMatchObject({ sourcePng: null, resultPng: null, overlayPng: null, previewPng: review.png });
+    expect(isCollectionReviewPreviewThumbnailOnly(current.header, current.items[0]!, row)).toBe(true);
+    expect(imageCollectionUsage(current.rows).committedBytes - imageCollectionUsage({ ...current.rows, spool: [f.reference] }).committedBytes).toBe(review.png.size);
+    expect(await reader.isReviewPreviewCurrent(token)).toBe(false);
+    const page = await reader.readReviewPage({ fence: current.header.fence, offset: 0, limit: 25 });
+    expect(page[0]!.preview).toMatchObject({ kind: 'before-after', width: 192, height: 96 });
+    expect(await reader.isReviewPreviewCurrent(page[0]!.preview!)).toBe(true);
+    expect(await f.reads.readResult(f.input())).toBeNull();
+    expect(await f.reads.readCanary(f.input())).toBeNull();
+  });
+
+  it('retains full canary proof until Continue then preserves only its checked display tile', async () => {
+    const f = await fixture(true, true); const { review, reader } = await attachReviewTile(f);
+    await f.deliver();
+    expect(await f.reads.readCanary(f.input())).not.toBeNull();
+    const before = (await reader.readReviewPage({ fence: f.state().header.fence, offset: 0, limit: 25 }))[0]!.preview!;
+    const receipt = f.continuedReceipt();
+    await f.ports.mutate(f.state().header.fence, state => ({ ...releaseWrittenCanaryAfterContinue(state, receipt),
+      header: { ...state.header, parentReceipt: receipt, ledgerRevision: receipt.ledgerRevision, retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision },
+      result: () => undefined }));
+    const current = f.state(); const row = current.rows.spool.find(row => isRecord(row) && row.id === f.spool.id);
+    expect(row).toMatchObject({ sourcePng: null, resultPng: null, overlayPng: null, previewPng: review.png });
+    expect(isCollectionReviewPreviewThumbnailOnly(current.header, current.items[0]!, row)).toBe(true);
+    expect(current.rows.spool).toContain(f.reference);
+    expect(await reader.isReviewPreviewCurrent(before)).toBe(false);
+    expect((await reader.readReviewPage({ fence: current.header.fence, offset: 0, limit: 25 }))[0]!.preview).not.toBeNull();
+    expect(await f.reads.readCanary(f.input())).toBeNull();
+    expect(releaseWrittenCanaryAfterContinue(current, receipt)).toEqual({ items: [], deleteSpool: [] });
+  });
+
   it('keeps a stopped delivered canary inspectable through Resume and releases only in the verified Continue transaction', async () => {
     for (const sampled of [false, true]) {
       const f = await fixture(sampled, true);

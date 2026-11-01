@@ -13,6 +13,7 @@ import { parseGeneralImageCollectionResultIdentity, parseGeneralImageCollectionS
 import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionResultIdentity, type GeneralImageCollectionSourceIdentity } from './collectionTypes';
 
 export const GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES = 272 * 1024;
+export const GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES = 80 * 1024;
 export const GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_EDGE = 256;
 export type CollectionPixelCodecRefusal = 'invalid' | 'identity' | 'dimensions' | 'png' | 'pixels' | 'thumbnail';
 export class CollectionPixelCodecError extends Error {
@@ -43,7 +44,7 @@ export function maximumCollectionPngBytes(width: number, height: number): number
 export function collectionAttemptReservationBytes(identity: GeneralImageCollectionSourceIdentity, prepared: boolean): number {
   const source = checkedSource(identity);
   if (typeof prepared !== 'boolean') refuse('invalid');
-  return 2 * maximumCollectionPngBytes(source.width, source.height) + GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES
+  return 2 * maximumCollectionPngBytes(source.width, source.height) + GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES + GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES
     + (prepared ? GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES : 0);
 }
 export function collectionStageReservationBytes(identity: GeneralImageCollectionSourceIdentity, prepared: boolean): number {

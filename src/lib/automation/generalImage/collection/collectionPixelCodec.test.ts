@@ -4,7 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_COLLECTION_DECODE_REVISION, type GeneralImageCollectionResultIdentity, type GeneralImageCollectionSourceIdentity } from './collectionTypes';
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng, collectionAttemptReservationBytes,
-  collectionStageReservationBytes, CollectionPixelCodecError, GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES, maximumCollectionPngBytes } from './collectionPixelCodec';
+  collectionStageReservationBytes, CollectionPixelCodecError, GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES, GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES, maximumCollectionPngBytes } from './collectionPixelCodec';
 
 const sourcePixels = new Uint8Array([255, 120, 3, 1, 111, 99, 88, 0]);
 const candidatePixels = new Uint8Array([80, 140, 250, 1, 44, 55, 66, 0]);
@@ -105,7 +105,7 @@ describe('collection pixel reservations', () => {
   it('reserves source decode/staging separately from future output, encoding and previews', async () => {
     const { source } = await fixture(); const png = 2 * 1 * 4 + 1 + 65_536;
     expect(maximumCollectionPngBytes(2, 1)).toBe(png);
-    expect(collectionAttemptReservationBytes(source, false)).toBe(2 * png + GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES);
+    expect(collectionAttemptReservationBytes(source, false)).toBe(2 * png + GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES + GENERAL_IMAGE_COLLECTION_REVIEW_PREVIEW_MAX_BYTES);
     expect(collectionStageReservationBytes(source, false)).toBe(source.encodedBytes + 8 + png + GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES
       + collectionAttemptReservationBytes(source, false));
     expect(collectionAttemptReservationBytes(source, true) - collectionAttemptReservationBytes(source, false)).toBe(GENERAL_IMAGE_COLLECTION_PREVIEW_MAX_BYTES);

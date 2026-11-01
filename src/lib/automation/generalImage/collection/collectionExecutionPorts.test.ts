@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
+import { parseCollectionReviewPreviewMetadata } from './collectionReviewPreview';
 import { collectionAttemptBudget, collectionHeldBudget } from './collectionAccounting';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionVisualRequirements, issueGeneralImageCollectionItemReceipt,
@@ -16,7 +19,9 @@ const hash = (n: number) => n.toString(16).padStart(64, '0');
 async function fixture() {
   const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
   const invocation = { parameters: [], referenceBindings: [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
-  const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members: ['one', 'two'].map((memberId, index) => ({ memberId, index, kind: 'image' as const, source: { originalSha256: hash(index + 1), sourcePixelDigest: hash(index + 10), width: 1, height: 1, encodedBytes: 4, decodeRevision: 'general-image-raster-decode-v1' as const }, invocation: structuredClone(invocation), invocationDigest })),
+  const sourcePixels = new Uint8Array([10, 20, 30, 1]); const sourceBytes = encodeRgba8Png({ width: 1, height: 1, data: sourcePixels });
+  const source = { originalSha256: await sha256Bytes(sourceBytes), sourcePixelDigest: await sha256Bytes(sourcePixels), width: 1, height: 1, encodedBytes: sourceBytes.length, decodeRevision: 'general-image-raster-decode-v1' as const };
+  const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members: ['one', 'two'].map((memberId, index) => ({ memberId, index, kind: 'image' as const, source: { ...source }, invocation: structuredClone(invocation), invocationDigest })),
     method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' }, definition },
     goal: 'Tint photos', visualRequirements: [{ id: 'look', text: 'Color changes' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null,
     routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
@@ -25,11 +30,12 @@ async function fixture() {
   const parent = issueGeneralImageCollectionReceipt({ collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'parent', executionEpoch: 1, ledgerRevision: 1, retained: zero, authorizedMemberIds: ['one', 'two'], canaryMemberId: 'one', continued: true, stopped: false })!;
   const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, parentReceipt: parent, retainedBudget: zero, ledgerRevision: 1, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0 };
   const items: StoredCollectionItem[] = manifest.members.map(member => ({ memberId: member.memberId, index: member.index, name: `${member.memberId}.png`, revision: 1, executionState: 'unattempted', deliveryState: 'not-ready', sourceRequired: false, attemptId: null, taskId: null, deadlineAt: null, reason: null, deliveryIntent: null,
-    active: false, reservedBytes: 1234, metadataHoldBytes: 0, budget: zero, admission: null, terminal: null, attempts: [], deliveryHistory: [], leaseEpoch: 'lease', sourcePngDigest: hash(20), previewPngDigest: null, overlayPngDigest: null }));
-  const holder = { state: { header, items, rows: { headers: [], items: [], sources: [], spool: items.map(item => ({ id: collectionSpoolKey('project', 'collection', item.memberId), storageVersion: 1, sourcePng: new Blob(['retained']), resultPng: null, previewPng: null, overlayPng: null })) } } as CollectionStoreState };
+    active: false, reservedBytes: 1234, metadataHoldBytes: 0, budget: zero, admission: null, terminal: null, attempts: [], deliveryHistory: [], leaseEpoch: 'lease', sourcePngDigest: source.originalSha256, previewPngDigest: null, overlayPngDigest: null }));
+  const holder = { state: { header, items, rows: { headers: [], items: [], sources: [], spool: items.map(item => ({ id: collectionSpoolKey('project', 'collection', item.memberId), storageVersion: 1, sourcePng: new Blob([Uint8Array.from(sourceBytes).buffer], { type: 'image/png' }), resultPng: null, previewPng: null, overlayPng: null })) } } as CollectionStoreState };
   const ports: CollectionStoreInternals = { load: async () => holder.state, isCurrent: async () => true,
     async mutate(_fence, work) { const mutation = work(holder.state); const nextHeader = { ...(mutation.header ?? holder.state.header), revision: holder.state.header.revision + 1 };
-      holder.state = { ...holder.state, header: nextHeader, items: holder.state.items.map(item => mutation.items?.find(next => next.memberId === item.memberId) ?? item) }; return mutation.result(holder.state); } };
+      holder.state = { ...holder.state, header: nextHeader, items: holder.state.items.map(item => mutation.items?.find(next => next.memberId === item.memberId) ?? item),
+        rows: { ...holder.state.rows, spool: mutation.spool ? [...holder.state.rows.spool.filter(row => !mutation.spool!.some(next => next.id === (row as { id: string }).id)), ...mutation.spool] : holder.state.rows.spool } }; return mutation.result(holder.state); } };
   let owner = 'lease'; const lease = {} as GeneralImageCollectionLease;
   const api = createCollectionExecutionPorts(ports, () => owner, async () => null);
   const write = (id = 'one') => ({ fence: holder.state.header.fence, memberId: id, expectedRevision: holder.state.items.find(item => item.memberId === id)!.revision, stillAuthorized: () => true });
@@ -42,6 +48,25 @@ async function fixture() {
 }
 
 describe('collection execution persistence boundaries', () => {
+  it('generates review provenance only from the checked original and accepted candidate at commit', async () => {
+    const f = await fixture(); await f.reserve(); await f.admit(); const item = f.holder.state.items[0]!;
+    const member = f.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+    const candidatePixels = new Uint8Array([90, 80, 70, 1]); const bytes = encodeRgba8Png({ width: 1, height: 1, data: candidatePixels });
+    const identity = { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, memberId: 'one', attemptId: item.attemptId!, executionEpoch: 1,
+      sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: f.manifest.method.contentDigest,
+      invocationDigest: member.invocationDigest, candidatePixelDigest: await sha256Bytes(candidatePixels), candidatePngDigest: await sha256Bytes(bytes),
+      visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(f.manifest.visualRequirements), reviewReceiptId: hash(90) };
+    const receipt = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: item.attemptId! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: item.taskId!, outcome: 'ready', dispatch: 'dispatched', retained: zero, conclusive: true, result: identity })!;
+    const resultPng = new Blob([Uint8Array.from(bytes).buffer], { type: 'image/png' });
+    await expect(f.api.commitAttempt({ ...f.write(), receipt, resultPng, reviewPreview: {} } as Parameters<typeof f.api.commitAttempt>[0], f.lease)).rejects.toThrow('Caller review provenance');
+    await f.api.commitAttempt({ ...f.write(), receipt, resultPng, previewPng: new Blob(['untrusted caller preview']) }, f.lease);
+    const saved = f.holder.state.items[0]!; const metadata = parseCollectionReviewPreviewMetadata(saved.reviewPreview)!;
+    expect(metadata).toMatchObject({ width: 192, height: 96, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: identity.candidatePixelDigest });
+    expect(saved.previewPngDigest).toBe(metadata.previewPngDigest); expect(saved.terminal!.result).toEqual(identity);
+    const row = f.holder.state.rows.spool.find(row => (row as { id: string }).id === collectionSpoolKey('project', 'collection', 'one')) as { previewPng: Blob };
+    expect(row.previewPng.size).toBeLessThanOrEqual(80 * 1024); expect(await sha256Bytes(new Uint8Array(await row.previewPng.arrayBuffer()))).toBe(metadata.previewPngDigest);
+  });
+
   it('reserves exact worst-case allowance and requires durable original issued admission before dispatch', async () => {
     const f = await fixture(); const hold = collectionAttemptBudget(f.manifest, true);
     await expect(f.api.reserveAttempt({ ...f.write(), attemptId: 'attempt-one', taskId: 'task-one', deadlineAt: Date.now() + 60_000, budget: { ...hold, modelMicros: 1, totalMicros: 1 } }, f.lease)).rejects.toThrow();

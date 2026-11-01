@@ -6,6 +6,7 @@ import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSou
 import { digestGeneralImageCollectionVisualRequirements, isIssuedGeneralImageCollectionReceipt, isIssuedGeneralImageCollectionItemReceipt,
   isIssuedGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionBudgets, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionResultIdentity } from './collectionProtocol';
 import { collectionSelectionForParentReceipt, interruptedCollectionSelection } from './collectionSamplePersistence';
+import { createCollectionReviewPreview } from './collectionReviewPreview';
 import { releaseWrittenCanaryAfterContinue } from './collectionCanaryRetention';
 import { collectionId, collectionItemSnapshot, META_ATTEMPT_BYTES, readCollectionSpool, type StoredCollectionItem } from './collectionStoredRecords';
 import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
@@ -70,7 +71,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
           stopped: receipt.stopped || over || selection?.status === 'blocked', ownerLeaseEpoch: epoch, ...(nextEpoch ? { fence: { ...state.header.fence, generation: state.header.fence.generation + 1 } } : {}) };
         const release = releaseWrittenCanaryAfterContinue(state, receipt);
         const items = [...(nextEpoch ? state.items.filter(item => item.executionState === 'unattempted').map(item => ({ ...item, revision: item.revision + 1, leaseEpoch: null, reservedBytes: 0, sourceRequired: true })) : []), ...release.items];
-        return { header, items, deleteSpool: release.deleteSpool, result: fresh => detached(collectionSnapshot(fresh)) };
+        return { header, items, spool: release.spool, deleteSpool: release.deleteSpool, result: fresh => detached(collectionSnapshot(fresh)) };
       });
     },
     async reserveStage(value, lease) {
@@ -138,6 +139,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         return changed(state, { ...item, revision: item.revision + 1, executionState: 'executing', attempts: item.attempts.map(attempt => attempt.attemptId === item.attemptId ? { ...attempt, dispatch: 'dispatched' as const, outcome: 'executing' } : attempt) }); });
     },
     async commitAttempt(value, lease) {
+      if (Object.hasOwn(value, 'reviewPreview')) throw new Error('Caller review provenance is not accepted.');
       const input = { ...value, fence: { ...value.fence } }; const receipt = input.receipt; const epoch = assertLease(lease, input.fence.collectionId);
       if (!isIssuedGeneralImageCollectionItemResultReceipt(receipt) || !input.stillAuthorized()) throw new Error('Issued terminal collection receipt required.');
       const before = await ports.load(input.fence); const item = checkedItem(before, input, epoch, false); const member = before.header.manifest.members[item.index]!;
@@ -155,9 +157,12 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
         || !equal(receipt.result.preparation, preparation))) throw new Error('Collection accepted result identity mismatch.');
       if (!ready && (input.resultPng || input.previewPng) || !preparation && input.preparationOverlayThumbnail) throw new Error('Unexpected collection result bytes.');
       const proof = ready ? await checkCollectionResultPng(input.resultPng!, receipt.result!, member.source) : null;
-      const preview = await checkCollectionPreviewPng(input.previewPng); const overlay = await checkCollectionPreviewPng(input.preparationOverlayThumbnail);
+      const original = readCollectionSpool(before.rows, before.header, item.memberId).sourcePng;
+      if (ready && !original) throw new Error('Checked original source is required for result review.');
+      const review = ready ? await createCollectionReviewPreview(original!, proof!.png, { width: member.source.width, height: member.source.height, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: receipt.result!.candidatePixelDigest }) : null;
+      const preview = review?.png ?? null; const overlay = await checkCollectionPreviewPng(input.preparationOverlayThumbnail);
       if (ready && before.header.manifest.method.definition.schema === 'general-image-method-v3' && !overlay) throw new Error('Prepared canary support is missing.');
-      const [previewDigest, overlayDigest] = await Promise.all([preview ? sha256Blob(preview) : null, overlay ? sha256Blob(overlay) : null]);
+      const previewDigest = review?.metadata.previewPngDigest ?? null; const overlayDigest = overlay ? await sha256Blob(overlay) : null;
       const why = input.reason === undefined ? null : reason(input.reason);
       return ports.mutate(input.fence, state => { assertLease(lease, input.fence.collectionId); const current = checkedItem(state, input, epoch, false); const admission = current.admission!; const binding = receipt.collectionBinding;
         if (!current.active || !admission || current.terminal || receipt.ledgerId !== admission.ledgerId || receipt.taskId !== current.taskId || binding.collectionId !== input.fence.collectionId
@@ -172,7 +177,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
           ...(advanceBalance ? { retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision } : {}), stopped: state.header.stopped || !receipt.conclusive || !collectionBudgetWithin(receipt.retained, state.header.manifest.budgets) };
         const updated: StoredCollectionItem = { ...current, revision: current.revision + 1, active: false, reservedBytes: 0, metadataHoldBytes: 0, terminal: receipt,
           executionState: receipt.outcome, deliveryState: ready ? 'awaiting-destination' : 'not-ready', reason: why,
-          ...(preparation ? { preparation } : {}), previewPngDigest: previewDigest, overlayPngDigest: overlayDigest,
+          ...(preparation ? { preparation } : {}), ...(review ? { reviewPreview: review.metadata } : {}), previewPngDigest: previewDigest, overlayPngDigest: overlayDigest,
           attempts: current.attempts.map(attempt => attempt.attemptId === current.attemptId ? { ...attempt, outcome: receipt.outcome, dispatch: receipt.dispatch, ledgerRevision: receipt.ledgerRevision } : attempt) };
         return { ...changed(state, updated), header, spool: [{ ...readCollectionSpool(state.rows, state.header, current.memberId), resultPng: proof?.png ?? null, previewPng: preview, overlayPng: overlay }] };
       });

@@ -4,14 +4,16 @@
  * persisted. Release runs inside the parent receipt transaction, so the item
  * revision changes atomically with its continuation evidence. See ADR 0094.
  */
+import { retainedCollectionReviewSpool } from './collectionReviewRetention';
 import { isIssuedGeneralImageCollectionReceipt } from './collectionProtocol';
-import { readCollectionSpool, type StoredCollectionItem } from './collectionStoredRecords';
+import { readCollectionSpool, type StoredCollectionItem, type StoredCollectionSpool } from './collectionStoredRecords';
 import type { CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionReceipt } from './collectionTypes';
 
 export interface CollectionWrittenCanaryRelease {
   readonly items: readonly StoredCollectionItem[];
   readonly deleteSpool: readonly string[];
+  readonly spool?: readonly StoredCollectionSpool[];
 }
 const NO_RELEASE: CollectionWrittenCanaryRelease = Object.freeze({ items: Object.freeze([]), deleteSpool: Object.freeze([]) });
 
@@ -53,7 +55,8 @@ export function releaseWrittenCanaryAfterContinue(state: CollectionStoreState, n
     || intent.candidatePngDigest !== result.candidatePngDigest) throw new Error('collection-canary-retained-identity-invalid');
   const spool = readCollectionSpool(state.rows, header, item.memberId);
   if (spool.resultPng && spool.resultPng.size !== intent.pngBytes) throw new Error('collection-canary-retained-identity-invalid');
-  if ([spool.sourcePng, spool.resultPng, spool.previewPng, spool.overlayPng].every(blob => blob === null)) return NO_RELEASE;
-  return { items: [{ ...item, revision: item.revision + 1, reservedBytes: 0, sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }],
-    deleteSpool: [spool.id] };
+  if ([spool.sourcePng, spool.resultPng, spool.overlayPng].every(blob => blob === null)) return NO_RELEASE;
+  const review = retainedCollectionReviewSpool(header, item, spool);
+  return { items: [{ ...item, revision: item.revision + 1, reservedBytes: 0, sourcePngDigest: null, previewPngDigest: review ? item.previewPngDigest : null, overlayPngDigest: null }],
+    ...(review ? { spool: [review], deleteSpool: [] } : { deleteSpool: [spool.id] }) };
 }

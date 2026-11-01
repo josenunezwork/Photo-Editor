@@ -17,6 +17,8 @@ import { collectionEpoch, collectionId, collectionRowsFor, headerEnvelope, itemE
 import type { CollectionStoreInternals, CollectionStoreState, CollectionStoreMutation } from './collectionStoreInternals';
 import type { GeneralImageCollectionCreateInput, GeneralImageCollectionFence, GeneralImageCollectionLease, GeneralImageCollectionProjectTicket,
   GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from './collectionStoreTypes';
+import { isCollectionReviewPreviewThumbnailOnly } from './collectionReviewPreview';
+import { createCollectionReviewReadPorts } from './collectionReviewReadPorts';
 import { createCollectionReadPorts } from './collectionReadPorts';
 import { createCollectionDeliveryPersistence } from './collectionDeliveryPersistence';
 import { createCollectionExecutionPorts } from './collectionExecutionPorts';
@@ -89,7 +91,10 @@ function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionS
   let windowCount = 0; let windowPixels = 0;
   for (const item of items) {
     const member = header.manifest.members[item.index]!;
-    const hasPixels = own.spool.some(row => isRecord(row) && typeof row.id === 'string' && row.id === collectionSpoolKey(header.fence.projectId, header.fence.collectionId, item.memberId) && ['sourcePng', 'resultPng', 'previewPng', 'overlayPng'].some(key => row[key] instanceof Blob));
+    const spool = own.spool.find(row => isRecord(row) && row.id === collectionSpoolKey(header.fence.projectId, header.fence.collectionId, item.memberId));
+    // This structural exemption never replaces byte verification by the display reader.
+    const hasPixels = isRecord(spool) && ['sourcePng', 'resultPng', 'previewPng', 'overlayPng'].some(key => spool[key] instanceof Blob)
+      && !isCollectionReviewPreviewThumbnailOnly(header, item, spool);
     if (item.reservedBytes > 0 || hasPixels) { windowCount++; if (member.kind === 'image') windowPixels += member.source.width * member.source.height; }
   }
   if (windowCount > 12 || windowPixels > 12_000_000 || sharedImageActiveItems(view.cohorts, rows) > 2) throw new GeneralImageCollectionStoreError('quota');
@@ -202,7 +207,7 @@ const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease
   async readPage(input) { if (!Number.isSafeInteger(input.offset) || input.offset < 0 || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 25) throw new Error('Invalid collection page.');
     const state = await internals.load(input.fence); return immutable(state.items.slice(input.offset, input.offset + input.limit).map(item => collectionItemSnapshot(state.header, item))); },
   readReference: referenceReaders.readReference, isReferenceCurrent: referenceReaders.isReferenceCurrent, reattachReference: referencePersistence.reattachReference, recordReferenceRegistration: referencePersistence.recordReferenceRegistration,
-  ...execution, ...createCollectionSamplePersistence(internals, assertLease), ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
+  ...createCollectionReviewReadPorts(internals), ...execution, ...createCollectionSamplePersistence(internals, assertLease), ...createCollectionRepairPersistence(internals, assertLease), readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
   readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,
   async delete(fence, lease) { assertLease(lease, fence.collectionId); await internals.load(fence);
     await runImageCollectionTransaction(fence.projectId, 'readwrite', view => { requireState(fence, view); assertLease(lease, fence.collectionId);

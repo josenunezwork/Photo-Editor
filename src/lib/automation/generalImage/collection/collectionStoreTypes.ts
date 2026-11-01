@@ -73,6 +73,14 @@ export interface GeneralImageCollectionCheckedResult {
 export interface GeneralImageCollectionCanaryPreviewToken extends GeneralImageCollectionCheckedResult {
   readonly source: Blob; readonly result: Blob; readonly preparation?: GeneralImageMethodRegionPreparationSummary; readonly overlay: Blob | null;
 }
+/** Display-only pixels never satisfy result, canary, delivery or execution token checks. */
+export interface GeneralImageCollectionReviewRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface GeneralImageCollectionReviewPreview {
+  readonly fence: GeneralImageCollectionFence; readonly memberId: string; readonly revision: number; readonly png: Blob;
+  readonly kind: 'before-after' | 'result-only'; readonly width: number; readonly height: number;
+  readonly beforeRect: GeneralImageCollectionReviewRect | null; readonly afterRect: GeneralImageCollectionReviewRect;
+}
+export interface GeneralImageCollectionReviewEntry { readonly item: GeneralImageCollectionItemSnapshot; readonly preview: GeneralImageCollectionReviewPreview | null }
 export interface GeneralImageCollectionCheckedReference {
   readonly fence: GeneralImageCollectionFence; readonly revision: number; readonly referenceSetDigest: string;
   readonly identity: GeneralImageCollectionReferenceIdentity; readonly png: Blob; readonly thumbnail: Blob;
@@ -91,6 +99,8 @@ export interface GeneralImageCollectionStorePort {
   read(projectId: string, collectionId: string): Promise<GeneralImageCollectionSnapshot | null>;
   list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]>;
   readPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionItemSnapshot[]>;
+  readReviewPage(input: Readonly<{ fence: GeneralImageCollectionFence; offset: number; limit: number }>): Promise<readonly GeneralImageCollectionReviewEntry[]>;
+  isReviewPreviewCurrent(preview: GeneralImageCollectionReviewPreview): Promise<boolean>;
   recordParentReceipt(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number; receipt: GeneralImageCollectionReceipt; stillAuthorized: () => boolean }>, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot>;
   readReference(input: Readonly<{ fence: GeneralImageCollectionFence; expectedRevision: number }>): Promise<GeneralImageCollectionCheckedReference | null>;
   isReferenceCurrent(reference: GeneralImageCollectionCheckedReference): Promise<boolean>;
