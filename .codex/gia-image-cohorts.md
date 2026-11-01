@@ -72,6 +72,10 @@ including the combined total when model/image requests use the same provider.
 Full conservative reservations suffice for this pilot. Retain dispatched
 failures/unknowns; release only proven never-dispatched reservations. Record an
 observed overage in full and stop; never clamp it to the reservation.
+Hold the worst-case per-item capacity while it is active. A current conclusive
+terminal commit may release only unused future-call capacity, retaining every
+attempted call ceiling. Unknown, malformed, Stop and orphan outcomes retain the
+full held amount. This is conservative accounting, not a provider invoice.
 Persist broker admission/reservation/dispatch metadata before paid requests in
 an operator-owned app-state journal, with exclusive ownership and bounded size.
 It contains identities/counters, not pixels, code, raw prompts or credentials.
@@ -83,6 +87,11 @@ Count source/result/thumbnail/metadata bytes plus reserved future output. Reserv
 storage before paid work and settle actual encoded size atomically. No eviction
 or Cloud backup. Delete/Forget/Erase atomically remove owned rows and advance
 epochs; commits recheck project incarnation, Forget epoch and cohort generation.
+Capture an opaque lifecycle ticket from the current project-method fence before
+file preprocessing or worker awaits. Creation rechecks that original ticket and
+the exact saved method in its final transaction; it cannot adopt a newer project
+lifecycle after Forget, Erase or Delete/recreate. Ready commits also recheck
+item cancellation and deadline inside the final transaction.
 
 Use an existing resourceScope-aware exclusive Web Lock. A second read-only tab
 must not quarantine another live owner's work. Only an owner that acquires the

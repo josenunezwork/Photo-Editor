@@ -1,8 +1,13 @@
+import { lazy, Suspense, useState } from 'react';
+import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
+import { COHORT_COPY } from './cohort/cohortCopy';
+
+const CohortTask = lazy(() => import('./cohort/CohortTask').then(module => ({ default: module.CohortTask })));
 
 export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;
@@ -14,7 +19,10 @@ export interface GeneralImageTaskHostProps {
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
 export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects, onClose }: GeneralImageTaskHostProps) {
-  return <div className="flex h-full min-h-0 flex-1 flex-col"><GeneralImageTaskPanel initialGoal={initialGoal} projectId={projectId} projects={projects} onClose={onClose} readAsset={readGeneralImageAsset}
+  const [singleGoal, setSingleGoal] = useState(initialGoal);
+  const [cohort, setCohort] = useState<Readonly<{ pairingAddress: string; projectId: string | null; goal: string; status: GeneralImageWorkerStatus }> | null>(null);
+  if (cohort) return <Suspense fallback={<p className="text-[12px] text-secondary">{COHORT_COPY.loading}</p>}><CohortTask initialGoal={cohort.goal} initialStatus={cohort.status} initialProjectId={cohort.projectId} projects={projects} pairingAddress={cohort.pairingAddress} actions={actions} onClose={() => setCohort(null)} /></Suspense>;
+  return <div className="flex h-full min-h-0 flex-1 flex-col"><GeneralImageTaskPanel initialGoal={singleGoal} projectId={projectId} projects={projects} onClose={onClose} onEditSet={(pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCohort({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
       return actions.generalImage.capture(signal, { selection });

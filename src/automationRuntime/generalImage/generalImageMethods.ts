@@ -1,5 +1,4 @@
-import { sha256Bytes } from '@/lib/automation/core/digest';
-import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import {
   digestGeneralImageMethodDefinition,
   digestGeneralImageMethodInvocation,
@@ -23,12 +22,6 @@ function freezeValue<T>(value: T): T {
 const candidateKey = (taskId: string, candidateId: string) => JSON.stringify([taskId, candidateId]);
 
 type Entry = { version: GeneralImageMethodVersion; trials: GeneralImageMethodTrial[]; retired: boolean; selected: boolean };
-
-async function pixelsDigest(pixels: GeneralImagePixels): Promise<string> {
-  const bytes = decodeGeneralImagePixels(pixels);
-  if (bytes === null) throw new Error('Invalid image pixels.');
-  return sha256Bytes(bytes);
-}
 
 /** Assignment-local method identity and host-observed trials; no record grants execution authority. */
 export class GeneralImageMethods {
@@ -120,8 +113,8 @@ export class GeneralImageMethods {
     const protection = assets.find(asset => asset.role === 'mask');
     if (!source) return null;
     const [invocationDigest, sourceDigest, protectionDigest, referenceDigests] = await Promise.all([
-      digestGeneralImageMethodInvocation(invocation), pixelsDigest(source), protection ? pixelsDigest(protection) : Promise.resolve(null),
-      Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await pixelsDigest(assets.find(asset => asset.id === binding.assetId)!) }))),
+      digestGeneralImageMethodInvocation(invocation), digestGeneralImagePixels(source), protection ? digestGeneralImagePixels(protection) : Promise.resolve(null),
+      Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await digestGeneralImagePixels(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
     const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && trial.invocationDigest === invocationDigest && trial.serviceContextDigest === serviceContextDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests));
     if (previousFailure) return null;
@@ -134,7 +127,7 @@ export class GeneralImageMethods {
     const entry = this.entries.find(item => item.trials.some(trial => trial.invocationId === invocationId));
     if (!entry) return;
     const index = entry.trials.findIndex(trial => trial.invocationId === invocationId);
-    const candidateDigest = await pixelsDigest(pixels);
+    const candidateDigest = await digestGeneralImagePixels(pixels);
     const trial = entry.trials[index];
     if (!trial || trial.outcome !== 'testing') return;
     entry.trials[index] = { ...trial, candidateId, candidateDigest };

@@ -1,0 +1,173 @@
+import { createHash } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_METHOD_SCHEMA, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
+import type { GeneralImageCohortAdmission, GeneralImageCohortItemAdmission } from '@/lib/automation/generalImage/cohortTypes';
+import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GENERAL_IMAGE_SETUP_COPY as SETUP } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
+import { GENERAL_IMAGE_COPY as COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHODS } from '@/ui/automation/agentRun/generalImage/generalImageMethodsCopy';
+import { COHORT_COPY as SET } from '@/ui/automation/agentRun/generalImage/cohort/cohortCopy';
+
+const worker = 'http://127.0.0.1:48732';
+const pairing = `${worker}/#${'a'.repeat(64)}`;
+const policy = { policyId: 'd'.repeat(64), routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'mock loopback worker', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
+const definition: GeneralImageMethodDefinition = {
+  schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Color treatment', purpose: 'Apply a controlled color treatment', appliesWhen: 'The treatment applies to the whole image', excludes: 'A protected region is required', guidance: 'Preserve source alpha.', parameters: [], referenceSlots: [],
+  artifact: { kind: 'python', program: 'def edit(images, context):\n    return {"pixels": images["source"].copy(), "summary": "fixture", "measurements": {}}' },
+};
+const invocation = { parameters: [], referenceBindings: [] };
+const goal = 'Apply a visible color treatment to each photo.';
+const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+function fixture(name: string, color: readonly number[]) {
+  const png = new PNG({ width: 32, height: 24 });
+  for (let i = 0; i < png.data.length; i += 4) png.data.set(color, i);
+  return { name, mimeType: 'image/png', buffer: PNG.sync.write(png), rgba: Buffer.from(png.data) };
+}
+function changedPixels(source: GeneralImagePixels): GeneralImagePixels {
+  const bytes = Buffer.from(source.rgbaBase64, 'base64');
+  for (let i = 0; i < bytes.length; i += 4) { bytes[i] = 40; bytes[i + 1] = 180; bytes[i + 2] = 80; }
+  return { width: source.width, height: source.height, rgbaBase64: bytes.toString('base64') };
+}
+
+async function launch(page: Page) {
+  await page.addInitScript(() => window.localStorage.clear());
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
+  // The bridge creates only an empty project; method evidence is created and saved through the UI below.
+  await page.evaluate(() => (window.gimpshopAutomation as unknown as { createProject(name: string): Promise<unknown> }).createProject('Cohort fixture'));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.readiness.state)).toBe('ready');
+  const source = fixture('original.png', [160, 80, 40, 255]);
+  await page.locator('input[type="file"][accept^=".gimpshoproj"][accept*="image/png"]').setInputFiles(source);
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().structure.layerCount)).toBe(1);
+  await page.locator('[data-agent-run-topbar-shortcut]').click();
+  const host = page.locator('[data-creative-partner-host="true"]');
+  if (!await host.getByRole('button', { name: COPY.launch, exact: true }).isVisible()) await host.getByText(ASK_COPY.advanced, { exact: true }).click();
+  await host.getByRole('button', { name: COPY.launch, exact: true }).click();
+  return page.locator('[data-general-image-task="true"]');
+}
+
+test('saved method runs a reviewed canary and fresh per-photo reviews; an exception stays separate (mock worker)', async ({ page }, testInfo) => {
+  const turns: GeneralImageModelRequest[] = [];
+  const experiments: GeneralImageExperimentRequest[] = [];
+  const items: GeneralImageCohortItemAdmission[] = [];
+  let admission: GeneralImageCohortAdmission | null = null;
+  let continues = 0;
+  await page.route(`${worker}/v1/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    let response: unknown = { ok: true };
+    if (path.endsWith('/status')) response = status;
+    if (path.endsWith('/cohort/admit')) {
+      admission = route.request().postDataJSON() as GeneralImageCohortAdmission;
+      response = { cohortId: admission.manifest.cohortId, manifestDigest: admission.manifestDigest, admissionId: 'fixture-admission' };
+    }
+    if (path.endsWith('/cohort/item')) {
+      const request = route.request().postDataJSON() as GeneralImageCohortItemAdmission;
+      items.push(request);
+      if (!admission) throw new Error('No admitted cohort');
+      const item = admission.manifest.items.find(value => value.itemId === request.itemId)!;
+      response = { cohortId: request.cohortId, manifestDigest: request.manifestDigest, admissionId: request.admissionId, itemId: request.itemId, taskId: request.taskId, sourcePixelDigest: item.sourcePixelDigest, methodContentDigest: admission.manifest.method.contentDigest, invocationDigest: item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(admission.manifest.visualRequirements), budgets: admission.manifest.budgets };
+    }
+    if (path.endsWith('/cohort/continue')) continues += 1;
+    if (path.endsWith('/experiment')) {
+      const request = route.request().postDataJSON() as GeneralImageExperimentRequest;
+      experiments.push(request);
+      response = { kind: 'candidate', pixels: changedPixels(request.assets.find(asset => asset.role === 'source')!), report: { summary: 'Mock candidate.', measurements: {} } };
+    }
+    if (path.endsWith('/turn')) {
+      const request = route.request().postDataJSON() as GeneralImageModelRequest;
+      turns.push(request);
+      const exception = request.cohortBinding && admission?.manifest.items[2]?.itemId === request.cohortBinding.itemId;
+      const proposal = request.role === 'critic'
+        ? { kind: 'critique', verdict: exception ? 'reject' : 'accept', summary: exception ? 'This photo needs repair.' : 'The treatment is acceptable.', issues: [], metRequirementIds: exception ? [] : request.requirements.map(value => value.id), unmetRequirementIds: exception ? request.requirements.map(value => value.id) : [] }
+        : request.planAllowed
+          ? { kind: 'plan', requirements: ['Apply a visible color treatment.'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Create and independently review the treatment.' }
+          : { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: ['req-1'] };
+      response = { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: null } };
+    }
+    await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+
+  const panel = await launch(page);
+  await panel.getByRole('textbox', { name: SETUP.goal, exact: true }).fill(goal);
+  await panel.getByLabel(SETUP.pairingAddress, { exact: true }).fill(pairing);
+  await panel.getByRole('button', { name: SETUP.checkWorker, exact: true }).click();
+  await panel.getByRole('button', { name: SETUP.useCurrentPhoto, exact: true }).click();
+  await panel.getByRole('checkbox', { name: SETUP.previews, exact: false }).check();
+  await panel.getByRole('button', { name: METHODS.open, exact: true }).click();
+  await panel.getByLabel(METHODS.chooseProject, { exact: true }).selectOption({ label: 'Cohort fixture' });
+  await panel.getByRole('button', { name: COPY.start, exact: true }).click();
+  await expect(panel.getByRole('button', { name: COPY.keep, exact: true })).toBeEnabled();
+  await panel.getByRole('button', { name: METHODS.save, exact: true }).click();
+  await expect(panel.getByText(METHODS.saved, { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: COPY.keep, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().history.undoCount)).toBe(1);
+  const original = await page.evaluate(() => window.gimpshopAutomation!.getStatus().document!);
+  const originalTab = await page.locator('[data-document-tab-active="true"]').getAttribute('data-document-tab');
+  expect(originalTab).toBeTruthy();
+  await panel.getByRole('button', { name: COPY.newTask, exact: true }).click();
+  await page.getByRole('dialog', { name: COPY.newAssignmentTitle, exact: true }).getByRole('button', { name: COPY.newAssignmentConfirm, exact: true }).click();
+  await panel.getByRole('button', { name: SET.entry, exact: true }).click();
+  const set = page.getByRole('region', { name: SET.title, exact: true });
+  const methodOption = set.getByLabel(SET.method, { exact: true }).locator('option').filter({ hasText: 'Color treatment' });
+  await expect(methodOption).toHaveCount(1);
+  await set.getByLabel(SET.method, { exact: true }).selectOption((await methodOption.getAttribute('value'))!);
+  const files = [fixture('first.png', [70, 40, 20, 255]), fixture('partial.png', [120, 60, 30, 3]), fixture('exception.png', [90, 50, 25, 255])];
+  await set.getByLabel(SET.files, { exact: true }).setInputFiles(files);
+  await set.getByLabel(SET.goal, { exact: true }).fill(goal);
+  await set.getByRole('button', { name: SET.checkWorker, exact: true }).click();
+  await set.getByRole('checkbox', { name: SET.visualSharing, exact: true }).check();
+  await set.getByRole('button', { name: SET.test, exact: true }).click();
+  await expect(set.getByRole('button', { name: SET.continue, exact: true })).toBeEnabled();
+  expect(items).toHaveLength(1);
+  expect(continues).toBe(0);
+  expect(experiments).toHaveLength(2);
+  await set.getByRole('button', { name: SET.continue, exact: true }).click();
+  await expect(set.getByText(SET.phase.complete, { exact: true })).toBeVisible();
+  expect(continues).toBe(1);
+  expect(items).toHaveLength(3);
+  const admitted = admission as GeneralImageCohortAdmission | null;
+  expect(admitted).not.toBeNull();
+  for (const [index, file] of files.entries()) {
+    const item = admitted!.manifest.items[index]!;
+    expect(item.sourcePixelDigest).toBe(hash(file.rgba));
+    const request = items.find(value => value.itemId === item.itemId)!;
+    expect(hash(Buffer.from(request.source.rgbaBase64, 'base64'))).toBe(item.sourcePixelDigest);
+  }
+  const reviews = turns.filter(turn => turn.cohortBinding);
+  expect(reviews).toHaveLength(3);
+  expect(new Set(reviews.map(turn => turn.taskId)).size).toBe(3);
+  for (const review of reviews) {
+    expect(review.role).toBe('critic'); expect(review.planAllowed).toBe(false);
+    expect(review.previousProgram).toBeNull(); expect(review.journal).toEqual([]); expect(review.observations).toEqual([]);
+    expect(review.previews.map(preview => preview.role).sort()).toEqual(['candidate', 'source']);
+  }
+  await expect(set.getByRole('button', { name: SET.open('exception.png'), exact: true })).toHaveCount(0);
+  await expect(set.getByText(SET.states['needs-repair'], { exact: true })).toBeVisible();
+  const tabsBefore = await page.locator('[data-document-tab]').count();
+  await set.getByRole('button', { name: SET.open('partial.png'), exact: true }).click();
+  await expect.poll(() => page.locator('[data-document-tab]').count()).toBe(tabsBefore + 1);
+  const opened = await page.evaluate(() => window.gimpshopAutomation!.getStatus().document!);
+  expect(opened.id).not.toBe(original.id);
+  expect(opened.width).toBe(32); expect(opened.height).toBe(24);
+  await set.getByRole('button', { name: SET.back, exact: true }).click();
+  const capture = panel.getByRole('button', { name: SETUP.useCurrentPhoto, exact: true });
+  if (!await capture.isVisible()) await panel.getByRole('button', { name: SETUP.showSetup, exact: true }).click();
+  await capture.click();
+  await expect.poll(async () => {
+    const url = await panel.locator('img').first().getAttribute('src');
+    if (!url?.startsWith('data:image/png;base64,')) return false;
+    const pixels = PNG.sync.read(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')).data;
+    return pixels[3] === 3 && Math.abs(pixels[0]! - 40) <= 1 && Math.abs(pixels[1]! - 180) <= 1 && Math.abs(pixels[2]! - 80) <= 1;
+  }).toBe(true);
+  await page.locator(`[data-document-tab="${originalTab}"] [role="tab"]`).click();
+  await expect.poll(() => page.evaluate(() => window.gimpshopAutomation?.getStatus().document?.id)).toBe(original.id);
+  expect(await page.evaluate(() => window.gimpshopAutomation!.getStatus().document)).toEqual(original);
+  expect(await page.evaluate(() => window.gimpshopAutomation!.getStatus().history.undoCount)).toBe(1);
+  await testInfo.attach('cohort-browser-mock-worker', { body: JSON.stringify({ worker: 'mock loopback responses; no real model or Python execution', sourceDigests: admitted!.manifest.items.map(item => item.sourcePixelDigest), itemTasks: items.map(item => item.taskId), criticTasks: reviews.map(review => review.taskId), exception: 'exception.png', newDocument: opened.id, originalDocument: original.id }), contentType: 'application/json' });
+});

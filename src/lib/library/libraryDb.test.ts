@@ -197,13 +197,13 @@ describe('libraryDb projects', () => {
     expect(await loadProjects()).toEqual([]);
   });
 
-  it('creates the complete v6 schema through the public one-store project entry', async () => {
+  it('creates the complete v7 schema through the public one-store project entry', async () => {
     const project = makeProject({ id: 'fresh-schema-project' });
     await saveProject(project);
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 6,
-      stores: ['creativeContinuity', 'creativeExamples', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 7,
+      stores: ['creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
@@ -1121,8 +1121,8 @@ describe('libraryDb projects', () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(6);
-    expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'imageMethods', 'projects', 'providerKeys', 'recentAssets']);
+    expect(db.version).toBe(7);
+    expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods', 'projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
 });

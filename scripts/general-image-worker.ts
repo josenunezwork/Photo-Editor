@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { openCohortJournal } from './generalImageWorker/cohortJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageProviderBackend } from './generalImageWorker/provider';
@@ -40,8 +43,9 @@ const unavailableImageService = { status: async (): Promise<never> => { throw ne
 const backend = imageProvider === 'gemini' && imageCost !== null ? createGeneralImageMixedBackend({ planner, imageService: geminiKey ? createGeminiImageService({ apiKey: geminiKey, maxCostMicrosPerCall: imageCost }) : unavailableImageService }) : planner;
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId });
+const cohortJournal = await openCohortJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'cohort-journal', 'journal.jsonl')).catch(() => undefined);
+const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal });
 await service.listen();
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
-const stop = () => { void service.close().then(() => process.exit(0), () => { process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers.\n'); process.exit(1); }); };
+const stop = () => { void service.close().then(async () => { await cohortJournal?.close(); process.exit(0); }, () => { process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers.\n'); process.exit(1); }); };
 process.once('SIGINT', stop); process.once('SIGTERM', stop);

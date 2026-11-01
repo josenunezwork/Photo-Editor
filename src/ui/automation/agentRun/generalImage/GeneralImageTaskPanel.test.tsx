@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCo
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import { COHORT_COPY } from './cohort/cohortCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
 const methodStore = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
@@ -57,6 +58,22 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('opens set editing only with a compatible worker and no active single-photo task', async () => {
+    const live = liveController(idle);
+    const openSet = vi.fn();
+    const cohortWorker: GeneralImageWorkerStatus = { ...worker, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} onEditSet={openSet} pairWorker={vi.fn(async () => ({ controller: live.controller, status: cohortWorker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect((screen.getByRole('button', { name: COHORT_COPY.entry }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect((screen.getByRole('button', { name: COHORT_COPY.entry }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText(SETUP_COPY.goal), { target: { value: 'Warm the truck' } });
+    fireEvent.click(screen.getByRole('button', { name: COHORT_COPY.entry }));
+    expect(openSet).toHaveBeenCalledWith('pair', null, 'Warm the truck', cohortWorker);
+    await act(async () => { live.setView({ ...idle, taskId: 'task-1', phase: 'planning' }); });
+    expect(screen.queryByRole('button', { name: COHORT_COPY.entry })).toBeNull();
+  });
+
   it('discloses project method sharing before Start even while the methods panel is closed', () => {
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
     expect(screen.getByText(METHODS_COPY.projectDisclosure)).toBeTruthy();

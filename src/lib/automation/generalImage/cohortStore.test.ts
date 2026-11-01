@@ -1,0 +1,413 @@
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sha256Blob } from '@/lib/automation/core/digest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { clearCreativeExampleDataV1, deleteProject, deleteProjectWithTileIntegrity, loadProjectStrict, runImageCohortTransaction, saveProject } from '@/lib/library/libraryDb';
+import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
+import { setResourceScope } from '@/lib/platform/resourceScope';
+import { generalImageCohortStore as store, minimumGeneralImageCohortOutputBytes } from './cohortStore';
+import { cohortRecordKey, cohortQuotaUsage, cohortStoredUsage, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_STORE } from '@/lib/library/imageCohortSchema';
+import type { GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot } from './cohortStoreTypes';
+import type { GeneralImageCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
+import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from './cohortProtocol';
+import { listProjectMethods, saveProjectMethod } from './methodLibrary';
+import { digestGeneralImageImageServiceContext } from './imageServiceContext';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from './methodProtocol';
+import type { GeneralImageMethodDefinition } from './methodTypes';
+import { digestGeneralImagePixelBytes } from './pixelDigest';
+
+const policy = { policyId: 'a'.repeat(64), routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
+const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'Photo suitable', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
+const sourceBytes = new Uint8Array([240, 130, 20, 1, 120, 45, 200, 0]);
+const resultBytes = new Uint8Array([140, 30, 20, 1, 20, 145, 200, 0]);
+const png = (data: Uint8Array): Blob => new Blob([new Uint8Array(encodeRgba8Png({ width: 2, height: 1, data }))], { type: 'image/png' });
+const budget = { modelMicros: 100, imageMicros: 0, totalMicros: 100 };
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+const project = (id = 'project', createdAt = 1) => ({ id, name: id, createdAt, updatedAt: createdAt, documents: [] });
+let priorScope: string;
+let lockNames: string[];
+beforeEach(async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const held = new Set<string>(); lockNames = [];
+  vi.stubGlobal('navigator', { locks: { request: async <T>(name: string, _options: unknown, callback: (lock: object | null) => Promise<T>): Promise<T> => {
+    if (typeof _options === 'function') return (_options as () => Promise<T>)();
+    lockNames.push(name);
+    if (held.has(name)) return callback(null);
+    held.add(name); try { return await callback({ name }); } finally { held.delete(name); }
+  } } });
+  priorScope = setResourceScope('cohort-test');
+  await saveProject(project()); await saveProject(project('other'));
+});
+afterEach(() => { setResourceScope(priorScope); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+async function fixture(cohortId = 'cohort-1', projectId = 'project', itemCount = 1, imageMethod = false): Promise<GeneralImageCohortCreateInput> {
+  const invocation = { parameters: [], referenceBindings: [] };
+  const selectedDefinition: GeneralImageMethodDefinition = imageMethod ? { ...definition, schema: 'general-image-method-v2', artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [{ kind: 'literal', text: 'Tint the fabric.' }] } } : definition;
+  const imageService = imageMethod ? { provider: 'gemini', model: 'image-model', executionRevision: 'gemini-png-v1', maxCostMicrosPerCall: 400 } : null;
+  const serviceContextDigest = imageService ? await digestGeneralImageImageServiceContext(imageService) : null;
+  const method = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(selectedDefinition), parentDigest: null, definition: selectedDefinition, provenance: { model: 'sol', route: 'repair' as const } };
+  const selected = await listProjectMethods(projectId);
+  if (selected.status !== 'ready') throw new Error('Missing method fence.');
+  const saved = await saveProjectMethod(projectId, selected.fence, method, () => true, { basis: 'model', requirementCount: 1, sourceDigest: await digestGeneralImagePixelBytes(sourceBytes), ...(serviceContextDigest ? { serviceContextDigest } : {}) });
+  if (saved.status !== 'saved' && saved.status !== 'existing') throw new Error('Missing saved method.');
+  const projectTicket = await store.captureProjectTicket(projectId, selected.fence);
+  if (!projectTicket) throw new Error('Missing project ticket.');
+  const items = [];
+  const sources = [];
+  for (let index = 0; index < itemCount; index += 1) {
+    const bytes = new Uint8Array(sourceBytes); bytes[0] = bytes[0]! - index;
+    const itemId = `item-${index + 1}`;
+    items.push({ itemId, sourcePixelDigest: await digestGeneralImagePixelBytes(bytes), width: 2, height: 1, invocation: { parameters: [], referenceBindings: [] }, invocationDigest: await digestGeneralImageMethodInvocation(invocation) });
+    sources.push({ itemId, name: `${itemId}.png`, sourcePng: png(bytes), thumbnail: null });
+  }
+  const manifest: GeneralImageCohortManifest = { cohortId, items, method, goal: 'Tint the photo', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: imageMethod, imageService, serviceContextDigest, routingPolicy: policy, budgets: { modelMicros: 1000, imageMicros: imageMethod ? 1000 : 0, totalMicros: imageMethod ? 2000 : 1000 } };
+  return { projectId, projectTicket, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), sources };
+}
+async function working(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease, dispatched = true): Promise<GeneralImageCohortSnapshot> {
+  let row = await store.create(input, lease);
+  row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
+  if (dispatched) row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
+  return row;
+}
+async function accepted(row: GeneralImageCohortSnapshot): Promise<GeneralImageCohortItemCommit> {
+  const resultPng = png(resultBytes);
+  const identity: GeneralImageCohortResultIdentity = { cohortId: row.fence.cohortId, itemId: 'item-1', manifestDigest: row.manifestDigest,
+    sourcePixelDigest: row.items[0]!.sourcePixelDigest, candidatePixelDigest: await digestGeneralImagePixelBytes(resultBytes), candidatePngDigest: await sha256Blob(resultPng),
+    methodContentDigest: row.manifest.method.contentDigest, invocationDigest: row.manifest.items[0]!.invocationDigest,
+    visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(row.manifest.visualRequirements) };
+  return { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'ready', resultPng, identity, reviewReceiptId: 'c'.repeat(64) };
+}
+const usage = () => runImageCohortTransaction('project', 'readonly', (_incarnation, rows) => cohortQuotaUsage(rows));
+
+describe('device-local cohort storage', () => {
+  it('retains exact low-alpha PNGs, settles output bytes and opens ready output after Stop', async () => {
+    const input = await fixture();
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(input, lease);
+      const reserved = await usage(); expect(reserved.reservedBytes).toBe(minimumGeneralImageCohortOutputBytes(2, 1));
+      expect(new Uint8Array((await decodeRgba8Png(new Uint8Array(await (await store.readSource(row.fence, 'item-1')).arrayBuffer()))).data)).toEqual(sourceBytes);
+      row = await store.commitItem(await accepted(row), lease);
+      const beforeStop = await store.readReadyResult('project', 'cohort-1', 'item-1'); expect(beforeStop).not.toBeNull();
+      const stopped = await store.stop(row.fence, lease);
+      expect(stopped.items[0]?.state).toBe('ready'); expect(stopped.fence.generation).toBe(row.fence.generation + 1);
+      expect(await store.isReadyResultCurrent(beforeStop!)).toBe(false);
+      const fresh = await store.readReadyResult('project', 'cohort-1', 'item-1'); expect(fresh).not.toBeNull();
+      expect(new Uint8Array((await decodeRgba8Png(new Uint8Array(await fresh!.png.arrayBuffer()))).data)).toEqual(resultBytes);
+      expect(await store.isReadyResultCurrent(fresh!)).toBe(true);
+      await store.markOpened(fresh!, lease);
+      expect((await store.read('project', 'cohort-1'))?.items[0]?.opened).toBe(true);
+      expect((await usage()).reservedBytes).toBe(0);
+      expect((await usage()).committedBytes).toBeLessThan(reserved.committedBytes + reserved.reservedBytes);
+    });
+  });
+
+  it('atomically enforces device-global reservations across projects and never evicts', async () => {
+    const first = await fixture(); const second = await fixture('cohort-2', 'other');
+    await store.withLease('cohort-1', async a => store.withLease('cohort-2', async b => {
+      const x = await store.create(first, a); const y = await store.create(second, b);
+      const reserve = (row: GeneralImageCohortSnapshot, lease: GeneralImageCohortLease) => store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: 70 * 1024 * 1024, budget }, lease);
+      const outcomes = await Promise.allSettled([reserve(x, a), reserve(y, b)]);
+      expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      expect(outcomes.filter(result => result.status === 'rejected')).toHaveLength(1);
+      const totals = await usage(); expect(totals.committedBytes + totals.reservedBytes).toBeLessThanOrEqual(GENERAL_IMAGE_COHORT_QUOTA_BYTES);
+      expect(await store.list('project')).toHaveLength(1); expect(await store.list('other')).toHaveLength(1);
+    }));
+  });
+
+  it('caps project cohorts, active items and frozen aggregate money independently', async () => {
+    const input = await fixture('cohort-1', 'project', 3);
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(input, lease);
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 600, imageMicros: 0, totalMicros: 600 } }, lease);
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 600, imageMicros: 0, totalMicros: 600 } }, lease)).rejects.toMatchObject({ reason: 'quota' });
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-3', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease)).rejects.toMatchObject({ reason: 'stale' });
+    });
+    await store.withLease('cohort-2', async lease => store.create(await fixture('cohort-2'), lease));
+    await store.withLease('cohort-3', async lease => expect(store.create(await fixture('cohort-3'), lease)).rejects.toMatchObject({ reason: 'quota' }));
+    expect(await store.list('project')).toHaveLength(2);
+  });
+
+  it('refuses insufficient output reservations and all candidate identity substitutions', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(await fixture(), lease);
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: 4, budget }, lease)).rejects.toMatchObject({ reason: 'quota' });
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
+      const ready = await accepted(row);
+      for (const key of ['manifestDigest', 'sourcePixelDigest', 'candidatePixelDigest', 'candidatePngDigest', 'methodContentDigest', 'invocationDigest', 'visualRequirementsDigest'] as const) {
+        await expect(store.commitItem({ ...ready, identity: { ...ready.identity!, [key]: 'd'.repeat(64) } }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      }
+      await expect(store.commitItem({ ...ready, reviewReceiptId: 'invented-provider-receipt' }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('working');
+    });
+  });
+
+  it('releases only unused future call ceilings on an authorized terminal commit and admits the next item', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(await fixture('cohort-1', 'project', 2), lease);
+      const held = { modelMicros: 600, imageMicros: 0, totalMicros: 600 };
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: held }, lease);
+      row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
+      const request = { fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: held };
+      await expect(store.reserveItem(request, lease)).rejects.toMatchObject({ reason: 'quota' });
+      row = await store.commitItem({ ...await accepted(row), retainedBudget: budget, stillAuthorized: () => true }, lease);
+      expect(row.items[0]?.reservedBudget).toEqual(budget); expect(row.reservedBudget).toEqual(budget);
+      row = await store.reserveItem(request, lease);
+      expect(row.reservedBudget).toEqual({ modelMicros: 700, imageMicros: 0, totalMicros: 700 });
+    });
+  });
+
+  it('retains the full failed image-call ceiling when no critic call was dispatched', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(await fixture('cohort-1', 'project', 1, true), lease);
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 100, imageMicros: 400, totalMicros: 500 } }, lease);
+      row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
+      const retained = { modelMicros: 0, imageMicros: 400, totalMicros: 400 };
+      row = await store.commitItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'needs-repair', retainedBudget: retained, stillAuthorized: () => true }, lease);
+      expect(row.reservedBudget).toEqual(retained); expect(row.items[0]?.reservedBudget).toEqual(retained);
+    });
+  });
+
+  it('refuses malformed or unauthorized terminal settlements and retains full unknown ceilings', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      const base = { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'needs-repair' as const, stillAuthorized: () => true };
+      for (const retained of [
+        { modelMicros: 101, imageMicros: 0, totalMicros: 101 },
+        { modelMicros: -1, imageMicros: 0, totalMicros: -1 },
+        { modelMicros: 1.5, imageMicros: 0, totalMicros: 1.5 },
+        { modelMicros: 10, imageMicros: 0, totalMicros: 11 },
+        { modelMicros: 90, imageMicros: 1, totalMicros: 91 },
+        { modelMicros: 0, imageMicros: 0, totalMicros: 0 },
+      ]) await expect(store.commitItem({ ...base, retainedBudget: retained }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      const retained = { modelMicros: 10, imageMicros: 0, totalMicros: 10 };
+      await expect(store.commitItem({ ...base, retainedBudget: retained, stillAuthorized: undefined }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      await expect(store.commitItem({ ...base, retainedBudget: retained, state: 'unresolved' }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      await expect(store.commitItem({ ...base, retainedBudget: retained, stillAuthorized: () => false }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      await expect(store.commitItem({ ...base, retainedBudget: retained, fence: { ...row.fence, generation: row.fence.generation + 1 } }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect((await store.read('project', 'cohort-1'))?.reservedBudget).toEqual(budget);
+      row = await store.commitItem({ ...base, state: 'unresolved' }, lease);
+      expect(row.reservedBudget).toEqual(budget);
+    });
+  });
+
+  it('commits only one compare-and-swap outcome and fences a decoded late write after Stop', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      const ready = await accepted(row);
+      const entered = deferred<void>(); const gate = deferred<void>();
+      const original = Blob.prototype.arrayBuffer;
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+        if (this === ready.resultPng) { entered.resolve(); await gate.promise; }
+        return original.call(this);
+      });
+      const delayed = store.commitItem({ ...ready, retainedBudget: { modelMicros: 10, imageMicros: 0, totalMicros: 10 }, stillAuthorized: () => true }, lease); await entered.promise;
+      row = await store.stop(row.fence, lease); gate.resolve();
+      await expect(delayed).rejects.toMatchObject({ reason: 'stale' });
+      expect(row.items[0]?.state).toBe('unresolved'); expect(row.reservedBudget).toEqual(budget);
+      expect(row.reservedBytes).toBe(0);
+    });
+    await store.withLease('cohort-2', async lease => {
+      const row = await working(await fixture('cohort-2'), lease);
+      const ready = await accepted(row);
+      const outcomes = await Promise.allSettled([store.commitItem(ready, lease), store.commitItem(ready, lease)]);
+      expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      expect(outcomes.filter(result => result.status === 'rejected')).toHaveLength(1);
+    });
+  });
+
+  it('rechecks deadline authorization inside the commit after asynchronous PNG validation', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await working(await fixture(), lease); const ready = await accepted(row);
+      const entered = deferred<void>(); const gate = deferred<void>(); let authorized = true;
+      const original = Blob.prototype.arrayBuffer;
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+        if (this === ready.resultPng) { entered.resolve(); await gate.promise; }
+        return original.call(this);
+      });
+      const completion = store.commitItem({ ...ready, retainedBudget: { modelMicros: 10, imageMicros: 0, totalMicros: 10 }, stillAuthorized: () => authorized }, lease);
+      await entered.promise; authorized = false; gate.resolve();
+      await expect(completion).rejects.toMatchObject({ reason: 'stale' });
+      expect((await store.read('project', 'cohort-1'))?.reservedBudget).toEqual(budget);
+      expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('working');
+      await store.stop(row.fence, lease);
+    });
+  });
+
+  it.each(['forget', 'erase', 'delete'] as const)('atomically removes cohort bytes and blocks late commits after %s', async action => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await working(await fixture(), lease); const ready = await accepted(row);
+      if (action === 'forget') expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+      if (action === 'erase') expect(await clearCreativeExampleDataV1()).toBe(true);
+      if (action === 'delete') { await deleteProject('project'); await saveProject(project('project', 2)); }
+      expect(await store.read('project', 'cohort-1')).toBeNull(); expect((await usage()).reservedBytes).toBe(0);
+      await expect(store.commitItem(ready, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect((await store.list('project'))).toEqual([]);
+    });
+  });
+
+  it('rolls back project deletion and cohort accounting when cleanup aborts', async () => {
+    await store.withLease('cohort-1', async lease => store.create(await fixture(), lease));
+    const before = await usage(); const remove = IDBObjectStore.prototype.delete;
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+      const request = remove.call(this, key); if (this.name === GENERAL_IMAGE_COHORT_STORE) this.transaction.abort(); return request;
+    });
+    await expect(deleteProjectWithTileIntegrity('project')).rejects.toThrow();
+    expect(await loadProjectStrict('project')).not.toBeNull(); expect(await usage()).toEqual(before);
+    expect(await store.list('project')).toHaveLength(1);
+  });
+
+  it('uses primary key ownership for cleanup even if row project metadata is damaged', async () => {
+    await store.withLease('cohort-1', async lease => store.create(await fixture(), lease));
+    await runImageCohortTransaction('project', 'readwrite', (_identity, values, objectStore) => {
+      const row = values.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey('project', 'cohort-1')) as { fence: object };
+      objectStore.put({ ...row, fence: { ...row.fence, projectId: 'other' } });
+    });
+    await deleteProject('project'); expect(await store.list('other')).toEqual([]);
+    expect((await usage()).reservedBytes).toBe(0);
+  });
+
+  it('prevents same-cohort-ID delete/recreation from accepting an old completion', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const input = await fixture(); const old = await working(input, lease); const ready = await accepted(old);
+      await store.delete(old.fence, lease); const fresh = await working(input, lease);
+      expect(fresh.fence.cohortEpoch).not.toBe(old.fence.cohortEpoch);
+      await expect(store.commitItem(ready, lease)).rejects.toMatchObject({ reason: 'stale' });
+    });
+  });
+
+  it('never quarantines a live owner from a read-only tab; only a later lock owner can quarantine', async () => {
+    const entered = deferred<void>(); const release = deferred<void>(); let captured!: GeneralImageCohortLease;
+    const owner = store.withLease('cohort-1', async lease => { captured = lease; await working(await fixture(), lease); entered.resolve(); await release.promise; });
+    await entered.promise;
+    expect((await store.quarantineInflight('project', 'cohort-1', captured))?.items[0]?.state).toBe('working');
+    expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('working');
+    const visitor = vi.fn(); expect(await store.withLease('cohort-1', visitor)).toBeNull(); expect(visitor).not.toHaveBeenCalled();
+    await expect(store.quarantineInflight('project', 'cohort-1', {} as GeneralImageCohortLease)).rejects.toMatchObject({ reason: 'lease-required' });
+    expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('working');
+    release.resolve(); await owner;
+    await expect(store.quarantineInflight('project', 'cohort-1', captured)).rejects.toMatchObject({ reason: 'lease-required' });
+    await store.withLease('cohort-1', async lease => {
+      const recovered = await store.quarantineInflight('project', 'cohort-1', lease);
+      expect(recovered).toMatchObject({ stopped: true, items: [{ state: 'unresolved', dispatched: true }], reservedBytes: 0, reservedBudget: budget });
+    });
+    expect(lockNames.every(name => name.includes('gimpshop-automation-jobs-v1:cohort-test:image-cohort:'))).toBe(true);
+  });
+
+  it('quarantines a queued-only orphan only after a different owner acquires its lease', async () => {
+    let queued!: GeneralImageCohortSnapshot;
+    await store.withLease('cohort-1', async lease => {
+      queued = await store.create(await fixture(), lease);
+      expect((await store.quarantineInflight('project', 'cohort-1', lease))?.items[0]?.state).toBe('queued');
+    });
+    expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('queued');
+    await store.withLease('cohort-1', async lease => {
+      await expect(store.reserveItem({ fence: queued.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      const recovered = await store.quarantineInflight('project', 'cohort-1', lease);
+      expect(recovered).toMatchObject({ stopped: true, items: [{ state: 'unresolved', dispatched: false }] });
+      expect(recovered?.fence.generation).toBe(queued.fence.generation + 1);
+    });
+  });
+
+  it.each(['forget', 'erase', 'delete'] as const)('rejects preflight tickets and stale saved methods after %s before create', async action => {
+    const input = await fixture(); const oldMethods = await listProjectMethods('project');
+    if (oldMethods.status !== 'ready') throw new Error('Missing method fence.');
+    if (action === 'forget') expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+    if (action === 'erase') expect(await clearCreativeExampleDataV1()).toBe(true);
+    if (action === 'delete') { await deleteProject('project'); await saveProject(project('project', 2)); }
+    expect(await store.captureProjectTicket('project', oldMethods.fence)).toBeNull();
+    await store.withLease('cohort-1', async lease => {
+      await expect(store.create(input, lease)).rejects.toMatchObject({ reason: 'stale' });
+      const current = await listProjectMethods('project'); if (current.status !== 'ready') throw new Error('Missing current method fence.');
+      const freshTicket = await store.captureProjectTicket('project', current.fence);
+      expect(freshTicket).not.toBeNull();
+      await expect(store.create({ ...input, projectTicket: freshTicket! }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      await expect(store.create({ ...input, projectTicket: {} as typeof input.projectTicket }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect(await store.list('project')).toEqual([]);
+    });
+  });
+
+  it('releases only proven undispatched money and fails closed without Web Locks', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await working(await fixture(), lease, false);
+      const stopped = await store.stop(row.fence, lease); expect(stopped.reservedBudget).toEqual({ modelMicros: 0, imageMicros: 0, totalMicros: 0 });
+    });
+    vi.stubGlobal('navigator', {}); await expect(store.withLease('cohort-2', async () => undefined)).rejects.toMatchObject({ reason: 'locks-unavailable' });
+  });
+
+  it.each(['forget', 'erase', 'delete'] as const)('rejects a create captured before %s while hashing', async action => {
+    const input = await fixture();
+    const entered = deferred<void>(); const gate = deferred<void>();
+    const subtle = crypto.subtle; const original = subtle.digest.bind(subtle);
+    vi.spyOn(subtle, 'digest').mockImplementation(async (...args) => { entered.resolve(); await gate.promise; return original(...args); });
+    await store.withLease('cohort-1', async lease => {
+      const pending = store.create(input, lease); await entered.promise;
+      if (action === 'forget') expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+      if (action === 'erase') expect(await clearCreativeExampleDataV1()).toBe(true);
+      if (action === 'delete') { await deleteProject('project'); await saveProject(project('project', 2)); }
+      gate.resolve(); await expect(pending).rejects.toMatchObject({ reason: 'stale' });
+      expect(await store.list('project')).toEqual([]);
+    });
+  });
+
+  it('refuses a ready row whose stored source bytes no longer match its source proof', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const workingRow = await working(await fixture(), lease);
+      await store.commitItem(await accepted(workingRow), lease);
+      await runImageCohortTransaction('project', 'readwrite', (_identity, rows, objectStore) => {
+        const value = rows.find(row => typeof row === 'object' && row !== null && 'id' in row && row.id === cohortRecordKey('project', 'cohort-1')) as { items: readonly object[] };
+        const changed = { ...value, items: value.items.map(item => ({ ...item, sourcePng: png(resultBytes) })) };
+        const actual = cohortStoredUsage(changed);
+        objectStore.put({ ...changed, committedBytes: actual.committedBytes, reservedBytes: actual.reservedBytes });
+      });
+      await expect(store.readReadyResult('project', 'cohort-1', 'item-1')).rejects.toThrow();
+    });
+  });
+
+  it('removes only the forgotten project and keeps the other project quota intact', async () => {
+    await store.withLease('cohort-1', async lease => working(await fixture(), lease));
+    await store.withLease('cohort-2', async lease => working(await fixture('cohort-2', 'other'), lease));
+    const before = await usage();
+    expect(await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 })).toMatchObject({ code: 'forgotten' });
+    expect(await store.list('project')).toEqual([]); expect((await store.list('other'))[0]?.items[0]?.state).toBe('working');
+    const after = await usage(); expect(after.committedBytes).toBeLessThan(before.committedBytes);
+    expect(after.reservedBytes).toBe(minimumGeneralImageCohortOutputBytes(2, 1));
+  });
+
+  it('upgrades v6 additively while preserving project and provider rows', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    const legacyProject = { ...project(), notes: 'Retained local notes' };
+    const provider = { id: 'private-provider', opaque: 'local-value' };
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-library', 6);
+      request.onupgradeneeded = () => {
+        for (const name of ['projects', 'creativeExamples', 'creativeContinuity', 'imageMethods', 'recentAssets', 'providerKeys']) request.result.createObjectStore(name, { keyPath: 'id' });
+        request.transaction!.objectStore('projects').put(legacyProject);
+        request.transaction!.objectStore('providerKeys').put(provider);
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => { request.result.close(); resolve(); };
+    });
+    expect(await loadProjectStrict('project')).toEqual(legacyProject);
+    await store.withLease('cohort-1', async lease => store.create(await fixture(), lease));
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-library');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result; expect(db.version).toBe(7); expect(db.objectStoreNames.contains(GENERAL_IMAGE_COHORT_STORE)).toBe(true);
+        const transaction = db.transaction(['projects', 'providerKeys']);
+        const savedProject = transaction.objectStore('projects').get('project'); const savedProvider = transaction.objectStore('providerKeys').get(provider.id);
+        transaction.oncomplete = () => { expect(savedProject.result).toEqual(legacyProject); expect(savedProvider.result).toEqual(provider); db.close(); resolve(); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      };
+    });
+  });
+
+  it('rejects source bytes or dimensions that disagree with the frozen manifest', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const input = await fixture();
+      await expect(store.create({ ...input, sources: [{ ...input.sources[0]!, sourcePng: png(resultBytes) }] }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      expect(await store.list('project')).toEqual([]);
+    });
+  });
+});

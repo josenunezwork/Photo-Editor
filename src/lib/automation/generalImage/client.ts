@@ -1,6 +1,9 @@
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseGeneralImageCohortReceipt, parseGeneralImageCohortItemReceipt } from './cohortProtocol';
+import type { GeneralImageCohortWorkerPort } from './cohortTypes';
 import { parseGeneralImageModelReceipt } from './modelRouting';
 import { isExactDataRecord } from '@/lib/automation/guards';
-import { GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
+import { GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageExperimentOutcome, parseGeneralImageModelTurnResult, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from './protocol';
 import type { GeneralImageWorkerPort } from './types';
 
@@ -13,8 +16,7 @@ export function parseGeneralImagePairing(value: string): Readonly<{ origin: stri
   } catch { return null; }
 }
 
-/** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
-export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
+function createTransport(pairingUri: string) {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) throw new Error('The optional image worker requires the agentic build.');
   const pairing = parseGeneralImagePairing(pairingUri);
   if (!pairing) throw new Error('Enter the pairing address printed by the local image worker.');
@@ -50,6 +52,8 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
           throw new GeneralImageModelTurnError(value.reason as GeneralImageModelTurnFailureReason, receipt);
         }
         if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
+        const failure = parseGeneralImageImageServiceFailure(value);
+        if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch);
         if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
         throw new Error('The local image worker refused the request.');
       }
@@ -60,10 +64,16 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     if (value === null) throw new Error('The image worker returned an invalid response.');
     return value;
   }
+  return { request, admitted };
+}
+
+/** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
+export function createGeneralImageWorkerClient(pairingUri: string): GeneralImageWorkerPort {
+  const { request, admitted } = createTransport(pairingUri);
   return {
     async status(signal) {
       const value = await request('status', null, signal);
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8')) throw new GeneralImageWorkerUpdateRequiredError();
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9')) throw new GeneralImageWorkerUpdateRequiredError();
       return admitted(parseGeneralImageWorkerStatus(value));
     },
     async propose(input, signal) {
@@ -78,5 +88,22 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
     async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
+  };
+}
+
+/** A distinct closed surface admits only cohort lifecycle operations and method tasks. */
+export function createGeneralImageCohortWorkerClient(pairingUri: string): GeneralImageCohortWorkerPort {
+  const { request, admitted } = createTransport(pairingUri);
+  const task = createGeneralImageWorkerClient(pairingUri);
+  return {
+    status: task.status,
+    propose: task.propose,
+    experiment: task.experiment,
+    imageEdit: task.imageEdit,
+    cancel: task.cancel,
+    async admitCohort(input, signal) { const receipt = admitted(parseGeneralImageCohortReceipt(await request('cohort/admit', input, signal))); if (receipt.cohortId !== input.manifest.cohortId || receipt.manifestDigest !== input.manifestDigest) throw new Error('The image worker returned an invalid response.'); return receipt; },
+    async admitItem(input, signal) { const receipt = admitted(parseGeneralImageCohortItemReceipt(await request('cohort/item', input, signal))); if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.itemId !== input.itemId || receipt.taskId !== input.taskId) throw new Error('The image worker returned an invalid response.'); return receipt; },
+    async continueCohort(input, signal) { const response = readExactDataRecord(await request('cohort/continue', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },
+    async stopCohort(input, signal) { const response = readExactDataRecord(await request('cohort/stop', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },
   };
 }

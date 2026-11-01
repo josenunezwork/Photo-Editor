@@ -758,5 +758,9 @@ Owner-authorized [implementation](.codex/gia-model-skills.md) adds bounded
 model-created methods, host-owned trials, fresh reviewed reuse and explicit local
 project retention. Astra-guided routing uses Sol for novel methods/repair, Terra
 for proven methods and Luna for independent routine review. Implementation and
-varied actual-image qualification are in progress; no new quality or landing
-claim is made yet.
+varied actual-image qualification are in progress; no new landing claim is made
+yet. V9 adds deterministic image-service prompt recipes with current-context
+proof. V10 adds an explicit twelve-photo compute-only set, first-photo review,
+two active items, fresh critics, local recovery and checked new-document opening.
+Independent source review closed the grant, Stop, lifecycle and accounting races;
+combined browser, live-provider and final landing qualification remain open.

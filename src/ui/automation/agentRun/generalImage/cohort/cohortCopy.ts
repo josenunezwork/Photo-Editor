@@ -1,0 +1,45 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+import type { CohortIntakeFailure } from './cohortAssetIntake';
+
+export const COHORT_COPY = Object.freeze({
+  entry: 'Edit a Set', entryMeaning: 'Check a compatible paired worker to edit a small set with a saved method, starting with a review of the first result.',
+  title: 'Edit a Set', back: 'Back to Single Photo', project: 'Project', noProject: 'Choose a project',
+  method: 'Saved Method', noMethod: 'Choose a saved method', noMethods: 'No eligible saved methods. Create and save a method in a single-photo task first.',
+  loadMethods: 'Load Saved Methods', files: 'Photos', filesMeaning: 'Choose up to 12 PNG, JPEG, or WebP photos, each up to 2 megapixels and 12 megapixels total. Some PNG variants and transparent WebP need conversion first.',
+  photosSelected: (count: number) => countNoun(count, 'photo'), goal: 'Common Visual Result',
+  pairing: 'Pairing address', checkWorker: 'Check Paired Worker', checking: 'Checking…', workerMissing: 'Check a compatible paired worker before starting.',
+  visualSharing: 'Share each photo and result with the model provider for review', imageSharing: 'Allow the image service to receive each photo and its instruction',
+  recipients: (provider: string, critic: string, expert: string, image: string | null) => `Model review: ${provider} / ${critic}; uncertain review: ${expert}.${image ? ` Image service: ${image}.` : ''}`,
+  modelBudget: 'Model allowance (USD)', imageBudget: 'Image-service allowance (USD)', totalBudget: 'Total allowance (USD)',
+  costMeaning: 'These limits cover the whole set. Actual provider charges may differ.',
+  reserved: (model: string, image: string, total: string) => `Reserved or used: model ${model} · image service ${image} · total ${total}. Reservations are not an invoice.`,
+  scope: 'Each accepted result opens as a new, single-layer raster document. Original files stay unchanged. No files are exported automatically.',
+  parameters: 'Method Settings', perPhoto: (name: string) => `Settings for “${name}”`,
+  test: 'Test First Photo', continue: 'Continue With This Method', stop: 'Stop',
+  canary: 'First Photo Review', canaryMeaning: 'Compare this result before continuing with the rest of the set.', original: 'Original', result: 'Result', enlargeOriginal: 'Enlarge Original', enlargeResult: 'Enlarge Result', nativeSize: 'Shown at full pixel size; scroll to inspect details.',
+  queue: 'Set Results', states: { queued: 'Queued', working: 'Working', ready: 'Ready', 'needs-repair': 'Needs repair', unresolved: 'Unresolved' },
+  open: (name: string) => `Open Result for “${name}”`, opened: 'Opened as a new document.', openFailed: 'The result could not be opened. It may have changed or been removed.', openedUnrecorded: 'The result opened, but its opening could not be recorded in this set.',
+  deleteSet: 'Delete Set', confirmDelete: 'Delete this set and its local results?', confirm: 'Delete Set', cancel: 'Cancel', deleted: 'The set was deleted.',
+  prepareFailed: 'The selected photos or method could not be prepared. Check the file types, size, settings, and project.',
+  setLimit: 'This project already has two sets. Open and delete an older set before starting another.',
+  intakeError: (reason: CohortIntakeFailure, name: string | null) => {
+    const photo = name ? `“${name}”` : 'A photo';
+    switch (reason) {
+      case 'count': return 'Select between 1 and 12 photos.';
+      case 'type': return `${photo} is not a supported PNG, JPEG, or WebP photo.`;
+      case 'file-size': return `${photo} must be no larger than 32 MiB.`;
+      case 'dimensions': return `${photo} must be no larger than 2 megapixels.`;
+      case 'total-pixels': return 'The selected photos exceed 12 megapixels in total.';
+      case 'unsupported-alpha': return `${photo} cannot be decoded without changing its pixels. Convert it to a standard PNG or JPEG.`;
+      case 'duplicate': return `${photo} has the same pixels as another selected photo. Remove the duplicate.`;
+      case 'decode': return `${photo} could not be decoded. Check the file or choose a different photo.`;
+    }
+  },
+  unavailable: 'The set could not be started. Check the paired worker and allowances.',
+  chooseFiles: 'Choose at least one photo.', chooseGoal: 'Describe the common visual result.', goalTooLong: 'Shorten the common visual result to 300 characters or fewer.',
+  consentNeeded: 'Confirm visual review sharing to start.', imageConsentNeeded: 'Confirm image-service sharing to use this method.', imageUnavailable: 'The paired worker has no image service for this method.',
+  loading: 'Preparing…', projectMethodsUnavailable: 'Saved methods could not be loaded for this project.',
+  previousSet: (goal: string) => `Open Previous Set: ${goal}`, newSet: 'Start Another Set',
+  activeElsewhere: 'This set may be active in another tab. Results are read-only here.',
+  phase: { idle: 'Ready', starting: 'Starting set', canary: 'Testing first photo', held: 'First result ready for review', running: 'Working through the set', complete: 'Set complete', stopped: 'Stopped', failed: 'Needs attention' },
+});

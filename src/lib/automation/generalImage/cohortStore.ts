@@ -1,0 +1,408 @@
+/**
+ * Device-local compute cohorts. Blob admission precedes synchronous IndexedDB
+ * writes; project identity, lifecycle fences, reservations and actual encoded
+ * bytes commit together. Stored data never restores worker or open authority.
+ * See `.codex/gia-image-cohorts.md`.
+ */
+import { isRecord } from '@/lib/guards';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { readProjectIncarnationV1, runImageCohortTransaction } from '@/lib/library/libraryDb';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements, parseGeneralImageCohortManifest,
+  parseGeneralImageCohortResultIdentity, verifyGeneralImageCohortAdmission } from './cohortProtocol';
+import type { GeneralImageCohortBudgets, GeneralImageCohortResultIdentity } from './cohortTypes';
+import type { GeneralImageMethodFence } from './methodLibrary';
+import { parseGeneralImageMethodVersion } from './methodProtocol';
+import { digestGeneralImagePixelBytes } from './pixelDigest';
+import { cohortForgetKey, cohortProjectIdFromKey, cohortQuotaUsage, cohortStoredUsage, cohortRecordKey, GENERAL_IMAGE_COHORT_ERASE_ID,
+  GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
+import type { GeneralImageCohortCreateInput, GeneralImageCohortFence, GeneralImageCohortItemCommit, GeneralImageCohortItemWrite,
+  GeneralImageCohortLease, GeneralImageCohortProjectTicket, GeneralImageCohortReadyResult, GeneralImageCohortReservation, GeneralImageCohortSnapshot,
+  GeneralImageCohortStoredItem, GeneralImageCohortStorePort } from './cohortStoreTypes';
+
+export type * from './cohortStoreTypes';
+export { GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
+export const GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES = 272 * 1024;
+const MAX_PROJECT_COHORTS = 2;
+const ZERO_BUDGET: GeneralImageCohortBudgets = { modelMicros: 0, imageMicros: 0, totalMicros: 0 };
+const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value);
+const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+export type GeneralImageCohortStoreRefusal = 'invalid' | 'stale' | 'quota' | 'project-missing' | 'corrupt' | 'lease-required' | 'locks-unavailable';
+export class GeneralImageCohortStoreError extends Error {
+  constructor(readonly reason: GeneralImageCohortStoreRefusal) { super(`Image-set storage refused: ${reason}.`); this.name = 'GeneralImageCohortStoreError'; }
+}
+function refuse(reason: GeneralImageCohortStoreRefusal): never { throw new GeneralImageCohortStoreError(reason); }
+
+interface StoredItem extends GeneralImageCohortStoredItem { readonly sourcePng: Blob; readonly resultPng: Blob | null; readonly leaseEpoch: string | null }
+interface StoredCohort extends Omit<GeneralImageCohortSnapshot, 'items'> {
+  readonly id: string; readonly storageVersion: 1; readonly ownerLeaseEpoch: string; readonly items: readonly StoredItem[];
+}
+interface ProjectLifecycle { readonly projectId: string; readonly projectIncarnation: string; readonly forgetEpoch: string | null; readonly eraseEpoch: string | null; readonly methodEpoch: string }
+const projectTickets = new WeakMap<object, ProjectLifecycle>();
+const liveLeases = new WeakMap<object, { cohortId: string; ownerId: string }>();
+function assertLease(lease: GeneralImageCohortLease, cohortId: string): void {
+  if (!lease || liveLeases.get(lease)?.cohortId !== cohortId) refuse('lease-required');
+}
+
+/** PNG row filters, deflate overhead and bounded terminal metadata fit in the fixed slack. */
+export function minimumGeneralImageCohortOutputBytes(width: number, height: number, options?: { thumbnail?: boolean }): number {
+  if (!whole(width) || !whole(height) || width < 1 || height < 1 || width * height > 2_000_000) refuse('invalid');
+  return width * height * 4 + height + 65_536 + (options?.thumbnail ? GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES : 0);
+}
+function validBudget(value: unknown): value is GeneralImageCohortBudgets {
+  const row = readExactDataRecord(value, { required: ['modelMicros', 'imageMicros', 'totalMicros'] });
+  return !!row && whole(row.modelMicros) && whole(row.imageMicros) && whole(row.totalMicros)
+    && row.totalMicros >= row.modelMicros + row.imageMicros && row.totalMicros <= 1_000_000_000;
+}
+function sumBudgets(items: readonly GeneralImageCohortStoredItem[]): GeneralImageCohortBudgets {
+  return items.reduce((sum, item) => ({ modelMicros: sum.modelMicros + item.reservedBudget.modelMicros,
+    imageMicros: sum.imageMicros + item.reservedBudget.imageMicros, totalMicros: sum.totalMicros + item.reservedBudget.totalMicros }), { ...ZERO_BUDGET });
+}
+function parseFence(value: unknown): GeneralImageCohortFence | null {
+  const row = readExactDataRecord(value, { required: ['projectId', 'cohortId', 'projectIncarnation', 'forgetEpoch', 'eraseEpoch', 'cohortEpoch', 'generation'] });
+  return row && id(row.projectId) && id(row.cohortId) && id(row.projectIncarnation) && id(row.cohortEpoch)
+    && (row.forgetEpoch === null || id(row.forgetEpoch)) && (row.eraseEpoch === null || id(row.eraseEpoch))
+    && whole(row.generation) && row.generation > 0 ? row as unknown as GeneralImageCohortFence : null;
+}
+const sameFence = (a: GeneralImageCohortFence, b: GeneralImageCohortFence): boolean => a.projectId === b.projectId && a.cohortId === b.cohortId
+  && a.projectIncarnation === b.projectIncarnation && a.forgetEpoch === b.forgetEpoch && a.eraseEpoch === b.eraseEpoch
+  && a.cohortEpoch === b.cohortEpoch && a.generation === b.generation;
+function epoch(rows: readonly unknown[], key: string): string | null {
+  const value = rows.find(row => isRecord(row) && row.id === key);
+  if (value === undefined) return null;
+  const row = readExactDataRecord(value, { required: ['id', 'epoch'] });
+  return row && id(row.epoch) ? row.epoch : refuse('corrupt');
+}
+function liveFence(fence: GeneralImageCohortFence, incarnation: string | null, rows: readonly unknown[]): boolean {
+  return incarnation !== null && incarnation === fence.projectIncarnation
+    && epoch(rows, cohortForgetKey(fence.projectId)) === fence.forgetEpoch
+    && epoch(rows, GENERAL_IMAGE_COHORT_ERASE_ID) === fence.eraseEpoch;
+}
+function accounted(row: StoredCohort): StoredCohort {
+  const derived = { ...row, reservedBudget: sumBudgets(row.items) };
+  let usage: ReturnType<typeof cohortStoredUsage>;
+  try { usage = cohortStoredUsage(derived); } catch { refuse('corrupt'); }
+  if (usage.metadataBytes > GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES) refuse('quota');
+  return { ...derived, committedBytes: usage.committedBytes, reservedBytes: usage.reservedBytes };
+}
+function parseStoredItem(value: unknown): StoredItem | null {
+  const v = readExactDataRecord(value, { required: ['itemId', 'revision', 'state', 'sourcePixelDigest', 'sourcePngDigest', 'width', 'height', 'name', 'thumbnail', 'resultThumbnail', 'identity', 'reviewReceiptId', 'reservedBytes', 'reservedBudget', 'dispatched', 'opened', 'reason', 'sourcePng', 'resultPng', 'leaseEpoch'] });
+  if (!v || !id(v.itemId) || !whole(v.revision) || v.revision < 1 || !['queued', 'working', 'ready', 'needs-repair', 'unresolved'].includes(String(v.state))
+    || !digest(v.sourcePixelDigest) || !digest(v.sourcePngDigest) || !whole(v.width) || !whole(v.height) || v.width < 1 || v.height < 1 || v.width * v.height > 2_000_000
+    || typeof v.name !== 'string' || v.name.length > 240 || !(v.sourcePng instanceof Blob) || v.sourcePng.type !== 'image/png'
+    || !(v.thumbnail === null || v.thumbnail instanceof Blob && v.thumbnail.size <= GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES)
+    || !(v.resultThumbnail === null || v.resultThumbnail instanceof Blob && v.resultThumbnail.size <= GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES)
+    || !(v.resultPng === null || v.resultPng instanceof Blob && v.resultPng.type === 'image/png') || !whole(v.reservedBytes) || !validBudget(v.reservedBudget)
+    || !(v.leaseEpoch === null || id(v.leaseEpoch)) || v.state === 'working' && !id(v.leaseEpoch)
+    || typeof v.dispatched !== 'boolean' || typeof v.opened !== 'boolean' || !(v.reason === null || typeof v.reason === 'string' && v.reason.length <= 240)
+    || !(v.identity === null || parseGeneralImageCohortResultIdentity(v.identity)) || !(v.reviewReceiptId === null || digest(v.reviewReceiptId))) return null;
+  if (v.state === 'ready' && (!v.identity || !v.resultPng || !v.reviewReceiptId || v.dispatched !== true)) return null;
+  if (v.state !== 'ready' && v.opened || v.state !== 'working' && v.reservedBytes !== 0) return null;
+  if (v.state === 'working' && (v.reservedBytes < minimumGeneralImageCohortOutputBytes(v.width, v.height) || v.reservedBudget.modelMicros < 1)) return null;
+  if (v.state === 'queued' && (v.dispatched || v.leaseEpoch !== null || v.resultPng || v.identity || v.reviewReceiptId
+    || JSON.stringify(v.reservedBudget) !== JSON.stringify(ZERO_BUDGET))) return null;
+  if (v.dispatched === false && v.state !== 'working' && JSON.stringify(v.reservedBudget) !== JSON.stringify(ZERO_BUDGET)) return null;
+  return v as unknown as StoredItem;
+}
+function parseStored(value: unknown): StoredCohort | null {
+  const v = readExactDataRecord(value, { required: ['id', 'storageVersion', 'fence', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'items', 'committedBytes', 'reservedBytes', 'reservedBudget', 'ownerLeaseEpoch'] });
+  const fence = v ? parseFence(v.fence) : null; const manifest = v ? parseGeneralImageCohortManifest(v.manifest) : null;
+  if (!v || v.storageVersion !== 1 || !id(v.ownerLeaseEpoch) || !fence || !manifest || manifest.cohortId !== fence.cohortId || v.id !== cohortRecordKey(fence.projectId, fence.cohortId)
+    || !digest(v.manifestDigest) || !whole(v.createdAt) || typeof v.stopped !== 'boolean' || !Array.isArray(v.items) || v.items.length !== manifest.items.length
+    || !whole(v.committedBytes) || !whole(v.reservedBytes) || !validBudget(v.reservedBudget)) return null;
+  const items = v.items.map(parseStoredItem);
+  if (items.some((item, index) => !item || item.itemId !== manifest.items[index]!.itemId || item.sourcePixelDigest !== manifest.items[index]!.sourcePixelDigest
+    || item.width !== manifest.items[index]!.width || item.height !== manifest.items[index]!.height)) return null;
+  const parsed = { ...v, fence, manifest, items } as unknown as StoredCohort;
+  try {
+    const usage = accounted(parsed);
+    return usage.committedBytes === parsed.committedBytes && usage.reservedBytes === parsed.reservedBytes
+      && JSON.stringify(usage.reservedBudget) === JSON.stringify(parsed.reservedBudget) ? parsed : null;
+  } catch { return null; }
+}
+function snapshot(row: StoredCohort): GeneralImageCohortSnapshot {
+  const { id: _id, storageVersion: _version, ownerLeaseEpoch: _ownerLeaseEpoch, ...rest } = row;
+  return { ...rest, items: row.items.map(({ sourcePng: _source, resultPng: _result, leaseEpoch: _leaseEpoch, ...item }) => item) };
+}
+function rowFor(rows: readonly unknown[], projectId: string, cohortId: string): StoredCohort | null {
+  const value = rows.find(row => isRecord(row) && row.id === cohortRecordKey(projectId, cohortId));
+  return value === undefined ? null : parseStored(value) ?? refuse('corrupt');
+}
+function requireRow(fence: GeneralImageCohortFence, incarnation: string | null, rows: readonly unknown[]): StoredCohort {
+  if (!parseFence(fence) || !liveFence(fence, incarnation, rows)) refuse('stale');
+  const row = rowFor(rows, fence.projectId, fence.cohortId);
+  return row && sameFence(row.fence, fence) ? row : refuse('stale');
+}
+function writeRow(row: StoredCohort, rows: readonly unknown[], store: IDBObjectStore): StoredCohort {
+  const next = accounted(row);
+  const quota = cohortQuotaUsage([...rows.filter(value => !isRecord(value) || value.id !== row.id), next]);
+  if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) refuse('quota');
+  const budget = next.manifest.budgets;
+  if (next.reservedBudget.modelMicros > budget.modelMicros || next.reservedBudget.imageMicros > budget.imageMicros
+    || next.reservedBudget.totalMicros > budget.totalMicros) refuse('quota');
+  store.put(next); store.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
+  return next;
+}
+function currentItem(row: StoredCohort, input: GeneralImageCohortItemWrite): StoredItem {
+  const item = row.items.find(item => item.itemId === input.itemId);
+  return item && item.revision === input.expectedRevision ? item : refuse('stale');
+}
+function updateItem(row: StoredCohort, item: StoredItem): StoredCohort {
+  return { ...row, items: row.items.map(before => before.itemId === item.itemId ? item : before) };
+}
+
+async function checkedPng(blob: Blob, width: number, height: number, pixelDigest?: string): Promise<{ pngDigest: string; pixelDigest: string }> {
+  if (!(blob instanceof Blob) || blob.type !== 'image/png' || blob.size < 1 || blob.size > minimumGeneralImageCohortOutputBytes(width, height)) refuse('invalid');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (bytes.length < 24) refuse('invalid');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(16) !== width || view.getUint32(20) !== height) refuse('invalid');
+  const decoded = await decodeRgba8Png(bytes);
+  if (decoded.width !== width || decoded.height !== height) refuse('invalid');
+  const raw = new Uint8Array(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength);
+  const actualPixels = await digestGeneralImagePixelBytes(raw);
+  const pngDigest = await sha256Bytes(bytes);
+  if (pixelDigest !== undefined && actualPixels !== pixelDigest || await sha256Bytes(encodeRgba8Png(decoded)) !== pngDigest) refuse('invalid');
+  return { pngDigest, pixelDigest: actualPixels };
+}
+async function checkedThumbnail(blob: Blob | null | undefined): Promise<Blob | null> {
+  if (blob == null) return null;
+  if (!(blob instanceof Blob) || blob.type !== 'image/png' || blob.size < 1 || blob.size > GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES) refuse('invalid');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // Inspect the bounded header before decoding, so a malicious small compressed image cannot allocate a large thumbnail.
+  if (bytes.length < 24) refuse('invalid');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16); const height = view.getUint32(20);
+  if (width < 1 || height < 1 || width > 256 || height > 256) refuse('invalid');
+  const decoded = await decodeRgba8Png(bytes);
+  return decoded.width <= 256 && decoded.height <= 256 ? blob : refuse('invalid');
+}
+async function verifyManifest(row: StoredCohort): Promise<void> {
+  if (await digestGeneralImageCohortManifest(row.manifest) !== row.manifestDigest) refuse('corrupt');
+}
+function validIdentity(row: StoredCohort, item: StoredItem, value: GeneralImageCohortResultIdentity, visualDigest: string): boolean {
+  const member = row.manifest.items.find(member => member.itemId === item.itemId);
+  return !!member && value.cohortId === row.fence.cohortId && value.itemId === item.itemId && value.manifestDigest === row.manifestDigest
+    && value.sourcePixelDigest === item.sourcePixelDigest && value.candidatePixelDigest !== item.sourcePixelDigest
+    && value.methodContentDigest === row.manifest.method.contentDigest && value.invocationDigest === member.invocationDigest
+    && (value.serviceContextDigest ?? null) === row.manifest.serviceContextDigest && value.visualRequirementsDigest === visualDigest;
+}
+
+async function withLease<T>(cohortId: string, work: (lease: GeneralImageCohortLease) => Promise<T>): Promise<T | null> {
+  if (!id(cohortId)) refuse('invalid');
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) refuse('locks-unavailable');
+  return navigator.locks.request(`${scopedResourceName(PROCESS_RESOURCE_NAMES.automationJobs)}:image-cohort:${cohortId}`, { mode: 'exclusive', ifAvailable: true }, async lock => {
+    if (!lock) return null;
+    const lease = Object.freeze({}) as GeneralImageCohortLease;
+    liveLeases.set(lease, { cohortId, ownerId: crypto.randomUUID() });
+    try { return await work(lease); } finally { liveLeases.delete(lease); }
+  });
+}
+async function captureProjectTicket(projectId: string, methodFence: GeneralImageMethodFence): Promise<GeneralImageCohortProjectTicket | null> {
+  const expected = readExactDataRecord(methodFence, { required: ['incarnation', 'epoch'] });
+  if (!id(projectId) || !expected || !id(expected.incarnation) || !id(expected.epoch)) refuse('invalid');
+  const incarnation = await readProjectIncarnationV1(projectId);
+  if (!incarnation || incarnation !== expected.incarnation) return null;
+  const lifecycle = await runImageCohortTransaction(projectId, 'readonly', (identity, rows, _store, methods) => {
+    if (identity !== incarnation || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== expected.epoch) return null;
+    return { projectId, projectIncarnation: incarnation, forgetEpoch: epoch(rows, cohortForgetKey(projectId)), eraseEpoch: epoch(rows, GENERAL_IMAGE_COHORT_ERASE_ID), methodEpoch: expected.epoch as string };
+  });
+  if (!lifecycle) return null;
+  const ticket = Object.freeze({}) as GeneralImageCohortProjectTicket;
+  projectTickets.set(ticket, lifecycle);
+  return ticket;
+}
+async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const manifest = parseGeneralImageCohortManifest(input.manifest);
+  if (!id(input.projectId) || !manifest || !digest(input.manifestDigest) || !Array.isArray(input.sources)
+    || input.sources.length !== manifest.items.length) refuse('invalid');
+  const projectId = input.projectId; const manifestDigest = input.manifestDigest;
+  assertLease(lease, manifest.cohortId);
+  const lifecycle = input.projectTicket && projectTickets.get(input.projectTicket);
+  if (!lifecycle || lifecycle.projectId !== projectId) refuse('stale');
+  const fence: GeneralImageCohortFence = { projectId, projectIncarnation: lifecycle.projectIncarnation, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, cohortId: manifest.cohortId, cohortEpoch: crypto.randomUUID(), generation: 1 };
+  await runImageCohortTransaction(projectId, 'readonly', (identity, rows, _store, methods) => {
+    if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
+  });
+  if (!await verifyGeneralImageCohortAdmission({ version: 'general-image-v10', manifest, manifestDigest })) refuse('invalid');
+  const sources = input.sources.map(source => ({ ...source }));
+  const items: StoredItem[] = [];
+  for (const member of manifest.items) {
+    const source = sources.find(source => source.itemId === member.itemId);
+    if (!source || typeof source.name !== 'string' || source.name.length > 240) refuse('invalid');
+    const sourcePng = source.sourcePng; const thumbnail = source.thumbnail; const name = source.name;
+    const checked = await checkedPng(sourcePng, member.width, member.height, member.sourcePixelDigest);
+    items.push({ itemId: member.itemId, revision: 1, state: 'queued', sourcePixelDigest: member.sourcePixelDigest, sourcePngDigest: checked.pngDigest,
+      width: member.width, height: member.height, name, sourcePng, thumbnail: await checkedThumbnail(thumbnail), resultPng: null, resultThumbnail: null,
+      identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET }, dispatched: false, opened: false, reason: null, leaseEpoch: null });
+  }
+  const row: StoredCohort = { id: cohortRecordKey(projectId, manifest.cohortId), storageVersion: 1, ownerLeaseEpoch: liveLeases.get(lease)!.ownerId, fence, manifest,
+    manifestDigest, createdAt: Date.now(), stopped: false, items, committedBytes: 0, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET } };
+  return runImageCohortTransaction(projectId, 'readwrite', (identity, rows, store, methods) => {
+    assertLease(lease, manifest.cohortId);
+    if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
+    const saved = methods.find(value => isRecord(value) && value.id === JSON.stringify(['image-method', projectId, manifest.method.methodId, manifest.method.contentDigest]));
+    const envelope = readExactDataRecord(saved, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] });
+    if (!envelope || envelope.projectId !== projectId || JSON.stringify(parseGeneralImageMethodVersion(envelope.version)) !== JSON.stringify(manifest.method)) refuse('stale');
+    if (rows.some(value => isRecord(value) && value.id === row.id)) refuse('stale');
+    if (rows.filter(value => isRecord(value) && typeof value.id === 'string' && cohortProjectIdFromKey(value.id) === projectId
+      && value.id !== cohortForgetKey(projectId)).length >= MAX_PROJECT_COHORTS) refuse('quota');
+    return snapshot(writeRow(row, rows, store));
+  }, manifest.method);
+}
+async function readStored(projectId: string, cohortId: string): Promise<StoredCohort | null> {
+  if (!id(projectId) || !id(cohortId)) refuse('invalid');
+  return runImageCohortTransaction(projectId, 'readonly', (incarnation, rows) => {
+    const row = rowFor(rows, projectId, cohortId);
+    return row && liveFence(row.fence, incarnation, rows) ? row : null;
+  });
+}
+async function read(projectId: string, cohortId: string): Promise<GeneralImageCohortSnapshot | null> {
+  const row = await readStored(projectId, cohortId);
+  if (!row) return null;
+  await verifyManifest(row); return snapshot(row);
+}
+async function list(projectId: string): Promise<readonly GeneralImageCohortSnapshot[]> {
+  if (!id(projectId)) refuse('invalid');
+  const rows = await runImageCohortTransaction(projectId, 'readonly', (incarnation, values) => values.flatMap(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || cohortProjectIdFromKey(value.id) !== projectId || value.id === cohortForgetKey(projectId)) return [];
+    const row = parseStored(value) ?? refuse('corrupt');
+    return liveFence(row.fence, incarnation, values) ? [row] : [];
+  }));
+  for (const row of rows) await verifyManifest(row);
+  return rows.map(snapshot);
+}
+async function readSource(fence: GeneralImageCohortFence, itemId: string): Promise<Blob> {
+  const row = await readStored(fence.projectId, fence.cohortId);
+  if (!row || !sameFence(row.fence, fence)) refuse('stale');
+  const item = row.items.find(item => item.itemId === itemId) ?? refuse('invalid');
+  await verifyManifest(row);
+  if ((await checkedPng(item.sourcePng, item.width, item.height, item.sourcePixelDigest)).pngDigest !== item.sourcePngDigest) refuse('corrupt');
+  await runImageCohortTransaction(fence.projectId, 'readonly', (incarnation, rows) => requireRow(fence, incarnation, rows));
+  return item.sourcePng;
+}
+async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const fence = { ...input.fence }; const itemId = input.itemId; const expectedRevision = input.expectedRevision;
+  const reservedBytes = input.reservedBytes; const budget = { ...input.budget };
+  if (!whole(reservedBytes) || !validBudget(budget) || budget.modelMicros < 1) refuse('invalid');
+  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, fence.cohortId);
+    const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision });
+    if (row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'queued' || row.items.filter(item => item.state === 'working').length >= 2) refuse('stale');
+    if (reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height)) refuse('quota');
+    return snapshot(writeRow(updateItem(row, { ...item, state: 'working', revision: item.revision + 1, reservedBytes, reservedBudget: budget, leaseEpoch: liveLeases.get(lease)!.ownerId }), rows, store));
+  });
+}
+async function markDispatched(input: GeneralImageCohortItemWrite, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const request = { ...input, fence: { ...input.fence } };
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, request.fence.cohortId);
+    const row = requireRow(request.fence, incarnation, rows); const item = currentItem(row, request);
+    if (item.leaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'working' || item.dispatched) refuse('stale');
+    return snapshot(writeRow(updateItem(row, { ...item, revision: item.revision + 1, dispatched: true }), rows, store));
+  });
+}
+async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const request = { ...input, fence: { ...input.fence }, identity: input.identity ? parseGeneralImageCohortResultIdentity(input.identity) : null,
+    retainedBudget: input.retainedBudget === undefined ? undefined : { ...input.retainedBudget } };
+  if (request.stillAuthorized !== undefined && typeof request.stillAuthorized !== 'function') refuse('invalid');
+  if (request.retainedBudget !== undefined && (request.state === 'unresolved' || typeof request.stillAuthorized !== 'function'
+    || !validBudget(request.retainedBudget) || request.retainedBudget.totalMicros !== request.retainedBudget.modelMicros + request.retainedBudget.imageMicros)) refuse('invalid');
+  if (!['ready', 'needs-repair', 'unresolved'].includes(request.state) || request.reason !== undefined && (typeof request.reason !== 'string' || request.reason.length > 240)) refuse('invalid');
+  assertLease(lease, request.fence.cohortId);
+  const before = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!before || !sameFence(before.fence, request.fence)) refuse('stale');
+  await verifyManifest(before);
+  const oldItem = currentItem(before, request);
+  const visualDigest = await digestGeneralImageCohortVisualRequirements(before.manifest.visualRequirements);
+  let resultPng: Blob | null = null; let resultThumbnail: Blob | null = null;
+  if (request.resultPng) {
+    if (!request.identity || !validIdentity(before, oldItem, request.identity, visualDigest) || !digest(request.reviewReceiptId)) refuse('invalid');
+    const checked = await checkedPng(request.resultPng, oldItem.width, oldItem.height, request.identity.candidatePixelDigest);
+    if (checked.pngDigest !== request.identity.candidatePngDigest) refuse('invalid');
+    resultPng = request.resultPng; resultThumbnail = await checkedThumbnail(request.resultThumbnail);
+  } else if (request.identity || request.resultThumbnail || request.reviewReceiptId) refuse('invalid');
+  if (request.state === 'ready' && !resultPng) refuse('invalid');
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, request.fence.cohortId);
+    const row = requireRow(request.fence, incarnation, rows); const item = currentItem(row, request);
+    const authorized = request.stillAuthorized?.();
+    if (item.leaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'working' || authorized === false
+      || request.retainedBudget !== undefined && authorized !== true) refuse('stale');
+    if (request.state === 'ready' && !item.dispatched) refuse('invalid');
+    const retained = request.retainedBudget;
+    if (retained && (retained.modelMicros > item.reservedBudget.modelMicros || retained.imageMicros > item.reservedBudget.imageMicros
+      || retained.totalMicros > item.reservedBudget.totalMicros || item.dispatched && retained.totalMicros < 1
+      || request.state === 'ready' && retained.modelMicros < 1 || !item.dispatched && retained.totalMicros !== 0)) refuse('invalid');
+    const next = accounted(updateItem(row, { ...item, state: request.state, revision: item.revision + 1, resultPng, resultThumbnail,
+      identity: request.identity, reviewReceiptId: request.reviewReceiptId ?? null, reason: request.reason ?? null, reservedBytes: 0,
+      reservedBudget: item.dispatched ? retained ?? item.reservedBudget : { ...ZERO_BUDGET } }));
+    if (next.committedBytes - row.committedBytes > item.reservedBytes) refuse('quota');
+    return snapshot(writeRow(next, rows, store));
+  });
+}
+async function stop(fenceInput: GeneralImageCohortFence, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const fence = { ...fenceInput };
+  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, fence.cohortId);
+    const row = requireRow(fence, incarnation, rows);
+    if (row.stopped) return snapshot(row);
+    const next = { ...row, stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
+      : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'stopped', reservedBytes: 0,
+        reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
+    return snapshot(writeRow(next, rows, store));
+  });
+}
+async function quarantineInflight(projectId: string, cohortId: string, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot | null> {
+  return runImageCohortTransaction(projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, cohortId);
+    const row = rowFor(rows, projectId, cohortId);
+    if (!row || !liveFence(row.fence, incarnation, rows)) return null;
+    if (row.ownerLeaseEpoch === liveLeases.get(lease)!.ownerId || !row.items.some(item => item.state === 'working' || item.state === 'queued')) return snapshot(row);
+    const next = { ...row, stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
+      : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'owner-released', reservedBytes: 0,
+        reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
+    return snapshot(writeRow(next, rows, store));
+  });
+}
+async function readReadyResult(projectId: string, cohortId: string, itemId: string): Promise<GeneralImageCohortReadyResult | null> {
+  const row = await readStored(projectId, cohortId); if (!row) return null;
+  const item = row.items.find(item => item.itemId === itemId);
+  if (item?.state !== 'ready' || !item.identity || !item.reviewReceiptId || !item.resultPng) return null;
+  await verifyManifest(row);
+  if ((await checkedPng(item.sourcePng, item.width, item.height, item.sourcePixelDigest)).pngDigest !== item.sourcePngDigest) refuse('corrupt');
+  const visualDigest = await digestGeneralImageCohortVisualRequirements(row.manifest.visualRequirements);
+  if (!validIdentity(row, item, item.identity, visualDigest) || (await checkedPng(item.resultPng, item.width, item.height, item.identity.candidatePixelDigest)).pngDigest !== item.identity.candidatePngDigest) refuse('corrupt');
+  const result = { fence: row.fence, itemId, revision: item.revision, identity: item.identity, reviewReceiptId: item.reviewReceiptId, png: item.resultPng };
+  return await isReadyResultCurrent(result) ? result : null;
+}
+async function isReadyResultCurrent(result: GeneralImageCohortReadyResult): Promise<boolean> {
+  const row = await readStored(result.fence.projectId, result.fence.cohortId);
+  const item = row?.items.find(item => item.itemId === result.itemId);
+  return !!row && sameFence(row.fence, result.fence) && item?.state === 'ready' && item.revision === result.revision
+    && item.reviewReceiptId === result.reviewReceiptId && JSON.stringify(item.identity) === JSON.stringify(result.identity);
+}
+async function markOpened(result: GeneralImageCohortReadyResult, lease: GeneralImageCohortLease): Promise<void> {
+  const fence = { ...result.fence }; const identity = JSON.stringify(result.identity); const itemId = result.itemId;
+  const revision = result.revision; const receipt = result.reviewReceiptId;
+  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, fence.cohortId);
+    const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision: revision });
+    if (item.state !== 'ready' || item.reviewReceiptId !== receipt || JSON.stringify(item.identity) !== identity) refuse('stale');
+    writeRow(updateItem(row, { ...item, opened: true }), rows, store);
+  });
+}
+async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageCohortLease): Promise<void> {
+  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, fence.cohortId); const row = requireRow(fence, incarnation, rows);
+    const quota = cohortQuotaUsage(rows.filter(value => !isRecord(value) || value.id !== row.id));
+    store.delete(row.id); store.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
+  });
+}
+
+export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource,
+  reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });

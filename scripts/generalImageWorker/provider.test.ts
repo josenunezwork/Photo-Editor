@@ -6,7 +6,8 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS } from '@/lib/automation/generalImage/regionProtocol';
-import { SAM31_MAX_TEXT_CHARACTERS } from '@/lib/segmentation/sam31Protocol';
+import { SAM31_MAX_PROMPTS, SAM31_MAX_TEXT_CHARACTERS } from '@/lib/segmentation/sam31Protocol';
+import { SAM2_MAX_PROMPTS } from '@/lib/segmentation/sam2Protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 import { createGeneralImageProviderBackend } from './provider';
@@ -36,7 +37,7 @@ function proposalResponse(value: unknown): Response {
   return new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-type SchemaNode = { additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[]; items?: SchemaNode; enum?: readonly string[] };
+type SchemaNode = { $ref?: string; $defs?: Record<string, SchemaNode>; maxItems?: number; additionalProperties: boolean; required: string[]; properties?: Record<string, SchemaNode>; anyOf?: SchemaNode[]; items?: SchemaNode; enum?: readonly string[] };
 function outbound(fetcher: ReturnType<typeof vi.fn<typeof fetch>>) {
   return JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as { instructions: string; store: boolean; max_output_tokens: number; text: { format: { strict: boolean; schema: SchemaNode & { properties: { proposal: SchemaNode & { anyOf: SchemaNode[] } } } } }; input: Array<{ content: Array<{ image_url?: string; text?: string; type: string }> }> };
 }
@@ -214,6 +215,7 @@ describe('general image provider backend', () => {
     const exhausted = vi.fn<typeof fetch>(async () => finish());
     await provider(exhausted).propose({ ...request, remainingRegionOperations: 0 }, signal);
     expect(metadata(exhausted).remainingRegionOperations).toBe(0);
+    expect(outbound(exhausted).text.format.schema.$defs).toBeUndefined();
     expect(outbound(exhausted).text.format.schema.properties.proposal.anyOf.some(choice => choice.properties?.kind?.enum?.includes('region'))).toBe(false);
     expect(outbound(exhausted).instructions).toContain('when it is zero do not request a region operation');
     expect(outbound(exhausted).instructions).toContain('finish partially if no available approach can meet the goal');
@@ -239,6 +241,7 @@ describe('general image provider backend', () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, remainingRegionOperations: 0, remainingMethodCreations: 0 }, signal);
     expect(metadata(fetcher)).not.toHaveProperty('remainingRegionOperations');
+    expect(outbound(fetcher).text.format.schema.$defs).toBeUndefined();
     expect(metadata(fetcher)).not.toHaveProperty('remainingMethodCreations');
   });
 
@@ -299,6 +302,19 @@ describe('general image provider backend', () => {
     expect(JSON.stringify(schema)).toContain('Gaussian standard deviation in source pixels');
     const region = schema.properties.proposal.anyOf.find(choice => choice.properties?.operation?.anyOf);
     const segment = region?.properties?.operation?.anyOf?.[0];
+    const geometric = segment?.properties?.prompt?.anyOf?.[0];
+    expect(geometric?.$ref).toBe('#/$defs/geometricRegionPrompt');
+    const allocations = schema.$defs?.geometricRegionPrompt?.anyOf ?? [];
+    expect(SAM2_MAX_PROMPTS).toBe(SAM31_MAX_PROMPTS);
+    expect(allocations).toHaveLength(SAM2_MAX_PROMPTS + 1);
+    expect((JSON.stringify(schema).match(/"foreground":/g) ?? [])).toHaveLength(SAM2_MAX_PROMPTS + 1);
+    expect(region?.properties?.operation?.anyOf?.[1]?.properties?.prompt?.$ref).toBe('#/$defs/geometricRegionPrompt');
+    expect(JSON.stringify(schema)).toContain('"$ref":"#/$defs/geometricRegionPrompt"');
+    for (const [foregroundMax, choice] of allocations.entries()) {
+      expect(choice.properties?.foreground?.maxItems).toBe(foregroundMax);
+      expect(choice.properties?.background?.maxItems).toBe(SAM2_MAX_PROMPTS - foregroundMax);
+    }
+    expect(outbound(fetcher).instructions).toContain('foreground and background together may contain at most 16 points');
     const textPrompt = segment?.properties?.prompt?.anyOf?.[1];
     expect(textPrompt?.properties?.exemplarBox).toEqual({ type: 'null' });
     expect(textPrompt?.properties?.text).toEqual({ type: 'string', minLength: 1, maxLength: GENERAL_IMAGE_REGION_MAX_TEXT_CHARACTERS });
@@ -323,7 +339,7 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('use an inspect request or deterministic measurement to resolve uncertainty before repair');
     expect(outbound(fetcher).instructions).toContain('previousProgram field is debugging context that may not belong to the working result and does not establish chronology');
     expect(outbound(fetcher).instructions).toContain('not an instruction to replay blindly');
-    expect(outbound(fetcher).instructions).toContain('An image-service output has no generated method');
+    expect(outbound(fetcher).instructions).toContain('An image-service output contains no generated Python program');
   });
 
   it('advertises method creation only on the expert authoring route', async () => {

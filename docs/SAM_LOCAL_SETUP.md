@@ -99,6 +99,10 @@ you enable image services and set an allowance. The $1.50 reservation covers
 conservative full-model limits and is not an invoice or expected edit price.
 The worker checks the current model catalog once per session and refuses an
 unreviewed model or price. It never changes image providers after a failed call.
+Billing, authentication and unavailable-model failures block further image calls
+for that task; correct the setup and start a new task to retry. Dispatched failures
+retain their reservation. Live qualification of the V9/V10 workflow is pending;
+a Gemini request encountered HTTP 402.
 
 The initial Gemini adapter supports unscaled images that fit a documented 1K
 canonical canvas. It rejects unsupported dimensions and unexpected image output.
@@ -110,7 +114,9 @@ Open Ask, choose **General Image Task**, and pair with the local worker. The wor
 also needs the existing planner-provider configuration and isolated compute runtime
 for generated local experiments; native SAM readiness alone does not configure an
 LLM or a container runtime. See the [image-task manual](manual/automation-recipes.md)
-for provider sharing, allowances and runtime setup.
+for provider sharing, allowances, runtime setup and the small **Edit a Set** pilot.
+The set pilot accepts source-only saved Python methods or task-allowed-area image
+recipes; it does not carry SAM regions from one image to another.
 
 Familiar method planning and use run on **Terra — latest**. Novel method
 development and checked repair use **Sol — latest**, including the initial
@@ -186,7 +192,7 @@ mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
 so capturing an explicit selection as an input mask currently lowers that route to
 about 2.8 MP. Derived masks and staged compositions have separate finite resource
 limits; a large or exhausted task refuses rather than silently weakening protection.
-The task protocol is `general-image-v5`; rebuild older paired workers before use.
+The task protocol is `general-image-v10`; rebuild older paired workers before use.
 
 Native compositions use the same bounded repair loop as raster candidates. A
 revision request can produce a new candidate while the best accepted result is

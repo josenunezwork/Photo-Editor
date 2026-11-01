@@ -153,6 +153,9 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/methodExecution.ts`, `generalImageWorker/methodSchema.ts` | *(worker modules)* | Bind immutable methods and typed invocation data to admitted sandbox execution and closed model proposals. |
+| `generalImageWorker/cohortBroker.ts`, `generalImageWorker/cohortBroker.test.ts` | *(worker module and tests)* | Enforce admitted set membership, exact method tasks and fresh per-item review. |
+| `generalImageWorker/cohortJournal.ts`, `generalImageWorker/cohortJournal.process.test.ts` | *(worker module and tests)* | Persist bounded set admission and reservation metadata before dispatch, retaining uncertain charges across restart. |
+| `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
 | `generalImageWorker/geminiImageService.ts` | *(worker module)* | Resolves a reviewed optional Gemini image recipient and validates canonical-canvas JPEG output with exact protected-pixel restoration. |
 | `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |

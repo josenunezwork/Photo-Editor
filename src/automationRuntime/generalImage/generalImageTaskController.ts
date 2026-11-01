@@ -42,7 +42,7 @@ import {
   encodeGeneralImagePixels,
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -274,6 +274,7 @@ export function createGeneralImageTaskController(
   let keeping = false;
   let assignmentAllowance = 0;
   let assignmentReserved = 0;
+  let imageServiceBlocked: GeneralImageImageServiceError['kind'] | null = null;
   let taskImageCeilings = 0;
   let taskImageCalls = 0;
   let modelAllowance = 0;
@@ -307,7 +308,7 @@ export function createGeneralImageTaskController(
     && (view.taskId === null || retirements.get(view.taskId)?.settled.result !== false);
   const imageServiceCapacity = () => {
     const ceiling = status?.runtime === 'ready' ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
-    return Number.isSafeInteger(ceiling) && ceiling > 0 && input !== null
+    return imageServiceBlocked === null && Number.isSafeInteger(ceiling) && ceiling > 0 && input !== null
       && taskImageCalls < GENERAL_IMAGE_LIMITS.maxExperiments
       && assignmentAllowance - assignmentReserved >= ceiling
       && input.maxImageCostMicros - taskImageCeilings >= ceiling;
@@ -1360,7 +1361,21 @@ export function createGeneralImageTaskController(
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           result = { kind: 'candidate', pixels: service.pixels, report: { summary: service.summary, measurements: service.measurements } };
-        } catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The image-service call failed; its reservation remains spent.', null, requestRevision); journal('failure', 'The image-service call failed; its reservation remains spent.'); feedback = 'Image-service call failed; allowance remains reserved.'; continue; } return; }
+        } catch (error) {
+          if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
+          const classified = error instanceof GeneralImageImageServiceError ? error : null;
+          const released = classified?.dispatch === 'notSent' && requestRevision === view.intentRevision && active.token === requestSequence;
+          if (released) { assignmentReserved -= reserved; taskImageCeilings -= reserved; }
+          const blocked = classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable');
+          if (blocked) imageServiceBlocked = classified.kind;
+          const reason = blocked ? `Image service unavailable (${classified.kind}); fix its setup before starting a new task.` : 'The image-service call failed.';
+          const accounting = released ? 'The request was not sent; its reservation was released.' : 'Its reservation remains spent.';
+          set({ activeRequirementIds: [], imageCostMicros: assignmentReserved });
+          recordAttempt(attemptKind, 'failed', claimed, null, `${reason} ${accounting}`, null, requestRevision);
+          journal('failure', `${reason} ${accounting}`);
+          feedback = blocked ? `${reason} Continue with local work or finish.` : `${reason} ${accounting}`;
+          continue;
+        }
         finally { endRequest(active); }
       } else { fail(runEpoch, 'The planner returned an unsupported response.'); return; }
       if (!live(runEpoch)) return;
@@ -1505,7 +1520,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       candidateSequence = 0; lastCandidate = null; lastProgram = ''; repairBrief = null; transientNote = null; candidatePrograms.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; planAdmitted = false; placeholderRequirement = true; userDirections = []; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; status = null; pairedStatus = null;
-      assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = methods.hasSelected() ? 'routine' : 'method-development'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
+      assignmentAllowance = input.maxImageCostMicros; assignmentReserved = 0; imageServiceBlocked = null; modelAllowance = input.maxModelCostMicros; modelReserved = 0; taskModelReserved = 0; repairModelCalls = 0; routingReason = methods.hasSelected() ? 'routine' : 'method-development'; pairedRoutingFingerprint = null; modelReceiptInvalid = false; taskImageCeilings = 0; taskImageCalls = 0; assignmentTasks = 1; publicationUncertain = false; currentSourceKey = input.sourceKey; transition = null;
       view = { ...createInitialView(), methods: methods.views(), pace: view.pace, taskId: makeTaskId(), assignmentId: makeTaskId(), step: 1, source: input.assets.find(asset => asset.role === 'source') ?? null, goal: input.goal, requirements: Object.freeze([defaultRequirement(input.goal)]), imageCostMicros: 0, modelAllowanceMicros: modelAllowance }; emit();
       deadline = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       set({ startedAt: now(), deadlineAt: deadline, notice: null });

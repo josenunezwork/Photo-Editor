@@ -1,7 +1,7 @@
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 function pixels(bytes: readonly number[], width = 1, height = 1): GeneralImagePixels {
@@ -371,6 +371,40 @@ describe('general image task controller', () => {
     await controller.start({ ...input(source), maxImageCostMicros: 9 , maxModelCostMicros: 5_000_000});
     expect(worker.imageEdit).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', imageCostMicros: 0 });
+  });
+
+  it.each(['sent', 'notSent'] as const)('blocks a billing failure, keeps local work available, and accounts for %s dispatch', async dispatch => {
+    const { controller, worker, source } = fixture();
+    const descriptor = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' };
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: descriptor });
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'local', explanation: 'Use local editing.' }));
+    vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('billing', dispatch));
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 50, 60, 255]), report: { summary: 'Local.', measurements: {} } });
+    await controller.start({ ...input(source), maxImageCostMicros: 20 });
+    expect(worker.imageEdit).toHaveBeenCalledOnce();
+    expect(worker.experiment).toHaveBeenCalledOnce();
+    expect(vi.mocked(worker.propose).mock.calls[1]![0]).toMatchObject({ imageServicesAllowed: false, imageService: descriptor });
+    expect(controller.getSnapshot().imageCostMicros).toBe(dispatch === 'sent' ? 10 : 0);
+    controller.dispose();
+  });
+
+  it('does not release a stale not-sent result after the task direction changes', async () => {
+    const { controller, worker, source } = fixture();
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' } });
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] }));
+    let reject!: (error: Error) => void;
+    vi.mocked(worker.imageEdit).mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    const started = controller.start({ ...input(source), maxImageCostMicros: 20 });
+    await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledOnce());
+    expect(controller.steer('Use a different treatment.')).toBe('queued');
+    reject(new GeneralImageImageServiceError('rate', 'notSent'));
+    await started;
+    expect(controller.getSnapshot().imageCostMicros).toBe(10);
+    controller.dispose();
   });
 
   it('keeps the pinned image recipient while a temporary outage allows local correction', async () => {

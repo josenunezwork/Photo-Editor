@@ -1,0 +1,12 @@
+/** A trusted adapter reports only fixed failure categories and dispatch certainty. */
+export type ImageFailureKind = 'billing' | 'auth' | 'model-unavailable' | 'input' | 'rate' | 'content' | 'invalid' | 'unknown';
+export type ImageDispatchState = 'sent' | 'notSent' | 'unknown';
+export class ImageServiceFailure extends Error {
+  constructor(readonly kind: ImageFailureKind, readonly dispatch: ImageDispatchState, message = 'The image service request failed.') {
+    super(message); this.name = 'ImageServiceFailure';
+  }
+}
+export function imageFailureForStatus(status: number): ImageServiceFailure {
+  const kind: ImageFailureKind = status === 402 ? 'billing' : status === 401 || status === 403 ? 'auth' : status === 404 ? 'model-unavailable' : status === 429 ? 'rate' : status === 400 || status === 413 ? 'input' : 'unknown';
+  return new ImageServiceFailure(kind, 'sent');
+}

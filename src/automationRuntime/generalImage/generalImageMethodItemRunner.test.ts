@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_METHOD_SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
+import { generalImageTestTurn, GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { runGeneralImageMethodItem } from './generalImageMethodItemRunner';
+
+async function fixture() {
+  const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([30, 40, 50, 1]))!, id: 'source', name: 'photo', role: 'source' as const };
+  const definition: GeneralImageMethodDefinition = { schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
+  const invocation = { parameters: [], referenceBindings: [] };
+  const item = { itemId: 'item-1', sourcePixelDigest: await digestGeneralImagePixels(source), width: 1, height: 1, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+  const manifest = { cohortId: 'cohort-1', items: [item], method: { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'sol', route: 'repair' as const } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint visible' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 5000000, imageMicros: 0, totalMicros: 5000000 } };
+  const manifestDigest = await digestGeneralImageCohortManifest(manifest);
+  const receipt = { cohortId: 'cohort-1', manifestDigest, admissionId: 'admission-1' };
+  const worker: GeneralImageCohortWorkerPort = { status: vi.fn(), admitCohort: vi.fn(), admitItem: vi.fn().mockResolvedValue({ ...receipt, itemId: item.itemId, taskId: 'task-1', sourcePixelDigest: item.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest: item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements), budgets: manifest.budgets }), continueCohort: vi.fn(), stopCohort: vi.fn(), experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: encodeGeneralImagePixels(1, 1, new Uint8Array([90, 40, 50, 1]))!, report: { summary: 'Tint', measurements: {} } }), imageEdit: vi.fn(), cancel: vi.fn(), propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Tint visible.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] })) };
+  const controller = new AbortController();
+  const input = { manifest, manifestDigest, receipt, item, taskId: 'task-1', source, signal: controller.signal, budget: { reserve: vi.fn().mockResolvedValue({ dispatched: vi.fn(), releaseNotSent: vi.fn() }) }, preview: async (pixels: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) };
+  return { worker, input, controller };
+}
+describe('compute-only cohort item', () => {
+  it('checks the fresh grant and independently reviews the actual candidate', async () => {
+    const { worker, input } = await fixture();
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'ready', reviewReceiptId: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(worker.experiment).toHaveBeenCalledOnce();
+    expect(worker.propose).toHaveBeenCalledOnce();
+    expect(vi.mocked(worker.propose).mock.calls[0]![0]).toMatchObject({ role: 'critic', previousProgram: null, journal: [], cohortBinding: { itemId: 'item-1' } });
+  });
+  it('keeps large set allowances within the per-task critic protocol limit', async () => {
+    const { worker, input } = await fixture();
+    const manifest = { ...input.manifest, budgets: { modelMicros: 101_000_000, imageMicros: 0, totalMicros: 101_000_000 } };
+    const manifestDigest = await digestGeneralImageCohortManifest(manifest);
+    const receipt = { ...input.receipt, manifestDigest };
+    vi.mocked(worker.admitItem).mockResolvedValue({ ...receipt, itemId: input.item.itemId, taskId: input.taskId, sourcePixelDigest: input.item.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest: input.item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements), budgets: manifest.budgets });
+    expect(await runGeneralImageMethodItem(worker, { ...input, manifest, manifestDigest, receipt })).toMatchObject({ status: 'ready' });
+    expect(vi.mocked(worker.propose).mock.calls[0]![0].maxModelCostMicros).toBe(100_000_000);
+  });
+  it('rejects changed sources before issuing a grant', async () => {
+    const { worker, input } = await fixture();
+    expect(await runGeneralImageMethodItem(worker, { ...input, source: { ...input.source, rgbaBase64: btoa(String.fromCharCode(31, 40, 50, 1)) } })).toMatchObject({ status: 'needs-repair' });
+    expect(worker.admitItem).not.toHaveBeenCalled();
+  });
+  it('allows a Python method to change alpha with fresh visual review', async () => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: encodeGeneralImagePixels(1, 1, new Uint8Array([90, 40, 50, 2]))!, report: { summary: '', measurements: {} } });
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'ready' });
+    expect(worker.propose).toHaveBeenCalledOnce();
+  });
+  it('sends a fresh image-service method and rejects an altered execution receipt', async () => {
+    const { worker, input } = await fixture();
+    const imageService = { provider: 'provider', model: 'image', executionRevision: 'revision', maxCostMicrosPerCall: 10 };
+    const serviceContextDigest = await digestGeneralImageImageServiceContext(imageService);
+    const definition: GeneralImageMethodDefinition = { ...input.manifest.method.definition, schema: GENERAL_IMAGE_METHOD_SCHEMA_V2, artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [{ kind: 'literal', text: 'Tint photo' }] } };
+    const method = { ...input.manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) };
+    const manifest = { ...input.manifest, method, imageService, serviceContextDigest, shareImageService: true, budgets: { modelMicros: 5000000, imageMicros: 10, totalMicros: 5000010 } };
+    const manifestDigest = await digestGeneralImageCohortManifest(manifest);
+    const receipt = { ...input.receipt, manifestDigest };
+    vi.mocked(worker.admitItem).mockResolvedValue({ ...receipt, itemId: input.item.itemId, taskId: input.taskId, sourcePixelDigest: input.item.sourcePixelDigest, methodContentDigest: method.contentDigest, invocationDigest: input.item.invocationDigest, visualRequirementsDigest: await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements), budgets: manifest.budgets });
+    vi.mocked(worker.imageEdit).mockResolvedValue({ pixels: input.source, summary: '', measurements: {}, chargedMicros: 10, costStatus: 'upper-bound', method: { contentDigest: 'f'.repeat(64), invocationDigest: input.item.invocationDigest, serviceContextDigest } });
+    expect(await runGeneralImageMethodItem(worker, { ...input, manifest, manifestDigest, receipt })).toMatchObject({ status: 'needs-repair', reason: 'The image service returned an invalid receipt.' });
+    expect(worker.propose).not.toHaveBeenCalled();
+    const releaseNotSent = vi.fn();
+    vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('billing', 'notSent'));
+    const budget = { reserve: vi.fn().mockResolvedValue({ dispatched: vi.fn(), releaseNotSent }) };
+    expect(await runGeneralImageMethodItem(worker, { ...input, manifest, manifestDigest, receipt, budget })).toMatchObject({ status: 'needs-repair', providerBlocked: true });
+    expect(releaseNotSent).toHaveBeenCalledOnce();
+    vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('unknown', 'unknown'));
+    const unknown = await runGeneralImageMethodItem(worker, { ...input, manifest, manifestDigest, receipt, budget });
+    expect(unknown).toMatchObject({ status: 'needs-repair' });
+    expect(unknown).not.toHaveProperty('settlementEligible');
+    vi.mocked(worker.imageEdit).mockRejectedValue(new GeneralImageImageServiceError('unknown', 'sent'));
+    const unknownSent = await runGeneralImageMethodItem(worker, { ...input, manifest, manifestDigest, receipt, budget });
+    expect(unknownSent).not.toHaveProperty('settlementEligible');
+  });
+  it('uses one independent expert review only for explicit ambiguity', async () => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Ambiguous.', issues: [] })).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }));
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'ready' });
+    const calls = vi.mocked(worker.propose).mock.calls;
+    expect(calls.map(call => call[0].routing.route)).toEqual(['critic', 'expert-critic']);
+    expect(calls[1]![0]).toMatchObject({ previousProgram: null, journal: [], feedback: '' });
+  });
+  it('allows one expert inspection within the same independent review', async () => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose)
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Ambiguous.', issues: [] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: 'candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] }))
+      .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }));
+    const previewCrop: typeof import('@/lib/automation/generalImage/pixels').createGeneralImagePreviewCrop = async (pixels, assetId, role, rect) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } });
+    expect(await runGeneralImageMethodItem(worker, { ...input, previewCrop })).toMatchObject({ status: 'ready' });
+    const calls = vi.mocked(worker.propose).mock.calls;
+    expect(calls.map(call => call[0].routing.route)).toEqual(['critic', 'expert-critic', 'expert-critic']);
+    expect(calls[2]![0].remainingInspections).toBe(0);
+  });
+  it('ignores a candidate arriving after Stop', async () => {
+    const { worker, input, controller } = await fixture();
+    vi.mocked(worker.experiment).mockImplementation(async () => { controller.abort(); return { kind: 'candidate', pixels: input.source, report: { summary: '', measurements: {} } }; });
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'unresolved' });
+    expect(worker.propose).not.toHaveBeenCalled();
+  });
+});

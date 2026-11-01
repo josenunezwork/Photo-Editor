@@ -1,3 +1,4 @@
+import { ImageServiceFailure, imageFailureForStatus } from './imageServiceFailure';
 /** Node-only, fixed-recipient image editing; source and mask remain task-bound. */
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -183,13 +184,15 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
     status,
     async imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
       abortIfNeeded(signal);
-      if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < cap || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new Error('Gemini image request is not admitted.');
+      if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < cap || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
       const source = decodeGeneralImagePixels(request.source);
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
       const { width, height } = request.source;
       const canvas = canvasFor(width, height);
-      if (!source || !canvas || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new Error('Gemini image dimensions are unsupported.');
-      const { model } = await status(signal);
+      if (!source || !canvas || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
+      let model: string;
+      try { ({ model } = await status(signal)); }
+      catch { throw new ImageServiceFailure('model-unavailable', 'notSent'); }
       const x = Math.floor((canvas.width - width) / 2), y = Math.floor((canvas.height - height) / 2);
       const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: pad(source, width, height, canvas, x, y) })).toString('base64');
       const input: { type: string; text?: string; mime_type?: string; data?: string }[] = [
@@ -198,16 +201,19 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       ];
       if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       abortIfNeeded(signal);
-      const response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
-        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', delivery: 'inline', aspect_ratio: canvas.ratio, image_size: '1K' } }) });
+      let response: Response;
+      try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
+        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', delivery: 'inline', aspect_ratio: canvas.ratio, image_size: '1K' } }) }); }
+      catch { throw new ImageServiceFailure('unknown', 'unknown'); }
+      if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES);
       abortIfNeeded(signal);
       const bytes = imageBytes(payload, model, canvas);
-      if (!bytes) throw new Error('Gemini did not return one admitted JPEG image.');
+      if (!bytes) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.');
       const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal);
       abortIfNeeded(signal);
       const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
-      if (!pixels) throw new Error('Gemini returned invalid pixel data.');
+      if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');
       return { pixels, summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: cap, costStatus: 'upper-bound' };
     },
   });
