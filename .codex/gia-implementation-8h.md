@@ -11,8 +11,12 @@ integration branch; qualified main retains the previous executable source.
 Baseline production is 6bf3cdd66; continuation notes are on main48a26791a. Original
 cumulative caps remain $100 OpenAI and $50 Gemini. Retained reservations at phase
 start are $97.06 / $16.50, leaving $2.94 / $33.50; no resets or refunds. No new paid
-calls are scheduled during implementation. Model/catalog/documentation reads may
-be performed without exposing credentials. Source/recipient/Stop/Undo/protection
+calls were initially paused during implementation. On 2026-11-01 the owner clarified
+that only long code/browser test suites should wait; real-image API experiments
+may continue in parallel. A sole experiment owner now reconciles the original
+ledgers and uses qualified existing source/cache within remaining caps. New API
+work does not qualify the untested implementation. Model/catalog/documentation
+reads may be performed without exposing credentials. Source/recipient/Stop/Undo/protection
 boundaries remain mandatory despite the test deferral.
 
 ## Accepted independent packages
@@ -395,3 +399,27 @@ before dependent implementation. It addresses the concrete gap between a fresh
 source SAM mask and a supplied reference in one reusable Python method. Existing
 V1–V3 behavior stays fixed; a read-only compatibility precursor must precede live
 saving. This package remains unqualified and does not extend provider budgets.
+
+
+## Owner clarification: live experiments continue
+
+The owner's clarification supersedes the API/native-experiment deferral clauses in
+this phase's scopes. Long code/browser suites, typecheck, lint and the combined
+landing gate still wait until approximately 00:57 UTC. Real-image API experiments
+and their necessary native task execution are permitted now. Only the designated
+experiment owner dispatches paid calls and writes original campaign ledgers; code
+lanes remain API-free. The first resumed wave has an additional conservative ceiling
+of $1 OpenAI and $4.50 Gemini, inside original remaining headroom, with mandatory
+review capacity reserved first. This is not a new independent allowance.
+
+Use the existing qualified source/harness and already-warmed exact project cache;
+do not install unqualified helpers or silently route through another credential
+profile. The strict atomic ready-only requirement belongs to the new staged flag;
+it does not retroactively prohibit the previously qualified legacy cache launcher.
+Cold or pending status is a real blocker; a hypothetical concurrent cache-clear
+race is not absent user authorization. Never expose keys or reset unknown holds.
+
+Preview data commits are ready for integration. Individual-edit source/canvas and
+its new-assignment reset have source-review closure. Retained-trial recovery and
+the coherent progress reader have source-review closure too. These are independent
+of the still-deferred executable qualification and inspected API output evidence.
