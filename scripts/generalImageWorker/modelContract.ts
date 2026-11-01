@@ -147,10 +147,11 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
   const parsed = parseGeneralImageProposalForRole(canonical, 'critic');
   if (!parsed || parsed.kind !== 'critique') return fail();
   const sameIds = (actual: readonly string[] | undefined, wanted: readonly string[]) => actual !== undefined && actual.length === wanted.length && new Set(actual).size === actual.length && wanted.every(id => actual.includes(id));
-  if (preservation.result === 'regressed') return { ...value, proposal: { ...canonical, verdict: 'revise', uncertainReason: null, summary: 'Source comparison identifies a preservation regression.', issues: [...preservation.candidateDifferences, ...parsed.issues].slice(0, 12), metRequirementIds: [], unmetRequirementIds: unmet } };
   const limitedEvidence = comparison.reviewScope !== 'individual-item' || comparison.edgeEvidence === 'insufficient';
+  if (limitedEvidence) return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Source comparison lacks individual visual evidence.', issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  if (preservation.result === 'regressed') return { ...value, proposal: { ...canonical, verdict: 'revise', uncertainReason: null, summary: 'Source comparison identifies a preservation regression.', issues: [...preservation.candidateDifferences, ...parsed.issues].slice(0, 12), metRequirementIds: [], unmetRequirementIds: unmet } };
   const contradictory = !sameIds(parsed.metRequirementIds, met) || !sameIds(parsed.unmetRequirementIds, unmet) || parsed.verdict === 'accept' && (unclear || preservation.result === 'unclear') || parsed.verdict === 'accept' && parsed.issues.length > 0;
-  if (limitedEvidence || contradictory || unclear || preservation.result === 'unclear') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Source comparison does not establish a consistent visual outcome.', issues: parsed.issues, metRequirementIds: !limitedEvidence && preservation.result === 'preserved' ? met : [], unmetRequirementIds: unmet } };
+  if (contradictory || unclear || preservation.result === 'unclear') return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: 'Source comparison does not establish a consistent visual outcome.', issues: parsed.issues, metRequirementIds: preservation.result === 'preserved' ? met : [], unmetRequirementIds: unmet } };
   return { ...value, proposal: preservation.result === 'not-applicable' && parsed.verdict !== 'accept' ? { ...canonical, metRequirementIds: [] } : canonical };
 }
 

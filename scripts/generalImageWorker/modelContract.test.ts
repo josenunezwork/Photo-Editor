@@ -203,6 +203,11 @@ describe('provider-private source comparison', () => {
       expect(review({ ...critique, sourceComparison: { ...comparison, ...change } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
     }
   });
+  it('keeps reported regressions at triage when individual evidence is limited', () => {
+    for (const change of [{ reviewScope: 'sheet-triage' }, { reviewScope: 'unclear' }, { edgeEvidence: 'insufficient' }]) {
+      expect(review({ ...critique, sourceComparison: { ...comparison, ...change, preservation: { ...comparison.preservation, result: 'regressed', candidateDifferences: ['A possible source contour change needs individual inspection.'] } } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
+    }
+  });
   it('rejects old private revisions and invalid scope or edge declarations', () => {
     for (const change of [{ revision: 'source-comparison-v1' }, { reviewScope: 'whole-job' }, { edgeEvidence: 'exact-bytes' }]) expect(() => review({ ...critique, sourceComparison: { ...comparison, ...change } })).toThrow();
   });
