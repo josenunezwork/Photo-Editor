@@ -1,3 +1,6 @@
+import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
+import { digestGeneralImageCollectionSelectionPolicy } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { observedGeneralImageModelCost } from './modelObservedCost';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { summarizeGeneralImageCollectionRepairVariant } from '@/lib/automation/generalImage/collection/collectionRepairProtocol';
@@ -15,22 +18,26 @@ import type { CollectionJournal, CollectionJournalEvent } from './collectionJour
 import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageCollectionBroker } from './collectionBroker';
 
-async function fixture(count=3,numericRepair=false) {
+async function fixture(count=3,numericRepair=false,sample=false) {
   const events:CollectionJournalEvent[]=[],reserveCapacity=vi.fn(async()=>{});
   const journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity,record:async event=>{events.push(event);},close:async()=>{}};
   const capacity=new GeneralImageChildCapacity(),broker=new GeneralImageCollectionBroker(journal,capacity),signal=new AbortController().signal;
   const source={id:'source',name:'Source',role:'source' as const,...encodeGeneralImagePixels(1,1,Uint8Array.from([1,2,3,255]))!},candidate=encodeGeneralImagePixels(1,1,Uint8Array.from([9,2,3,255]))!;
   const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:numericRepair?[{name:'amount',type:'number',min:0,max:1,default:0.5}]:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
   const invocation={parameters:numericRepair?[{name:'amount',value:0.5}]:[],referenceBindings:[]},invocationDigest=await digestGeneralImageMethodInvocation(invocation),pixelDigest=await digestGeneralImagePixels(source);
-  const members=Array.from({length:count},(_value,index)=>({memberId:`member-${index}`,index,kind:'image' as const,source:{originalSha256:(index+1).toString(16).padStart(64,'0'),sourcePixelDigest:pixelDigest,width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation,invocationDigest,...(index?{duplicateOfMemberId:'member-0'}:{})}));
+  const sources=Array.from({length:count},(_value,index)=>sample?{...source,...encodeGeneralImagePixels(1,1,Uint8Array.from([index+1,2,3,255]))!}:source);
+  const sourceDigests=await Promise.all(sources.map(item=>digestGeneralImagePixels(item)));
+  const members=Array.from({length:count},(_value,index)=>({memberId:`member-${index}`,index,kind:'image' as const,source:{originalSha256:(index+1).toString(16).padStart(64,'0'),sourcePixelDigest:sample?sourceDigests[index]!:pixelDigest,width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const},invocation,invocationDigest,...(index&&!sample?{duplicateOfMemberId:'member-0'}:{})}));
   const policy={policyId:'a'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:10},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
-  const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-1',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:100000,imageMicros:0,totalMicros:100000},canaryPolicy:{kind:'first-eligible'},...(numericRepair?{numericRepair:{version:'general-image-collection-numeric-repair-v1' as const,numericParameters:['amount']}}:{})};
+  let manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-1',members,method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair'}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:100000,imageMicros:0,totalMicros:100000},canaryPolicy:{kind:'first-eligible'},...(numericRepair?{numericRepair:{version:'general-image-collection-numeric-repair-v1' as const,numericParameters:['amount']}}:{})};
+  const sheetBytes=sample?encodeRgba8Png({width:1152,height:320,data:new Uint8Array(1152*320*4)}):null;
+  if(sample){const sheet={version:'general-image-cohort-contact-sheet-v1' as const,width:1152,height:320,pngSha256:await sha256Bytes(sheetBytes!),cells:members.map((member,index)=>({index,sourcePixelDigest:member.source.sourcePixelDigest,sourceWidth:1,sourceHeight:1,x:index*384,y:0,width:384,height:320}))};manifest={...manifest,canaryPolicy:{kind:'sample-trial',version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,recipeVersion:GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE,memberIds:members.map(member=>member.memberId),sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:policy.routine.model,modelCeilingMicros:10}};}
   const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)};
-  const status:GeneralImageWorkerStatus={version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:null};
+  const status:GeneralImageWorkerStatus={version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:null,...(sample?{collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:true}}:{})};
   const receipt=(await broker.admit(admission,status,signal))!;
   const parent:GeneralImageCollectionParentRequest={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
-  const item=(index:number,grant=parent)=>({...grant,memberId:members[index]!.memberId,attemptId:`attempt-${index}`,taskId:`task-${index}`,source,sourceIdentity:members[index]!.source,deadlineAt:Date.now()+599000});
-  return{events,journal,reserveCapacity,capacity,broker,signal,source,candidate,manifest,status,admission,receipt,parent,item,policy};
+  const item=(index:number,grant=parent)=>({...grant,memberId:members[index]!.memberId,attemptId:`attempt-${index}`,taskId:`task-${index}`,source:sources[index]!,sourceIdentity:members[index]!.source,deadlineAt:Date.now()+599000});
+  return{events,journal,reserveCapacity,capacity,broker,signal,source,candidate,manifest,status,admission,receipt,parent,item,policy,sheetBytes};
 }
 async function acceptedCanary(f:Awaited<ReturnType<typeof fixture>>) {
   const admitted=(await f.broker.admitItem(f.item(0),f.signal))!,child=admitted.child;
@@ -139,4 +146,54 @@ describe('one collection numeric repair within the original attempt',()=>{
  it('a settled invalid proposal closes against original negative without a second sandbox execution',async()=>{
   const f=await negativeRepairFixture();await f.broker.startRepair(f.propose,f.signal);await f.broker.reserve(f.child,'model',10,f.signal);const result=await f.broker.repairDecision(f.child,{proposal:{kind:'adjust',changes:[{name:'amount',value:2}],reason:null},receipt:repairReceipt(f)},f.signal);expect(result?.status).toBe('declined');expect(f.child.conclusive).toBe(true);expect(f.events.some(event=>event.kind==='repair-execution')).toBe(false);
  });
+});
+
+
+async function sampleFixture(){
+  const f=await fixture(3,true,true),policy=f.manifest.canaryPolicy;
+  if(policy.kind!=='sample-trial')throw new Error('Sample fixture policy unavailable.');
+  const selectionRequest={...f.parent,selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(policy),sheetDigest:policy.sheetDigest,sheetPngBase64:Buffer.from(f.sheetBytes!).toString('base64')};
+  const modelReceipt=(selectionId:string,cost=4)=>({taskId:selectionId,intentEpoch:0,policyId:f.policy.policyId,route:'routine' as const,model:f.policy.routine.model,reservedMicros:10,usage:{inputTokens:10,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:cost}});
+  return{...f,selectionRequest,modelReceipt};
+}
+describe('one durable parent collection sample trial',()=>{
+  it('admits a pending parent with no child grant and issues the actual chosen canary after original-parent charges',async()=>{
+    const f=await sampleFixture();expect(f.receipt.canaryMemberId).toBeNull();expect(f.receipt.authorizedMemberIds).toEqual([]);expect(f.receipt.selection).toEqual({state:'pending'});expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();
+    const handle=f.broker.beginTrial(f.selectionRequest)!;expect(handle).not.toBeNull();expect(f.broker.beginTrial(f.selectionRequest)).toBeNull();
+    const receipt=await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async request=>{
+      expect(f.events.map(event=>event.kind)).toEqual(['admission','epoch','selection-start','selection-dispatch']);expect(f.broker.snapshotReceipt(f.parent)?.retained.modelMicros).toBe(10);expect(f.capacity.size).toBe(0);
+      expect(request).toHaveProperty('sampleContext',{kind:'collection-sample'});expect(request).not.toHaveProperty('collectionId');expect(request.sheet.cells.every(cell=>Object.keys(cell).every(key=>['index','x','y','width','height'].includes(key)))).toBe(true);
+      return{decision:{kind:'chosen',chosenIndex:2,reason:'Most varied visible sample cell'},receipt:f.modelReceipt(request.selectionId)};
+    }},f.signal,async()=>true);
+    expect(receipt.canaryMemberId).toBe('member-2');expect(receipt.selection?.state).toBe('selected');expect(receipt.retained.modelMicros).toBe(10);expect(f.events.map(event=>event.kind).slice(-2)).toEqual(['selection-settlement','selection-choice']);
+    expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();const chosen=await f.broker.admitItem(f.item(2),f.signal);expect(chosen?.child.isCanary).toBe(true);expect(chosen?.receipt.budgets.modelMicros).toBe(40);expect(await f.broker.continue({...f.parent,canaryMemberId:'member-0',canaryAttemptId:'attempt-0',candidatePixelDigest:'f'.repeat(64),reviewReceiptId:'e'.repeat(64)},f.signal)).toBeNull();
+  });
+  it.each(['unsupported','invalid'] as const)('allows only a conclusively accounted %s fallback to the frozen first member',async kind=>{
+    const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;
+    const result=await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async request=>({decision:kind==='invalid'?null:{kind:'unsupported',chosenIndex:null,reason:'Sample cannot distinguish the views'},receipt:f.modelReceipt(request.selectionId)})},f.signal,async()=>true);
+    expect(result.canaryMemberId).toBe('member-0');expect(result.selection?.state==='selected'&&result.selection.settlement.fallbackReason).toBe(kind==='invalid'?'schema-invalid':'unsupported');expect(f.broker.beginTrial(f.selectionRequest)).toBeNull();
+  });
+  it.each(['uncertain','transport','overage','wrong-identity'] as const)('blocks %s without retry, fallback or child authority and retains full known costs',async kind=>{
+    const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;
+    const result=await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async request=>{
+      if(kind==='transport')throw new Error('Transport interrupted');
+      if(kind==='overage')throw new GeneralImageModelTurnError('model-budget-exhausted',{...f.modelReceipt(request.selectionId,75),usage:{...f.modelReceipt(request.selectionId,75).usage,inputTokens:64001}});
+      return{decision:kind==='uncertain'?{kind:'uncertain',chosenIndex:null,reason:'Sample is ambiguous'}:{kind:'chosen',chosenIndex:1,reason:'Visible variation'},receipt:f.modelReceipt(kind==='wrong-identity'?'wrong-selection':request.selectionId)};
+    }},f.signal,async()=>true);
+    expect(result.selection?.state).toBe('blocked');expect(result.canaryMemberId).toBeNull();expect(result.authorizedMemberIds).toEqual([]);expect(result.retained.modelMicros).toBe(kind==='overage'?75:10);expect(f.broker.beginTrial(f.selectionRequest)).toBeNull();expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(f.events.some(event=>event.kind==='selection-choice')).toBe(false);
+  });
+  it('drains an aborted selection outside the journal gate and preserves a stopped parent hold',async()=>{
+    const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});
+    const selecting=f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async request=>{entered();await held;return{decision:{kind:'chosen',chosenIndex:1,reason:'Visible variation'},receipt:f.modelReceipt(request.selectionId)};}},f.signal,async()=>true);
+    await started;const stopping=f.broker.stop(f.parent);expect(handle.signal.aborted).toBe(true);expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();release();await selecting;const stopped=await stopping;expect(stopped?.stopped).toBe(true);expect(stopped?.retained.modelMicros).toBe(10);expect(stopped?.selection?.state).toBe('blocked');
+  });
+  it.each(['pending','dispatched'] as const)('requires a new collection after %s interruption',async phase=>{
+    const f=await sampleFixture();if(phase==='dispatched'){const handle=f.broker.beginTrial(f.selectionRequest)!;await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async()=>{throw new Error('Interrupted');}},f.signal,async()=>true);}await f.broker.stop(f.parent);
+    const resumed=new GeneralImageCollectionBroker(f.journal,new GeneralImageChildCapacity());expect(await resumed.resume({...f.admission,ledgerId:f.receipt.ledgerId,expectedExecutionEpoch:1,expectedLedgerRevision:f.receipt.ledgerRevision,memberIds:['member-0']},f.status,f.signal)).toBeNull();
+  });
+  it('keeps the chosen member and its original settlement identity immutable across renewed epochs',async()=>{
+    const f=await sampleFixture(),handle=f.broker.beginTrial(f.selectionRequest)!;const selected=await f.broker.selectTrial(handle,f.selectionRequest,{selectRepresentative:async request=>({decision:{kind:'chosen',chosenIndex:2,reason:'Visible variation'},receipt:f.modelReceipt(request.selectionId)})},f.signal,async()=>true);await f.broker.stop(f.parent);
+    const replay=new GeneralImageCollectionBroker(f.journal,new GeneralImageChildCapacity());const resumed=await replay.resume({...f.admission,ledgerId:selected.ledgerId,expectedExecutionEpoch:1,expectedLedgerRevision:selected.ledgerRevision,memberIds:['member-2']},f.status,f.signal);
+    expect(resumed?.canaryMemberId).toBe('member-2');expect(resumed?.selection).toEqual(selected.selection);expect(resumed?.executionEpoch).toBe(2);expect(resumed?.retained.modelMicros).toBe(10);expect(f.events.filter(event=>event.kind==='selection-start')).toHaveLength(1);
+  });
 });

@@ -163,3 +163,43 @@ describe('collection numeric repair journal', () => {
     await expect(stopped.record(repairStart)).rejects.toThrow();
   });
 });
+
+
+const selectionStart:Extract<CollectionJournalEvent,{kind:'selection-start'}>={kind:'selection-start',eventId:'selection-start-1',collectionId:'collection-1',admissionId:'grant-1-collection-1',executionEpoch:1,selectionId:'selection-1',selectionPolicyDigest:hash('2'),sheetDigest:hash('3'),inputDigest:hash('4'),routingPolicyId:hash('5'),model:'routine',heldMicros:10};
+const selectionDispatch:CollectionJournalEvent={kind:'selection-dispatch',eventId:'selection-dispatch-1',collectionId:'collection-1',selectionId:'selection-1'};
+const selectionSettlement:Extract<CollectionJournalEvent,{kind:'selection-settlement'}>={kind:'selection-settlement',eventId:'selection-settlement-1',collectionId:'collection-1',selectionId:'selection-1',retainedMicros:10,conclusive:true,reason:null,modelReceipt:{taskId:'selection-1',intentEpoch:0,policyId:hash('5'),route:'routine',model:'routine',reservedMicros:10,usage:{inputTokens:10,outputTokens:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:3}},decisionDigest:hash('6')};
+const selectionChoice:CollectionJournalEvent={kind:'selection-choice',eventId:'selection-choice-1',collectionId:'collection-1',selectionId:'selection-1',chosenMemberId:'member-2',chosenIndex:2,selectionKind:'model-choice',fallbackReason:null,reason:'Visible differences within the sample'};
+async function sampleAdmitted(journal:CollectionJournal){await journal.reserveCapacity('collection-1',3);await journal.record({...admission(),canaryMemberId:null});await journal.record(epoch(1));}
+describe('collection parent sample journal',()=>{
+  it('keeps existing capacity reservations and historical admission bytes while withholding provisional children',async()=>{
+    const path=await location(),journal=await opened(path);await sampleAdmitted(journal);expect(collectionJournalCapacityForMembers(3)).toEqual({events:208,bytes:425984});
+    await expect(journal.record(attempt(0,1,0))).rejects.toThrow();await journal.record(selectionStart);await expect(journal.record(selectionChoice)).rejects.toThrow();await journal.record(selectionDispatch);await expect(journal.record(attempt(2,1,0))).rejects.toThrow();await journal.record(selectionSettlement);await journal.record(selectionChoice);await expect(journal.record(attempt(0,1,0))).rejects.toThrow();await journal.record(attempt(2,1,0));
+    expect(journal.events().filter(event=>event.kind==='attempt')).toHaveLength(1);expect((await readFile(path,'utf8')).trim().split('\n').every(line=>Buffer.byteLength(line)+1<=2048)).toBe(true);
+    const legacy=await opened(await location());await admitted(legacy);expect(legacy.events()[0]).toEqual(admission());expect(Object.keys(legacy.events()[0]!)).not.toContain('selection');
+  });
+  it('charges selection to the original model and combined allowances before child admission',async()=>{
+    const journal=await opened(await location());await sampleAdmitted(journal);await journal.record(selectionStart);await journal.record(selectionDispatch);await journal.record(selectionSettlement);await journal.record(selectionChoice);
+    await expect(journal.record(attempt(2,91,0))).rejects.toThrow();await journal.record(attempt(2,90,0));
+    const other=await opened(await location());await other.reserveCapacity('collection-1',3);await other.record({...admission(),canaryMemberId:null,modelMicros:9,totalMicros:109});await other.record(epoch(1));await expect(other.record(selectionStart)).rejects.toThrow();
+  });
+  it('retains dispatched uncertainty and full known overages, never admitting another epoch',async()=>{
+    const path=await location(),journal=await opened(path);await sampleAdmitted(journal);await journal.record(selectionStart);await journal.record(selectionDispatch);
+    await expect(journal.record({...selectionSettlement,conclusive:false,reason:'accounting-uncertain',retainedMicros:9})).rejects.toThrow();
+    await journal.record({...selectionSettlement,conclusive:false,reason:'accounting-uncertain',retainedMicros:175,modelReceipt:null});await expect(journal.record(selectionChoice)).rejects.toThrow();await journal.record({kind:'stop',eventId:'stop-sample',collectionId:'collection-1',executionEpoch:1});await expect(journal.record(epoch(2))).rejects.toThrow();await journal.close();
+    const replay=await opened(path);expect(replay.events().find(event=>event.kind==='selection-settlement')).toMatchObject({retainedMicros:175,conclusive:false});await expect(replay.record(epoch(2))).rejects.toThrow();
+  });
+  it.each(['pending','reserved','dispatched','settled'] as const)('refuses Resume after an interrupted %s sample',async phase=>{
+    const path=await location(),journal=await opened(path);await sampleAdmitted(journal);if(phase!=='pending')await journal.record(selectionStart);if(phase==='dispatched'||phase==='settled')await journal.record(selectionDispatch);if(phase==='settled')await journal.record(selectionSettlement);await journal.close();
+    const replay=await opened(path);await expect(replay.record(epoch(2))).rejects.toThrow();await expect(replay.record({...selectionStart,eventId:'selection-retry',selectionId:'selection-2'})).rejects.toThrow();
+  });
+  it('preserves one immutable chosen member and settlement across epochs and rejects numeric repair for that canary',async()=>{
+    const path=await location(),journal=await opened(path);await sampleAdmitted(journal);await journal.record(selectionStart);await journal.record(selectionDispatch);await journal.record(selectionSettlement);await journal.record(selectionChoice);await journal.close();
+    const replay=await opened(path);await replay.record(epoch(2));await expect(replay.record({...selectionChoice,eventId:'changed-choice',chosenIndex:0,chosenMemberId:'member-0'})).rejects.toThrow();await replay.record(attempt(2,30,0,2));await replay.record(charge(2,'model',1));await expect(replay.record({...negative,eventId:'chosen-negative',attemptId:'attempt-2'})).rejects.toThrow();
+    expect(replay.events().filter(event=>event.kind==='selection-choice')).toEqual([selectionChoice]);
+  });
+  it('rejects undersettlement, wrong route identity and nonconclusive choice evidence',async()=>{
+    const journal=await opened(await location());await sampleAdmitted(journal);await journal.record(selectionStart);await journal.record(selectionDispatch);
+    await expect(journal.record({...selectionSettlement,retainedMicros:9})).rejects.toThrow();await expect(journal.record({...selectionSettlement,modelReceipt:{...selectionSettlement.modelReceipt!,taskId:'wrong-selection'}})).rejects.toThrow();
+    await journal.record({...selectionSettlement,conclusive:false,reason:'decision-uncertain'});await expect(journal.record(selectionChoice)).rejects.toThrow();
+  });
+});

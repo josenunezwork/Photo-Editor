@@ -6,11 +6,17 @@ import { constants } from 'node:fs';
 import { mkdir, open, readFile, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
+import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
+import type { GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 
 interface Identity { readonly eventId: string; readonly collectionId: string }
 export type CollectionJournalEvent = Identity & (
-  | Readonly<{ kind: 'admission'; ledgerId: string; manifestDigest: string; memberCount: number; modelMicros: number; imageMicros: number; totalMicros: number; canaryMemberId: string; reservedEvents: number; reservedBytes: number }>
+  | Readonly<{ kind: 'admission'; ledgerId: string; manifestDigest: string; memberCount: number; modelMicros: number; imageMicros: number; totalMicros: number; canaryMemberId: string | null; reservedEvents: number; reservedBytes: number }>
+  | Readonly<{ kind: 'selection-start'; admissionId: string; executionEpoch: number; selectionId: string; selectionPolicyDigest: string; sheetDigest: string; inputDigest: string; routingPolicyId: string; model: string; heldMicros: number }>
+  | Readonly<{ kind: 'selection-dispatch'; selectionId: string }>
+  | Readonly<{ kind: 'selection-settlement'; selectionId: string; retainedMicros: number; conclusive: boolean; reason: 'decision-uncertain' | 'transport-uncertain' | 'accounting-uncertain' | 'stopped' | 'policy-changed' | 'unavailable' | null; modelReceipt: GeneralImageModelReceipt | null; decisionDigest: string | null }>
+  | Readonly<{ kind: 'selection-choice'; selectionId: string; chosenMemberId: string; chosenIndex: number; selectionKind: 'model-choice' | 'first-eligible-fallback'; fallbackReason: 'unsupported' | 'schema-invalid' | null; reason: string }>
   | Readonly<{ kind: 'epoch'; executionEpoch: number; admissionId: string; authorizedMemberIdsDigest: string }>
   | Readonly<{ kind: 'attempt'; executionEpoch: number; memberId: string; index: number; attemptId: string; taskId: string; sourcePixelDigest: string; originalSha256: string; invocationDigest: string; deadlineAt: number; heldModelMicros: number; heldImageMicros: number }>
   | Readonly<{ kind: 'charge'; attemptId: string; reservationId: string; category: 'model' | 'image'; amountMicros: number }>
@@ -45,7 +51,7 @@ const keys = (value: Record<string, unknown>, expected: readonly string[]) => Ob
 const fault = () => new Error('Collection journal is unavailable or invalid.');
 function errorCode(error: unknown): string | undefined { return isRecord(error) && typeof error.code === 'string' ? error.code : undefined; }
 
-/** Capacity covers a bounded epoch, stop, attempt, 25 charges, terminal and retirement per member. */
+/** Capacity covers bounded member lifecycles and reserves the four parent selection records in its fixed overhead. */
 export function collectionJournalCapacityForMembers(memberCount: number): Readonly<{ events: number; bytes: number }> {
   if (!integer(memberCount, 500) || memberCount < 1) throw fault();
   const events = memberCount * 64 + 16;
@@ -57,11 +63,25 @@ function parseEvent(value: unknown): CollectionJournalEvent {
   const base = { eventId: value.eventId, collectionId: value.collectionId };
   switch (value.kind) {
     case 'admission': {
-      if (!keys(value, ['eventId', 'collectionId', 'kind', 'ledgerId', 'manifestDigest', 'memberCount', 'modelMicros', 'imageMicros', 'totalMicros', 'canaryMemberId', 'reservedEvents', 'reservedBytes']) || !opaque(value.ledgerId) || !digest(value.manifestDigest) || !integer(value.memberCount, 500) || value.memberCount < 1 || !integer(value.modelMicros) || !integer(value.imageMicros) || !integer(value.totalMicros) || !Number.isSafeInteger(value.modelMicros + value.imageMicros) || !opaque(value.canaryMemberId)) break;
+      if (!keys(value, ['eventId', 'collectionId', 'kind', 'ledgerId', 'manifestDigest', 'memberCount', 'modelMicros', 'imageMicros', 'totalMicros', 'canaryMemberId', 'reservedEvents', 'reservedBytes']) || !opaque(value.ledgerId) || !digest(value.manifestDigest) || !integer(value.memberCount, 500) || value.memberCount < 1 || !integer(value.modelMicros) || !integer(value.imageMicros) || !integer(value.totalMicros) || !Number.isSafeInteger(value.modelMicros + value.imageMicros) || (value.canaryMemberId !== null && !opaque(value.canaryMemberId))) break;
       const capacity = collectionJournalCapacityForMembers(value.memberCount);
       if (value.reservedEvents !== capacity.events || value.reservedBytes !== capacity.bytes) break;
       return { ...base, kind: 'admission', ledgerId: value.ledgerId, manifestDigest: value.manifestDigest, memberCount: value.memberCount, modelMicros: value.modelMicros, imageMicros: value.imageMicros, totalMicros: value.totalMicros, canaryMemberId: value.canaryMemberId, reservedEvents: capacity.events, reservedBytes: capacity.bytes };
     }
+    case 'selection-start':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'admissionId', 'executionEpoch', 'selectionId', 'selectionPolicyDigest', 'sheetDigest', 'inputDigest', 'routingPolicyId', 'model', 'heldMicros']) && opaque(value.admissionId) && integer(value.executionEpoch) && value.executionEpoch > 0 && opaque(value.selectionId) && digest(value.selectionPolicyDigest) && digest(value.sheetDigest) && digest(value.inputDigest) && digest(value.routingPolicyId) && typeof value.model === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(value.model) && integer(value.heldMicros, 100_000_000)) return { ...base, kind: 'selection-start', admissionId: value.admissionId, executionEpoch: value.executionEpoch, selectionId: value.selectionId, selectionPolicyDigest: value.selectionPolicyDigest, sheetDigest: value.sheetDigest, inputDigest: value.inputDigest, routingPolicyId: value.routingPolicyId, model: value.model, heldMicros: value.heldMicros };
+      break;
+    case 'selection-dispatch':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'selectionId']) && opaque(value.selectionId)) return { ...base, kind: 'selection-dispatch', selectionId: value.selectionId };
+      break;
+    case 'selection-settlement': {
+      const receipt = value.modelReceipt === null ? null : parseGeneralImageModelReceipt(value.modelReceipt);
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'selectionId', 'retainedMicros', 'conclusive', 'reason', 'modelReceipt', 'decisionDigest']) && opaque(value.selectionId) && integer(value.retainedMicros) && typeof value.conclusive === 'boolean' && (value.conclusive ? value.reason === null : ['decision-uncertain', 'transport-uncertain', 'accounting-uncertain', 'stopped', 'policy-changed', 'unavailable'].includes(value.reason as string)) && (value.modelReceipt === null || receipt?.usage) && (!value.conclusive || receipt?.usage) && (value.decisionDigest === null || digest(value.decisionDigest))) return { ...base, kind: 'selection-settlement', selectionId: value.selectionId, retainedMicros: value.retainedMicros, conclusive: value.conclusive, reason: value.reason as Extract<CollectionJournalEvent, { kind: 'selection-settlement' }>['reason'], modelReceipt: receipt, decisionDigest: value.decisionDigest };
+      break;
+    }
+    case 'selection-choice':
+      if (keys(value, ['eventId', 'collectionId', 'kind', 'selectionId', 'chosenMemberId', 'chosenIndex', 'selectionKind', 'fallbackReason', 'reason']) && opaque(value.selectionId) && opaque(value.chosenMemberId) && integer(value.chosenIndex, 11) && typeof value.reason === 'string' && value.reason.length > 0 && value.reason.length <= 160 && Buffer.byteLength(value.reason) <= 400 && (value.selectionKind === 'model-choice' ? value.fallbackReason === null : value.selectionKind === 'first-eligible-fallback' && value.chosenIndex === 0 && (value.fallbackReason === 'unsupported' || value.fallbackReason === 'schema-invalid'))) return { ...base, kind: 'selection-choice', selectionId: value.selectionId, chosenMemberId: value.chosenMemberId, chosenIndex: value.chosenIndex, selectionKind: value.selectionKind, fallbackReason: value.fallbackReason, reason: value.reason };
+      break;
     case 'epoch':
       if (keys(value, ['eventId', 'collectionId', 'kind', 'executionEpoch', 'admissionId', 'authorizedMemberIdsDigest']) && integer(value.executionEpoch) && value.executionEpoch > 0 && opaque(value.admissionId) && digest(value.authorizedMemberIdsDigest)) return { ...base, kind: 'epoch', executionEpoch: value.executionEpoch, admissionId: value.admissionId, authorizedMemberIdsDigest: value.authorizedMemberIdsDigest };
       break;
@@ -147,7 +167,8 @@ async function acquireLease(path: string): Promise<() => Promise<void>> {
 
 interface Job {
   readonly admission: Extract<CollectionJournalEvent, { kind: 'admission' }>;
-  epoch: number; stopped: boolean; continued: boolean; overBudget: boolean; eventCount: number; bytes: number;
+  selectionStart: Extract<CollectionJournalEvent, { kind: 'selection-start' }> | null; selectionDispatched: boolean; selectionSettlement: Extract<CollectionJournalEvent, { kind: 'selection-settlement' }> | null; selectionChoice: Extract<CollectionJournalEvent, { kind: 'selection-choice' }> | null;
+  admissionId: string | null; epoch: number; stopped: boolean; continued: boolean; overBudget: boolean; eventCount: number; bytes: number;
   readonly members: Set<string>; readonly indexes: Set<number>; readonly attempts: Map<string, Attempt>;
 }
 interface Attempt {
@@ -156,7 +177,7 @@ interface Attempt {
   retainedModel: number; retainedImage: number; negative: Extract<CollectionJournalEvent, { kind: 'original-negative' }> | null; repairStart: Readonly<{ event: Extract<CollectionJournalEvent, { kind: 'repair-start' }>; modelCalls: number }> | null; repairDecision: Extract<CollectionJournalEvent, { kind: 'repair-decision' }> | null; repairExecution: Readonly<{ event: Extract<CollectionJournalEvent, { kind: 'repair-execution' }>; modelCalls: number }> | null; terminal: Extract<CollectionJournalEvent, { kind: 'terminal' }> | null; retired: boolean;
 }
 function totals(job: Job): Readonly<{ model: number; image: number }> {
-  let model = 0; let image = 0;
+  let model = job.selectionSettlement?.retainedMicros ?? job.selectionStart?.heldMicros ?? 0; let image = 0;
   for (const attempt of job.attempts.values()) { model += attempt.retainedModel; image += attempt.retainedImage; }
   if (!Number.isSafeInteger(model) || !Number.isSafeInteger(image) || !Number.isSafeInteger(model + image)) throw fault();
   return { model, image };
@@ -181,7 +202,9 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
     let byteLength = stat.size, previous = GENESIS, reservedEvents = 0, reservedBytes = 0;
     const events: CollectionJournalEvent[] = [], seen = new Map<string, string>(), jobs = new Map<string, Job>();
     const pendingCapacity = new Map<string, Readonly<{ memberCount: number; events: number; bytes: number }>>();
+    const selectionIds = new Set<string>();
     const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>(), repairIds = new Set<string>(), variantIds = new Set<string>();
+    const chosenMember = (job: Job) => job.admission.canaryMemberId ?? job.selectionChoice?.chosenMemberId ?? null;
     function validate(event: CollectionJournalEvent, replay: boolean): void {
       if (event.kind === 'admission') {
         const pending = pendingCapacity.get(event.collectionId);
@@ -190,21 +213,40 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       }
       const job = jobs.get(event.collectionId);
       if (!job) throw fault();
+      if (event.kind === 'selection-start') {
+        const a = job.admission;
+        if (event.executionEpoch !== job.epoch || event.admissionId !== job.admissionId || a.canaryMemberId !== null || selectionIds.has(event.selectionId) || job.selectionStart || job.stopped || job.overBudget || job.attempts.size || event.heldMicros > a.modelMicros || event.heldMicros > a.totalMicros) throw fault();
+        return;
+      }
+      if (event.kind === 'selection-dispatch') {
+        if (!job.selectionStart || event.selectionId !== job.selectionStart.selectionId || job.selectionStart.heldMicros < 1 || job.selectionDispatched || job.selectionSettlement || job.stopped || job.overBudget) throw fault();
+        return;
+      }
+      if (event.kind === 'selection-settlement') {
+        const start = job.selectionStart, receipt = event.modelReceipt;
+        if (!start || event.selectionId !== start.selectionId || job.selectionSettlement || event.retainedMicros < (job.selectionDispatched ? start.heldMicros : 0) || !job.selectionDispatched && event.retainedMicros !== 0 || event.conclusive && (!job.selectionDispatched || job.stopped || event.retainedMicros !== start.heldMicros) || receipt && (receipt.taskId !== start.selectionId || receipt.intentEpoch !== 0 || receipt.policyId !== start.routingPolicyId || receipt.route !== 'routine' || receipt.model !== start.model || receipt.reservedMicros !== start.heldMicros || !receipt.usage || event.retainedMicros < receipt.usage.estimatedCostMicros)) throw fault();
+        return;
+      }
+      if (event.kind === 'selection-choice') {
+        const settlement = job.selectionSettlement;
+        if (!job.selectionStart || event.selectionId !== job.selectionStart.selectionId || !settlement?.conclusive || !settlement.modelReceipt || job.selectionChoice || job.stopped || job.overBudget || event.selectionKind === 'model-choice' && !settlement.decisionDigest || event.fallbackReason === 'schema-invalid' && settlement.decisionDigest !== null || event.fallbackReason === 'unsupported' && !settlement.decisionDigest) throw fault();
+        return;
+      }
       if (event.kind === 'epoch') {
-        if (event.executionEpoch !== job.epoch + 1 || event.executionEpoch > job.admission.memberCount + 1 || job.epoch > 0 && !job.stopped || admissionIds.has(event.admissionId) || job.overBudget) throw fault();
+        if (event.executionEpoch !== job.epoch + 1 || event.executionEpoch > job.admission.memberCount + 1 || job.epoch > 0 && !job.stopped || admissionIds.has(event.admissionId) || job.overBudget || job.epoch > 0 && job.admission.canaryMemberId === null && !job.selectionChoice) throw fault();
         return;
       }
       if (event.kind === 'stop') { if (event.executionEpoch !== job.epoch || job.stopped) throw fault(); return; }
       if (event.kind === 'attempt') {
         const current = totals(job), a = job.admission;
-        if (job.stopped || job.overBudget || !replay && event.deadlineAt <= Date.now() || event.executionEpoch !== job.epoch || event.index >= a.memberCount || job.members.has(event.memberId) || job.indexes.has(event.index) || attemptIds.has(event.attemptId) || taskIds.has(event.taskId) || !job.continued && event.memberId !== a.canaryMemberId || current.model + event.heldModelMicros > a.modelMicros || current.image + event.heldImageMicros > a.imageMicros || current.model + current.image + event.heldModelMicros + event.heldImageMicros > a.totalMicros) throw fault();
+        if (job.stopped || job.overBudget || !chosenMember(job) || !replay && event.deadlineAt <= Date.now() || event.executionEpoch !== job.epoch || event.index >= a.memberCount || job.members.has(event.memberId) || job.indexes.has(event.index) || attemptIds.has(event.attemptId) || taskIds.has(event.taskId) || !job.continued && event.memberId !== chosenMember(job) || current.model + event.heldModelMicros > a.modelMicros || current.image + event.heldImageMicros > a.imageMicros || current.model + current.image + event.heldModelMicros + event.heldImageMicros > a.totalMicros) throw fault();
         return;
       }
       const attemptId = event.kind === 'continue' ? event.canaryAttemptId : event.attemptId;
       const attempt = job.attempts.get(attemptId);
       if (!attempt) throw fault();
       if (event.kind === 'original-negative' || event.kind === 'repair-start' || event.kind === 'repair-decision' || event.kind === 'repair-execution') {
-        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || attempt.event.memberId === job.admission.canaryMemberId || attempt.event.heldImageMicros !== 0) throw fault();
+        if (job.stopped || job.overBudget || !replay && Date.now() >= attempt.event.deadlineAt || attempt.retired || attempt.terminal || attempt.event.executionEpoch !== job.epoch || attempt.event.memberId === chosenMember(job) || attempt.event.heldImageMicros !== 0) throw fault();
         if (event.kind === 'original-negative') {
           if (attempt.negative || attempt.modelCalls < 1 || attempt.modelCalls > 6 || attempt.imageCalls !== 0) throw fault();
         } else if (event.kind === 'repair-start') {
@@ -229,7 +271,7 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
         if (!attempt.terminal || attempt.retired || event.taskId !== attempt.event.taskId) throw fault();
       } else {
         const terminal = attempt.terminal;
-        if (job.stopped || job.continued || job.overBudget || attempt.event.memberId !== job.admission.canaryMemberId || !terminal || terminal.outcome !== 'ready' || !terminal.conclusive || terminal.candidatePixelDigest !== event.candidatePixelDigest || terminal.reviewReceiptId !== event.reviewReceiptId) throw fault();
+        if (job.stopped || job.continued || job.overBudget || attempt.event.memberId !== chosenMember(job) || !terminal || terminal.outcome !== 'ready' || !terminal.conclusive || terminal.candidatePixelDigest !== event.candidatePixelDigest || terminal.reviewReceiptId !== event.reviewReceiptId) throw fault();
       }
     }
     function capacity(event: CollectionJournalEvent, bytes: number): void {
@@ -238,16 +280,21 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       if (job && (job.eventCount + 1 > job.admission.reservedEvents || job.bytes + bytes > job.admission.reservedBytes)) throw fault();
     }
     function apply(event: CollectionJournalEvent, serialized: string, bytes: number): void {
+      if(event.kind === 'selection-settlement' && event.modelReceipt){if(event.modelReceipt.usage)Object.freeze(event.modelReceipt.usage);Object.freeze(event.modelReceipt);}
       events.push(Object.freeze(event)); seen.set(event.eventId, serialized);
       if (event.kind === 'admission') {
         if (!pendingCapacity.delete(event.collectionId)) { reservedEvents += event.reservedEvents; reservedBytes += event.reservedBytes; }
         ledgerIds.add(event.ledgerId);
-        jobs.set(event.collectionId, { admission: event, epoch: 0, stopped: true, continued: false, overBudget: false, eventCount: 1, bytes, members: new Set(), indexes: new Set(), attempts: new Map() });
+        jobs.set(event.collectionId, { admission: event, selectionStart: null, selectionDispatched: false, selectionSettlement: null, selectionChoice: null, admissionId: null, epoch: 0, stopped: true, continued: false, overBudget: false, eventCount: 1, bytes, members: new Set(), indexes: new Set(), attempts: new Map() });
         return;
       }
       const job = jobs.get(event.collectionId)!; job.eventCount += 1; job.bytes += bytes;
-      if (event.kind === 'epoch') { job.epoch = event.executionEpoch; job.stopped = false; admissionIds.add(event.admissionId); }
+      if (event.kind === 'epoch') { job.epoch = event.executionEpoch; job.admissionId = event.admissionId; job.stopped = false; admissionIds.add(event.admissionId); }
       else if (event.kind === 'stop') job.stopped = true;
+      else if (event.kind === 'selection-start') { job.selectionStart = event; selectionIds.add(event.selectionId); }
+      else if (event.kind === 'selection-dispatch') job.selectionDispatched = true;
+      else if (event.kind === 'selection-settlement') job.selectionSettlement = event;
+      else if (event.kind === 'selection-choice') job.selectionChoice = event;
       else if (event.kind === 'attempt') {
         job.members.add(event.memberId); job.indexes.add(event.index); attemptIds.add(event.attemptId); taskIds.add(event.taskId);
         job.attempts.set(event.attemptId, { event, modelCharges: 0, imageCharges: 0, modelCalls: 0, imageCalls: 0, retainedModel: event.heldModelMicros, retainedImage: event.heldImageMicros, negative: null, repairStart: null, repairDecision: null, repairExecution: null, terminal: null, retired: false });

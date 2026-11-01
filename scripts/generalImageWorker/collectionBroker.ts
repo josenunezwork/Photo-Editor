@@ -1,3 +1,11 @@
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { isRecord } from '@/lib/guards';
+import { digestGeneralImageCohortSelectionDecision } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import type { GeneralImageCohortSelectionBackend } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { digestGeneralImageCollectionSelectionPolicy, digestGeneralImageCollectionSelectionInput, projectGeneralImageCollectionSelectionModelRequest } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, type GeneralImageCollectionSelectionRequest, type GeneralImageCollectionSelectionState, type GeneralImageCollectionSelectionSettlement } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
+import { collectionSelectionReason } from './collectionSelectionCopy';
+import { boundCollectionSelectionModelResult, observedCollectionSelectionCost, verifyCollectionSelectionSheet } from './collectionSelection';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { CollectionRepairVariants } from './collectionRepair';
 import { collectionAttemptBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
@@ -26,9 +34,14 @@ type AdmissionEvent=Extract<CollectionJournalEvent,{kind:'admission'}>;
 type AttemptEvent=Extract<CollectionJournalEvent,{kind:'attempt'}>;
 type TerminalEvent=Extract<CollectionJournalEvent,{kind:'terminal'}>;
 interface AttemptLedger { admission:AttemptEvent; model:number; image:number; terminal:TerminalEvent|null; retired:boolean }
-interface Ledger { admission:AdmissionEvent; revision:number; epoch:number; stopped:boolean; continued:boolean; attempts:Map<string,AttemptLedger> }
+type SelectionStartEvent=Extract<CollectionJournalEvent,{kind:'selection-start'}>;
+type SelectionSettlementEvent=Extract<CollectionJournalEvent,{kind:'selection-settlement'}>;
+type SelectionChoiceEvent=Extract<CollectionJournalEvent,{kind:'selection-choice'}>;
+interface Ledger { selectionStart:SelectionStartEvent|null; selectionDispatched:boolean; selectionSettlement:SelectionSettlementEvent|null; selectionChoice:SelectionChoiceEvent|null; admission:AdmissionEvent; revision:number; epoch:number; stopped:boolean; continued:boolean; attempts:Map<string,AttemptLedger> }
 interface RepairState { phase:'original-negative'|'proposing-repair'|'deciding-repair'|'variant-issued'|'repair-executing'|'repair-reviewing'|'declined'; negative:GeneralImageCollectionRepairNegative; negativeDigest:string; repairId:string|null; variants:CollectionRepairVariants; variant:GeneralImageCollectionRepairVariantReceipt|null; declineReason?:GeneralImageCollectionRepairDeclineReason; declineReceipt?:GeneralImageCollectionRepairModelResult['receipt']|null }
-interface Session { manifest:GeneralImageCollectionManifest; digest:string; admissionId:string; epoch:number; authorized:Set<string>; criteriaDigest:string; revoked:boolean; blocked:boolean }
+interface ParentSelection { state:'pending'|'selecting'|'selected'|'blocked'; readonly selectionPolicyDigest:string; readonly inputDigest:string; readonly controller:AbortController; readonly expires:number; selectionId:string|null; blockedReason:Extract<GeneralImageCollectionSelectionState,{state:'blocked'}>['reason']|null }
+export interface CollectionSelectionHandle { readonly session:Session; readonly selection:ParentSelection; readonly selectionId:string; readonly signal:AbortSignal; readonly expires:number; readonly routingPolicy:GeneralImageCollectionManifest['routingPolicy'] }
+interface Session { selection:ParentSelection|null; manifest:GeneralImageCollectionManifest; digest:string; admissionId:string; epoch:number; authorized:Set<string>; criteriaDigest:string; revoked:boolean; blocked:boolean }
 export interface CollectionChild {
   readonly taskId:string; readonly member:GeneralImageCollectionImageMember; readonly binding:GeneralImageCollectionExecutionBinding;
   readonly session:Session; readonly deadlineAt:number; readonly releaseCapacity:()=>void; readonly isCanary:boolean;
@@ -49,6 +62,9 @@ export class GeneralImageCollectionBroker {
   private readonly attemptedIds=new Set<string>();
   private readonly settledReceipts=new Map<string,GeneralImageCollectionItemResultReceipt>();
   private readonly retired=new Map<string,GeneralImageCollectionRetireReceipt>();
+  private readonly selectionHandles=new WeakSet<CollectionSelectionHandle>();
+  private readonly selectingHandles=new WeakSet<CollectionSelectionHandle>();
+  private readonly selectionOperations=new Map<Promise<unknown>,Session>();
   private cursor=0;
   private gate:Promise<void>=Promise.resolve();
   private healthy=true;
@@ -57,25 +73,43 @@ export class GeneralImageCollectionBroker {
   private refresh():void {
     const events=this.journal.eventsSince(this.cursor);this.cursor+=events.length;
     for(const event of events) {
-      if(event.kind==='admission'){this.ledgers.set(event.collectionId,{admission:event,revision:1,epoch:0,stopped:true,continued:false,attempts:new Map()});continue;}
+      if(event.kind==='admission'){this.ledgers.set(event.collectionId,{selectionStart:null,selectionDispatched:false,selectionSettlement:null,selectionChoice:null,admission:event,revision:1,epoch:0,stopped:true,continued:false,attempts:new Map()});continue;}
       const ledger=this.ledgers.get(event.collectionId);if(!ledger)throw new Error('Collection ledger unavailable.');ledger.revision++;
       if(event.kind==='epoch'){ledger.epoch=event.executionEpoch;ledger.stopped=false;}
       else if(event.kind==='stop')ledger.stopped=true;
       else if(event.kind==='continue')ledger.continued=true;
+      else if(event.kind==='selection-start')ledger.selectionStart=event;
+      else if(event.kind==='selection-dispatch')ledger.selectionDispatched=true;
+      else if(event.kind==='selection-settlement')ledger.selectionSettlement=event;
+      else if(event.kind==='selection-choice')ledger.selectionChoice=event;
       else if(event.kind==='attempt'){ledger.attempts.set(event.memberId,{admission:event,model:0,image:0,terminal:null,retired:false});this.tasks.add(event.taskId);this.attemptedIds.add(event.attemptId);}
       else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='terminal')attempt.terminal=event;else if(event.kind==='retire')attempt.retired=true;}
     }
   }
   private async exclusive<T>(fn:()=>Promise<T>):Promise<T>{const before=this.gate;let release!:()=>void;this.gate=new Promise(resolve=>{release=resolve;});await before;try{return await fn();}finally{release();}}
-  private async record(event:CollectionJournalEvent):Promise<void>{try{await this.journal.record(event);this.refresh();}catch{this.healthy=false;for(const session of this.sessions.values())session.revoked=true;throw new Error('Collection journal unavailable.');}}
+  private async record(event:CollectionJournalEvent):Promise<void>{try{await this.journal.record(event);this.refresh();}catch{this.healthy=false;for(const session of this.sessions.values()){session.revoked=true;session.selection?.controller.abort();}throw new Error('Collection journal unavailable.');}}
   private retained(ledger:Ledger):GeneralImageCollectionBudgets {
-    let modelMicros=0,imageMicros=0;
+    let modelMicros=ledger.selectionSettlement?.retainedMicros??ledger.selectionStart?.heldMicros??0,imageMicros=0;
     for(const attempt of ledger.attempts.values()){modelMicros+=attempt.terminal?.retainedModelMicros??Math.max(attempt.model,attempt.admission.heldModelMicros);imageMicros+=attempt.terminal?.retainedImageMicros??Math.max(attempt.image,attempt.admission.heldImageMicros);}
     return{modelMicros,imageMicros,totalMicros:modelMicros+imageMicros};
   }
-  private receipt(session:Session):GeneralImageCollectionReceipt {const ledger=this.ledgers.get(session.manifest.collectionId)!;return{collectionId:session.manifest.collectionId,manifestDigest:session.digest,ledgerId:ledger.admission.ledgerId,admissionId:session.admissionId,executionEpoch:session.epoch,ledgerRevision:ledger.revision,retained:this.retained(ledger),authorizedMemberIds:[...session.authorized],canaryMemberId:ledger.admission.canaryMemberId,continued:ledger.continued,stopped:session.revoked||ledger.stopped};}
+  private canary(ledger:Ledger):string|null{return ledger.admission.canaryMemberId??ledger.selectionChoice?.chosenMemberId??null;}
+  private selectionState(session:Session,ledger:Ledger):GeneralImageCollectionSelectionState|null {
+    const state=session.selection;if(!state)return null;
+    const start=ledger.selectionStart,settlement=ledger.selectionSettlement,choice=ledger.selectionChoice;
+    if(start&&settlement?.conclusive&&settlement.modelReceipt&&choice) {
+      const evidence:GeneralImageCollectionSelectionSettlement={schema:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,collectionId:session.manifest.collectionId,manifestDigest:session.digest,ledgerId:ledger.admission.ledgerId,admissionId:start.admissionId,executionEpoch:start.executionEpoch,selectionId:start.selectionId,selectionPolicyDigest:start.selectionPolicyDigest,sheetDigest:start.sheetDigest,inputDigest:start.inputDigest,routingPolicyId:start.routingPolicyId,model:start.model,reservedMicros:start.heldMicros,retainedMicros:settlement.retainedMicros,chosenIndex:choice.chosenIndex,chosenMemberId:choice.chosenMemberId,selectionKind:choice.selectionKind,fallbackReason:choice.fallbackReason,decisionDigest:settlement.decisionDigest,reason:choice.reason,modelReceipt:structuredClone(settlement.modelReceipt)};
+      return{state:'selected',settlement:evidence};
+    }
+    if(state.state==='blocked')return{state:'blocked',reason:settlement?.reason??state.blockedReason??'stopped',reservation:{selectionId:start?.selectionId??state.selectionId!,selectionPolicyDigest:state.selectionPolicyDigest,sheetDigest:session.manifest.canaryPolicy.kind==='sample-trial'?session.manifest.canaryPolicy.sheetDigest:'',inputDigest:state.inputDigest,reservedMicros:start?.heldMicros??0,retainedMicros:settlement?.retainedMicros??start?.heldMicros??0,dispatch:ledger.selectionDispatched?'unknown':'not-dispatched',modelReceipt:settlement?.modelReceipt?structuredClone(settlement.modelReceipt):null,decisionDigest:settlement?.decisionDigest??null}};
+    return{state:'pending'};
+  }
+  private receipt(session:Session):GeneralImageCollectionReceipt {
+    const ledger=this.ledgers.get(session.manifest.collectionId)!,selection=this.selectionState(session,ledger),pending=selection&&selection.state!=='selected';
+    return{collectionId:session.manifest.collectionId,manifestDigest:session.digest,ledgerId:ledger.admission.ledgerId,admissionId:session.admissionId,executionEpoch:session.epoch,ledgerRevision:ledger.revision,retained:this.retained(ledger),authorizedMemberIds:pending?[]:[...session.authorized],canaryMemberId:pending?null:this.canary(ledger),continued:pending?false:ledger.continued,stopped:session.revoked||ledger.stopped||!!selection&&session.blocked,...(selection?{selection}:{})};
+  }
   private parent(request:GeneralImageCollectionParentRequest):Session|null {const session=this.sessions.get(request.collectionId),ledger=this.ledgers.get(request.collectionId);return session && ledger && !session.revoked && !ledger.stopped && session.digest===request.manifestDigest && ledger.admission.ledgerId===request.ledgerId && session.admissionId===request.admissionId && session.epoch===request.executionEpoch ? session:null;}
-  policy(request:GeneralImageCollectionParentRequest):GeneralImageCollectionManifest['routingPolicy']|null{return this.parent(request)?.manifest.routingPolicy??null;}
+  policy(request:GeneralImageCollectionParentRequest):GeneralImageCollectionManifest['routingPolicy']|null{const session=this.parent(request);return session&&(!session.selection||!session.blocked&&session.selection.state==='selected')?session.manifest.routingPolicy:null;}
   snapshotReceipt(request:GeneralImageCollectionParentRequest):GeneralImageCollectionReceipt|null{const session=this.sessions.get(request.collectionId),ledger=this.ledgers.get(request.collectionId);return session&&ledger&&session.digest===request.manifestDigest&&session.admissionId===request.admissionId&&session.epoch===request.executionEpoch&&ledger.admission.ledgerId===request.ledgerId?this.receipt(session):null;}
   async retireTask(taskId:string,signal:AbortSignal):Promise<void>{const child=this.children.get(taskId);if(child?.terminal)await this.retire({version:'general-image-v13',collectionBinding:child.binding,taskId},signal);}
   hasTask(taskId:string):boolean{return this.tasks.has(taskId);}
@@ -86,27 +120,103 @@ export class GeneralImageCollectionBroker {
   async admit(request:GeneralImageCollectionAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
     if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);
     const canary=request.manifest.members.find((member):member is GeneralImageCollectionImageMember=>member.kind==='image');if(!canary)return null;
+    if(request.manifest.canaryPolicy.kind==='sample-trial'&&(!status.collectionSelection?.ready||status.collectionSelection.version!==GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA))return null;
     const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
-    return await this.exclusive(async()=>{live(signal);if(!this.healthy||this.ledgers.has(request.manifest.collectionId))return null;await this.journal.reserveCapacity(request.manifest.collectionId,request.manifest.members.length);live(signal);const capacity=collectionJournalCapacityForMembers(request.manifest.members.length),ledgerId=unique();await this.record({eventId:unique(),kind:'admission',collectionId:request.manifest.collectionId,ledgerId,manifestDigest:request.manifestDigest,memberCount:request.manifest.members.length,...request.manifest.budgets,canaryMemberId:canary.memberId,reservedEvents:capacity.events,reservedBytes:capacity.bytes});live(signal);return await this.issueEpoch(request.manifest,request.manifestDigest,request.manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId),criteriaDigest,signal);});
+    return await this.exclusive(async()=>{live(signal);if(!this.healthy||this.ledgers.has(request.manifest.collectionId))return null;await this.journal.reserveCapacity(request.manifest.collectionId,request.manifest.members.length);live(signal);const capacity=collectionJournalCapacityForMembers(request.manifest.members.length),ledgerId=unique();await this.record({eventId:unique(),kind:'admission',collectionId:request.manifest.collectionId,ledgerId,manifestDigest:request.manifestDigest,memberCount:request.manifest.members.length,...request.manifest.budgets,canaryMemberId:request.manifest.canaryPolicy.kind==='sample-trial'?null:canary.memberId,reservedEvents:capacity.events,reservedBytes:capacity.bytes});live(signal);return await this.issueEpoch(request.manifest,request.manifestDigest,request.manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId),criteriaDigest,signal);});
   }
   private async issueEpoch(manifest:GeneralImageCollectionManifest,digest:string,memberIds:readonly string[],criteriaDigest:string,signal:AbortSignal):Promise<GeneralImageCollectionReceipt>{
     const ledger=this.ledgers.get(manifest.collectionId)!,epoch=ledger.epoch+1,admissionId=unique();
     const authorizedMemberIdsDigest=await sha256Text(canonicalStableJson(memberIds,{maxDepth:2,maxNodes:1000,maxStringCodeUnits:50000,maxUtf8Bytes:60000}),{domain:'general-image-collection-epoch-members-v1'});live(signal);
     await this.record({eventId:unique(),kind:'epoch',collectionId:manifest.collectionId,executionEpoch:epoch,admissionId,authorizedMemberIdsDigest});
     if(signal.aborted){await this.record({eventId:unique(),kind:'stop',collectionId:manifest.collectionId,executionEpoch:epoch});live(signal);}
-    const session:Session={manifest:structuredClone(manifest),digest,admissionId,epoch,authorized:new Set(memberIds),criteriaDigest,revoked:false,blocked:false};this.sessions.set(manifest.collectionId,session);return this.receipt(session);
+    const selection:ParentSelection|null=manifest.canaryPolicy.kind==='sample-trial'?{state:ledger.selectionChoice?'selected':'pending',selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(manifest.canaryPolicy),inputDigest:await digestGeneralImageCollectionSelectionInput(manifest),controller:new AbortController(),expires:Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,selectionId:null,blockedReason:null}:null;
+    if(signal.aborted){if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:manifest.collectionId,executionEpoch:epoch});live(signal);}
+    const session:Session={selection,manifest:structuredClone(manifest),digest,admissionId,epoch,authorized:new Set(selection&&selection.state!=='selected'?[]:memberIds),criteriaDigest,revoked:false,blocked:false};this.sessions.set(manifest.collectionId,session);return this.receipt(session);
   }
   /** Resume treats the supplied revision as a last-observed floor; latest durable attempts and charges stay authoritative. */
   async resume(request:GeneralImageCollectionResume,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
     if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
-    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal);});
+    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||request.manifest.canaryPolicy.kind==='sample-trial'&&!ledger.selectionChoice||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal);});
+  }
+  /** The synchronous transition prevents duplicate selection while the shared model queue is occupied. */
+  beginTrial(request:GeneralImageCollectionSelectionRequest):CollectionSelectionHandle|null {
+    const session=this.parent(request),selection=session?.selection,ledger=this.ledgers.get(request.collectionId);
+    if(!session||!selection||!ledger||session.blocked||selection.state!=='pending'||ledger.selectionStart||ledger.attempts.size||request.selectionPolicyDigest!==selection.selectionPolicyDigest||session.manifest.canaryPolicy.kind!=='sample-trial'||request.sheetDigest!==session.manifest.canaryPolicy.sheetDigest||Date.now()>=selection.expires)return null;
+    selection.state='selecting';selection.selectionId=unique();
+    const handle:CollectionSelectionHandle={session,selection,selectionId:selection.selectionId,signal:selection.controller.signal,expires:selection.expires,routingPolicy:session.manifest.routingPolicy};this.selectionHandles.add(handle);return handle;
+  }
+  selectTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCohortSelectionBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
+    if(!this.selectionHandles.has(handle)||this.selectingHandles.has(handle))return Promise.reject(new Error('Collection selection unavailable.'));
+    this.selectingHandles.add(handle);
+    const operation=this.runTrial(handle,request,backend,signal,currentPolicy);this.selectionOperations.set(operation,handle.session);
+    void operation.then(()=>this.selectionOperations.delete(operation),()=>this.selectionOperations.delete(operation));return operation;
+  }
+  /** Selection charges the original parent before dispatch and never creates an executable child grant. */
+  private async runTrial(handle:CollectionSelectionHandle,request:GeneralImageCollectionSelectionRequest,backend:Partial<GeneralImageCohortSelectionBackend>,signal:AbortSignal,currentPolicy:()=>Promise<boolean>):Promise<GeneralImageCollectionReceipt> {
+    const {session,selection,selectionId}=handle,manifest=session.manifest,policy=manifest.canaryPolicy,ledger=this.ledgers.get(manifest.collectionId)!;
+    if(policy.kind!=='sample-trial')throw new Error('Collection sample policy unavailable.');
+    const callSignal=AbortSignal.any([signal,handle.signal,AbortSignal.timeout(Math.max(1,handle.expires-Date.now()))]);
+    const active=()=>this.selectionHandles.has(handle)&&selection.state==='selecting'&&!session.revoked&&!session.blocked&&!callSignal.aborted&&!ledger.stopped&&Date.now()<handle.expires;
+    let dispatched=false,observed=policy.modelCeilingMicros,modelReceipt:SelectionSettlementEvent['modelReceipt']=null,decisionDigest:string|null=null;
+    const accountedReceipt=(raw:unknown)=>{const receipt=parseGeneralImageModelReceipt(raw);return receipt?.usage&&receipt.taskId===selectionId&&receipt.intentEpoch===0&&receipt.policyId===policy.routingPolicyId&&receipt.route==='routine'&&receipt.model===policy.model&&receipt.reservedMicros===policy.modelCeilingMicros?receipt:null;};
+    const retainObserved=(raw:unknown)=>{if(dispatched)observed=Math.max(observed,observedCollectionSelectionCost(raw,manifest,selectionId)??policy.modelCeilingMicros);};
+    const start=async(heldMicros:number)=>{await this.record({eventId:unique(),kind:'selection-start',collectionId:manifest.collectionId,admissionId:session.admissionId,executionEpoch:session.epoch,selectionId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model,heldMicros});};
+    const block=async(reason:Extract<GeneralImageCollectionSelectionState,{state:'blocked'}>['reason'])=>{
+      selection.state='blocked';selection.blockedReason=reason;session.blocked=true;
+      await this.exclusive(async()=>{
+        if(!ledger.selectionStart&&!ledger.stopped)await start(0);
+        if(ledger.selectionStart&&!ledger.selectionSettlement)await this.record({eventId:unique(),kind:'selection-settlement',collectionId:manifest.collectionId,selectionId,retainedMicros:dispatched?observed:0,conclusive:false,reason,modelReceipt,decisionDigest});
+      });
+      return this.receipt(session);
+    };
+    try {
+      if(!active())return await block('stopped');
+      if(this.parent(request)!==session||!await verifyCollectionSelectionSheet(request,manifest))return await block('unavailable');
+      if(!active())return await block('stopped');
+      const projected=projectGeneralImageCollectionSelectionModelRequest(manifest,selectionId,request.sheetPngBase64);
+      if(!projected||!backend.selectRepresentative)return await block('unavailable');
+      if(!await currentPolicy()||!active())return await block(active()?'policy-changed':'stopped');
+      const reserved=await this.exclusive(async()=>{
+        const retained=this.retained(ledger);
+        if(!active()||!this.healthy||retained.modelMicros+policy.modelCeilingMicros>manifest.budgets.modelMicros||retained.totalMicros+policy.modelCeilingMicros>manifest.budgets.totalMicros)return false;
+        await start(policy.modelCeilingMicros);if(!active())return false;
+        // A failed dispatch write is uncertain and retains the complete durable parent hold.
+        dispatched=true;await this.record({eventId:unique(),kind:'selection-dispatch',collectionId:manifest.collectionId,selectionId});return active();
+      });
+      if(!reserved||!active())return await block(active()?'unavailable':'stopped');
+      const raw=await backend.selectRepresentative(projected,callSignal);retainObserved(isRecord(raw)?raw.receipt:null);
+      modelReceipt=accountedReceipt(isRecord(raw)?raw.receipt:null);
+      if(!active())return await block('stopped');
+      const result=boundCollectionSelectionModelResult(raw,manifest,selectionId);
+      if(!result||observed>policy.modelCeilingMicros)return await block('accounting-uncertain');
+      modelReceipt=result.receipt;const decision=result.decision;
+      decisionDigest=decision?await digestGeneralImageCohortSelectionDecision(decision):null;
+      if(decision?.kind==='uncertain')return await block('decision-uncertain');
+      if(!await currentPolicy()||!active())return await block(active()?'policy-changed':'stopped');
+      const chosenIndex=decision?.kind==='chosen'?decision.chosenIndex:0,chosenMemberId=policy.memberIds[chosenIndex];
+      if(!chosenMemberId||!manifest.members.some(member=>member.kind==='image'&&member.memberId===chosenMemberId))return await block('accounting-uncertain');
+      const reason=collectionSelectionReason(decision?.reason);
+      const issued=await this.exclusive(async()=>{
+        if(!active())return false;
+        await this.record({eventId:unique(),kind:'selection-settlement',collectionId:manifest.collectionId,selectionId,retainedMicros:observed,conclusive:true,reason:null,modelReceipt,decisionDigest});
+        if(!active())return false;
+        await this.record({eventId:unique(),kind:'selection-choice',collectionId:manifest.collectionId,selectionId,chosenMemberId,chosenIndex,selectionKind:decision?.kind==='chosen'?'model-choice':'first-eligible-fallback',fallbackReason:decision===null?'schema-invalid':decision.kind==='chosen'?null:decision.kind,reason});
+        selection.state='selected';session.authorized=new Set(manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId));return !session.revoked&&!callSignal.aborted&&Date.now()<handle.expires;
+      });
+      if(!issued)return await block('stopped');
+      return this.receipt(session);
+    }catch(error){
+      if(error instanceof GeneralImageModelTurnError&&error.receipt){retainObserved(error.receipt);modelReceipt=accountedReceipt(error.receipt);}
+      if(!this.healthy){selection.state='blocked';selection.blockedReason='accounting-uncertain';session.blocked=true;throw new Error('Collection selection journal unavailable.');}
+      return await block(active()?observed>policy.modelCeilingMicros?'accounting-uncertain':'transport-uncertain':'stopped');
+    }finally{this.selectionHandles.delete(handle);this.selectingHandles.delete(handle);}
   }
   async admitItem(request:GeneralImageCollectionItemAdmission,signal:AbortSignal):Promise<{child:CollectionChild;receipt:GeneralImageCollectionItemReceipt}|null>{
-    const session=this.parent(request);if(!session||session.blocked||!session.authorized.has(request.memberId)||this.hasTask(request.taskId)||this.attemptedIds.has(request.attemptId))return null;
+    const session=this.parent(request);if(!session||session.blocked||session.selection&&session.selection.state!=='selected'||!session.authorized.has(request.memberId)||this.hasTask(request.taskId)||this.attemptedIds.has(request.attemptId))return null;
     const member=session.manifest.members.find((item):item is GeneralImageCollectionImageMember=>item.memberId===request.memberId&&item.kind==='image');
     if(!member||!same(member.source,request.sourceIdentity)||request.source.id!=='source'||request.source.role!=='source'||request.source.name!=='Source'||request.source.width!==member.source.width||request.source.height!==member.source.height||request.deadlineAt<=Date.now()||request.deadlineAt>Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs||await digestGeneralImagePixels(request.source)!==member.source.sourcePixelDigest)return null;live(signal);
-    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.collectionId)!;if(this.parent(request)!==session||this.tasks.has(request.taskId)||this.attemptedIds.has(request.attemptId)||request.deadlineAt<=Date.now()||ledger.attempts.has(member.memberId)||!ledger.continued&&member.memberId!==ledger.admission.canaryMemberId)return null;
-      const isCanary=member.memberId===ledger.admission.canaryMemberId,held=collectionAttemptBudget(session.manifest,isCanary);
+    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.collectionId)!;if(this.parent(request)!==session||this.tasks.has(request.taskId)||this.attemptedIds.has(request.attemptId)||request.deadlineAt<=Date.now()||ledger.attempts.has(member.memberId)||!ledger.continued&&member.memberId!==this.canary(ledger))return null;
+      const isCanary=member.memberId===this.canary(ledger),held=collectionAttemptBudget(session.manifest,isCanary);
       const heldModelMicros=held.modelMicros,heldImageMicros=held.imageMicros,retained=this.retained(ledger),budgets=session.manifest.budgets;
       if(retained.modelMicros+heldModelMicros>budgets.modelMicros||retained.imageMicros+heldImageMicros>budgets.imageMicros||retained.totalMicros+heldModelMicros+heldImageMicros>budgets.totalMicros)return null;
       const releaseCapacity=this.capacity.acquire(request.taskId);if(!releaseCapacity)return null;
@@ -250,10 +360,11 @@ export class GeneralImageCollectionBroker {
       const receipt:GeneralImageCollectionItemResultReceipt={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:request.outcome,dispatch:conclusive?'dispatched':'unknown',retained:this.retained(ledger),conclusive,result:ready?result:null,...(!ready&&this.repairTrace(child)?{repair:this.repairTrace(child)!}:{})};child.settled=receipt;this.settledReceipts.set(child.taskId,structuredClone(receipt));return receipt;
     });
   }
-  async continue(request:GeneralImageCollectionContinue,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{return await this.exclusive(async()=>{live(signal);const session=this.parent(request),ledger=this.ledgers.get(request.collectionId);if(!session||session.blocked||!ledger||ledger.continued||request.canaryMemberId!==ledger.admission.canaryMemberId)return null;const canary=ledger.attempts.get(request.canaryMemberId);if(!canary||canary.admission.attemptId!==request.canaryAttemptId||canary.terminal?.outcome!=='ready'||canary.terminal.candidatePixelDigest!==request.candidatePixelDigest||canary.terminal.reviewReceiptId!==request.reviewReceiptId)return null;await this.record({eventId:unique(),kind:'continue',collectionId:request.collectionId,canaryAttemptId:request.canaryAttemptId,candidatePixelDigest:request.candidatePixelDigest,reviewReceiptId:request.reviewReceiptId});return this.parent(request)===session?this.receipt(session):null;});}
+  async continue(request:GeneralImageCollectionContinue,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{return await this.exclusive(async()=>{live(signal);const session=this.parent(request),ledger=this.ledgers.get(request.collectionId);if(!session||session.blocked||!ledger||ledger.continued||request.canaryMemberId!==this.canary(ledger))return null;const canary=ledger.attempts.get(request.canaryMemberId);if(!canary||canary.admission.attemptId!==request.canaryAttemptId||canary.terminal?.outcome!=='ready'||canary.terminal.candidatePixelDigest!==request.candidatePixelDigest||canary.terminal.reviewReceiptId!==request.reviewReceiptId)return null;await this.record({eventId:unique(),kind:'continue',collectionId:request.collectionId,canaryAttemptId:request.canaryAttemptId,candidatePixelDigest:request.candidatePixelDigest,reviewReceiptId:request.reviewReceiptId});return this.parent(request)===session?this.receipt(session):null;});}
   async stop(request:GeneralImageCollectionParentRequest,onRevoke:(ids:readonly string[])=>void=()=>{}):Promise<GeneralImageCollectionReceipt|null>{
-    const session=this.parent(request);if(!session)return null;session.revoked=true;const ids=[...this.children.values()].filter(child=>child.session===session).map(child=>child.taskId);for(const id of ids)this.finish(this.children.get(id)!);onRevoke(ids);
-    return await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'stop',collectionId:request.collectionId,executionEpoch:session.epoch});return this.receipt(session);});
+    const session=this.parent(request);if(!session)return null;session.revoked=true;session.selection?.controller.abort();const ids=[...this.children.values()].filter(child=>child.session===session).map(child=>child.taskId);for(const id of ids)this.finish(this.children.get(id)!);onRevoke(ids);
+    await this.exclusive(async()=>{const ledger=this.ledgers.get(request.collectionId)!;if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:request.collectionId,executionEpoch:session.epoch});});
+    await Promise.allSettled([...this.selectionOperations].filter(([,owner])=>owner===session).map(([operation])=>operation));return this.receipt(session);
   }
   async retire(request:GeneralImageCollectionRetireRequest,signal:AbortSignal):Promise<GeneralImageCollectionRetireReceipt|null>{
     const old=this.retired.get(request.taskId);if(old)return same(old.collectionBinding,request.collectionBinding)?old:null;
@@ -261,6 +372,6 @@ export class GeneralImageCollectionBroker {
     if(!child.settled){const settled=await this.settleItem({version:'general-image-v13',collectionBinding:child.binding,taskId:child.taskId,outcome:'unresolved',result:null,reason:null},signal);if(!settled)return null;}
     return await this.exclusive(async()=>{live(signal);if(this.children.get(child.taskId)!==child)return null;await this.record({eventId:unique(),kind:'retire',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,taskId:child.taskId});child.source=null;child.candidate=null;child.preparation=null;child.repair?.variants.revoke();child.repair=null;child.releaseCapacity();this.children.delete(child.taskId);const receipt:GeneralImageCollectionRetireReceipt={collectionBinding:child.binding,taskId:child.taskId,retired:true,ledgerRevision:this.ledgers.get(child.binding.collectionId)!.revision};this.retired.set(child.taskId,receipt);return receipt;});
   }
-  revokeAll():void{for(const session of this.sessions.values())session.revoked=true;for(const child of this.children.values())this.finish(child);}
-  async close():Promise<void>{for(const session of this.sessions.values()){session.revoked=true;const ledger=this.ledgers.get(session.manifest.collectionId)!;if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:session.manifest.collectionId,executionEpoch:session.epoch});}for(const child of this.children.values()){this.finish(child);await this.retire({version:'general-image-v13',collectionBinding:child.binding,taskId:child.taskId},new AbortController().signal);}}
+  revokeAll():void{for(const session of this.sessions.values()){session.revoked=true;session.selection?.controller.abort();}for(const child of this.children.values())this.finish(child);}
+  async close():Promise<void>{this.revokeAll();await Promise.allSettled([...this.selectionOperations.keys()]);for(const session of this.sessions.values()){session.revoked=true;session.selection?.controller.abort();const ledger=this.ledgers.get(session.manifest.collectionId)!;if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:session.manifest.collectionId,executionEpoch:session.epoch});}for(const child of this.children.values()){this.finish(child);await this.retire({version:'general-image-v13',collectionBinding:child.binding,taskId:child.taskId},new AbortController().signal);}}
 }
