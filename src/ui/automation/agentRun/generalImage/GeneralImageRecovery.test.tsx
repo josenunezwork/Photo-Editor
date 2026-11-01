@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
+import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
+
+afterEach(cleanup);
+
+const candidate = { id: 'candidate-1', summary: 'Retained chair result', hardChecks: 'passed', review: 'accepted', reviewRevision: 3, reviewSummary: 'The chair is improved' } as GeneralImageCandidate;
+const view = { candidates: [candidate], incumbentCandidateId: candidate.id, intentRevision: 3, pendingDirection: null, transitionPending: false, requirements: [], unmet: [], error: null, summary: '', goal: 'Repair the chair and preserve lighting' } as unknown as GeneralImageTaskView;
+
+describe('General Image recovery evidence presentation', () => {
+  it.each(['revise', 'rejected'] as const)('qualifies a stale %s critique in selected and historical review', review => {
+    const earlier = { ...candidate, review, reviewRevision: 2, reviewSummary: 'The earlier chair edge is distorted' };
+    render(<GeneralImageRecovery view={{ ...view, candidates: [earlier], summary: 'Waiting for the latest direction' }} selected={earlier} error={null} onSelect={vi.fn()} />);
+    const history = screen.getByText(COPY.rejectedCritiques).closest('details');
+    expect(history).toBeTruthy();
+    expect(within(history!).getByText(COPY.earlierDirectionReview)).toBeTruthy();
+    expect(screen.getAllByText(COPY.earlierDirectionReview)).toHaveLength(2);
+    expect(screen.getAllByText(earlier.reviewSummary)).toHaveLength(2);
+    expect(screen.getByText('Waiting for the latest direction')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.viewWorking })).toBeNull();
+  });
+
+  it('keeps current and undated critiques separate from the earlier-direction qualifier', () => {
+    const current = { ...candidate, review: 'revise' as const };
+    const undated = { ...current, id: 'candidate-2', reviewRevision: null };
+    render(<GeneralImageRecovery view={{ ...view, candidates: [current, undated] }} selected={current} error={null} onSelect={vi.fn()} />);
+    expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
+  });
+
+  it('qualifies a passed incumbent while explicit unmet requirements remain', () => {
+    render(<GeneralImageRequestContext view={{ ...view, unmet: ['Restore the remaining chair leg'] }} />);
+    expect(screen.getByText(candidate.summary)).toBeTruthy();
+    expect(screen.getByText(COPY.workingResultPartial)).toBeTruthy();
+    expect(screen.getByText('Restore the remaining chair leg')).toBeTruthy();
+  });
+
+  it('qualifies a passed incumbent from open requirements even when the task unmet list is empty', () => {
+    const remaining = { id: 'lighting', text: 'Preserve the lighting', status: 'open' as const, step: null, basis: null, proof: { kind: 'visual' as const } };
+    const partial = { ...view, requirements: [remaining] } as GeneralImageTaskView;
+    render(<GeneralImageRecovery view={partial} selected={candidate} error={null} onSelect={vi.fn()} />);
+    expect(screen.getByText(COPY.workingResultPartial)).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.viewWorking })).toBeTruthy();
+    expect(screen.queryByText(COPY.earlierDirectionReview)).toBeNull();
+  });
+});

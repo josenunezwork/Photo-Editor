@@ -1,6 +1,8 @@
 export const GENERAL_IMAGE_RECOVERY_COPY = {
   submittedGoal: 'Submitted request',
   workingResult: 'Current working result',
+  workingResultPartial: 'This working result has passed review, and requirements remain unmet.',
+  earlierDirectionReview: 'Reviewed for an earlier direction.',
   noWorkingResult: 'No current working result has passed review for this request.',
   unmet: 'Still unmet',
   taskStatus: 'Current Task Status',

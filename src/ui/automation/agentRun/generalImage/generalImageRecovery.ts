@@ -9,3 +9,11 @@ export function isCurrentGeneralImageReview(candidate: GeneralImageCandidate, vi
 export function currentGeneralImageWorkingResult(view: GeneralImageTaskView): GeneralImageCandidate | null {
   return view.candidates.find(candidate => candidate.id === view.incumbentCandidateId && isCurrentGeneralImageReview(candidate, view)) ?? null;
 }
+
+export function hasEarlierGeneralImageCritique(candidate: GeneralImageCandidate, view: GeneralImageTaskView): boolean {
+  return candidate.reviewRevision !== null && candidate.reviewRevision !== view.intentRevision;
+}
+
+export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): boolean {
+  return view.unmet.length > 0 || view.requirements.some(requirement => requirement.status === 'open' || requirement.status === 'declined');
+}
