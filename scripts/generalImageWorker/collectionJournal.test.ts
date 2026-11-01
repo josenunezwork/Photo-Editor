@@ -203,3 +203,9 @@ describe('collection parent sample journal',()=>{
     await journal.record({...selectionSettlement,conclusive:false,reason:'decision-uncertain'});await expect(journal.record(selectionChoice)).rejects.toThrow();
   });
 });
+
+it('retains only optional fixed reference identity and preserves legacy admission event shape on replay',async()=>{
+ const path=await location(),journal=await opened(path);await journal.reserveCapacity('collection-1',3);const bound={...admission(),referenceSetDigest:hash('7')};await journal.record(bound);await journal.record(epoch(1));await journal.close();const replay=await opened(path);expect(replay.events()[0]).toEqual(bound);
+ const text=await readFile(path,'utf8');expect(text).toContain('referenceSetDigest');expect(text).not.toContain('referencePngBase64');expect(text).not.toContain('rgbaBase64');expect(text.trim().split('\n').every(line=>Buffer.byteLength(line)+1<=2048)).toBe(true);
+ const other=await opened(await location());await other.reserveCapacity('collection-1',3);await expect(other.record({...admission(),referenceSetDigest:'invalid'})).rejects.toThrow();await expect(other.record({...admission(),referenceSetDigest:hash('7'),referencePngBase64:'AAAA'} as CollectionJournalEvent)).rejects.toThrow();await other.record(admission());expect(other.events()[0]).toEqual(admission());expect(Object.keys(other.events()[0]!)).not.toContain('referenceSetDigest');
+});
