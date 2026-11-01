@@ -129,7 +129,7 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
       itemAbort.signal.removeEventListener('abort', wakeAbort);
       if (signal.aborted) return;
       if (itemAbort.signal.aborted) result = { status: 'unresolved', taskId, reason: 'The item deadline was reached.' };
-      const preparationFields = result.preparation ? { preparation: result.preparation, preparationOverlayThumbnail: result.preparationOverlayPixels ? resultThumbnail(result.preparationOverlayPixels.width, result.preparationOverlayPixels.height, decodeGeneralImagePixels(result.preparationOverlayPixels)!) : null } : {};
+      const preparationFields = result.preparation ? { stillAuthorized: () => !itemAbort.signal.aborted && !signal.aborted, preparation: result.preparation, preparationOverlayThumbnail: result.preparationOverlayPixels ? resultThumbnail(result.preparationOverlayPixels.width, result.preparationOverlayPixels.height, decodeGeneralImagePixels(result.preparationOverlayPixels)!) : null } : {};
       if (result.status === 'ready') {
         const bytes = decodeGeneralImagePixels(result.pixels);
         if (!bytes) throw new Error('Invalid result pixels.');

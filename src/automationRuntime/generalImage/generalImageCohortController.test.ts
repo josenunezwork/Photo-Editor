@@ -1,3 +1,4 @@
+import { issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -41,6 +42,20 @@ async function fixture(count = 3, allowance = 100_000_000, policy: GeneralImageM
 }
 describe('cohort canary and stop', () => {
   beforeEach(() => { vi.mocked(runGeneralImageMethodItem).mockReset(); });
+  it('retains a prepared local failure under current cancellation authority without releasing budget holds', async () => {
+    const f = await fixture(2, 100_000_000, GENERAL_IMAGE_TEST_POLICY, true);
+    const item = f.input.manifest.items[0]!;
+    const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: f.input.manifest.method.contentDigest, originalInvocationDigest: item.invocationDigest, resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: item.sourcePixelDigest, sourceSha256: item.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: { modelId: 'sam', checkpointSha256: 'e'.repeat(64), executionRevision: 'sam-revision' }, completedOperations: 1 })!;
+    vi.mocked(runGeneralImageMethodItem).mockResolvedValue({ status: 'needs-repair', taskId: 'task-1', reason: 'The result did not pass local image checks.', preparation });
+    await f.controller.start(f.input);
+    await vi.waitFor(() => expect(f.store.commitItem).toHaveBeenCalled());
+    const commit = vi.mocked(f.store.commitItem).mock.calls[0]![0];
+    expect(commit).toMatchObject({ state: 'needs-repair', reason: 'The result did not pass local image checks.', preparation });
+    expect(commit.stillAuthorized?.()).toBe(true);
+    expect(commit).not.toHaveProperty('retainedBudget');
+    await f.controller.stop();
+    expect(commit.stillAuthorized?.()).toBe(false);
+  });
   it('holds a V3 canary without a fresh checked support token', async () => {
     const f = await fixture(2, 100_000_000, GENERAL_IMAGE_TEST_POLICY, true);
     vi.mocked(runGeneralImageMethodItem).mockResolvedValue(f.ready);

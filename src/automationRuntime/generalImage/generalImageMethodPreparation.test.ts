@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageMethods } from './generalImageMethods';
-import { isVerifiedGeneralImageMethodPreparation, prepareGeneralImageMethodRegion, verifyGeneralImageMethodPreparation } from './generalImageMethodPreparation';
+import { generalImageMethodPreparationOverlay, isVerifiedGeneralImageMethodPreparation, prepareGeneralImageMethodRegion, verifyGeneralImageMethodPreparation } from './generalImageMethodPreparation';
 
 async function fixture(handle = 'region-1') {
   const sourceBytes = new Uint8Array([10, 20, 30, 255, 40, 50, 60, 255]);
@@ -27,6 +27,12 @@ async function fixture(handle = 'region-1') {
 }
 
 describe('browser-verified method preparation', () => {
+  it('renders the verified support with the same bounded alpha-weighted overlay as the worker', async () => {
+    const f = await fixture();
+    const overlay = generalImageMethodPreparationOverlay(f.request.source, f.result.effectiveMask)!;
+    expect([...decodeGeneralImagePixels(overlay)!]).toEqual([35, 75, 138, 255, 40, 50, 60, 255]);
+  });
+
   it('issues a local token only after binding actual source, support and resolved inputs', async () => {
     const f = await fixture();
     const prepared = await verifyGeneralImageMethodPreparation(f.request, f.result, f.capability, () => true);

@@ -129,7 +129,8 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
       if (expert) expertCalls += 1; else criticCalls += 1;
       const route = expert ? 'expert-critic' : 'critic';
       const ceiling = manifest.routingPolicy[route].maxCostMicrosPerCall;
-      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: manifest.routingPolicy.policyId, routing: expert ? { route, reason: canary ? 'cohort-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: cohortChildAllowance(manifest.budgets.modelMicros), planAllowed: false, goal: manifest.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: cohortChildAllowance(manifest.budgets.imageMicros), requirements: manifest.visualRequirements, step: 1, browserMeasurement: measurement, cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest: candidateDigest } };
+      const supportReference = preparation && crops.some(crop => crop.role === 'region') ? (() => { const { alpha8Base64: _alpha, ...reference } = preparation.result.region; return { ...reference, overlayPreviewId: reference.id }; })() : null;
+      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: manifest.routingPolicy.policyId, routing: expert ? { route, reason: canary ? 'cohort-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: cohortChildAllowance(manifest.budgets.modelMicros), planAllowed: false, goal: manifest.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: cohortChildAllowance(manifest.budgets.imageMicros), requirements: manifest.visualRequirements, step: 1, browserMeasurement: measurement, ...(supportReference ? { regions: [supportReference] } : {}), cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest: candidateDigest } };
       const reservation = await budget.reserve('model', ceiling);
       if (!reservation || !alive()) return unresolved();
       await reservation.dispatched();
@@ -144,10 +145,13 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
         inspections += 1;
         if (expert) expertInspected = true;
         crops = await Promise.all(proposal.views.map(({ assetId, rect }) => {
+          if (!alive() || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height) || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512 || rect.x + rect.width > source.width || rect.y + rect.height > source.height) throw new Error('Invalid inspection crop.');
           if (assetId === source.id) return makeCrop(source, source.id, 'source', rect);
           if (assetId === 'candidate') return makeCrop(pixels, 'candidate', 'candidate', rect);
+          if (preparation && preparationOverlayPixels && assetId === preparation.result.region.id) return makeCrop(preparationOverlayPixels, assetId, 'region', rect);
           throw new Error('Invalid inspection target.');
         }));
+        if (!alive()) return unresolved();
         continue;
       }
       if (proposal.kind !== 'critique') return fail('The critic returned an invalid review.');

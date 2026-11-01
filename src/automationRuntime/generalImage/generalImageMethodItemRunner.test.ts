@@ -1,3 +1,5 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_METHOD_SCHEMA, GENERAL_IMAGE_METHOD_SCHEMA_V2, type GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -6,7 +8,7 @@ import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequire
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
 import { generalImageTestTurn, GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { runGeneralImageMethodItem } from './generalImageMethodItemRunner';
@@ -27,7 +29,44 @@ async function fixture(canary = true, prepared = false) {
   const input = { manifest, manifestDigest, receipt, item, taskId: 'task-1', source, signal: controller.signal, budget: { reserve: vi.fn().mockResolvedValue({ dispatched: vi.fn(), releaseNotSent: vi.fn() }) }, preview: async (pixels: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region') => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) };
   return { worker, input, controller };
 }
+async function configurePreparation(f: Awaited<ReturnType<typeof fixture>>) {
+  const model = { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' };
+  vi.mocked(f.worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', provider: 'openai', model: 'planner', runtime: 'ready', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [model] } });
+  f.worker.prepareMethodRegion = vi.fn(async request => {
+    const invocation = { ...request.invocation, targetRegionId: 'prepared-support' };
+    const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(request.source)!);
+    const mask = new Uint8Array([0, 0, 0, 255]);
+    const result: GeneralImageMethodRegionPreparationResult = { invocation, receipt: { schema: 'general-image-method-region-preparation-v1', preparationId: 'preparation-1', taskId: request.taskId, intentEpoch: 0, methodContentDigest: request.method.contentDigest, originalInvocationDigest: request.invocationDigest, resolvedInvocationDigest: await digestGeneralImageMethodInvocation(invocation), sourceDigest: await digestGeneralImagePixels(request.source), sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(mask), model, targetRegionId: 'prepared-support', completedOperations: 1 }, region: { id: 'prepared-support', taskId: request.taskId, intentEpoch: 0, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255])), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 1, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(1, 1, mask)! } };
+    return result;
+  });
+}
 describe('compute-only cohort item', () => {
+  it('serves a permitted support crop from the current verified preparation and forwards only its exact reference', async () => {
+    const f = await fixture(true, true); await configurePreparation(f);
+    vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, request.previews.some(preview => preview.role === 'region')
+      ? { kind: 'critique', verdict: 'accept', summary: 'Support checked.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] }
+      : { kind: 'inspect', views: [{ assetId: 'prepared-support', rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
+    const crop = vi.fn(async (pixels: GeneralImagePixels, assetId: string, role: 'source' | 'reference' | 'candidate' | 'region', rect: { x: number; y: number; width: number; height: number }) => ({ assetId, role, width: rect.width, height: rect.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } }));
+    expect(await runGeneralImageMethodItem(f.worker, { ...f.input, previewCrop: crop })).toMatchObject({ status: 'ready' });
+    expect(crop).toHaveBeenCalledWith(expect.anything(), 'prepared-support', 'region', { x: 0, y: 0, width: 1, height: 1 });
+    const followup = vi.mocked(f.worker.propose).mock.calls[1]![0];
+    expect(followup.regions).toEqual([expect.objectContaining({ id: 'prepared-support', overlayPreviewId: 'prepared-support', taskId: 'task-1' })]);
+    expect(followup.regions?.[0]).not.toHaveProperty('alpha8Base64');
+    expect(followup).toMatchObject({ journal: [], observations: [], previousProgram: null, feedback: '', userDirections: [] });
+    expect(vi.mocked(f.worker.propose).mock.calls[0]![0].regions).toBeUndefined();
+  });
+
+  it('does not forward an unrelated region or continue after Stop while cropping support', async () => {
+    for (const target of ['unrelated-region', 'prepared-support']) {
+      const f = await fixture(true, true); await configurePreparation(f);
+      vi.mocked(f.worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'inspect', views: [{ assetId: target, rect: { x: 0, y: 0, width: 1, height: 1 } }] }));
+      const crop = vi.fn(async () => { f.controller.abort(); throw new Error('cancelled'); });
+      expect(await runGeneralImageMethodItem(f.worker, { ...f.input, previewCrop: crop })).toMatchObject({ status: 'unresolved' });
+      expect(f.worker.propose).toHaveBeenCalledOnce();
+      if (target === 'unrelated-region') expect(crop).not.toHaveBeenCalled();
+    }
+  });
+
   it('refuses unavailable or invalid V3 preparation before execution or paid reservation', async () => {
     const { worker, input } = await fixture(true, true);
     vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', provider: 'openai', model: 'planner', runtime: 'ready', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: false, executionRevision: 'sam-text-region-preparation-v1', models: [] } });

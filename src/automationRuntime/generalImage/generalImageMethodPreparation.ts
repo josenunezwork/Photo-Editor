@@ -85,10 +85,11 @@ export function generalImageMethodPreparationOverlay(source: GeneralImageAsset, 
   const before = decodeGeneralImagePixels(source), support = decodeGeneralImagePixels(mask);
   if (!before || !support || source.width !== mask.width || source.height !== mask.height) return null;
   const overlay = new Uint8Array(before);
-  for (let offset = 0; offset < overlay.length; offset += 4) if (support[offset + 3] !== 0) {
-    overlay[offset] = Math.round(overlay[offset]! * 0.55);
-    overlay[offset + 1] = Math.round(overlay[offset + 1]! * 0.55 + 115);
-    overlay[offset + 2] = Math.round(overlay[offset + 2]! * 0.55 + 115);
+  for (let offset = 0; offset < overlay.length; offset += 4) {
+    const strength = support[offset + 3]! / 510;
+    overlay[offset] = Math.round(overlay[offset]! * (1 - strength) + 59 * strength);
+    overlay[offset + 1] = Math.round(overlay[offset + 1]! * (1 - strength) + 130 * strength);
+    overlay[offset + 2] = Math.round(overlay[offset + 2]! * (1 - strength) + 246 * strength);
   }
   return encodeGeneralImagePixels(source.width, source.height, overlay);
 }
