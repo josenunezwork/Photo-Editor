@@ -5,7 +5,8 @@ import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProto
 export const GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING = 100_000_000;
 
 /** The original admission holds both bounded reviews and the one proposal before any original work. */
-export function collectionAttemptBudget(manifest: GeneralImageCollectionManifest, isCanary: boolean): GeneralImageCollectionBudgets {
+export type GeneralImageCollectionBudgetDraft = Pick<GeneralImageCollectionManifest, 'routingPolicy' | 'method' | 'imageService' | 'numericRepair'>;
+export function collectionAttemptBudget(manifest: GeneralImageCollectionBudgetDraft, isCanary: boolean): GeneralImageCollectionBudgets {
   const c = manifest.routingPolicy.critic.maxCostMicrosPerCall;
   const e = manifest.routingPolicy['expert-critic'].maxCostMicrosPerCall;
   const p = manifest.routingPolicy.routine.maxCostMicrosPerCall;
@@ -22,8 +23,18 @@ export function collectionAttemptBudget(manifest: GeneralImageCollectionManifest
 }
 
 /** History parsing remains independent; only live admission requires every potential item hold to fit. */
+export function supportsGeneralImageCollectionDraftModelHolds(context: GeneralImageCollectionBudgetDraft, options: Readonly<{ eligibleImageCount: number; sampleModelCeilingMicros?: number }>): boolean {
+  const eligible = options.eligibleImageCount;
+  if (!Number.isSafeInteger(eligible) || eligible < 1 || eligible > 500) return false;
+  if (options.sampleModelCeilingMicros !== undefined && (eligible < 2 || !Number.isSafeInteger(options.sampleModelCeilingMicros) || options.sampleModelCeilingMicros < 1 || options.sampleModelCeilingMicros > GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING)) return false;
+  try { collectionAttemptBudget(context, true); if (eligible > 1) collectionAttemptBudget(context, false); return true; } catch { return false; }
+}
+export function collectionSelectionBudget(manifest: GeneralImageCollectionManifest): GeneralImageCollectionBudgets {
+  const cost = manifest.canaryPolicy.kind === 'sample-trial' ? manifest.canaryPolicy.modelCeilingMicros : 0;
+  if (!Number.isSafeInteger(cost) || cost < 0 || cost > GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING) throw new Error('Invalid collection sample ceiling.');
+  return { modelMicros: cost, imageMicros: 0, totalMicros: cost };
+}
 export function supportsGeneralImageCollectionModelHolds(manifest: GeneralImageCollectionManifest): boolean {
-  const eligible = manifest.members.filter(member => member.kind === 'image').length;
-  if (eligible === 0) return false;
-  try { collectionAttemptBudget(manifest, true); if (eligible > 1) collectionAttemptBudget(manifest, false); return true; } catch { return false; }
+  return supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: manifest.members.filter(member => member.kind === 'image').length,
+    ...(manifest.canaryPolicy.kind === 'sample-trial' ? { sampleModelCeilingMicros: manifest.canaryPolicy.modelCeilingMicros } : {}) });
 }

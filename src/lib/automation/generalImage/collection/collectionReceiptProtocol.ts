@@ -1,3 +1,4 @@
+import { getGeneralImageCollectionCanaryMemberId, parseGeneralImageCollectionSelectionState, verifyGeneralImageCollectionSelectionState } from './collectionSelectionProtocol';
 import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -38,16 +39,19 @@ export function parseGeneralImageCollectionParentRequest(value: unknown): Genera
     ? { version: 'general-image-v13', collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch } : null;
 }
 export function parseGeneralImageCollectionReceipt(value: unknown): GeneralImageCollectionReceipt | null {
-  const v = readExactDataRecord(value, { required: ['collectionId', 'manifestDigest', 'ledgerId', 'admissionId', 'executionEpoch', 'ledgerRevision', 'retained', 'authorizedMemberIds', 'canaryMemberId', 'continued', 'stopped'] });
+  const v = readExactDataRecord(value, { required: ['collectionId', 'manifestDigest', 'ledgerId', 'admissionId', 'executionEpoch', 'ledgerRevision', 'retained', 'authorizedMemberIds', 'canaryMemberId', 'continued', 'stopped'], optional: ['selection'] });
+  const selection = v?.selection === undefined ? null : parseGeneralImageCollectionSelectionState(v.selection);
+  if (v?.selection !== undefined && !selection) return null;
+  const executable = selection === null || selection.state === 'selected';
   const retained = v ? parseGeneralImageCollectionBudgets(v.retained) : null;
   const authorizedMemberIds = v ? ids(v.authorizedMemberIds) : null;
-  return v && id(v.collectionId) && hash(v.manifestDigest) && id(v.ledgerId) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0 && count(v.ledgerRevision) && v.ledgerRevision > 0 && retained && authorizedMemberIds && id(v.canaryMemberId) && typeof v.continued === 'boolean' && typeof v.stopped === 'boolean'
-    ? { collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch, ledgerRevision: v.ledgerRevision, retained, authorizedMemberIds, canaryMemberId: v.canaryMemberId, continued: v.continued, stopped: v.stopped } : null;
+  return v && id(v.collectionId) && hash(v.manifestDigest) && id(v.ledgerId) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0 && count(v.ledgerRevision) && v.ledgerRevision > 0 && retained && authorizedMemberIds && (executable ? id(v.canaryMemberId) : v.canaryMemberId === null && authorizedMemberIds.length === 0 && v.continued === false) && typeof v.continued === 'boolean' && typeof v.stopped === 'boolean'
+    ? { collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch, ledgerRevision: v.ledgerRevision, retained, authorizedMemberIds, canaryMemberId: v.canaryMemberId as string | null, ...(selection ? { selection } : {}), continued: v.continued, stopped: v.stopped } : null;
 }
 export async function verifyGeneralImageCollectionReceipt(receipt: GeneralImageCollectionReceipt, manifest: GeneralImageCollectionManifest): Promise<boolean> {
   const parsed = parseGeneralImageCollectionReceipt(receipt);
   const members = manifest.members.filter(member => member.kind === 'image');
-  return !!parsed && parsed.collectionId === manifest.collectionId && parsed.manifestDigest === await digestGeneralImageCollectionManifest(manifest) && parsed.canaryMemberId === members[0]?.memberId && parsed.authorizedMemberIds.every(memberId => members.some(member => member.memberId === memberId));
+  return !!parsed && parsed.collectionId === manifest.collectionId && parsed.manifestDigest === await digestGeneralImageCollectionManifest(manifest) && (manifest.canaryPolicy.kind === 'first-eligible' ? parsed.selection === undefined && parsed.canaryMemberId === members[0]?.memberId : await verifyGeneralImageCollectionSelectionState(parsed, manifest)) && parsed.authorizedMemberIds.every(memberId => members.some(member => member.memberId === memberId));
 }
 export function parseGeneralImageCollectionResume(value: unknown): GeneralImageCollectionResume | null {
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest', 'ledgerId', 'expectedExecutionEpoch', 'expectedLedgerRevision', 'memberIds'] });
@@ -134,24 +138,27 @@ export function digestGeneralImageCollectionReviewReceipt(turn: GeneralImageMode
   return sha256Text(canonicalStableJson({ receipt: parsed.receipt, proposal: parsed.proposal, sourcePixelDigest: context.sourcePixelDigest, candidatePixelDigest: context.candidatePixelDigest, visualRequirementsDigest: context.visualRequirementsDigest, ...(context.preparation ? { preparation: context.preparation } : {}) }, BUDGET), { domain: 'general-image-collection-review-v1' });
 }
 
-export async function verifyGeneralImageCollectionResultIdentity(value: GeneralImageCollectionResultIdentity, manifest: GeneralImageCollectionManifest): Promise<boolean> {
+export async function verifyGeneralImageCollectionResultIdentity(value: GeneralImageCollectionResultIdentity, manifest: GeneralImageCollectionManifest, checkedParent?: GeneralImageCollectionReceipt): Promise<boolean> {
   const parsed = parseGeneralImageCollectionResultIdentity(value);
   const member = manifest.members.find(member => member.memberId === parsed?.memberId);
   if (!parsed || member?.kind !== 'image' || parsed.collectionId !== manifest.collectionId || parsed.manifestDigest !== await digestGeneralImageCollectionManifest(manifest) || parsed.methodContentDigest !== manifest.method.contentDigest
     || parsed.sourceOriginalSha256 !== member.source.originalSha256 || parsed.sourcePixelDigest !== member.source.sourcePixelDigest || parsed.invocationDigest !== member.invocationDigest || (parsed.serviceContextDigest ?? null) !== manifest.serviceContextDigest) return false;
   const expectedRequirements = await sha256Text(canonicalStableJson(manifest.visualRequirements, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' });
   if (parsed.visualRequirementsDigest !== expectedRequirements) return false;
-  if (parsed.repair && !await verifyGeneralImageCollectionRepairProof(parsed.repair, manifest, member.memberId)) return false;
+  if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest) || parsed.executionEpoch > checkedParent.executionEpoch || getGeneralImageCollectionCanaryMemberId(manifest, checkedParent) === null)) return false;
+  if (parsed.repair && !await verifyGeneralImageCollectionRepairProof(parsed.repair, manifest, member.memberId, checkedParent)) return false;
   return manifest.method.definition.schema === 'general-image-method-v3'
     ? !!parsed.preparation && canonicalStableJson(parsed.preparation.model, BUDGET) === canonicalStableJson(manifest.method.definition.regionPreparation.model, BUDGET)
     : parsed.preparation === undefined && parsed.resolvedInvocationDigest === undefined;
 }
-export async function verifyGeneralImageCollectionItemReceipt(value: GeneralImageCollectionItemReceipt, request: GeneralImageCollectionItemAdmission, manifest: GeneralImageCollectionManifest): Promise<boolean> {
+export async function verifyGeneralImageCollectionItemReceipt(value: GeneralImageCollectionItemReceipt, request: GeneralImageCollectionItemAdmission, manifest: GeneralImageCollectionManifest, checkedParent?: GeneralImageCollectionReceipt): Promise<boolean> {
   const parsed = parseGeneralImageCollectionItemReceipt(value);
   const member = manifest.members.find(member => member.memberId === request.memberId);
   if (!parsed || member?.kind !== 'image' || parsed.collectionId !== request.collectionId || parsed.manifestDigest !== request.manifestDigest || parsed.admissionId !== request.admissionId || parsed.executionEpoch !== request.executionEpoch || parsed.memberId !== request.memberId || parsed.attemptId !== request.attemptId || parsed.taskId !== request.taskId || parsed.ledgerId !== request.ledgerId || parsed.deadlineAt !== request.deadlineAt
     || canonicalStableJson(parsed.sourceIdentity, BUDGET) !== canonicalStableJson(member.source, BUDGET) || canonicalStableJson(request.sourceIdentity, BUDGET) !== canonicalStableJson(member.source, BUDGET)
     || parsed.methodContentDigest !== manifest.method.contentDigest || parsed.invocationDigest !== member.invocationDigest || parsed.manifestDigest !== await digestGeneralImageCollectionManifest(manifest)) return false;
-  return parsed.isCanary === (manifest.members.find(member => member.kind === 'image')?.memberId === member.memberId)
+  if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest) || parsed.executionEpoch > checkedParent.executionEpoch || parsed.ledgerId !== checkedParent.ledgerId || parsed.executionEpoch === checkedParent.executionEpoch && parsed.admissionId !== checkedParent.admissionId)) return false;
+  const canaryMemberId = getGeneralImageCollectionCanaryMemberId(manifest, checkedParent);
+  return canaryMemberId !== null && parsed.isCanary === (canaryMemberId === member.memberId)
     && parsed.visualRequirementsDigest === await sha256Text(canonicalStableJson(manifest.visualRequirements, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' });
 }

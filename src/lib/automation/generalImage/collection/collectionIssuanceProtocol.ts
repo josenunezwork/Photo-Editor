@@ -70,3 +70,6 @@ export function isIssuedGeneralImageCollectionRepairTrace(value: unknown, contex
   const issued = issuedRepairTraces.get(value); const admitted = parseGeneralImageCollectionRepairContext(context);
   try { return !!issued && !!admitted && issued.trace === canonicalStableJson(value, BUDGET) && issued.context === canonicalStableJson(admitted, BUDGET); } catch { return false; }
 }
+
+export const issueGeneralImageCollectionSelectionResult = parent.issue;
+export const isIssuedGeneralImageCollectionSelectionResult = parent.isIssued;

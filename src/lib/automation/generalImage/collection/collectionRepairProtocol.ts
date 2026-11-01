@@ -1,3 +1,4 @@
+import { getGeneralImageCollectionCanaryMemberId } from './collectionSelectionProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -6,8 +7,8 @@ import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/mod
 import { digestGeneralImageMethodInvocation, parseGeneralImageMethodDefinition, validateGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageModelTurnResult } from '@/lib/automation/generalImage/types';
-import type { GeneralImageCollectionManifest } from './collectionTypes';
-import { parseGeneralImageCollectionExecutionBinding } from './collectionReceiptProtocol';
+import type { GeneralImageCollectionManifest, GeneralImageCollectionReceipt } from './collectionTypes';
+import { parseGeneralImageCollectionExecutionBinding, verifyGeneralImageCollectionReceipt } from './collectionReceiptProtocol';
 import { collectionCount as count, collectionHash as hash, collectionId as id, collectionText as text } from './collectionGuards';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS as LIMIT, GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA as SCHEMA, type GeneralImageCollectionRepairPolicy, type GeneralImageCollectionRepairCapability, type GeneralImageCollectionRepairChange, type GeneralImageCollectionRepairProposal, type GeneralImageCollectionRepairModelParameter, type GeneralImageCollectionRepairNegative, type GeneralImageCollectionRepairProof, type GeneralImageCollectionRepairVariantReceipt, type GeneralImageCollectionRepairProposeRequest, type GeneralImageCollectionRepairProposeResult, type GeneralImageCollectionRepairExecuteRequest, type GeneralImageCollectionRepairExecutionResult, type GeneralImageCollectionRepairTrace, type GeneralImageCollectionRepairContext, type GeneralImageCollectionRepairModelResult, type GeneralImageCollectionRepairModelRequest } from './collectionRepairTypes';
 
@@ -109,10 +110,12 @@ export function summarizeGeneralImageCollectionRepairVariant(value: GeneralImage
   if (!parsed) throw new Error('Invalid collection repair variant.');
   return parseGeneralImageCollectionRepairProof(Object.fromEntries(proofKeys.map(key => [key, parsed[key]])))!;
 }
-export async function verifyGeneralImageCollectionRepairProof(proof: GeneralImageCollectionRepairProof, manifest: GeneralImageCollectionManifest, memberId: string): Promise<boolean> {
+export async function verifyGeneralImageCollectionRepairProof(proof: GeneralImageCollectionRepairProof, manifest: GeneralImageCollectionManifest, memberId: string, checkedParent?: GeneralImageCollectionReceipt): Promise<boolean> {
   const parsed = parseGeneralImageCollectionRepairProof(proof);
   const member = manifest.members.find(member => member.memberId === memberId);
-  if (!parsed || !manifest.numericRepair || member?.kind !== 'image' || manifest.members.find(member => member.kind === 'image')?.memberId === memberId || parsed.sourcePixelDigest !== member.source.sourcePixelDigest || parsed.methodContentDigest !== manifest.method.contentDigest || parsed.originalInvocationDigest !== member.invocationDigest
+  if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest))) return false;
+  const canaryMemberId = getGeneralImageCollectionCanaryMemberId(manifest, checkedParent);
+  if (canaryMemberId === null || !parsed || !manifest.numericRepair || member?.kind !== 'image' || canaryMemberId === memberId || parsed.sourcePixelDigest !== member.source.sourcePixelDigest || parsed.methodContentDigest !== manifest.method.contentDigest || parsed.originalInvocationDigest !== member.invocationDigest
     || !parseGeneralImageCollectionRepairNegative(parsed.negative, manifest.visualRequirements) || await digestGeneralImageCollectionRepairNegative(parsed.negative) !== parsed.negativeDigest || parsed.proposalReceipt.policyId !== manifest.routingPolicy.policyId || parsed.proposalReceipt.model !== manifest.routingPolicy.routine.model || parsed.proposalReceipt.reservedMicros !== manifest.routingPolicy.routine.maxCostMicrosPerCall) return false;
   const variant = applyGeneralImageCollectionRepairProposal(manifest.method.definition, member.invocation, manifest.numericRepair, { kind: 'adjust', changes: parsed.changes, reason: null });
   return !!variant && await digestGeneralImageMethodInvocation(member.invocation) === parsed.originalInvocationDigest && await digestGeneralImageMethodInvocation(variant) === parsed.variantInvocationDigest;
@@ -166,11 +169,12 @@ export function parseGeneralImageCollectionRepairContext(value: unknown): Genera
     ? { collectionBinding: binding, taskId: v.taskId, sourcePixelDigest: v.sourcePixelDigest, methodContentDigest: v.methodContentDigest, originalInvocationDigest: v.originalInvocationDigest, deadlineAt: v.deadlineAt } : null;
 }
 
-export function projectGeneralImageCollectionRepairModelRequest(manifest: GeneralImageCollectionManifest, memberId: string, taskId: string, value: GeneralImageCollectionRepairNegative, previews: GeneralImageCollectionRepairModelRequest['previews']): GeneralImageCollectionRepairModelRequest | null {
+export function projectGeneralImageCollectionRepairModelRequest(manifest: GeneralImageCollectionManifest, memberId: string, taskId: string, value: GeneralImageCollectionRepairNegative, previews: GeneralImageCollectionRepairModelRequest['previews'], checkedParent?: GeneralImageCollectionReceipt): GeneralImageCollectionRepairModelRequest | null {
   const member = manifest.members.find(member => member.memberId === memberId);
   const policy = manifest.numericRepair ? parseGeneralImageCollectionRepairPolicy(manifest.numericRepair, manifest.method.definition) : null;
   const negative = parseGeneralImageCollectionRepairNegative(value, manifest.visualRequirements);
-  if (!policy || !negative || member?.kind !== 'image' || !id(taskId) || manifest.members.find(member => member.kind === 'image')?.memberId === memberId || previews.source.role !== 'source' || previews.rejectedResult.role !== 'candidate') return null;
+  const canaryMemberId = getGeneralImageCollectionCanaryMemberId(manifest, checkedParent);
+  if (canaryMemberId === null || !policy || !negative || member?.kind !== 'image' || !id(taskId) || canaryMemberId === memberId || previews.source.role !== 'source' || previews.rejectedResult.role !== 'candidate') return null;
   const parameters = policy.numericParameters.map(name => {
     const parameter = manifest.method.definition.parameters.find(parameter => parameter.name === name);
     const current = member.invocation.parameters.find(parameter => parameter.name === name)?.value;

@@ -1,3 +1,5 @@
+import { parseGeneralImageCollectionSamplePolicy } from './collectionSelectionProtocol';
+import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -41,7 +43,7 @@ export function parseGeneralImageCollectionManifest(value: unknown): GeneralImag
   const requirements = v ? readDenseDataArray(v.visualRequirements, 6) : null;
   const canary = v ? readExactDataRecord(v.canaryPolicy, { required: ['kind'] }) : null;
   if (!v || v.schema !== SCHEMA || !id(v.collectionId) || !members?.length || members.some(member => !member) || !method || method.definition.referenceSlots.length !== 0 || method.definition.artifact.kind === 'composition' || !routingPolicy || !budgets || budgets.modelMicros < 1 || budgets.totalMicros < 1 || budgets.modelMicros > 1_000_000_000 || budgets.imageMicros > 1_000_000_000 || budgets.totalMicros > 1_000_000_000
-    || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !requirements?.length || canary?.kind !== 'first-eligible') return null;
+    || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !requirements?.length) return null;
   const artifact = method.definition.artifact;
   if (artifact.kind === 'image-service' ? !v.shareImageService || !imageService || !hash(v.serviceContextDigest) || (artifact.target !== 'task-allowed-area' && method.definition.schema !== 'general-image-method-v3') : v.shareImageService || v.imageService !== null || v.serviceContextDigest !== null) return null;
   const numericRepair = v.numericRepair === undefined ? null : parseGeneralImageCollectionRepairPolicy(v.numericRepair, method.definition);
@@ -58,9 +60,11 @@ export function parseGeneralImageCollectionManifest(value: unknown): GeneralImag
       if (original?.kind !== 'image' || original.source.sourcePixelDigest !== member.source.sourcePixelDigest || original.source.width !== member.source.width || original.source.height !== member.source.height || original.source.decodeRevision !== member.source.decodeRevision) return null;
     }
   }
+  const canaryPolicy = canary?.kind === 'first-eligible' ? { kind: 'first-eligible' as const } : parseGeneralImageCollectionSamplePolicy(v.canaryPolicy, valid, routingPolicy, budgets);
+  if (!canaryPolicy) return null;
   const visualRequirements = requirements.map(value => { const x = readExactDataRecord(value, { required: ['id', 'text'] }); return x && id(x.id) && !x.id.startsWith('method-req-') && text(x.text, 300) ? { id: x.id, text: x.text } : null; });
   if (visualRequirements.some(requirement => !requirement) || new Set(visualRequirements.map(requirement => requirement?.id)).size !== visualRequirements.length) return null;
-  return { schema: SCHEMA, collectionId: v.collectionId, members: valid, method, goal: v.goal, visualRequirements: visualRequirements as NonNullable<typeof visualRequirements[number]>[], sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets, ...(numericRepair ? { numericRepair } : {}), canaryPolicy: { kind: 'first-eligible' } };
+  return { schema: SCHEMA, collectionId: v.collectionId, members: valid, method, goal: v.goal, visualRequirements: visualRequirements as NonNullable<typeof visualRequirements[number]>[], sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets, ...(numericRepair ? { numericRepair } : {}), canaryPolicy };
 }
 export function digestGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: SCHEMA }); }
 export function digestGeneralImageCollectionVisualRequirements(value: GeneralImageCollectionManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' }); }
@@ -77,6 +81,7 @@ export async function verifyGeneralImageCollectionAdmission(value: GeneralImageC
 /** Census history remains valid without an executable member; live admission checks eligibility separately. */
 export async function verifyGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<boolean> {
   const manifest = parseGeneralImageCollectionManifest(value);
+  if (manifest?.canaryPolicy.kind === 'sample-trial' && await digestGeneralImageCohortSelectionSheet(manifest.canaryPolicy.sheet) !== manifest.canaryPolicy.sheetDigest) return false;
   if (!manifest || await digestGeneralImageMethodDefinition(manifest.method.definition) !== manifest.method.contentDigest) return false;
   if (manifest.imageService && await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest) return false;
   for (const member of manifest.members) if (member.kind === 'image' && await digestGeneralImageMethodInvocation(member.invocation) !== member.invocationDigest) return false;

@@ -73,6 +73,7 @@ export type GeneralImageCohortSelectionResult =
   | Readonly<{ status: 'blocked'; reason: 'transport-uncertain' | 'accounting-uncertain' | 'stopped' | 'policy-changed' | 'budget-exhausted' | 'provider-unavailable'; dispatch: 'not-dispatched' | 'dispatched' | 'unknown'; reservation: GeneralImageCohortSelectionReservation }>;
 /** This is the complete provider allowlist; source identities and executable method artifacts stay local. */
 export interface GeneralImageCohortSelectionModelRequest {
+  readonly sampleContext?: Readonly<{ kind: 'collection-sample' }>;
   readonly selectionId: string;
   readonly routingPolicyId: string;
   readonly model: string;

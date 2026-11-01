@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionSamplePolicy, GeneralImageCollectionSelectionState, GeneralImageCollectionSelectionRequest } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairPolicy, GeneralImageCollectionRepairProof, GeneralImageCollectionRepairTrace, GeneralImageCollectionRepairProposeRequest, GeneralImageCollectionRepairProposeResult, GeneralImageCollectionRepairExecuteRequest, GeneralImageCollectionRepairExecutionResult } from './collectionRepairTypes';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodInvocation, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -37,7 +38,7 @@ export interface GeneralImageCollectionManifest {
   readonly routingPolicy: GeneralImageModelRoutingPolicy;
   readonly budgets: GeneralImageCollectionBudgets;
   readonly numericRepair?: GeneralImageCollectionRepairPolicy;
-  readonly canaryPolicy: Readonly<{ kind: 'first-eligible' }>;
+  readonly canaryPolicy: Readonly<{ kind: 'first-eligible' }> | GeneralImageCollectionSamplePolicy;
 }
 export interface GeneralImageCollectionCapability { readonly version: typeof GENERAL_IMAGE_COLLECTION_SCHEMA; readonly ready: boolean }
 export interface GeneralImageCollectionExecutionBinding {
@@ -62,7 +63,8 @@ export interface GeneralImageCollectionReceipt {
   readonly ledgerRevision: number;
   readonly retained: GeneralImageCollectionBudgets;
   readonly authorizedMemberIds: readonly string[];
-  readonly canaryMemberId: string;
+  readonly canaryMemberId: string | null;
+  readonly selection?: GeneralImageCollectionSelectionState;
   readonly continued: boolean;
   readonly stopped: boolean;
 }
@@ -166,6 +168,7 @@ export interface GeneralImageCollectionDeliveryIntent {
 export interface GeneralImageCollectionDeliveryObservation { readonly intent: GeneralImageCollectionDeliveryIntent; readonly observedPngDigest: string; readonly observedBytes: number }
 export interface GeneralImageCollectionWorkerPort {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  selectTrial?(input: GeneralImageCollectionSelectionRequest, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   admitCollection(input: GeneralImageCollectionAdmission, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   resumeCollection(input: GeneralImageCollectionResume, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   admitItem(input: GeneralImageCollectionItemAdmission, signal: AbortSignal): Promise<GeneralImageCollectionItemReceipt>;

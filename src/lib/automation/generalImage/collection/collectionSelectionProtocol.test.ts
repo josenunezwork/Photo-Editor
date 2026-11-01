@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
+import { digestGeneralImageCohortSelectionSheet } from '@/lib/automation/generalImage/cohortSelectionProtocol';
+import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_COLLECTION_DECODE_REVISION, GENERAL_IMAGE_COLLECTION_SCHEMA, type GeneralImageCollectionManifest, type GeneralImageCollectionReceipt } from './collectionTypes';
+import { GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from './collectionSelectionTypes';
+import { parseGeneralImageCollectionManifest, digestGeneralImageCollectionManifest } from './collectionManifestProtocol';
+import { parseGeneralImageCollectionReceipt, verifyGeneralImageCollectionReceipt } from './collectionReceiptProtocol';
+import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, type GeneralImageCollectionRepairProof } from './collectionRepairTypes';
+import { applyGeneralImageCollectionRepairProposal, digestGeneralImageCollectionRepairNegative, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
+import { collectionSelectionBudget, supportsGeneralImageCollectionDraftModelHolds } from './collectionRepairBudget';
+import { digestGeneralImageCollectionSelectionDecision, digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy, getGeneralImageCollectionCanaryMemberId, parseGeneralImageCollectionSelectionState, projectGeneralImageCollectionSelectionModelRequest, verifyGeneralImageCollectionSelectionResult } from './collectionSelectionProtocol';
+import { issueGeneralImageCollectionSelectionResult, isIssuedGeneralImageCollectionSelectionResult } from './collectionIssuanceProtocol';
+const hash = (value: number) => value.toString(16).padStart(64, '0');
+async function fixture(repair = false) {
+  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'A photo', excludes: '', guidance: 'PRIVATE_GUIDANCE', parameters: [{ name: 'strength', type: 'number' as const, min: 0, max: 1, default: 0.5 }], referenceSlots: [], artifact: { kind: 'python' as const, program: 'PRIVATE_CODE' } };
+  const members = await Promise.all([0, 1].map(async index => {
+    const invocation = { parameters: [{ name: 'strength', value: 0.5 }], referenceBindings: [] };
+    return { kind: 'image' as const, memberId: `member-${index}`, index, source: { originalSha256: hash(index + 1), sourcePixelDigest: hash(index + 10), width: 1, height: 1, encodedBytes: 4, decodeRevision: GENERAL_IMAGE_COLLECTION_DECODE_REVISION }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+  }));
+  const legacy: GeneralImageCollectionManifest = { schema: GENERAL_IMAGE_COLLECTION_SCHEMA, collectionId: 'collection', members, method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } }, goal: 'Tint the photos', visualRequirements: [{ id: 'req-1', text: 'Visible tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 10_000_000, imageMicros: 0, totalMicros: 10_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
+  const png = encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) });
+  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: await sha256Bytes(png), cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1, x: index * 384, y: 0, width: 384, height: 320 })) };
+  const policy = { kind: 'sample-trial' as const, version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, recipeVersion: GENERAL_IMAGE_COLLECTION_SELECTION_RECIPE, memberIds: members.map(member => member.memberId), sheet, sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId, model: GENERAL_IMAGE_TEST_POLICY.routine.model, modelCeilingMicros: GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall };
+  const manifest = { ...legacy, canaryPolicy: policy, ...(repair ? { numericRepair: { version: GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, numericParameters: ['strength'] } } : {}) };
+  const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+  const pending: GeneralImageCollectionReceipt = { collectionId: manifest.collectionId, manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: [], canaryMemberId: null, continued: false, stopped: false, selection: { state: 'pending' } };
+  const request = { version: GENERAL_IMAGE_PROTOCOL, collectionId: manifest.collectionId, manifestDigest, ledgerId: pending.ledgerId, admissionId: pending.admissionId, executionEpoch: pending.executionEpoch, selectionPolicyDigest: await digestGeneralImageCollectionSelectionPolicy(policy), sheetDigest: policy.sheetDigest, sheetPngBase64: btoa(Array.from(png, byte => String.fromCharCode(byte)).join('')) };
+  const modelReceipt = { taskId: 'selection', intentEpoch: 0, policyId: policy.routingPolicyId, route: 'routine' as const, model: policy.model, reservedMicros: policy.modelCeilingMicros, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } };
+  const decision = { kind: 'chosen' as const, chosenIndex: 1, reason: 'Try the second sampled photo.' };
+  const settlement = { schema: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, collectionId: pending.collectionId, manifestDigest, ledgerId: pending.ledgerId, admissionId: pending.admissionId, executionEpoch: pending.executionEpoch, selectionId: 'selection', selectionPolicyDigest: request.selectionPolicyDigest, sheetDigest: policy.sheetDigest, inputDigest: await digestGeneralImageCollectionSelectionInput(manifest), routingPolicyId: policy.routingPolicyId, model: policy.model, reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros, chosenIndex: 1, chosenMemberId: 'member-1', selectionKind: 'model-choice' as const, fallbackReason: null, decisionDigest: await digestGeneralImageCollectionSelectionDecision(decision), reason: decision.reason, modelReceipt };
+  const selected: GeneralImageCollectionReceipt = { ...pending, ledgerRevision: 2, retained: { modelMicros: policy.modelCeilingMicros, imageMicros: 0, totalMicros: policy.modelCeilingMicros }, canaryMemberId: settlement.chosenMemberId, authorizedMemberIds: members.map(member => member.memberId), selection: { state: 'selected', settlement } };
+  return { legacy, manifest, pending, request, selected, settlement, modelReceipt };
+}
+describe('one bounded collection sample trial', () => {
+  it('preserves first-eligible bytes while pending samples have no executable canary', async () => {
+    const { legacy, manifest, pending } = await fixture();
+    const old = { ...pending, manifestDigest: await digestGeneralImageCollectionManifest(legacy), authorizedMemberIds: legacy.members.map(member => member.memberId), canaryMemberId: 'member-0' };
+    const { selection: _selection, ...legacyReceipt } = old;
+    expect(parseGeneralImageCollectionReceipt(legacyReceipt)).toEqual(legacyReceipt);
+    expect(parseGeneralImageCollectionManifest(legacy)).toEqual(legacy);
+    expect(canonicalStableJson(parseGeneralImageCollectionManifest(legacy), { maxDepth: 18, maxNodes: 40000, maxStringCodeUnits: 2000000, maxUtf8Bytes: 4194304 })).toBe(canonicalStableJson(legacy, { maxDepth: 18, maxNodes: 40000, maxStringCodeUnits: 2000000, maxUtf8Bytes: 4194304 }));
+    expect(getGeneralImageCollectionCanaryMemberId(legacy)).toBe('member-0');
+    expect(getGeneralImageCollectionCanaryMemberId(manifest, pending)).toBeNull();
+    expect(parseGeneralImageCollectionReceipt({ ...pending, canaryMemberId: 'member-0' })).toBeNull();
+    expect(await verifyGeneralImageCollectionReceipt(pending, manifest)).toBe(true);
+    expect(collectionSelectionBudget(legacy).modelMicros).toBe(0);
+  });
+  it('binds the deterministic sample, actual chosen member, parent accounting and inert history', async () => {
+    const { manifest, request, selected } = await fixture();
+    expect(parseGeneralImageCollectionManifest(manifest)).toEqual(manifest);
+    expect(parseGeneralImageCollectionManifest({ ...manifest, canaryPolicy: { ...manifest.canaryPolicy, memberIds: ['member-1', 'member-0'] } })).toBeNull();
+    expect(await verifyGeneralImageCollectionSelectionResult(request, manifest, selected)).toBe(true);
+    expect(getGeneralImageCollectionCanaryMemberId(manifest, selected)).toBe('member-1');
+    expect(getGeneralImageCollectionCanaryMemberId(manifest)).toBeNull();
+    expect(await verifyGeneralImageCollectionSelectionResult(request, manifest, { ...selected, canaryMemberId: 'member-0' })).toBe(false);
+    const issued = issueGeneralImageCollectionSelectionResult(selected)!;
+    expect(isIssuedGeneralImageCollectionSelectionResult(issued)).toBe(true);
+    expect(isIssuedGeneralImageCollectionSelectionResult(JSON.parse(JSON.stringify(issued)))).toBe(false);
+    const resumed = { ...selected, executionEpoch: 2, admissionId: 'resumed-admission', ledgerRevision: 3 };
+    expect(await verifyGeneralImageCollectionReceipt(resumed, manifest)).toBe(true);
+    expect(getGeneralImageCollectionCanaryMemberId(manifest, resumed)).toBe('member-1');
+  });
+  it('excludes the verified sampled canary from repair rather than the original first member', async () => {
+    const { manifest, selected, modelReceipt } = await fixture(true);
+    const member = manifest.members[0]!;
+    if (member.kind !== 'image' || !manifest.numericRepair) throw new Error('Repair fixture required.');
+    const negative = { candidatePixelDigest: hash(20), reviewReceiptId: hash(21), verdict: 'reject' as const, summary: 'Needs a stronger tint.', issues: ['The tint is too weak.'], metRequirementIds: [], unmetRequirementIds: ['req-1'] };
+    const changes = [{ name: 'strength', value: 0.7 }];
+    const variant = applyGeneralImageCollectionRepairProposal(manifest.method.definition, member.invocation, manifest.numericRepair, { kind: 'adjust', changes, reason: null })!;
+    const proof: GeneralImageCollectionRepairProof = { schema: GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, variantId: 'variant', sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, originalInvocationDigest: member.invocationDigest, variantInvocationDigest: await digestGeneralImageMethodInvocation(variant), negative, negativeDigest: await digestGeneralImageCollectionRepairNegative(negative), changes, proposalReceipt: { ...modelReceipt, taskId: 'repair-original-first' }, deadlineAt: 1000 };
+    expect(await verifyGeneralImageCollectionRepairProof(proof, manifest, member.memberId)).toBe(false);
+    expect(await verifyGeneralImageCollectionRepairProof(proof, manifest, member.memberId, selected)).toBe(true);
+    expect(await verifyGeneralImageCollectionRepairProof(proof, manifest, selected.canaryMemberId!, selected)).toBe(false);
+  });
+  it('blocks uncertainty and retains known overages without a fallback canary', async () => {
+    const { manifest, pending, request, settlement, modelReceipt } = await fixture();
+    const reservation = { selectionId: 'selection', selectionPolicyDigest: request.selectionPolicyDigest, sheetDigest: request.sheetDigest, inputDigest: settlement.inputDigest, reservedMicros: settlement.reservedMicros, retainedMicros: 1_100_000_000, observedCostMicros: 1_100_000_000, dispatch: 'unknown' as const, modelReceipt: null, decisionDigest: null };
+    const blocked: GeneralImageCollectionReceipt = { ...pending, ledgerRevision: 2, stopped: true, retained: { modelMicros: reservation.retainedMicros, imageMicros: 0, totalMicros: reservation.retainedMicros }, selection: { state: 'blocked', reason: 'accounting-uncertain', reservation } };
+    expect(await verifyGeneralImageCollectionSelectionResult(request, manifest, blocked)).toBe(true);
+    expect(getGeneralImageCollectionCanaryMemberId(manifest, blocked)).toBeNull();
+    expect(parseGeneralImageCollectionSelectionState({ state: 'selected', settlement: { ...settlement, selectionKind: 'first-eligible-fallback', fallbackReason: 'uncertain' } })).toBeNull();
+    expect(parseGeneralImageCollectionSelectionState({ state: 'selected', settlement: { ...settlement, modelReceipt: { ...modelReceipt, usage: { ...modelReceipt.usage, estimatedCostMicros: modelReceipt.reservedMicros + 1 } } } })).toBeNull();
+  });
+  it('marks the provider input as a sample without source identities, collection IDs or code', async () => {
+    const { manifest, request } = await fixture();
+    const projected = projectGeneralImageCollectionSelectionModelRequest(manifest, 'selection', request.sheetPngBase64)!;
+    expect(projected.sampleContext).toEqual({ kind: 'collection-sample' });
+    const encoded = JSON.stringify(projected);
+    for (const privateField of ['PRIVATE_CODE', 'PRIVATE_GUIDANCE', 'sourcePixelDigest', 'originalSha256', 'collectionId', 'memberIds']) expect(encoded).not.toContain(privateField);
+    expect(supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: 2, sampleModelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall })).toBe(true);
+    const price = { model: 'priced', maxCostMicrosPerCall: 20_000_000 };
+    const draft = { ...manifest, routingPolicy: { ...manifest.routingPolicy, routine: { ...price }, critic: { ...price }, 'expert-critic': { ...price } } };
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, { eligibleImageCount: 1 })).toBe(true);
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, { eligibleImageCount: 2 })).toBe(false);
+  });
+});
