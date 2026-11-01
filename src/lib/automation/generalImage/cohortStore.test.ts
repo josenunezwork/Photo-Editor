@@ -14,6 +14,8 @@ import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequire
 import { deleteProjectMethod, listProjectMethods, saveProjectMethod } from './methodLibrary';
 import { issueGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
+import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS } from './cohortSelectionTypes';
+import { digestGeneralImageCohortSelectionDecision, digestGeneralImageCohortSelectionSheet, isIssuedGeneralImageCohortSelectionResult, issueGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
 import { digestGeneralImageImageServiceContext } from './imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from './methodProtocol';
 import type { GeneralImageMethodDefinition } from './methodTypes';
@@ -88,6 +90,218 @@ async function accepted(row: GeneralImageCohortSnapshot): Promise<GeneralImageCo
   return { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'ready', resultPng, identity, reviewReceiptId: 'c'.repeat(64) };
 }
 const usage = () => runImageCohortTransaction('project', 'readonly', (_incarnation, rows) => cohortQuotaUsage(rows));
+async function representativeInput(): Promise<GeneralImageCohortCreateInput> {
+  const input = await fixture('cohort-1', 'project', 2); const geometry = GENERAL_IMAGE_COHORT_SELECTION_SHEET_LIMITS;
+  const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: geometry.columns * geometry.cellWidth, height: geometry.cellHeight,
+    pngSha256: 'd'.repeat(64), cells: input.manifest.items.map((item, index) => ({ index, sourcePixelDigest: item.sourcePixelDigest,
+      sourceWidth: item.width, sourceHeight: item.height, x: index * geometry.cellWidth, y: 0, width: geometry.cellWidth, height: geometry.cellHeight })) };
+  const canarySelectionPolicy = { kind: 'representative' as const, version: GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, sheet,
+    sheetDigest: await digestGeneralImageCohortSelectionSheet(sheet), routingPolicyId: input.manifest.routingPolicy.policyId,
+    model: input.manifest.routingPolicy.routine.model, modelCeilingMicros: input.manifest.routingPolicy.routine.maxCostMicrosPerCall };
+  const manifest = { ...input.manifest, canarySelectionPolicy };
+  return { ...input, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), selectionSheetPng: new Uint8Array([1, 2, 3]) };
+}
+async function holdSelection(row: GeneralImageCohortSnapshot, lease: GeneralImageCohortLease) {
+  if (!row.selection) throw new Error('Missing selection state.');
+  return store.reserveSelection({ fence: row.fence, expectedRevision: row.selection.revision, admissionId: 'parent-admission', stillAuthorized: () => true }, lease);
+}
+async function selectedResult(row: GeneralImageCohortSnapshot, chosenIndex = 1, fallback = false) {
+  if (row.selection?.status !== 'selecting') throw new Error('Missing selection reservation.');
+  const reservation = row.selection.reservation;
+  const decision = fallback ? { kind: 'unsupported' as const, chosenIndex: null, reason: 'No clear representative' }
+    : { kind: 'chosen' as const, chosenIndex, reason: 'Representative lighting', groups: [{ label: 'Samples', indexes: row.items.map((_item, index) => index) }] };
+  const receipt = { ...reservation, schema: GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, selectionId: 'selection-1',
+    chosenIndex: fallback ? 0 : chosenIndex, chosenItemId: row.items[fallback ? 0 : chosenIndex]!.itemId,
+    selectionKind: fallback ? 'first-photo-fallback' : 'model-choice', fallbackReason: fallback ? 'unsupported' : null,
+    decisionDigest: await digestGeneralImageCohortSelectionDecision(decision), modelReceipt: { taskId: 'selection-1', intentEpoch: 0,
+      policyId: reservation.routingPolicyId, route: 'routine', model: reservation.model, reservedMicros: reservation.reservedMicros,
+      usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: reservation.reservedMicros } } };
+  const result = issueGeneralImageCohortSelectionResult({ status: 'selected', receipt, decision }, row.items.length);
+  if (!result) throw new Error('Invalid selection result fixture.');
+  return result;
+}
+
+describe('representative selection storage and parent accounting', () => {
+  it('preserves first-photo records without injecting policy, selection state or preview bytes', async () => {
+    const input = await fixture();
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(input, lease);
+      expect(row).not.toHaveProperty('selection'); expect(row.manifest).not.toHaveProperty('canarySelectionPolicy');
+      await runImageCohortTransaction('project', 'readonly', (_identity, rows) => {
+        const raw = rows.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey('project', 'cohort-1'));
+        expect(raw).not.toHaveProperty('selection'); expect(raw).not.toHaveProperty('selectionSheetPng');
+      });
+      expect(await digestGeneralImageCohortManifest((await store.read('project', 'cohort-1'))!.manifest)).toBe(input.manifestDigest);
+    });
+  });
+
+  it('holds the parent model ceiling once before selection and freezes the exact chosen member without persisting sheet pixels', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(await representativeInput(), lease);
+      const reserveChild = (itemId: string) => store.reserveItem({ fence: row.fence, itemId, expectedRevision: 1, budget,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease);
+      await expect(reserveChild('item-1')).rejects.toMatchObject({ reason: 'stale' });
+      row = await holdSelection(row, lease);
+      expect(row.reservedBudget).toEqual({ modelMicros: 10, imageMicros: 0, totalMicros: 10 });
+      expect(row.selectionReservedBytes).toBe(64 * 1024); expect(row.reservedBytes).toBe(64 * 1024);
+      await expect(reserveChild('item-1')).rejects.toMatchObject({ reason: 'stale' });
+      const result = await selectedResult(row);
+      row = await store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result, stillAuthorized: () => true }, lease);
+      expect(row.selection).toMatchObject({ status: 'selected', revision: 3, receipt: { chosenItemId: 'item-2', chosenIndex: 1 } });
+      expect(row).not.toHaveProperty('selectionReservedBytes'); expect(row.reservedBytes).toBe(0);
+      await expect(reserveChild('item-1')).rejects.toMatchObject({ reason: 'stale' });
+      row = await reserveChild('item-2'); expect(row.reservedBudget.modelMicros).toBe(110);
+      await expect(store.recordSelection({ fence: row.fence, expectedRevision: 2, result, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      const restored = (await store.read('project', 'cohort-1'))!;
+      if (restored.selection?.status !== 'selected') throw new Error('Missing retained selection.');
+      const { revision: _revision, ...inert } = restored.selection;
+      expect(isIssuedGeneralImageCohortSelectionResult(inert)).toBe(false);
+      expect(JSON.stringify(restored)).not.toContain('selectionSheetPng');
+    });
+  });
+
+  it('keeps parent spend independent from child settlement and enforces the same combined allowance', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await holdSelection(await store.create(await representativeInput(), lease), lease);
+      row = await store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result: await selectedResult(row, 0), stillAuthorized: () => true }, lease);
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 600, imageMicros: 0, totalMicros: 600 } }, lease);
+      row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
+      row = await store.commitItem({ ...await accepted(row), retainedBudget: { modelMicros: 20, imageMicros: 0, totalMicros: 20 }, stillAuthorized: () => true }, lease);
+      expect(row.reservedBudget).toEqual({ modelMicros: 30, imageMicros: 0, totalMicros: 30 });
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1),
+        budget: { modelMicros: 980, imageMicros: 0, totalMicros: 980 } }, lease)).rejects.toMatchObject({ reason: 'quota' });
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1),
+        budget: { modelMicros: 970, imageMicros: 0, totalMicros: 970 } }, lease);
+      expect(row.reservedBudget.totalMicros).toBe(1000);
+    });
+  });
+
+  it('retains charged uncertainty and observed overage in full while blocking all children and future selection', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await holdSelection(await store.create(await representativeInput(), lease), lease);
+      if (row.selection?.status !== 'selecting') throw new Error('Missing held selection.');
+      const result = issueGeneralImageCohortSelectionResult({ status: 'blocked', reason: 'accounting-uncertain', dispatch: 'dispatched',
+        reservation: { ...row.selection.reservation, retainedMicros: 2000 } }, row.items.length)!;
+      row = await store.recordSelection({ fence: row.fence, expectedRevision: row.selection.revision, result, stillAuthorized: () => true }, lease);
+      expect(row.stopped).toBe(true); expect(row.reservedBudget.totalMicros).toBe(2000);
+      expect(row.items.every(item => item.state === 'unresolved')).toBe(true);
+      expect((await store.read('project', 'cohort-1'))?.reservedBudget.totalMicros).toBe(2000);
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, budget,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      await expect(holdSelection(row, lease)).rejects.toMatchObject({ reason: 'stale' });
+    });
+  });
+
+  it('records a conclusive first-photo fallback truthfully without changing membership or the method', async () => {
+    const input = await representativeInput();
+    await store.withLease('cohort-1', async lease => {
+      let row = await holdSelection(await store.create(input, lease), lease);
+      row = await store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result: await selectedResult(row, 0, true), stillAuthorized: () => true }, lease);
+      expect(row.selection).toMatchObject({ status: 'selected', receipt: { selectionKind: 'first-photo-fallback', chosenItemId: 'item-1', fallbackReason: 'unsupported' } });
+      expect(row.manifest.method).toEqual(input.manifest.method); expect(row.manifest.items).toEqual(input.manifest.items);
+      expect(row.reservedBudget.totalMicros).toBe(10);
+    });
+  });
+
+  it('refuses reconstructed and mismatched receipts, and concurrent reservation or choice replacement', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const initial = await store.create(await representativeInput(), lease);
+      const reserves = await Promise.allSettled([holdSelection(initial, lease), holdSelection(initial, lease)]);
+      expect(reserves.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      let row = (await store.read('project', 'cohort-1'))!;
+      const result = await selectedResult(row);
+      await expect(store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result: { ...result }, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      if (result.status !== 'selected') throw new Error('Missing chosen fixture.');
+      const mismatched = issueGeneralImageCohortSelectionResult({ ...result, receipt: { ...result.receipt, admissionId: 'different-parent' } }, row.items.length)!;
+      await expect(store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result: mismatched, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      const choices = await Promise.allSettled([result, await selectedResult(row, 0)].map(result => store.recordSelection({ fence: row.fence,
+        expectedRevision: row.selection!.revision, result, stillAuthorized: () => true }, lease)));
+      expect(choices.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+      row = (await store.read('project', 'cohort-1'))!; expect(row.selection?.status).toBe('selected');
+      expect(row.reservedBudget.totalMicros).toBe(10);
+    });
+  });
+
+  it('rejects a late choice after Stop while retaining its uncertain parent charge', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await holdSelection(await store.create(await representativeInput(), lease), lease); const result = await selectedResult(row);
+      const entered = deferred<void>(); const gate = deferred<void>(); const original = crypto.subtle.digest.bind(crypto.subtle);
+      vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => { entered.resolve(); await gate.promise; return original(...args); });
+      const pending = store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result, stillAuthorized: () => true }, lease);
+      await entered.promise; const stopped = await store.stop(row.fence, lease); gate.resolve();
+      await expect(pending).rejects.toMatchObject({ reason: 'stale' });
+      expect(stopped.selection).toMatchObject({ status: 'blocked', reason: 'stopped', dispatch: 'unknown' });
+      expect(stopped.reservedBudget.totalMicros).toBe(10);
+      expect(stopped.reservedBytes).toBe(0); expect(stopped).not.toHaveProperty('selectionReservedBytes');
+    });
+  });
+
+  it('reserves compact response storage before the parent call and refuses when device capacity cannot hold it', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await representativeInput(), lease);
+      await store.withLease('cohort-other', async otherLease => {
+        const other = await store.create(await fixture('cohort-other', 'other'), otherLease); const before = await usage();
+        await store.reserveItem({ fence: other.fence, itemId: 'item-1', expectedRevision: 1, budget,
+          reservedBytes: GENERAL_IMAGE_COHORT_QUOTA_BYTES - before.committedBytes - 32 * 1024 }, otherLease);
+        await expect(holdSelection(row, lease)).rejects.toMatchObject({ reason: 'quota' });
+        const unchanged = (await store.read('project', 'cohort-1'))!;
+        expect(unchanged.selection?.status).toBe('pending'); expect(unchanged.reservedBudget.totalMicros).toBe(0);
+      });
+    });
+  });
+
+  it('releases only an issued conclusive never-dispatched hold and still blocks children', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await holdSelection(await store.create(await representativeInput(), lease), lease);
+      if (row.selection?.status !== 'selecting') throw new Error('Missing selection hold.');
+      const result = issueGeneralImageCohortSelectionResult({ status: 'blocked', reason: 'provider-unavailable', dispatch: 'not-dispatched',
+        reservation: { ...row.selection.reservation, retainedMicros: 0 } }, row.items.length)!;
+      row = await store.recordSelection({ fence: row.fence, expectedRevision: row.selection.revision, result, stillAuthorized: () => true }, lease);
+      expect(row.stopped).toBe(true); expect(row.reservedBudget.totalMicros).toBe(0);
+      expect(row.selection).toMatchObject({ status: 'blocked', dispatch: 'not-dispatched' });
+    });
+  });
+
+  it('keeps recovered selection inert and quarantines the old owner without resending or changing its chosen member', async () => {
+    let selected!: GeneralImageCohortSnapshot;
+    await store.withLease('cohort-1', async lease => {
+      const held = await holdSelection(await store.create(await representativeInput(), lease), lease);
+      selected = await store.recordSelection({ fence: held.fence, expectedRevision: held.selection!.revision, result: await selectedResult(held), stillAuthorized: () => true }, lease);
+    });
+    await store.withLease('cohort-1', async lease => {
+      await expect(store.reserveItem({ fence: selected.fence, itemId: 'item-2', expectedRevision: 1, budget,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      const quarantined = (await store.quarantineInflight('project', 'cohort-1', lease))!;
+      expect(quarantined.stopped).toBe(true); expect(quarantined.selection).toEqual(selected.selection);
+      expect(quarantined.reservedBudget.totalMicros).toBe(10);
+    });
+  });
+
+  it.each(['forget', 'delete'] as const)('refuses a retained worker result after project %s without recreating the set', async action => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await holdSelection(await store.create(await representativeInput(), lease), lease); const result = await selectedResult(row);
+      if (action === 'forget') await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 });
+      if (action === 'delete') { await deleteProject('project'); await saveProject(project('project', 2)); }
+      await expect(store.recordSelection({ fence: row.fence, expectedRevision: row.selection!.revision, result, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'stale' });
+      expect(await store.list('project')).toEqual([]);
+    });
+  });
+
+  it('checks retained advisory decision hashes without treating hints as execution evidence', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const held = await holdSelection(await store.create(await representativeInput(), lease), lease);
+      await store.recordSelection({ fence: held.fence, expectedRevision: held.selection!.revision, result: await selectedResult(held), stillAuthorized: () => true }, lease);
+      await runImageCohortTransaction('project', 'readwrite', (_identity, rows, objectStore) => {
+        const raw = rows.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey('project', 'cohort-1')) as
+          Record<string, unknown> & { selection: { decision: object } };
+        const changed = { ...raw, selection: { ...raw.selection, decision: { ...raw.selection.decision, reason: 'Tampered advice' } } };
+        const actual = cohortStoredUsage(changed); objectStore.put({ ...changed, committedBytes: actual.committedBytes, reservedBytes: actual.reservedBytes });
+      });
+      await expect(store.list('project')).rejects.toMatchObject({ reason: 'corrupt' });
+    });
+  });
+});
 const preparationModel = { modelId: 'sam-3.1', checkpointSha256: '1'.repeat(64), executionRevision: 'sam31-text-v1' };
 function preparedSummary(manifest: GeneralImageCohortManifest): GeneralImageMethodRegionPreparationSummary {
   const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: manifest.method.contentDigest,

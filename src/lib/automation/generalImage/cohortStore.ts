@@ -8,6 +8,8 @@ import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { parseGeneralImageStoredCohortManifest } from './cohortHistory';
+import { closeSelectingCohort, parseStoredCohortSelection, selectionReservation, selectionRetainedMicros, verifyStoredCohortSelection } from './cohortSelectionStorage';
+import { digestGeneralImageCohortSelectionInput, digestGeneralImageCohortSelectionPolicy, isIssuedGeneralImageCohortSelectionResult, parseGeneralImageCohortSelectionReservation, parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
 import { validStoredCohortPreparation, sameStoredCohortPreparation } from './cohortPreparationStorage';
 import { isIssuedGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -23,10 +25,11 @@ import type { GeneralImageMethodFence } from './methodLibrary';
 import { parseGeneralImageMethodVersion } from './methodProtocol';
 import { digestGeneralImagePixelBytes } from './pixelDigest';
 import { cohortForgetKey, cohortProjectIdFromKey, cohortQuotaUsage, cohortStoredUsage, cohortRecordKey, GENERAL_IMAGE_COHORT_ERASE_ID,
-  GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
+  GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES,
+  GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES } from '@/lib/library/imageCohortSchema';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortFence, GeneralImageCohortItemCommit, GeneralImageCohortItemWrite,
   GeneralImageCohortLease, GeneralImageCohortProjectTicket, GeneralImageCohortReadyResult, GeneralImageCohortReservation, GeneralImageCohortSnapshot,
-  GeneralImageCohortStoredItem, GeneralImageCohortPreparation, GeneralImageCohortStorePort, GeneralImageCohortSubsetRequest, CheckedGeneralImageCohortOriginals } from './cohortStoreTypes';
+  GeneralImageCohortStoredItem, GeneralImageCohortSelectionRecord, GeneralImageCohortSelectionReserve, GeneralImageCohortPreparation, GeneralImageCohortStorePort, GeneralImageCohortSubsetRequest, CheckedGeneralImageCohortOriginals } from './cohortStoreTypes';
 
 export type * from './cohortStoreTypes';
 export { GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
@@ -89,7 +92,8 @@ function liveFence(fence: GeneralImageCohortFence, incarnation: string | null, r
     && epoch(rows, GENERAL_IMAGE_COHORT_ERASE_ID) === fence.eraseEpoch;
 }
 function accounted<Manifest extends GeneralImageStoredCohortManifest>(row: StoredCohort<Manifest>): StoredCohort<Manifest> {
-  const derived = { ...row, reservedBudget: sumBudgets(row.items) };
+  const children = sumBudgets(row.items); const parent = selectionRetainedMicros(row.selection);
+  const derived = { ...row, reservedBudget: { ...children, modelMicros: children.modelMicros + parent, totalMicros: children.totalMicros + parent } };
   let usage: ReturnType<typeof cohortStoredUsage>;
   try { usage = cohortStoredUsage(derived); } catch { refuse('corrupt'); }
   if (usage.metadataBytes > GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES) refuse('quota');
@@ -123,7 +127,7 @@ function parseStoredItem(value: unknown): StoredItem | null {
   return v as unknown as StoredItem;
 }
 function parseStored(value: unknown): StoredCohort | null {
-  const v = readExactDataRecord(value, { required: ['id', 'storageVersion', 'fence', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'items', 'committedBytes', 'reservedBytes', 'reservedBudget', 'ownerLeaseEpoch'] });
+  const v = readExactDataRecord(value, { required: ['id', 'storageVersion', 'fence', 'manifest', 'manifestDigest', 'createdAt', 'stopped', 'items', 'committedBytes', 'reservedBytes', 'reservedBudget', 'ownerLeaseEpoch'], optional: ['selection', 'selectionReservedBytes'] });
   const fence = v ? parseFence(v.fence) : null; const manifest = v ? parseGeneralImageStoredCohortManifest(v.manifest)?.manifest : null;
   if (!v || v.storageVersion !== 1 || !id(v.ownerLeaseEpoch) || !fence || !manifest || manifest.cohortId !== fence.cohortId || v.id !== cohortRecordKey(fence.projectId, fence.cohortId)
     || !digest(v.manifestDigest) || !whole(v.createdAt) || typeof v.stopped !== 'boolean' || !Array.isArray(v.items) || v.items.length !== manifest.items.length
@@ -136,7 +140,10 @@ function parseStored(value: unknown): StoredCohort | null {
       || !sameStoredCohortPreparation(item.preparation, item.identity?.preparation))
     || item.state === 'working' && item.reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height,
       { preparationOverlay: manifest.method.definition.regionPreparation !== undefined }))) return null;
-  const parsed = { ...v, fence, manifest, items } as unknown as StoredCohort;
+  const selection = v.selection === undefined ? undefined : parseStoredCohortSelection(v.selection, manifest, v.manifestDigest as string);
+  if (selection === null || (manifest.canarySelectionPolicy?.kind === 'representative') !== (selection !== undefined)) return null;
+  if (selection?.status === 'selecting' ? v.selectionReservedBytes !== GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES : v.selectionReservedBytes !== undefined) return null;
+  const parsed = { ...v, fence, manifest, items, ...(selection ? { selection } : {}) } as unknown as StoredCohort;
   try {
     const usage = accounted(parsed);
     return usage.committedBytes === parsed.committedBytes && usage.reservedBytes === parsed.reservedBytes
@@ -161,8 +168,10 @@ function writeRow<Manifest extends GeneralImageStoredCohortManifest>(row: Stored
   const quota = cohortQuotaUsage([...rows.filter(value => !isRecord(value) || value.id !== row.id), next]);
   if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) refuse('quota');
   const budget = next.manifest.budgets;
-  if (next.reservedBudget.modelMicros > budget.modelMicros || next.reservedBudget.imageMicros > budget.imageMicros
-    || next.reservedBudget.totalMicros > budget.totalMicros) refuse('quota');
+  const terminalSelectionOverage = next.stopped && next.selection?.status === 'blocked'
+    && next.selection.reservation.retainedMicros > next.selection.reservation.reservedMicros;
+  if ((next.reservedBudget.modelMicros > budget.modelMicros || next.reservedBudget.imageMicros > budget.imageMicros
+    || next.reservedBudget.totalMicros > budget.totalMicros) && !terminalSelectionOverage) refuse('quota');
   store.put(next); store.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
   return next;
 }
@@ -201,7 +210,8 @@ async function checkedThumbnail(blob: Blob | null | undefined): Promise<Blob | n
   return decoded.width <= 256 && decoded.height <= 256 ? blob : refuse('invalid');
 }
 async function verifyManifest(row: StoredCohort): Promise<void> {
-  if (await digestGeneralImageCohortManifest(row.manifest) !== row.manifestDigest) refuse('corrupt');
+  if (await digestGeneralImageCohortManifest(row.manifest) !== row.manifestDigest
+    || !await verifyStoredCohortSelection(row.manifest, row.selection)) refuse('corrupt');
 }
 function validIdentity(row: StoredCohort, item: StoredItem, value: GeneralImageCohortResultIdentity, visualDigest: string): boolean {
   const member = row.manifest.items.find(member => member.itemId === item.itemId);
@@ -270,7 +280,8 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
       identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET }, dispatched: false, opened: false, reason: null, leaseEpoch: null });
   }
   const row: StoredCohort<GeneralImageCohortManifest> = { id: cohortRecordKey(projectId, manifest.cohortId), storageVersion: 1, ownerLeaseEpoch: liveLeases.get(lease)!.ownerId, fence, manifest,
-    manifestDigest, createdAt: Date.now(), stopped: false, items, committedBytes: 0, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET } };
+    manifestDigest, createdAt: Date.now(), stopped: false, items,
+    ...(manifest.canarySelectionPolicy?.kind === 'representative' ? { selection: { status: 'pending' as const, revision: 1 } } : {}), committedBytes: 0, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET } };
   return runImageCohortTransaction(projectId, 'readwrite', (identity, rows, store, methods) => {
     assertLease(lease, manifest.cohortId);
     if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
@@ -400,6 +411,60 @@ async function readRepairSource(input: RepairSourceRequest): Promise<CheckedRepa
   issuedRepairSources.add(source);
   return await isRepairSourceCurrent(source) ? source : null;
 }
+async function reserveSelection(input: GeneralImageCohortSelectionReserve, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const request = { ...input, fence: { ...input.fence } };
+  if (!whole(request.expectedRevision) || request.expectedRevision < 1 || !id(request.admissionId) || typeof request.stillAuthorized !== 'function') refuse('invalid');
+  assertLease(lease, request.fence.cohortId);
+  const before = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!before || !sameFence(before.fence, request.fence) || before.selection?.status !== 'pending'
+    || before.selection.revision !== request.expectedRevision || !parseGeneralImageCohortManifest(before.manifest)) refuse('stale');
+  await verifyManifest(before);
+  const policy = before.manifest.canarySelectionPolicy;
+  if (policy?.kind !== 'representative') refuse('invalid');
+  const reservation = parseGeneralImageCohortSelectionReservation({ cohortId: before.fence.cohortId, manifestDigest: before.manifestDigest,
+    admissionId: request.admissionId, selectionPolicyDigest: await digestGeneralImageCohortSelectionPolicy(policy), sheetDigest: policy.sheetDigest,
+    inputDigest: await digestGeneralImageCohortSelectionInput(before.manifest as GeneralImageCohortManifest), routingPolicyId: policy.routingPolicyId,
+    model: policy.model, reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros }) ?? refuse('invalid');
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, request.fence.cohortId); const row = requireRow(request.fence, incarnation, rows);
+    if (row.manifestDigest !== before.manifestDigest || JSON.stringify(row.manifest) !== JSON.stringify(before.manifest)
+      || row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || row.selection?.status !== 'pending'
+      || row.selection.revision !== request.expectedRevision || row.items.some(item => item.state !== 'queued') || !request.stillAuthorized()) refuse('stale');
+    return snapshot(writeRow({ ...row, selectionReservedBytes: GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES,
+      selection: { status: 'selecting', revision: row.selection.revision + 1, reservation } }, rows, store));
+  });
+}
+async function recordSelection(input: GeneralImageCohortSelectionRecord, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  if (!isIssuedGeneralImageCohortSelectionResult(input.result) || typeof input.stillAuthorized !== 'function'
+    || !whole(input.expectedRevision) || input.expectedRevision < 1) refuse('invalid');
+  const request = { ...input, fence: { ...input.fence } };
+  assertLease(lease, request.fence.cohortId);
+  const before = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!before || !sameFence(before.fence, request.fence) || before.selection?.status !== 'selecting'
+    || before.selection.revision !== request.expectedRevision || !parseGeneralImageCohortManifest(before.manifest)) refuse('stale');
+  await verifyManifest(before);
+  const parsed = parseGeneralImageCohortSelectionResult(request.result, before.manifest.items.length) ?? refuse('invalid');
+  const next = parseStoredCohortSelection({ ...parsed, revision: before.selection.revision + 1 }, before.manifest, before.manifestDigest) ?? refuse('invalid');
+  if (next.status === 'pending' || next.status === 'selecting' || !await verifyStoredCohortSelection(before.manifest, next)) refuse('invalid');
+  const held = before.selection.reservation; const received = selectionReservation(next);
+  if (held.admissionId !== received.admissionId || held.selectionPolicyDigest !== received.selectionPolicyDigest
+    || held.inputDigest !== received.inputDigest || held.sheetDigest !== received.sheetDigest || held.routingPolicyId !== received.routingPolicyId
+    || held.model !== received.model) refuse('invalid');
+  const expected = JSON.stringify(before.selection);
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+    assertLease(lease, request.fence.cohortId); const row = requireRow(request.fence, incarnation, rows);
+    if (row.manifestDigest !== before.manifestDigest || JSON.stringify(row.manifest) !== JSON.stringify(before.manifest)
+      || row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || row.selection?.status !== 'selecting'
+      || row.selection.revision !== request.expectedRevision || JSON.stringify(row.selection) !== expected
+      || row.items.some(item => item.state !== 'queued') || !request.stillAuthorized()) refuse('stale');
+    const blocked = next.status === 'blocked';
+    const { selectionReservedBytes: heldBytes, ...base } = row;
+    const updated = accounted({ ...base, selection: next, ...(blocked ? { stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 },
+      items: row.items.map(item => ({ ...item, state: 'unresolved' as const, revision: item.revision + 1, reason: 'selection-blocked' })) } : {}) });
+    if (updated.committedBytes - row.committedBytes > (heldBytes ?? 0)) refuse('quota');
+    return snapshot(writeRow(updated, rows, store));
+  });
+}
 async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
   const fence = { ...input.fence }; const itemId = input.itemId; const expectedRevision = input.expectedRevision;
   const reservedBytes = input.reservedBytes; const budget = { ...input.budget };
@@ -408,6 +473,11 @@ async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralI
     assertLease(lease, fence.cohortId);
     const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision });
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
+    if (row.manifest.canarySelectionPolicy?.kind === 'representative') {
+      if (row.selection?.status !== 'selected') refuse('stale');
+      const canary = row.items.find(item => item.itemId === (row.selection?.status === 'selected' ? row.selection.receipt.chosenItemId : null));
+      if (!canary || item.itemId !== canary.itemId && canary.state !== 'ready') refuse('stale');
+    }
     if (row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'queued' || row.items.filter(item => item.state === 'working').length >= 2) refuse('stale');
     if (reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height, { preparationOverlay: row.manifest.method.definition.regionPreparation !== undefined })) refuse('quota');
     return snapshot(writeRow(updateItem(row, { ...item, state: 'working', revision: item.revision + 1, reservedBytes, reservedBudget: budget, leaseEpoch: liveLeases.get(lease)!.ownerId }), rows, store));
@@ -477,7 +547,8 @@ async function stop(fenceInput: GeneralImageCohortFence, lease: GeneralImageCoho
     assertLease(lease, fence.cohortId);
     const row = requireRow(fence, incarnation, rows);
     if (row.stopped) return snapshot(row);
-    const next = { ...row, stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
+    const { selectionReservedBytes: _selectionBytes, ...base } = row;
+    const next = { ...base, stopped: true, ...(row.selection ? { selection: closeSelectingCohort(row.selection, 'stopped') } : {}), fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
       : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'stopped', reservedBytes: 0,
         reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
     return snapshot(writeRow(next, rows, store));
@@ -489,7 +560,8 @@ async function quarantineInflight(projectId: string, cohortId: string, lease: Ge
     const row = rowFor(rows, projectId, cohortId);
     if (!row || !liveFence(row.fence, incarnation, rows)) return null;
     if (row.ownerLeaseEpoch === liveLeases.get(lease)!.ownerId || !row.items.some(item => item.state === 'working' || item.state === 'queued')) return snapshot(row);
-    const next = { ...row, stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
+    const { selectionReservedBytes: _selectionBytes, ...base } = row;
+    const next = { ...base, stopped: true, ...(row.selection ? { selection: closeSelectingCohort(row.selection, 'transport-uncertain') } : {}), fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
       : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'owner-released', reservedBytes: 0,
         reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
     return snapshot(writeRow(next, rows, store));
@@ -560,4 +632,4 @@ async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageC
 }
 
 export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readSubsetOriginals, isSubsetOriginalsCurrent, readRepairSource, isRepairSourceCurrent, readPreparation, isPreparationCurrent,
-  reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });
+  reserveSelection, recordSelection, reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });

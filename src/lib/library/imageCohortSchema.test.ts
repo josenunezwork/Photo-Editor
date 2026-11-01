@@ -32,4 +32,21 @@ describe('preparation overlay byte accounting', () => {
     const row = fixture();
     expect(() => cohortStoredUsage({ ...row, items: row.items.map(item => ({ ...item, preparationOverlayThumbnail: { bytes: 8192 } })) })).toThrow();
   });
+
+  it('counts compact parent selection provenance as metadata without retaining sheet pixels', () => {
+    const row = fixture(); const original = cohortStoredUsage(row);
+    const withSelection = { ...row, selection: { status: 'blocked', revision: 3, reason: 'transport-uncertain',
+      dispatch: 'unknown', reservation: { admissionId: 'parent', sheetDigest: 'a'.repeat(64), inputDigest: 'b'.repeat(64), reservedMicros: 10, retainedMicros: 10 } } };
+    const actual = cohortStoredUsage(withSelection);
+    expect(actual.metadataBytes).toBeGreaterThan(original.metadataBytes);
+    expect(actual.committedBytes - original.committedBytes).toBe(actual.metadataBytes - original.metadataBytes);
+    expect(withSelection).not.toHaveProperty('selectionSheetPng');
+  });
+
+  it('counts a parent selection metadata hold once alongside child output capacity', () => {
+    const row = fixture(); const held = cohortStoredUsage({ ...row, selectionReservedBytes: 64 * 1024 });
+    expect(held.reservedBytes).toBe(64 + 64 * 1024);
+    expect(held.metadataBytes).toBeGreaterThan(cohortStoredUsage(row).metadataBytes);
+    expect(() => cohortStoredUsage({ ...row, selectionReservedBytes: -1 })).toThrow();
+  });
 });

@@ -2,6 +2,7 @@ import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import type { GeneralImageMethodInvocation } from './methodTypes';
 import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
+import type { GeneralImageCohortSelectionReservation, GeneralImageCohortSelectionResult } from './cohortSelectionTypes';
 import type { GeneralImageCohortBudgets, GeneralImageCohortManifest, GeneralImageStoredCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 
 declare const projectTicketBrand: unique symbol;
@@ -32,7 +33,19 @@ export interface GeneralImageCohortSnapshot<Manifest extends GeneralImageStoredC
   readonly createdAt: number; readonly stopped: boolean; readonly items: readonly GeneralImageCohortStoredItem[];
   readonly committedBytes: number; readonly reservedBytes: number;
   readonly reservedBudget: GeneralImageCohortBudgets;
+  readonly selection?: GeneralImageCohortSelectionState;
+  readonly selectionReservedBytes?: number;
 }
+/** Selection records are inert history; only a live lease and newly issued result may advance them. */
+export type GeneralImageCohortSelectionState =
+  | Readonly<{ status: 'pending'; revision: number }>
+  | Readonly<{ status: 'selecting'; revision: number; reservation: GeneralImageCohortSelectionReservation }>
+  | (Readonly<{ revision: number }> & GeneralImageCohortSelectionResult);
+export interface GeneralImageCohortSelectionWrite {
+  readonly fence: GeneralImageCohortFence; readonly expectedRevision: number; readonly stillAuthorized: () => boolean;
+}
+export interface GeneralImageCohortSelectionReserve extends GeneralImageCohortSelectionWrite { readonly admissionId: string }
+export interface GeneralImageCohortSelectionRecord extends GeneralImageCohortSelectionWrite { readonly result: GeneralImageCohortSelectionResult }
 export interface GeneralImageCohortSourceInput {
   readonly itemId: string; readonly name: string; readonly sourcePng: Blob; readonly thumbnail: Blob | null;
 }
@@ -57,6 +70,8 @@ export interface GeneralImageCohortCreateInput {
   readonly projectId: string; readonly projectTicket: GeneralImageCohortProjectTicket; readonly manifest: GeneralImageCohortManifest; readonly manifestDigest: string;
   readonly sources: readonly GeneralImageCohortSourceInput[];
   readonly checkedOriginals?: CheckedGeneralImageCohortOriginals;
+  /** Runtime-only preview bytes are never included in the persisted cohort row. */
+  readonly selectionSheetPng?: Uint8Array;
 }
 export interface GeneralImageCohortItemWrite {
   readonly fence: GeneralImageCohortFence; readonly itemId: string; readonly expectedRevision: number;
@@ -100,6 +115,8 @@ export interface GeneralImageCohortStorePort {
   readSource(fence: GeneralImageCohortFence, itemId: string): Promise<Blob>;
   readPreparation(request: GeneralImageCohortItemWrite): Promise<GeneralImageCohortPreparation | null>;
   isPreparationCurrent(preparation: GeneralImageCohortPreparation): Promise<boolean>;
+  reserveSelection(input: GeneralImageCohortSelectionReserve, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
+  recordSelection(input: GeneralImageCohortSelectionRecord, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   markDispatched(input: GeneralImageCohortItemWrite, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   commitItem(input: GeneralImageCohortItemCommit, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;

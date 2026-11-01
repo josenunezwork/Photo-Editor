@@ -4,6 +4,7 @@ import { isRecord } from '@/lib/guards';
 export const GENERAL_IMAGE_COHORT_STORE = 'imageCohorts';
 export const GENERAL_IMAGE_COHORT_QUOTA_BYTES = 128 * 1024 * 1024;
 export const GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES = 1024 * 1024;
+export const GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES = 64 * 1024;
 export const GENERAL_IMAGE_COHORT_QUOTA_ID = 'quota';
 export const GENERAL_IMAGE_COHORT_ERASE_ID = 'lifecycle';
 export const cohortRecordKey = (projectId: string, cohortId: string): string => JSON.stringify(['image-cohort', projectId, cohortId]);
@@ -39,9 +40,13 @@ export function cohortStoredUsage(row: unknown): { metadataBytes: number; commit
     reservedBytes += item.reservedBytes as number;
     return { ...item, sourcePng: undefined, resultPng: undefined, thumbnail: undefined, resultThumbnail: undefined, preparationOverlayThumbnail: undefined };
   });
+  const selectionReservedBytes = row.selectionReservedBytes;
+  if (selectionReservedBytes !== undefined && (!Number.isSafeInteger(selectionReservedBytes) || (selectionReservedBytes as number) < 0)) throw new Error('Invalid image-set storage accounting.');
+  reservedBytes += (selectionReservedBytes as number | undefined) ?? 0;
   // Fixed-width counters reserve their largest encoding rather than measuring their own decimal length recursively.
   const metadataBytes = new TextEncoder().encode(JSON.stringify({ ...row, items,
-    committedBytes: Number.MAX_SAFE_INTEGER, reservedBytes: Number.MAX_SAFE_INTEGER })).length;
+    committedBytes: Number.MAX_SAFE_INTEGER, reservedBytes: Number.MAX_SAFE_INTEGER,
+    ...(selectionReservedBytes !== undefined ? { selectionReservedBytes: Number.MAX_SAFE_INTEGER } : {}) })).length;
   if (metadataBytes > GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES || !Number.isSafeInteger(blobBytes + reservedBytes)) throw new Error('Invalid image-set storage accounting.');
   return { metadataBytes, committedBytes: metadataBytes + blobBytes, reservedBytes };
 }
