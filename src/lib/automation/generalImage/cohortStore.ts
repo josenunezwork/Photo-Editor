@@ -8,6 +8,8 @@ import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { parseGeneralImageStoredCohortManifest } from './cohortHistory';
+import { validStoredCohortPreparation, sameStoredCohortPreparation } from './cohortPreparationStorage';
+import { isIssuedGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -24,7 +26,7 @@ import { cohortForgetKey, cohortProjectIdFromKey, cohortQuotaUsage, cohortStored
   GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortFence, GeneralImageCohortItemCommit, GeneralImageCohortItemWrite,
   GeneralImageCohortLease, GeneralImageCohortProjectTicket, GeneralImageCohortReadyResult, GeneralImageCohortReservation, GeneralImageCohortSnapshot,
-  GeneralImageCohortStoredItem, GeneralImageCohortStorePort, GeneralImageCohortSubsetRequest, CheckedGeneralImageCohortOriginals } from './cohortStoreTypes';
+  GeneralImageCohortStoredItem, GeneralImageCohortPreparation, GeneralImageCohortStorePort, GeneralImageCohortSubsetRequest, CheckedGeneralImageCohortOriginals } from './cohortStoreTypes';
 
 export type * from './cohortStoreTypes';
 export { GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
@@ -52,9 +54,10 @@ function assertLease(lease: GeneralImageCohortLease, cohortId: string): void {
 }
 
 /** PNG row filters, deflate overhead and bounded terminal metadata fit in the fixed slack. */
-export function minimumGeneralImageCohortOutputBytes(width: number, height: number, options?: { thumbnail?: boolean }): number {
+export function minimumGeneralImageCohortOutputBytes(width: number, height: number, options?: { thumbnail?: boolean; preparationOverlay?: boolean }): number {
   if (!whole(width) || !whole(height) || width < 1 || height < 1 || width * height > 2_000_000) refuse('invalid');
-  return width * height * 4 + height + 65_536 + (options?.thumbnail ? GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES : 0);
+  return width * height * 4 + height + 65_536 + (options?.thumbnail ? GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES : 0)
+    + (options?.preparationOverlay ? GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES : 0);
 }
 function validBudget(value: unknown): value is GeneralImageCohortBudgets {
   const row = readExactDataRecord(value, { required: ['modelMicros', 'imageMicros', 'totalMicros'] });
@@ -93,7 +96,7 @@ function accounted<Manifest extends GeneralImageStoredCohortManifest>(row: Store
   return { ...derived, committedBytes: usage.committedBytes, reservedBytes: usage.reservedBytes };
 }
 function parseStoredItem(value: unknown): StoredItem | null {
-  const v = readExactDataRecord(value, { required: ['itemId', 'revision', 'state', 'sourcePixelDigest', 'sourcePngDigest', 'width', 'height', 'name', 'thumbnail', 'resultThumbnail', 'identity', 'reviewReceiptId', 'reservedBytes', 'reservedBudget', 'dispatched', 'opened', 'reason', 'sourcePng', 'resultPng', 'leaseEpoch'] });
+  const v = readExactDataRecord(value, { required: ['itemId', 'revision', 'state', 'sourcePixelDigest', 'sourcePngDigest', 'width', 'height', 'name', 'thumbnail', 'resultThumbnail', 'identity', 'reviewReceiptId', 'reservedBytes', 'reservedBudget', 'dispatched', 'opened', 'reason', 'sourcePng', 'resultPng', 'leaseEpoch'], optional: ['preparation', 'preparationOverlayThumbnail', 'preparationOverlayPngDigest'] });
   if (!v || !id(v.itemId) || !whole(v.revision) || v.revision < 1 || !['queued', 'working', 'ready', 'needs-repair', 'unresolved'].includes(String(v.state))
     || !digest(v.sourcePixelDigest) || !digest(v.sourcePngDigest) || !whole(v.width) || !whole(v.height) || v.width < 1 || v.height < 1 || v.width * v.height > 2_000_000
     || typeof v.name !== 'string' || v.name.length > 240 || !(v.sourcePng instanceof Blob) || v.sourcePng.type !== 'image/png'
@@ -103,6 +106,14 @@ function parseStoredItem(value: unknown): StoredItem | null {
     || !(v.leaseEpoch === null || id(v.leaseEpoch)) || v.state === 'working' && !id(v.leaseEpoch)
     || typeof v.dispatched !== 'boolean' || typeof v.opened !== 'boolean' || !(v.reason === null || typeof v.reason === 'string' && v.reason.length <= 240)
     || !(v.identity === null || parseGeneralImageCohortResultIdentity(v.identity)) || !(v.reviewReceiptId === null || digest(v.reviewReceiptId))) return null;
+  if (v.preparation !== undefined && !parseGeneralImageMethodRegionPreparationSummary(v.preparation)) return null;
+  if (v.preparationOverlayThumbnail !== undefined && !(v.preparationOverlayThumbnail === null
+    || v.preparationOverlayThumbnail instanceof Blob && v.preparationOverlayThumbnail.type === 'image/png'
+      && v.preparationOverlayThumbnail.size > 0 && v.preparationOverlayThumbnail.size <= GENERAL_IMAGE_COHORT_MAX_THUMBNAIL_BYTES)) return null;
+  if (v.preparationOverlayThumbnail != null ? !digest(v.preparationOverlayPngDigest)
+    : v.preparationOverlayPngDigest !== undefined && v.preparationOverlayPngDigest !== null) return null;
+  if (v.preparation === undefined && (v.preparationOverlayThumbnail !== undefined || v.preparationOverlayPngDigest !== undefined)) return null;
+  if ((v.state === 'queued' || v.state === 'working') && v.preparation !== undefined) return null;
   if (v.state === 'ready' && (!v.identity || !v.resultPng || !v.reviewReceiptId || v.dispatched !== true)) return null;
   if (v.state !== 'ready' && v.opened || v.state !== 'working' && v.reservedBytes !== 0) return null;
   if (v.state === 'working' && (v.reservedBytes < minimumGeneralImageCohortOutputBytes(v.width, v.height) || v.reservedBudget.modelMicros < 1)) return null;
@@ -120,6 +131,11 @@ function parseStored(value: unknown): StoredCohort | null {
   const items = v.items.map(parseStoredItem);
   if (items.some((item, index) => !item || item.itemId !== manifest.items[index]!.itemId || item.sourcePixelDigest !== manifest.items[index]!.sourcePixelDigest
     || item.width !== manifest.items[index]!.width || item.height !== manifest.items[index]!.height)) return null;
+  if (items.some(item => !item || item.preparation !== undefined && !validStoredCohortPreparation(manifest, item.itemId, item.preparation)
+    || item.state === 'ready' && (!validStoredCohortPreparation(manifest, item.itemId, item.identity?.preparation)
+      || !sameStoredCohortPreparation(item.preparation, item.identity?.preparation))
+    || item.state === 'working' && item.reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height,
+      { preparationOverlay: manifest.method.definition.regionPreparation !== undefined }))) return null;
   const parsed = { ...v, fence, manifest, items } as unknown as StoredCohort;
   try {
     const usage = accounted(parsed);
@@ -192,7 +208,8 @@ function validIdentity(row: StoredCohort, item: StoredItem, value: GeneralImageC
   return !!member && value.cohortId === row.fence.cohortId && value.itemId === item.itemId && value.manifestDigest === row.manifestDigest
     && value.sourcePixelDigest === item.sourcePixelDigest && value.candidatePixelDigest !== item.sourcePixelDigest
     && value.methodContentDigest === row.manifest.method.contentDigest && value.invocationDigest === member.invocationDigest
-    && (value.serviceContextDigest ?? null) === row.manifest.serviceContextDigest && value.visualRequirementsDigest === visualDigest;
+    && (value.serviceContextDigest ?? null) === row.manifest.serviceContextDigest && value.visualRequirementsDigest === visualDigest
+    && validStoredCohortPreparation(row.manifest, item.itemId, value.preparation);
 }
 
 async function withLease<T>(cohortId: string, work: (lease: GeneralImageCohortLease) => Promise<T>): Promise<T | null> {
@@ -392,7 +409,7 @@ async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralI
     const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision });
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
     if (row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'queued' || row.items.filter(item => item.state === 'working').length >= 2) refuse('stale');
-    if (reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height)) refuse('quota');
+    if (reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height, { preparationOverlay: row.manifest.method.definition.regionPreparation !== undefined })) refuse('quota');
     return snapshot(writeRow(updateItem(row, { ...item, state: 'working', revision: item.revision + 1, reservedBytes, reservedBudget: budget, leaseEpoch: liveLeases.get(lease)!.ownerId }), rows, store));
   });
 }
@@ -407,9 +424,12 @@ async function markDispatched(input: GeneralImageCohortItemWrite, lease: General
   });
 }
 async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  if (input.preparation !== undefined && !isIssuedGeneralImageMethodRegionPreparationSummary(input.preparation)) refuse('invalid');
   const request = { ...input, fence: { ...input.fence }, identity: input.identity ? parseGeneralImageCohortResultIdentity(input.identity) : null,
-    retainedBudget: input.retainedBudget === undefined ? undefined : { ...input.retainedBudget } };
-  if (request.stillAuthorized !== undefined && typeof request.stillAuthorized !== 'function') refuse('invalid');
+    retainedBudget: input.retainedBudget === undefined ? undefined : { ...input.retainedBudget },
+    preparation: input.preparation === undefined ? undefined : parseGeneralImageMethodRegionPreparationSummary(input.preparation) ?? refuse('invalid') };
+  if ((request.stillAuthorized !== undefined || request.preparation !== undefined) && typeof request.stillAuthorized !== 'function') refuse('invalid');
+  if (request.preparationOverlayThumbnail !== undefined && request.preparation === undefined) refuse('invalid');
   if (request.retainedBudget !== undefined && (request.state === 'unresolved' || typeof request.stillAuthorized !== 'function'
     || !validBudget(request.retainedBudget) || request.retainedBudget.totalMicros !== request.retainedBudget.modelMicros + request.retainedBudget.imageMicros)) refuse('invalid');
   if (!['ready', 'needs-repair', 'unresolved'].includes(request.state) || request.reason !== undefined && (typeof request.reason !== 'string' || request.reason.length > 240)) refuse('invalid');
@@ -418,6 +438,10 @@ async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralIma
   if (!before || !sameFence(before.fence, request.fence) || !parseGeneralImageCohortManifest(before.manifest)) refuse('stale');
   await verifyManifest(before);
   const oldItem = currentItem(before, request);
+  if (request.preparation && !validStoredCohortPreparation(before.manifest, oldItem.itemId, request.preparation)) refuse('invalid');
+  if (request.preparation && (await checkedPng(oldItem.sourcePng, oldItem.width, oldItem.height, oldItem.sourcePixelDigest)).pngDigest !== oldItem.sourcePngDigest) refuse('corrupt');
+  const preparationOverlayThumbnail = await checkedThumbnail(request.preparationOverlayThumbnail);
+  const preparationOverlayPngDigest = preparationOverlayThumbnail ? await sha256Bytes(new Uint8Array(await preparationOverlayThumbnail.arrayBuffer())) : null;
   const visualDigest = await digestGeneralImageCohortVisualRequirements(before.manifest.visualRequirements);
   let resultPng: Blob | null = null; let resultThumbnail: Blob | null = null;
   if (request.resultPng) {
@@ -426,20 +450,21 @@ async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralIma
     if (checked.pngDigest !== request.identity.candidatePngDigest) refuse('invalid');
     resultPng = request.resultPng; resultThumbnail = await checkedThumbnail(request.resultThumbnail);
   } else if (request.identity || request.resultThumbnail || request.reviewReceiptId) refuse('invalid');
-  if (request.state === 'ready' && !resultPng) refuse('invalid');
+  if (request.state === 'ready' && (!resultPng || !sameStoredCohortPreparation(request.preparation, request.identity?.preparation))) refuse('invalid');
   return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
     assertLease(lease, request.fence.cohortId);
     const row = requireRow(request.fence, incarnation, rows); const item = currentItem(row, request);
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
     const authorized = request.stillAuthorized?.();
     if (item.leaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'working' || authorized === false
-      || request.retainedBudget !== undefined && authorized !== true) refuse('stale');
+      || (request.retainedBudget !== undefined || request.preparation !== undefined) && authorized !== true) refuse('stale');
     if (request.state === 'ready' && !item.dispatched) refuse('invalid');
     const retained = request.retainedBudget;
     if (retained && (retained.modelMicros > item.reservedBudget.modelMicros || retained.imageMicros > item.reservedBudget.imageMicros
       || retained.totalMicros > item.reservedBudget.totalMicros || item.dispatched && retained.totalMicros < 1
       || request.state === 'ready' && retained.modelMicros < 1 || !item.dispatched && retained.totalMicros !== 0)) refuse('invalid');
     const next = accounted(updateItem(row, { ...item, state: request.state, revision: item.revision + 1, resultPng, resultThumbnail,
+      ...(request.preparation ? { preparation: request.preparation, preparationOverlayThumbnail, preparationOverlayPngDigest } : {}),
       identity: request.identity, reviewReceiptId: request.reviewReceiptId ?? null, reason: request.reason ?? null, reservedBytes: 0,
       reservedBudget: item.dispatched ? retained ?? item.reservedBudget : { ...ZERO_BUDGET } }));
     if (next.committedBytes - row.committedBytes > item.reservedBytes) refuse('quota');
@@ -469,6 +494,35 @@ async function quarantineInflight(projectId: string, cohortId: string, lease: Ge
         reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
     return snapshot(writeRow(next, rows, store));
   });
+}
+const issuedPreparations = new WeakSet<object>();
+async function isPreparationCurrent(preparation: GeneralImageCohortPreparation): Promise<boolean> {
+  try {
+    if (!issuedPreparations.has(preparation)) return false;
+    return await runImageCohortTransaction(preparation.fence.projectId, 'readonly', (incarnation, rows) => {
+      const row = requireRow(preparation.fence, incarnation, rows); const item = currentItem(row, preparation);
+      return item.preparation !== undefined && sameStoredCohortPreparation(item.preparation, preparation.preparation)
+        && (item.preparationOverlayPngDigest ?? null) === preparation.overlayPngDigest;
+    });
+  } catch { return false; }
+}
+async function readPreparation(input: GeneralImageCohortItemWrite): Promise<GeneralImageCohortPreparation | null> {
+  const request = { fence: Object.freeze({ ...input.fence }), itemId: input.itemId, expectedRevision: input.expectedRevision };
+  const row = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!row || !sameFence(row.fence, request.fence)) return null;
+  let item: StoredItem;
+  try { item = currentItem(row, request); } catch { return null; }
+  if (!item.preparation) return null;
+  await verifyManifest(row);
+  if (!validStoredCohortPreparation(row.manifest, item.itemId, item.preparation)
+    || (await checkedPng(item.sourcePng, item.width, item.height, item.sourcePixelDigest)).pngDigest !== item.sourcePngDigest) refuse('corrupt');
+  const overlayThumbnail = await checkedThumbnail(item.preparationOverlayThumbnail);
+  const overlayPngDigest = overlayThumbnail ? await sha256Bytes(new Uint8Array(await overlayThumbnail.arrayBuffer())) : null;
+  if (overlayPngDigest !== (item.preparationOverlayPngDigest ?? null)) refuse('corrupt');
+  const preparation = parseGeneralImageMethodRegionPreparationSummary(item.preparation) ?? refuse('corrupt');
+  const result = Object.freeze({ ...request, preparation, overlayThumbnail, overlayPngDigest });
+  issuedPreparations.add(result);
+  return await isPreparationCurrent(result) ? result : null;
 }
 async function readReadyResult(projectId: string, cohortId: string, itemId: string): Promise<GeneralImageCohortReadyResult | null> {
   const row = await readStored(projectId, cohortId); if (!row) return null;
@@ -505,5 +559,5 @@ async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageC
   });
 }
 
-export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readSubsetOriginals, isSubsetOriginalsCurrent, readRepairSource, isRepairSourceCurrent,
+export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readSubsetOriginals, isSubsetOriginalsCurrent, readRepairSource, isRepairSourceCurrent, readPreparation, isPreparationCurrent,
   reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });

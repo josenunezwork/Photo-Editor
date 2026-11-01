@@ -11,7 +11,9 @@ import { cohortRecordKey, cohortQuotaUsage, cohortStoredUsage, GENERAL_IMAGE_COH
 import type { CheckedGeneralImageCohortOriginals, GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot, GeneralImageCohortStoredItem } from './cohortStoreTypes';
 import type { GeneralImageCohortManifest, GeneralImageStoredCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from './cohortProtocol';
-import { listProjectMethods, saveProjectMethod } from './methodLibrary';
+import { deleteProjectMethod, listProjectMethods, saveProjectMethod } from './methodLibrary';
+import { issueGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import { digestGeneralImageImageServiceContext } from './imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from './methodProtocol';
 import type { GeneralImageMethodDefinition } from './methodTypes';
@@ -72,7 +74,8 @@ async function fixture(cohortId = 'cohort-1', projectId = 'project', itemCount =
 }
 async function working(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease, dispatched = true): Promise<GeneralImageCohortSnapshot> {
   let row = await store.create(input, lease);
-  row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
+  row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision,
+    reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1, { preparationOverlay: input.manifest.method.definition.regionPreparation !== undefined }), budget }, lease);
   if (dispatched) row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
   return row;
 }
@@ -85,6 +88,120 @@ async function accepted(row: GeneralImageCohortSnapshot): Promise<GeneralImageCo
   return { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'ready', resultPng, identity, reviewReceiptId: 'c'.repeat(64) };
 }
 const usage = () => runImageCohortTransaction('project', 'readonly', (_incarnation, rows) => cohortQuotaUsage(rows));
+const preparationModel = { modelId: 'sam-3.1', checkpointSha256: '1'.repeat(64), executionRevision: 'sam31-text-v1' };
+function preparedSummary(manifest: GeneralImageCohortManifest): GeneralImageMethodRegionPreparationSummary {
+  const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: manifest.method.contentDigest,
+    originalInvocationDigest: manifest.items[0]!.invocationDigest, resolvedInvocationDigest: 'b'.repeat(64), sourceDigest: manifest.items[0]!.sourcePixelDigest,
+    sourceSha256: manifest.items[0]!.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'c'.repeat(64), model: preparationModel, completedOperations: 1 });
+  if (!preparation) throw new Error('Invalid preparation fixture.');
+  return preparation;
+}
+async function regionalInput(): Promise<GeneralImageCohortCreateInput> {
+  const input = await fixture(); const selected = await listProjectMethods('project');
+  if (selected.status !== 'ready') throw new Error('Missing method fence.');
+  await deleteProjectMethod('project', selected.fence, input.manifest.method.methodId, input.manifest.method.contentDigest);
+  const regional: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v3', referenceSlots: [],
+    artifact: { kind: 'python', program: 'def edit(images, context): pass' },
+    regionPreparation: { kind: 'sam-text', model: preparationModel, queryParts: [{ kind: 'literal', text: 'fabric' }], matches: 'exactly-one', target: 'inside' } };
+  const method = { ...input.manifest.method, definition: regional, contentDigest: await digestGeneralImageMethodDefinition(regional) };
+  const manifest = { ...input.manifest, method }; const preparation = preparedSummary(manifest);
+  const qualification = issueGeneralImageMethodQualification({ schema: 'general-image-method-qualification-v1', methodContentDigest: method.contentDigest,
+    serviceContextDigest: null, scopeDigest: await digestGeneralImageMethodQualificationScope({ goal: manifest.goal, visualRequirements: manifest.visualRequirements }),
+    sourceDigest: preparation.sourceDigest, candidateDigest: await digestGeneralImagePixelBytes(resultBytes), preparation, basis: 'human', expertReceipt: null });
+  if (!qualification) throw new Error('Invalid prepared method qualification.');
+  const saved = await saveProjectMethod('project', selected.fence, method, () => true,
+    { basis: 'human', requirementCount: 1, sourceDigest: preparation.sourceDigest, qualification, preparation });
+  if (saved.status !== 'saved') throw new Error('Missing prepared saved method.');
+  return { ...input, projectTicket: (await store.captureProjectTicket('project', selected.fence))!, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest) };
+}
+async function preparedCommit(row: GeneralImageCohortSnapshot): Promise<GeneralImageCohortItemCommit> {
+  const ready = await accepted(row); const preparation = preparedSummary(row.manifest as GeneralImageCohortManifest);
+  return { ...ready, preparation, preparationOverlayThumbnail: png(resultBytes), identity: { ...ready.identity!, preparation }, stillAuthorized: () => true };
+}
+
+describe('compact preparation storage and display permits', () => {
+  it('persists compact original/resolved provenance, counts its overlay, and issues revision-bound display tokens without retaining full masks', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await regionalInput(), lease); const reserved = await usage();
+      row = await store.commitItem(await preparedCommit(row), lease);
+      const request = { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision };
+      const preparation = (await store.readPreparation(request))!;
+      expect(preparation.overlayThumbnail?.size).toBeGreaterThan(0);
+      expect(preparation.overlayPngDigest).toBe(await sha256Blob(preparation.overlayThumbnail!));
+      expect(preparation.preparation.originalInvocationDigest).toBe(row.manifest.items[0]!.invocationDigest);
+      expect(row.items[0]?.identity?.invocationDigest).toBe(row.manifest.items[0]!.invocationDigest);
+      expect(row.items[0]?.identity?.preparation).toEqual(preparation.preparation);
+      expect(preparation.preparation).not.toHaveProperty('targetRegionId'); expect(preparation.preparation).not.toHaveProperty('effectiveMask');
+      expect(await store.isPreparationCurrent(preparation)).toBe(true);
+      expect(await store.isPreparationCurrent({ ...preparation })).toBe(false);
+      expect((await usage()).reservedBytes).toBe(0); expect((await usage()).committedBytes).toBeLessThan(reserved.committedBytes + reserved.reservedBytes);
+      const stopped = await store.stop(row.fence, lease);
+      expect(await store.isPreparationCurrent(preparation)).toBe(false);
+      expect(await store.readPreparation({ ...request, fence: stopped.fence })).not.toBeNull();
+      expect(await store.readReadyResult('project', 'cohort-1', 'item-1')).not.toBeNull();
+    });
+  });
+
+  it('requires extra overlay reservation and refuses unissued or substituted preparation before committing a result', async () => {
+    const input = await regionalInput();
+    await store.withLease('cohort-1', async lease => {
+      let row = await store.create(input, lease);
+      await expect(store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, budget,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease)).rejects.toMatchObject({ reason: 'quota' });
+      row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, budget,
+        reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1, { preparationOverlay: true }) }, lease);
+      row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
+      const ready = await preparedCommit(row);
+      await expect(store.commitItem({ ...ready, preparation: { ...ready.preparation! } }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      for (const field of ['originalInvocationDigest', 'resolvedInvocationDigest', 'sourceDigest', 'sourceSha256', 'effectiveMaskSha256'] as const) {
+        await expect(store.commitItem({ ...ready, identity: { ...ready.identity!, preparation: { ...ready.preparation!, [field]: 'f'.repeat(64) } } }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      }
+      const wrongModel = issueGeneralImageMethodRegionPreparationSummary({ ...ready.preparation!, model: { ...preparationModel, checkpointSha256: '2'.repeat(64) } })!;
+      await expect(store.commitItem({ ...ready, preparation: wrongModel, identity: { ...ready.identity!, preparation: wrongModel } }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      await expect(store.commitItem({ ...ready, preparationOverlayThumbnail: new Blob([new Uint8Array(300 * 1024)], { type: 'image/png' }) }, lease)).rejects.toMatchObject({ reason: 'invalid' });
+      expect((await store.read('project', 'cohort-1'))?.items[0]?.state).toBe('working');
+    });
+  });
+
+  it('retains prepared failure support without inventing a result or reusing a task handle', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await regionalInput(), lease, false);
+      row = await store.commitItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision,
+        state: 'needs-repair', preparation: preparedSummary(row.manifest as GeneralImageCohortManifest), preparationOverlayThumbnail: png(resultBytes), stillAuthorized: () => true }, lease);
+      const preparation = await store.readPreparation({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision });
+      expect(preparation?.overlayThumbnail).not.toBeNull(); expect(preparation?.preparation.model).toEqual(preparationModel);
+      expect(await store.readReadyResult('project', 'cohort-1', 'item-1')).toBeNull();
+      expect(row.reservedBudget.totalMicros).toBe(0);
+    });
+  });
+
+  it('fences a preparation commit delayed during overlay decoding after Stop', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await working(await regionalInput(), lease); const ready = await preparedCommit(row);
+      const entered = deferred<void>(); const gate = deferred<void>(); const original = Blob.prototype.arrayBuffer;
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+        if (this === ready.preparationOverlayThumbnail) { entered.resolve(); await gate.promise; }
+        return original.call(this);
+      });
+      const pending = store.commitItem(ready, lease); await entered.promise;
+      const stopped = await store.stop(row.fence, lease); gate.resolve();
+      await expect(pending).rejects.toMatchObject({ reason: 'stale' });
+      expect(stopped.items[0]?.preparation).toBeUndefined(); expect(stopped.reservedBudget).toEqual(budget);
+    });
+  });
+
+  it('rejects a stored overlay whose pixels no longer match its digest', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await regionalInput(), lease); row = await store.commitItem(await preparedCommit(row), lease);
+      await runImageCohortTransaction('project', 'readwrite', (_identity, rows, objectStore) => {
+        const raw = rows.find(value => typeof value === 'object' && value !== null && 'id' in value && value.id === cohortRecordKey('project', 'cohort-1')) as { items: readonly object[] };
+        const changed = { ...raw, items: raw.items.map(item => ({ ...item, preparationOverlayThumbnail: png(sourceBytes) })) };
+        const actual = cohortStoredUsage(changed); objectStore.put({ ...changed, committedBytes: actual.committedBytes, reservedBytes: actual.reservedBytes });
+      });
+      await expect(store.readPreparation({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision })).rejects.toMatchObject({ reason: 'corrupt' });
+    });
+  });
+});
 const subsetRequest = (row: GeneralImageCohortSnapshot) => ({ fence: row.fence, manifestDigest: row.manifestDigest,
   items: row.items.map(item => ({ itemId: item.itemId, expectedRevision: item.revision,
     sourcePixelDigest: item.sourcePixelDigest, sourcePngDigest: item.sourcePngDigest })) });

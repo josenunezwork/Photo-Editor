@@ -8,6 +8,9 @@ import { digestGeneralImageMethodDefinition } from './methodProtocol';
 import { appendProjectMethodLearning, removeProjectMethodLearning, deleteProjectMethod, listProjectMethods, saveProjectMethod, verifyProjectMethodEvidence } from './methodLibrary';
 import type { GeneralImageMethodDefinition, GeneralImageMethodVersion } from './methodTypes';
 import type { GeneralImageMethodLearningObservation } from './methodLearning';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { issueGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Warmth', purpose: 'Warm a photo', appliesWhen: 'Warmer tone requested', excludes: '', guidance: 'Preserve alpha.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 let method: GeneralImageMethodVersion;
@@ -57,6 +60,84 @@ function qualificationBytes(row: Record<string, unknown>): string {
   const { learningObservations: _learning, ...base } = row;
   return JSON.stringify(base);
 }
+
+const preparationModel = { modelId: 'sam-3.1', checkpointSha256: '1'.repeat(64), executionRevision: 'sam31-text-v1' };
+async function regionalVersion(): Promise<GeneralImageMethodVersion> {
+  const regional: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v3', referenceSlots: [],
+    artifact: { kind: 'python', program: 'def edit(images, context): pass' },
+    regionPreparation: { kind: 'sam-text', model: preparationModel, queryParts: [{ kind: 'literal', text: 'the fabric' }], matches: 'exactly-one', target: 'inside' } };
+  return { ...method, definition: regional, contentDigest: await digestGeneralImageMethodDefinition(regional) };
+}
+function issuedPreparation(version: GeneralImageMethodVersion, sourceDigest = 'a'.repeat(64)): GeneralImageMethodRegionPreparationSummary {
+  const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: version.contentDigest,
+    originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest, sourceSha256: sourceDigest,
+    protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: preparationModel, completedOperations: 1 });
+  if (!preparation) throw new Error('Invalid preparation fixture.');
+  return preparation;
+}
+async function preparationQualification(version: GeneralImageMethodVersion, preparation: GeneralImageMethodRegionPreparationSummary) {
+  const qualification = issueGeneralImageMethodQualification({ schema: 'general-image-method-qualification-v1', methodContentDigest: version.contentDigest,
+    serviceContextDigest: null, scopeDigest: await digestGeneralImageMethodQualificationScope({ goal: 'Warm the fabric', visualRequirements: [{ id: 'req-1', text: 'Warm fabric' }] }),
+    sourceDigest: preparation.sourceDigest, candidateDigest: 'e'.repeat(64), preparation, basis: 'human', expertReceipt: null });
+  if (!qualification) throw new Error('Invalid prepared qualification fixture.');
+  return qualification;
+}
+
+describe('prepared method evidence persistence', () => {
+  it('retains original qualification preparation while current accepted reuse gets its own source-bound V4 evidence', async () => {
+    const version = await regionalVersion(); const initial = await currentMethods();
+    const first = issuedPreparation(version); const qualification = await preparationQualification(version, first);
+    expect(await saveProjectMethod('project', initial.fence, version, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: first.sourceDigest, qualification, preparation: first })).toEqual({ status: 'saved' });
+    const originalQualification = JSON.stringify((await rawMethod()).evidence);
+    const second = issuedPreparation(version, 'f'.repeat(64));
+    expect(await saveProjectMethod('project', initial.fence, version, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: second.sourceDigest, qualification, preparation: second })).toEqual({ status: 'existing' });
+    const loaded = await currentMethods(); const evidence = loaded.evidence[0]!.summary;
+    expect(evidence.qualification?.preparation?.sourceDigest).toBe(first.sourceDigest);
+    expect(evidence.preparation?.sourceDigest).toBe(second.sourceDigest);
+    expect(JSON.stringify(evidence.qualification)).toBe(JSON.stringify(JSON.parse(originalQualification).qualification));
+    expect(loaded.selectedEvidence[0]?.preparation).toEqual(second);
+    expect(verifyProjectMethodEvidence(loaded.selectedEvidence)).toBe(true);
+    expect(verifyProjectMethodEvidence(loaded.selectedEvidence.map(item => ({ ...item, preparation: { ...second } })))).toBe(false);
+    const expected = await sha256Text(canonicalStableJson([version.methodId, version.contentDigest, 'human', 1, second.sourceDigest, null,
+      evidence.qualification, evidence.preparation], { maxDepth: 12, maxNodes: 400, maxStringCodeUnits: 14000, maxUtf8Bytes: 50000 }), { domain: 'general-image-method-evidence-v4' });
+    expect((await rawMethod()).evidenceDigest).toBe(expected);
+  });
+
+  it('refuses missing, reconstructed, wrong-source and wrong-model preparation without manufacturing proof for legacy methods', async () => {
+    const version = await regionalVersion(); const initial = await currentMethods();
+    const preparation = issuedPreparation(version); const qualification = await preparationQualification(version, preparation);
+    const base = { basis: 'human' as const, requirementCount: 1, sourceDigest: preparation.sourceDigest, qualification, preparation };
+    expect(await saveProjectMethod('project', initial.fence, version, () => true, { ...base, preparation: undefined })).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, version, () => true, { ...base, preparation: { ...preparation } })).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, version, () => true, { ...base, sourceDigest: 'f'.repeat(64) })).toEqual({ status: 'invalid' });
+    const wrongModel = issueGeneralImageMethodRegionPreparationSummary({ ...preparation, model: { ...preparationModel, checkpointSha256: '2'.repeat(64) } })!;
+    expect(await saveProjectMethod('project', initial.fence, version, () => true, { ...base, preparation: wrongModel })).toEqual({ status: 'invalid' });
+    expect(await saveManuallyAcceptedMethod('project', initial.fence, version, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: preparation.sourceDigest })).toEqual({ status: 'invalid' });
+    expect(await saveProjectMethod('project', initial.fence, method, () => true, base)).toEqual({ status: 'invalid' });
+    expect((await currentMethods()).methods).toEqual([]);
+  });
+
+  it('preserves the original non-preparation V3 evidence hash formula and rejects tampered preparation rows', async () => {
+    const loaded = await savedLearning(); const oldRow = await rawMethod();
+    const oldEvidence = loaded.evidence[0]!.summary;
+    const expected = await sha256Text(canonicalStableJson([method.methodId, method.contentDigest, oldEvidence.basis, oldEvidence.requirementCount,
+      oldEvidence.sourceDigest ?? null, oldEvidence.serviceContextDigest ?? null, oldEvidence.qualification],
+    { maxDepth: 12, maxNodes: 400, maxStringCodeUnits: 14000, maxUtf8Bytes: 50000 }), { domain: 'general-image-method-evidence-v3' });
+    expect(oldRow.evidenceDigest).toBe(expected);
+    await deleteProjectMethod('project', loaded.fence, method.methodId, method.contentDigest);
+    const version = await regionalVersion(); const preparation = issuedPreparation(version); const qualification = await preparationQualification(version, preparation);
+    expect(await saveProjectMethod('project', loaded.fence, version, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: preparation.sourceDigest, qualification, preparation })).toEqual({ status: 'saved' });
+    await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
+      const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
+      store.put({ ...row, evidence: { ...(row.evidence as object), preparation: { ...preparation, resolvedInvocationDigest: '9'.repeat(64) } } });
+    });
+    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+  });
+});
 
 describe('explicit saved-method advisory observations', () => {
   it('appends and removes only the sidecar while qualification, evidence, provenance and definition bytes stay unchanged', async () => {

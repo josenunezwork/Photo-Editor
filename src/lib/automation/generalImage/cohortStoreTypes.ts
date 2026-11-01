@@ -1,6 +1,7 @@
 import type { CheckedRepairSource, RepairSourceRequest } from './repairTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import type { GeneralImageMethodInvocation } from './methodTypes';
+import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import type { GeneralImageCohortBudgets, GeneralImageCohortManifest, GeneralImageStoredCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 
 declare const projectTicketBrand: unique symbol;
@@ -19,6 +20,9 @@ export interface GeneralImageCohortStoredItem {
   readonly itemId: string; readonly revision: number; readonly state: GeneralImageCohortItemState;
   readonly sourcePixelDigest: string; readonly sourcePngDigest: string; readonly width: number; readonly height: number;
   readonly name: string; readonly thumbnail: Blob | null; readonly resultThumbnail: Blob | null;
+  readonly preparation?: GeneralImageMethodRegionPreparationSummary;
+  readonly preparationOverlayThumbnail?: Blob | null;
+  readonly preparationOverlayPngDigest?: string | null;
   readonly identity: GeneralImageCohortResultIdentity | null; readonly reviewReceiptId: string | null;
   readonly reservedBytes: number; readonly reservedBudget: GeneralImageCohortBudgets;
   readonly dispatched: boolean; readonly opened: boolean; readonly reason: string | null;
@@ -63,6 +67,8 @@ export interface GeneralImageCohortReservation extends GeneralImageCohortItemWri
 export interface GeneralImageCohortItemCommit extends GeneralImageCohortItemWrite {
   readonly state: 'ready' | 'needs-repair' | 'unresolved';
   readonly resultPng?: Blob; readonly resultThumbnail?: Blob | null;
+  readonly preparation?: GeneralImageMethodRegionPreparationSummary;
+  readonly preparationOverlayThumbnail?: Blob | null;
   readonly identity?: GeneralImageCohortResultIdentity; readonly reviewReceiptId?: string;
   readonly reason?: string;
   readonly stillAuthorized?: () => boolean;
@@ -72,6 +78,12 @@ export interface GeneralImageCohortItemCommit extends GeneralImageCohortItemWrit
 export interface GeneralImageCohortReadyResult {
   readonly fence: GeneralImageCohortFence; readonly itemId: string; readonly revision: number;
   readonly identity: GeneralImageCohortResultIdentity; readonly reviewReceiptId: string; readonly png: Blob;
+}
+/** Issued from a checked settled item; the overlay is display-only and cannot restore a region handle. */
+export interface GeneralImageCohortPreparation extends GeneralImageCohortItemWrite {
+  readonly preparation: GeneralImageMethodRegionPreparationSummary;
+  readonly overlayThumbnail: Blob | null;
+  readonly overlayPngDigest: string | null;
 }
 /** All writes require the same live lease; stored snapshots never restore external authority. */
 export interface GeneralImageCohortStorePort {
@@ -86,6 +98,8 @@ export interface GeneralImageCohortStorePort {
   readRepairSource(request: RepairSourceRequest): Promise<CheckedRepairSource | null>;
   isRepairSourceCurrent(source: CheckedRepairSource): Promise<boolean>;
   readSource(fence: GeneralImageCohortFence, itemId: string): Promise<Blob>;
+  readPreparation(request: GeneralImageCohortItemWrite): Promise<GeneralImageCohortPreparation | null>;
+  isPreparationCurrent(preparation: GeneralImageCohortPreparation): Promise<boolean>;
   reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   markDispatched(input: GeneralImageCohortItemWrite, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;
   commitItem(input: GeneralImageCohortItemCommit, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot>;

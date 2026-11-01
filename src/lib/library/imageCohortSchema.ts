@@ -31,8 +31,13 @@ export function cohortStoredUsage(row: unknown): { metadataBytes: number; commit
       if (!(blob instanceof Blob)) throw new Error('Invalid image-set storage accounting.');
       blobBytes += blob.size;
     }
+    const preparationOverlay = item.preparationOverlayThumbnail;
+    if (preparationOverlay !== undefined && preparationOverlay !== null) {
+      if (!(preparationOverlay instanceof Blob)) throw new Error('Invalid image-set storage accounting.');
+      blobBytes += preparationOverlay.size;
+    }
     reservedBytes += item.reservedBytes as number;
-    return { ...item, sourcePng: undefined, resultPng: undefined, thumbnail: undefined, resultThumbnail: undefined };
+    return { ...item, sourcePng: undefined, resultPng: undefined, thumbnail: undefined, resultThumbnail: undefined, preparationOverlayThumbnail: undefined };
   });
   // Fixed-width counters reserve their largest encoding rather than measuring their own decimal length recursively.
   const metadataBytes = new TextEncoder().encode(JSON.stringify({ ...row, items,
