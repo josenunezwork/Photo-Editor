@@ -876,3 +876,27 @@ The owner resumed after the native browser demos. The final measurement includes
 the structural-cutout button correction and shared count formatting. Full landing
 gate, built-agentic browser suite, both privacy policies and final artifact checks
 passed; the bounded GIA-G spec records their exact source and receipt bindings.
+
+## 10. SAM-aware repair and independent review evidence — 2026-10-31
+
+The owner-requested autonomy follow-up adds bounded native repair, truthful staged
+resource availability and cleanup, phase-aware plan grammar, independent region
+measurements, and zero-visible-text refusal. These remain in the explicit first-use
+Agent family; native inference and model weights remain outside browser artifacts.
+
+Baseline `9a210c54d` measures **796,169 bytes**. The combined follow-up at
+`abbea2d13`, built on Node 24.20.0 and zlib 1.3.2.1-motley-42c2f19, measures
+**797,635 bytes**: **1,466 bytes** of measured growth. The existing 797 kB ceiling
+correctly refuses the **635-byte** overage. The original red and subsequent builds
+are retained in the local quality qualification artifacts. Shared review settlement,
+local rejection handling, canonical decoding and fresh source/region verification
+remove source duplication, but do not recover enough compressed bytes. Merely
+splitting this already optional graph cannot reduce its aggregate.
+
+Root assigns **799 kB** within the requested quality feature, following the bounded
+implementation decision in section 9. This prices the measured first-use cost;
+it does not exempt a feature category or imply faster loading. Entry, boot,
+install-precache, standalone/hosted Agent, non-Agent, source-shape, privacy and WASM
+limits remain unchanged. Exact-limit and one-byte-over tests continue to enforce
+the new finite boundary. Final artifact measurements and headroom belong in the
+quality spec and qualification receipt, including the final planner-feedback fix.

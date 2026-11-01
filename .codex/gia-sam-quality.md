@@ -56,7 +56,7 @@ plan variant. An older paired worker requires an update instead of silently
 dropping phase or evidence fields. The controller still refuses repeated plans.
 
 A separate critic-only regional aggregate binds canonical source, candidate and
-region bytes with digests. It counts changes inside and outside effective support
+region bytes with digests. It counts changes inside effective support, measures the maximum complement delta
 and records signed alpha-weighted encoded-sRGB luminance change against black. The original five-field browser
 measurement retains its meaning. These observations establish locality, never
 semantic mask accuracy or artistic success. Text, transforms and structural
@@ -92,3 +92,19 @@ key or broaden image-service spend.
 
 2026-10-31: implementation requested; read-only discovery underway. No improvement
 or new live-provider success is claimed by this initial record.
+
+The three provider-free native/browser workflows passed at `aececa272`: bounded
+brightness repair, zero-visible-text refusal followed by readable editable text,
+and native-Gaussian versus normalized background blur on a saturated foreground.
+All three retain exact Keep/Undo/Redo, unchanged source and matching staged and
+published composites. Planning and critique are scripted. Source-sized results,
+distinct first/repaired previews and receipts are retained at
+`/Users/josenunez/Projects/sam-mac-evaluation-20261031/sam-quality-proof-20261031/`.
+Final follow-ups share validation, refresh planner review status and clear owned
+composition activity; they preserve rendering behavior and require combined gates.
+
+Root assigns a bounded 799 kB optional agentic Agent-family allowance for the
+requested quality work after measured deduplication attempts. The earlier 797 kB
+red remains evidence. See fence history section 10; startup, install and other
+artifact limits remain independent. Full integration and the live canary are
+pending at this progress entry.
