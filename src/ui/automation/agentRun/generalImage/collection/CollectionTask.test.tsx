@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => {
   return { lifecycle: vi.fn(async () => ({})), controller, actions, status: vi.fn(), library: vi.fn(), list: vi.fn(), ticket: vi.fn(), census: vi.fn(), clear: vi.fn(), prepare: vi.fn(), factory: vi.fn(() => controller) };
 });
 vi.mock('@/lib/automation/generalImage/collection/collectionLearningHandoff', () => ({ captureCollectionLearningDraftLifecycle: mocks.lifecycle, isCollectionLearningDraftLifecycleCurrent: vi.fn(async () => true) }));
+vi.mock('@/automationRuntime/generalImage/generalImageCollectionCanaryReview', () => ({ isGeneralImageCollectionCanaryReviewResumeCandidate: () => false }));
+vi.mock('./CollectionRunSummary', () => ({ CollectionRunSummary: () => null }));
 vi.mock('@/automationRuntime/generalImage/generalImageCollectionController', () => ({ createGeneralImageCollectionController: mocks.factory }));
 vi.mock('@/lib/automation/generalImage/collection/collectionClient', () => ({ createGeneralImageCollectionWorkerClient: () => ({ status: mocks.status }) }));
 vi.mock('@/lib/automation/generalImage/collection/collectionStore', () => ({ generalImageCollectionStore: { list: mocks.list, captureProjectTicket: mocks.ticket } }));
