@@ -103,6 +103,14 @@ describe('checked collection delivery', () => {
     expect(f.store.beginIntent).not.toHaveBeenCalled();
   });
 
+  it('allows a fresh reconciliation permit to observe an older destination generation', async () => {
+    const f = await fixture(); f.setDisk(f.result.png);
+    f.store.readVerifiedResult = vi.fn(async () => ({ ...f.result, binding: { ...binding, generation: 2 } }));
+    const outcome = await createCollectionDelivery(f.filesystem, f.store).reconcile(f.permit, destination, f.intent.intentId);
+    expect(outcome.status).toBe('written');
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
   it('does not recreate a missing interrupted entry', async () => {
     const f = await fixture();
     const outcome = await createCollectionDelivery(f.filesystem, f.store).reconcile(f.permit, destination, f.intent.intentId);

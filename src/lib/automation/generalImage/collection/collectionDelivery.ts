@@ -46,9 +46,12 @@ export type CollectionDeliveryOutcome =
 const MAX_PNG_BYTES = 32 * 1024 * 1024;
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
+function sameDestinationProject(a: CollectionDestinationBinding, b: CollectionDestinationBinding): boolean {
+  return a.projectId === b.projectId && a.projectIncarnation === b.projectIncarnation && a.collectionId === b.collectionId;
+}
+
 function sameBinding(a: CollectionDestinationBinding, b: CollectionDestinationBinding): boolean {
-  return a.projectId === b.projectId && a.projectIncarnation === b.projectIncarnation
-    && a.collectionId === b.collectionId && a.generation === b.generation;
+  return sameDestinationProject(a, b) && a.generation === b.generation;
 }
 
 async function verifyResult(result: CollectionVerifiedDeliveryResult): Promise<void> {
@@ -148,12 +151,12 @@ export function createCollectionDelivery<Permit>(filesystem: CollectionFilesyste
       });
     },
 
-    /** Reconcile only the exact recorded entry; never create or rewrite a file. */
+    /** A fresh reconciliation permit may observe an older generation's exact entry. */
     async reconcile(permit: Permit, destination: CollectionDestinationRecord, intentId: string): Promise<CollectionDeliveryOutcome> {
       return withDestination(destination, async () => {
         await checkCurrent(permit, destination);
         const result = await store.readVerifiedResult(permit);
-        if (!sameBinding(result.binding, destination.binding)) throw new Error('collection-destination-binding-mismatch');
+        if (!sameDestinationProject(result.binding, destination.binding)) throw new Error('collection-destination-binding-mismatch');
         const intent = await store.readIntent(permit, intentId);
         assertIntent(intent, destination, result);
         return observe(permit, destination, intent);
