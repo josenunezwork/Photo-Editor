@@ -7,7 +7,7 @@ import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion, type Gener
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion } from './methodProtocol';
 import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, retainGeneralImageMethodLearningObservation, type GeneralImageMethodLearningObservation } from './methodLearning';
 import { methodLibraryBaseBytes, readMethodLibrarySidecar, type GeneralImageMethodLearningSidecar } from './methodLibrarySidecar';
-import { isIssuedGeneralImageMethodRegionPreparationSummary, issueGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import { isIssuedGeneralImageMethodRegionPreparationSummary, parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import { isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, parseGeneralImageMethodQualification } from './methodQualification';
 
@@ -47,7 +47,7 @@ export function verifyProjectMethodEvidence(items: readonly GeneralImageSelected
       const issued = issuedEvidence.get(item);
       return issued !== undefined && issued === evidenceIdentity(item)
         && (item.qualification === undefined || isIssuedGeneralImageMethodQualification(item.qualification))
-        && (item.preparation === undefined || isIssuedGeneralImageMethodRegionPreparationSummary(item.preparation));
+        && (item.preparation === undefined || parseGeneralImageMethodRegionPreparationSummary(item.preparation) !== null);
     });
   } catch { return false; }
 }
@@ -92,9 +92,10 @@ function matchesEvidencePreparation(version: GeneralImageMethodVersion, preparat
   if (!recipe) return preparation === undefined;
   const minimum = recipe.target === 'outside' ? 2 : 1;
   const maximum = minimum + (recipe.matches === 'all-complete' ? 1 : 0);
+  const operations = preparation?.proofRevision ? preparation.logicalOperations : preparation?.completedOperations;
   return !!preparation && preparation.methodContentDigest === version.contentDigest && preparation.sourceDigest === sourceDigest && preparation.sourceSha256 === sourceDigest
     && preparation.model.modelId === recipe.model.modelId && preparation.model.checkpointSha256 === recipe.model.checkpointSha256
-    && preparation.model.executionRevision === recipe.model.executionRevision && preparation.completedOperations >= minimum && preparation.completedOperations <= maximum;
+    && preparation.model.executionRevision === recipe.model.executionRevision && operations !== undefined && operations >= minimum && operations <= maximum;
 }
 function validPreparationEvidence(version: GeneralImageMethodVersion, evidence: GeneralImageMethodEvidence): boolean {
   return matchesEvidencePreparation(version, evidence.preparation, evidence.sourceDigest)
@@ -135,7 +136,8 @@ export async function listProjectMethods(projectId: string): Promise<GeneralImag
     if (!stillCurrent) return { status: 'corrupt' };
     const hydrated = checked.map(row => {
       const qualification = row.evidence.qualification ? issueGeneralImageMethodQualification(row.evidence.qualification) : undefined;
-      const preparation = row.evidence.preparation ? issueGeneralImageMethodRegionPreparationSummary(row.evidence.preparation) : undefined;
+      // A checked storage snapshot proves prior evidence, never a current preparation execution.
+      const preparation = row.evidence.preparation ? parseGeneralImageMethodRegionPreparationSummary(row.evidence.preparation) : undefined;
       if (qualification === null || preparation === null) throw new Error('Invalid stored method qualification.');
       return { ...row, evidence: Object.freeze({ ...row.evidence, ...(qualification ? { qualification } : {}), ...(preparation ? { preparation } : {}) }) };
     });
