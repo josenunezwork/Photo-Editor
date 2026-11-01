@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
@@ -15,12 +16,12 @@ function turnResult(request: GeneralImageModelRequest, proposal: GeneralImagePro
  return { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros, usage: { inputTokens: 100, outputTokens: 10, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 10 } } };
 }
 
-const payload: GeneralImageModelRequest = { version: 'general-image-v8', taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 }, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
+const payload: GeneralImageModelRequest = { version: 'general-image-v9', taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' }, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
 async function fixture() {
  const port = await freePort();
- const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v8', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000 } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
+ const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: 'general-image-v9', workerId: 'fixture', runtime: 'ready', provider: 'fixture', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  const samResponse: Sam2Response = { version: SAM2_VERSION, requestId: 'sam_1', sourceSha256: 'a'.repeat(64), width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } };
  const sam2 = { status: vi.fn(async () => ({ version: SAM2_VERSION, state: 'ready' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' as const })), segment: vi.fn(async () => samResponse), close: vi.fn(async () => undefined) };
@@ -39,7 +40,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('status')).status).toBe(503);
   expect(backend.propose).not.toHaveBeenCalled();
  });
- it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7'])('refuses obsolete %s requests before granting a task', async (version) => {
+ it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7', 'general-image-v8'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();
   const response = await call('turn', { ...payload, version });
   expect(response.status).toBe(426);
@@ -70,7 +71,7 @@ describe('paired worker HTTP boundary', () => {
    const sha256 = createHash('sha256').update(bytes).digest('hex');
    sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
    const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-   const request = { version: 'general-image-v8', taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
+   const request = { version: 'general-image-v9', taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
    const response = await call('region', request);
    expect(response.status).toBe(200);
    expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM2_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
@@ -95,7 +96,7 @@ describe('paired worker HTTP boundary', () => {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
   const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-  const request = { version: 'general-image-v8' as const, taskId: 'task', intentEpoch: 1, assets: [source] };
+  const request = { version: 'general-image-v9' as const, taskId: 'task', intentEpoch: 1, assets: [source] };
   const result = await client.region!({ ...request, operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } }, signal);
   expect(result).toMatchObject({ outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ taskId: 'task', sourceSha256: sha256, provenance: 'model', modelId: SAM2_MODEL_ID, alpha8Base64: '/w==' }] });
   expect(result.regions[0]?.maskSha256).toBe(createHash('sha256').update(Buffer.from([255])).digest('hex'));
@@ -110,12 +111,12 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('turn', task)).status).toBe(200);
   const sha256 = createHash('sha256').update(Buffer.from([10, 20, 30, 255])).digest('hex');
   sam2.segment.mockResolvedValueOnce({ version: SAM2_VERSION, requestId: 'region_1', sourceSha256: sha256, width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } });
-  const region = { version: 'general-image-v8', taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
+  const region = { version: 'general-image-v9', taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM2_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
   expect((await call('region', region)).status).toBe(200);
-  const edit = { version: 'general-image-v8', taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000}, maxCostMicros: 250000 };
+  const edit = { version: 'general-image-v9', taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'}, maxCostMicros: 250000 };
   expect((await call('image-edit', edit)).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
-  const experiment = { version: 'general-image-v8', taskId: 'task', intentEpoch: 1, program: 'def edit(images, context): return {}', targetRegionId: 'region_1_1', assets: [source, mask] };
+  const experiment = { version: 'general-image-v9', taskId: 'task', intentEpoch: 1, program: 'def edit(images, context): return {}', targetRegionId: 'region_1_1', assets: [source, mask] };
   expect((await call('experiment', experiment)).status).toBe(409);
   expect(runner.experiment).not.toHaveBeenCalled();
  });
@@ -168,7 +169,7 @@ describe('paired worker HTTP boundary', () => {
    await new Promise<void>(resolve => { finish = resolve; signal.addEventListener('abort', () => resolve(), { once: true }); });
    return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
   });
-  const experiment = { version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
+  const experiment = { version:'general-image-v9',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
   const first = call('experiment',experiment);
   await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
   const blocked = call('turn',payload);
@@ -189,7 +190,7 @@ describe('paired worker HTTP boundary', () => {
    await new Promise<void>(resolve => { finish.set(request.taskId, resolve); signal.addEventListener('abort', () => resolve(), {once:true}); });
    return {kind:'candidate',pixels:{width:request.assets[0]!.width,height:request.assets[0]!.height,rgbaBase64:request.assets[0]!.rgbaBase64},report:{summary:'computed',measurements:{}}};
   });
-  const experiment = { version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
+  const experiment = { version:'general-image-v9',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}] };
   const first=call('experiment',experiment);
   await vi.waitFor(() => expect(runner.experiment).toHaveBeenCalledTimes(1));
   const second=call('experiment',{...experiment,taskId:'second'});
@@ -291,7 +292,7 @@ describe('paired worker HTTP boundary', () => {
   const pendingStatus=call('status');
   try {
    await started;
-   const input={version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+   const input={version:'general-image-v9',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
    const result=await Promise.race([call('experiment',input),new Promise<null>(resolve=>setTimeout(()=>resolve(null),1000))]);
    expect(result).not.toBeNull();
    expect(result?.status).toBe(200);
@@ -320,7 +321,7 @@ describe('paired worker HTTP boundary', () => {
    await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
    return {kind:'observation',report:{summary:'Stopped.',measurements:{}}};
   });
-  const input={version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+  const input={version:'general-image-v9',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
   const compute=call('experiment',input);
   await vi.waitFor(()=>expect(runner.experiment).toHaveBeenCalledTimes(1));
   const status=call('status'); const secondStatus=call('sam/status');
@@ -438,7 +439,7 @@ describe('paired worker HTTP boundary', () => {
    return {kind:'observation',report:{summary:'Stopped.',measurements:{}}};
   });
   runner.cancel=vi.fn(async()=>{throw new Error('cleanup uncertain');});
-  const input={version:'general-image-v8',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
+  const input={version:'general-image-v9',taskId:'task',intentEpoch:0,program:'def edit(images, context): return {}',assets:[{id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='}]};
   const compute=call('experiment',input);
   await vi.waitFor(()=>expect(runner.experiment).toHaveBeenCalledTimes(1));
   expect((await call('cancel',{taskId:'task'})).status).toBe(502);
@@ -463,14 +464,14 @@ describe('paired worker HTTP boundary', () => {
  it('binds Gemini recipient at task admission and rejects missing or changed descriptors before dispatch', async () => {
   const {call,backend}=await fixture();
   const original=await backend.status(new AbortController().signal);
-  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000};
+  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'};
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:selected});
   const {imageService: _ignored,...legacy}=payload;
   expect((await call('turn',legacy)).status).toBe(409);
   expect((await call('turn',{...payload,imageService:{...selected,model:'wrong'}})).status).toBe(409);
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:'general-image-v8',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000};
+  const edit={version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000};
   expect((await call('image-edit',edit)).status).toBe(409);
   expect((await call('image-edit',{...edit,imageService:{...selected,provider:'openai'}})).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
@@ -482,39 +483,80 @@ describe('paired worker HTTP boundary', () => {
  it('continues planning during a temporary image-provider outage without switching providers', async () => {
   const {call,backend}=await fixture();
   const original=await backend.status(new AbortController().signal);
-  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000};
+  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'};
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:selected});
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:null});
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  expect((await call('image-edit',{version:'general-image-v8',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected})).status).toBe(409);
+  expect((await call('image-edit',{version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected})).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
  });
  it('preserves legacy requests only for an OpenAI image service', async () => {
   const {call,backend}=await fixture();
   const original=await backend.status(new AbortController().signal);
-  vi.mocked(backend.status).mockResolvedValue({...original,imageService:{provider:'openai',model:'image',maxCostMicrosPerCall:250000}});
+  vi.mocked(backend.status).mockResolvedValue({...original,imageService:{provider:'openai',model:'image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'}});
   const {imageService: _ignored,...legacy}=payload;
   expect((await call('turn',legacy)).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  expect((await call('image-edit',{version:'general-image-v8',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000})).status).toBe(200);
+  expect((await call('image-edit',{version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000})).status).toBe(200);
  });
  it('allows a matching Gemini image descriptor', async () => {
   const {call,backend}=await fixture();
   const original=await backend.status(new AbortController().signal);
-  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000};
+  const selected={provider:'gemini',model:'gemini-image',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'};
   vi.mocked(backend.status).mockResolvedValue({...original,imageService:selected});
   expect((await call('turn',{...payload,imageService:selected})).status).toBe(200);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:'general-image-v8',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected};
+  const edit={version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected};
   expect((await call('image-edit',edit)).status).toBe(200);
   expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+ });
+ it('verifies generative method and service context before charging and issues its own receipt', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  const descriptor=payload.imageService!;
+  const definition: GeneralImageMethodDefinition={schema:'general-image-method-v2',name:'Fabric',purpose:'Change fabric',appliesWhen:'Surface is suitable',excludes:'',guidance:'',parameters:[{name:'fabric',type:'text',maxLength:20,default:'linen'}],referenceSlots:[],artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Use '},{kind:'parameter',name:'fabric'}]}};
+  const invocation: GeneralImageMethodInvocation={parameters:[{name:'fabric',value:'linen'}],referenceBindings:[]};
+  const method={definition,invocation,contentDigest:await digestGeneralImageMethodDefinition(definition),invocationDigest:await digestGeneralImageMethodInvocation(invocation),serviceContextDigest:await digestGeneralImageImageServiceContext(descriptor)};
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const edit={version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Use linen',source,mask:null,maxCostMicros:250000,imageService:descriptor,method};
+  expect((await call('image-edit',{...edit,prompt:'Use silk'})).status).toBe(409);
+  expect((await call('image-edit',{...edit,method:{...method,serviceContextDigest:'0'.repeat(64)}})).status).toBe(409);
+  expect(backend.imageEdit).not.toHaveBeenCalled();
+  const response=await call('image-edit',edit);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({method:{contentDigest:method.contentDigest,invocationDigest:method.invocationDigest,serviceContextDigest:method.serviceContextDigest}});
+  expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(backend.imageEdit).mock.calls[0]![0]).not.toHaveProperty('method');
+ });
+ it('rejects an adapter-supplied method receipt instead of trusting provider provenance', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  vi.mocked(backend.imageEdit).mockImplementationOnce(async request=>({pixels:{width:request.source.width,height:request.source.height,rgbaBase64:request.source.rgbaBase64},summary:'Edited',measurements:{},chargedMicros:250000,costStatus:'upper-bound',method:{contentDigest:'a'.repeat(64),invocationDigest:'b'.repeat(64),serviceContextDigest:'c'.repeat(64)}}));
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const response=await call('image-edit',{version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  expect(response.status).toBe(502);
+ });
+ it('discards a late image-service response after task cancellation', async () => {
+  const {call,backend}=await fixture();
+  expect((await call('turn',payload)).status).toBe(200);
+  let entered!:()=>void; let release!:()=>void; let aborted!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const cancelled=new Promise<void>(resolve=>{aborted=resolve;});
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  vi.mocked(backend.imageEdit).mockImplementationOnce(async (request,signal)=>{signal.addEventListener('abort',aborted,{once:true});entered();await blocked;return {pixels:{width:1,height:1,rgbaBase64:request.source.rgbaBase64},summary:'Late',measurements:{},chargedMicros:250000,costStatus:'upper-bound'};});
+  const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
+  const result=call('image-edit',{version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:payload.imageService});
+  await started;
+  const stopped=call('cancel',{taskId:'task'}); await cancelled; release();
+  expect((await stopped).status).toBe(200);
+  expect((await result).status).toBe(409);
  });
  it('reserves a complete external image allowance before a billed request', async () => {
   const {call,backend} = await fixture(); await call('turn',payload);
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
-  const edit={version:'general-image-v8',taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000},maxCostMicros:249999};
+  const edit={version:'general-image-v9',taskId:'task',intentEpoch:0,prompt:'edit',source,mask:null,imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'},maxCostMicros:249999};
   expect((await call('image-edit',edit)).status).toBe(409);expect(backend.imageEdit).not.toHaveBeenCalled();
   await call('image-edit',{...edit,maxCostMicros:250000});
   expect((await call('image-edit',{...edit,maxCostMicros:250000})).status).toBe(409);expect(backend.imageEdit).toHaveBeenCalledTimes(1);
@@ -530,7 +572,7 @@ describe('paired worker HTTP boundary', () => {
   const {call,runner} = await fixture();
   runner.experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } }));
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v8', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v9', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   const response = await call('experiment', experiment);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ kind: 'observation', report: { summary: 'The defect is local.', measurements: { 'area pixels': 1 } } });
@@ -549,7 +591,7 @@ describe('paired worker HTTP boundary', () => {
   const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Method', purpose: 'Alter pixels', appliesWhen: 'Suitable image', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): return {}' } };
   const invocation: GeneralImageMethodInvocation = { parameters: [], referenceBindings: [] };
   const method = { definition, invocation, contentDigest: await digestGeneralImageMethodDefinition(definition), invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
-  const experiment = { version: 'general-image-v8', taskId: 'task', intentEpoch: 0, program: definition.artifact.kind === 'python' ? definition.artifact.program : '', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }], method };
+  const experiment = { version: 'general-image-v9', taskId: 'task', intentEpoch: 0, program: definition.artifact.kind === 'python' ? definition.artifact.program : '', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }], method };
   expect((await call('experiment', { ...experiment, method: { ...method, contentDigest: '0'.repeat(64) } })).status).toBe(409);
   expect(runner.experiment).not.toHaveBeenCalled();
   expect((await call('experiment', experiment)).status).toBe(200);
@@ -567,7 +609,7 @@ describe('paired worker HTTP boundary', () => {
   const invocation: GeneralImageMethodInvocation = { parameters: [], referenceBindings: [{ name: 'sample', assetId: 'used' }] };
   const method = { definition, invocation, contentDigest: await digestGeneralImageMethodDefinition(definition), invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   const program = definition.artifact.kind === 'python' ? definition.artifact.program : '';
-  expect((await call('experiment', { version: 'general-image-v8', taskId: 'task', intentEpoch: 0, program, assets: [source, used, mask], method })).status).toBe(200);
+  expect((await call('experiment', { version: 'general-image-v9', taskId: 'task', intentEpoch: 0, program, assets: [source, used, mask], method })).status).toBe(200);
   expect(vi.mocked(runner.experiment).mock.calls[0]![0].assets.map(asset => asset.id)).toEqual(['source', 'used', 'mask']);
  });
  it('rejects an unplanned candidate and retains its reserved allowance', async () => {
@@ -591,7 +633,7 @@ describe('paired worker HTTP boundary', () => {
  it('keeps the initial asset identity while admitting a later candidate preview to critic and planner turns', async () => {
   const {call} = await fixture();
   expect((await call('turn', payload)).status).toBe(200);
-  const experiment = { version: 'general-image-v8', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
+  const experiment = { version: 'general-image-v9', taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): return {}', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
   expect((await call('experiment', experiment)).status).toBe(200);
   const preview = { assetId: 'candidate', role: 'candidate', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 1, height: 1 };
   expect((await call('turn', { ...payload, role: 'critic', routing: {route:'critic', reason:'critic'}, planAllowed: false, requirements: [{ id: 'req-1', text: 'Restore color' }], imageServicesAllowed: false, previews: [preview] })).status).toBe(200);

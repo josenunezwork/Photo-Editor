@@ -71,7 +71,7 @@ const statusWithImageService = {
   provider: 'test',
   model: 'test-model',
   providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
-  imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 },
+  imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 },
 };
 
 const candidate = (bytes = [30, 20, 10, 255]) => ({ kind: 'candidate' as const, pixels: pixels(bytes), report: { summary: 'Candidate.', measurements: {} } });

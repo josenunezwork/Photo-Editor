@@ -121,3 +121,14 @@ after hashing. It never includes a stage capability, plan, names, code, method
 history or host process requirement. Python and image-service candidates do not
 receive this witness. The critic still judges visible quality, occlusion and
 legibility from pixels. Native Keep and current-source fences remain mandatory.
+
+## Bounded planning shortcuts
+
+The owner-authorized [V9 specification](../../.codex/gia-generative-methods.md)
+permits one region action after a typed plan is admitted and one explicitly
+proposed geometric fallback after a valid empty text segmentation. The fallback
+inherits the exact source, requires an advertised geometric capability and spends
+another existing operation slot. No coordinates are inferred, and errors,
+partial results, stale intent, Stop or exhausted limits cannot trigger it.
+Image-service method templates may require a fresh region or inherit the task's
+allowed area; they never widen original protection or native publication rights.

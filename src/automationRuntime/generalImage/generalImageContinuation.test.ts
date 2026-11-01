@@ -179,7 +179,7 @@ describe('general image requirement continuation boundaries', () => {
     expect(vi.mocked(local.worker.propose).mock.calls.at(-1)![0]).toMatchObject({ role: 'planner', previousProgram: 'kept-local-method' });
 
     const service = fixture();
-    vi.mocked(service.worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(service.worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(service.worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Warm the color.', 'Repair the logo.'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('old-local-method', ['req-1'])))
@@ -338,7 +338,7 @@ describe('general image requirement continuation boundaries', () => {
 
   it('bounds local work and the image allowance without changing the deadline', async () => {
     const { controller, worker, source } = fixture();
-    const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
+    const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
     vi.mocked(worker.status).mockResolvedValue(imageStatus);
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Warm the color.', 'Repair the logo.'])))

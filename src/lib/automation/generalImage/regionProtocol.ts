@@ -8,10 +8,14 @@ const MODEL_ID = /^[A-Za-z0-9._-]{1,80}$/;
 const SHA = /^[a-f0-9]{64}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const REFERENCE_KEYS = ['id', 'taskId', 'intentEpoch', 'sourceAssetId', 'sourceSha256', 'maskSha256', 'width', 'height', 'provenance', 'modelId', 'checkpointSha256', 'version', 'bounds', 'coverage', 'score', 'scoreKind', 'parentIds', 'overlayPreviewId'] as const;
-const point = (value: unknown): readonly [number, number] | null => Array.isArray(value) && value.length === 2 && value.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0 && item <= 1) ? [value[0] as number, value[1] as number] : null;
+const point = (value: unknown): readonly [number, number] | null => {
+  const values = readDenseDataArray(value, 2);
+  return values && values.length === 2 && values.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0 && item <= 1) ? [values[0] as number, values[1] as number] : null;
+};
 const box = (value: unknown): readonly [readonly [number, number], readonly [number, number]] | null => {
-  if (!Array.isArray(value) || value.length !== 2) return null;
-  const first = point(value[0]); const second = point(value[1]);
+  const values = readDenseDataArray(value, 2);
+  if (!values || values.length !== 2) return null;
+  const first = point(values[0]); const second = point(values[1]);
   return first && second && first[0] < second[0] && first[1] < second[1] ? [first, second] : null;
 };
 const points = (value: unknown): readonly (readonly [number, number])[] | null => {

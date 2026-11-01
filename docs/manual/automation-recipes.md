@@ -213,7 +213,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v8`; a V1, V2, V3, V4, V5, V6 or V7 worker
+are never automatically retried. Browser and worker must both use `general-image-v9`; a V1, V2, V3, V4, V5, V6, V7 or V8 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
@@ -232,9 +232,9 @@ Live mode additionally requires `--allow-live`, an environment key, `--max-calls
 calls retain their reservation. The receipt distinguishes measured token-cost estimates from an invoice.
 Image-service calls are disabled in this first live qualification arm.
 
-This slice establishes one-image investigation, candidate repair, review, and reversible native
-publication. It does not yet provide collection/batch execution, cross-image reuse, a reusable
-method library, or arbitrary native-tool execution inside this loop. ADR 0096 adds
+The task loop provides one-image investigation, candidate repair, review, reusable
+project methods and reversible native publication. Collection/batch execution and
+arbitrary native-tool execution are outside this loop. ADR 0096 adds
 closed masked-adjustment, cutout, text-behind-subject and layer-transform compositions.
 Mocked and local-container
 checks establish protocol and confinement behavior; they do not establish paid provider quality,
@@ -256,11 +256,12 @@ that a method transferred to a different input.
 
 The agent can turn a repeatable technique into a bounded method, test its exact
 version, and apply it again with fresh parameters and image bindings. Methods
-can contain sandboxed Python or an existing editable native composition. A normal
+can contain sandboxed Python, an existing editable native composition, or a bounded
+image-service prompt recipe. A normal
 one-off edit can use the existing tools directly.
 
 Open **Methods Used** to inspect purpose, applicability, exclusions, guidance,
-parameters and trial status. **Tested here** means the current trial passed local
+parameters and trial status. **Latest trial passed review** means the current trial passed local
 checks and reviewed requirements; it does not guarantee another image. Each reuse
 creates a fresh candidate and review. Stop, protection and native Keep still apply.
 
@@ -271,7 +272,8 @@ evidence summary, without pixels or live task authority. It does not upload the
 method or silently save every result. An unsaved task can still use job methods.
 
 After choosing a project, **Let the agent choose project methods** includes up
-to eight latest saved versions for the next task. Expand the names to inspect
+to eight latest saved versions, suggested using the request and available assets,
+for the next task. Expand the names to inspect
 that collection, or use **Choose specific methods** to restrict it. Start freezes
 the included versions: descriptions reach the planner, while executable content
 is supplied only when it requests a method. Later library changes cannot expand
@@ -279,6 +281,22 @@ that task. Inclusion is a suggestion to try a method, and every use is checked. 
 removes a saved version; project Delete, Forget and Erase Local Data remove the
 corresponding records and revoke pending saves. The local library holds up to
 twenty methods with three versions each per project.
+
+An image-service recipe contains literal instructions and typed parameter
+references. It uses only the image provider already disclosed for the task;
+the recipe cannot change recipients or grant sharing. Some recipes require a
+fresh object region, while others use the task's allowed area. Changing the
+provider, model or image-processing adapter requires a fresh successful check.
+An explicit Save can refresh that qualification without changing the recipe.
+Prior acceptance never replaces review of the new result.
+
+The agent can retry the same method with corrected parameters or masks after
+a failed trial. Identical failed inputs are refused. Eight selected methods
+and eight created versions have separate capacity, and retiring a version does
+not renew its allowance. Remaining tool capacity informs the planner. A plan
+may include one checked first region or method-load action. A predeclared
+geometric fallback can follow an actual empty text segmentation without another
+model turn; failures, Stop and exhausted limits never trigger that fallback.
 
 ## Where automation lives
 

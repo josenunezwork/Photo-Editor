@@ -2,13 +2,14 @@
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
-import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { decodeGeminiJpeg, hasExpectedGeminiJpegGeometry } from './geminiJpegDecode';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageServiceRequest, type GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 
 const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
+export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v1';
 // Google documents 131,072 input and 32,768 output tokens; pricing those at $1.50 and $30 per million,
 // plus 32,768 separately billed thought tokens at $7.50 per million and one 1K image at $0.0336,
 // remains below $1.50. See the model and pricing pages:
@@ -17,7 +18,6 @@ const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 export const GEMINI_IMAGE_MIN_RESERVATION_MICROS = 1_500_000;
 const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
 interface Canvas { readonly width: number; readonly height: number; readonly ratio: string }
 const CANVASES: readonly Canvas[] = [
@@ -36,7 +36,7 @@ export interface GeminiImageServiceOptions {
   readonly fetcher?: typeof fetch;
 }
 export interface GeminiImageService {
-  status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number }>>;
+  status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
 }
 
@@ -113,11 +113,9 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array
   }
   if (images.length !== 1 || !isRecord(images[0])) return null;
   const image = images[0];
-  if (image.thought === true || image.uri !== undefined || image.mime_type !== 'image/png' || typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) return null;
+  if (image.thought === true || image.uri !== undefined || image.mime_type !== 'image/jpeg' || typeof image.data !== 'string' || image.data.length > MAX_RESPONSE_BYTES || image.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) return null;
   const bytes = Buffer.from(image.data, 'base64');
-  if (bytes.toString('base64') !== image.data || bytes.byteLength < 33 || !PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(8, false) !== 13 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR' || view.getUint32(16, false) !== canvas.width || view.getUint32(20, false) !== canvas.height) return null;
+  if (bytes.toString('base64') !== image.data || !hasExpectedGeminiJpegGeometry(bytes, canvas.width, canvas.height)) return null;
   return bytes;
 }
 
@@ -179,7 +177,7 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
     }
     abortIfNeeded(signal);
     if (model === null) throw new Error('Gemini model catalog is unavailable.');
-    return Object.freeze({ provider: 'gemini' as const, model, maxCostMicrosPerCall: cap });
+    return Object.freeze({ provider: 'gemini' as const, model, maxCostMicrosPerCall: cap, executionRevision: GEMINI_IMAGE_EXECUTION_REVISION });
   }
   return Object.freeze({
     status,
@@ -201,14 +199,14 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       if (mask) input.push({ type: 'text', text: 'The following image is an edit mask: white marks editable areas and black marks protected areas. It is not an image to add to the result.' }, { type: 'image', mime_type: 'image/png', data: Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: maskGuide(mask, width, height, canvas, x, y) })).toString('base64') });
       abortIfNeeded(signal);
       const response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
-        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', delivery: 'inline', aspect_ratio: canvas.ratio, image_size: '1K' } }) });
+        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', delivery: 'inline', aspect_ratio: canvas.ratio, image_size: '1K' } }) });
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES);
       abortIfNeeded(signal);
       const bytes = imageBytes(payload, model, canvas);
-      if (!bytes) throw new Error('Gemini did not return one admitted PNG image.');
-      const decoded = await decodePngPixels(bytes);
+      if (!bytes) throw new Error('Gemini did not return one admitted JPEG image.');
+      const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal);
       abortIfNeeded(signal);
-      const pixels = encodeGeneralImagePixels(width, height, crop(decoded.data, source, mask, width, height, canvas, x, y));
+      const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
       if (!pixels) throw new Error('Gemini returned invalid pixel data.');
       return { pixels, summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: cap, costStatus: 'upper-bound' };
     },

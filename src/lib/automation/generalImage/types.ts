@@ -3,7 +3,7 @@ import type { GeneralImageCompositionPlan, GeneralImageStagedComposition, Genera
 import type { GeneralImageRegionCapability, GeneralImageRegionOperation, GeneralImageRegionReference, GeneralImageRegionRequest, GeneralImageRegionResource, GeneralImageRegionResult } from './regionTypes';
 
 /** Inert task data crosses compute and model boundaries; only the canvas host publishes pixels. */
-export const GENERAL_IMAGE_PROTOCOL = 'general-image-v8' as const;
+export const GENERAL_IMAGE_PROTOCOL = 'general-image-v9' as const;
 export const GENERAL_IMAGE_LIMITS = Object.freeze({ maxPixels: 4_194_304, maxAssets: 8, maxTotalPixels: 8_388_608, maxProgramCharacters: 32_768, maxGoalCharacters: 4000, maxTurns: 16, maxExperiments: 16, maxModelCalls: 24, maxCandidates: 6, maxInspections: 4, maxInspectionViews: 2, maxModelRepairsPerTurn: 1, experimentTimeoutMs: 30_000, taskTimeoutMs: 600_000, maxHistory: 32, maxRequirements: 6, maxMethodRequirements: 2, maxLedgerRequirements: 8, maxRequirementCharacters: 300, maxAssignmentTasks: 8 });
 export type GeneralImageAssetRole = 'source' | 'reference' | 'mask';
 export interface GeneralImagePixels { readonly width: number; readonly height: number; readonly rgbaBase64: string }
@@ -74,7 +74,7 @@ export interface GeneralImageModelReceipt {
   readonly usage: GeneralImageModelUsage | null;
 }
 export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt }
-export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number }
+export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number; readonly executionRevision: string }
 export interface GeneralImageModelRequest {
   readonly version: typeof GENERAL_IMAGE_PROTOCOL;
   readonly taskId: string;
@@ -98,6 +98,7 @@ export interface GeneralImageModelRequest {
   readonly remainingRegionOperations?: number;
   /** Planner-only remaining assignment-created method versions. */
   readonly remainingMethodCreations?: number;
+  readonly remainingModelCalls?: number;
   readonly observations: readonly GeneralImageObservation[];
   readonly userDirections: readonly string[];
   readonly remainingExperiments: number;
@@ -117,14 +118,16 @@ export interface GeneralImageModelRequest {
   readonly methods?: readonly GeneralImageMethodMetadata[];
   readonly loadedMethod?: GeneralImageMethodVersion;
 }
+export type GeneralImageRegionFallback = Readonly<{ modelId: string; prompt: Extract<import('./regionTypes').GeneralImageRegionPrompt, { kind: 'geometric' }> }>;
+export type GeneralImageInitialAction = Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; zeroMatchFallback?: GeneralImageRegionFallback }> | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>;
 export type GeneralImageProposal =
   | Readonly<{ kind: 'method-create'; definition: GeneralImageMethodDefinition; invocation: GeneralImageMethodInvocation; parentDigest: string | null; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'method-use'; methodId: string; contentDigest: string; invocation: GeneralImageMethodInvocation; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>
   | Readonly<{ kind: 'method-retire'; methodId: string; contentDigest: string; reason: string }>
   | Readonly<{ kind: 'method-request'; purpose: string; repairMethodId: string | null }>
-  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string }>
-  | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; requirementIds?: readonly string[] }>
+  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; initialAction?: GeneralImageInitialAction }>
+  | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; requirementIds?: readonly string[]; zeroMatchFallback?: GeneralImageRegionFallback }>
   | Readonly<{ kind: 'experiment'; program: string; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'image-edit'; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'compose'; plan: GeneralImageCompositionPlan; explanation: string; requirementIds?: readonly string[] }>
@@ -135,8 +138,8 @@ export type GeneralImageProposal =
 export interface GeneralImageExperimentRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution }
 /** Image-service candidates retain the narrow pixel-only result contract. */
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
-export interface GeneralImageServiceRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly imageService?: GeneralImageImageServiceDescriptor }
-export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported' }
+export interface GeneralImageServiceRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution }
+export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
 export interface GeneralImageWorkerStatus { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
 export interface GeneralImageWorkerPort {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;

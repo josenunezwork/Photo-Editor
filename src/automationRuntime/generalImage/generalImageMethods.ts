@@ -47,7 +47,7 @@ export class GeneralImageMethods {
       if (!parsed || await digestGeneralImageMethodDefinition(parsed.definition) !== parsed.contentDigest || entries.some(entry => entry.version.methodId === parsed.methodId && entry.version.contentDigest === parsed.contentDigest)) return false;
       entries.push({ version: freezeValue(parsed), trials: [], retired: false, selected: true });
     }
-    if (evidence.length > values.length || evidence.some(item => !/^[a-f0-9]{64}$/.test(item.sourceDigest) || !entries.some(entry => entry.version.methodId === item.methodId && entry.version.contentDigest === item.contentDigest)) || new Set(evidence.map(item => `${item.methodId}:${item.contentDigest}`)).size !== evidence.length) return false;
+    if (evidence.length > values.length || evidence.some(item => !/^[a-f0-9]{64}$/.test(item.sourceDigest) || (item.serviceContextDigest !== undefined && !/^[a-f0-9]{64}$/.test(item.serviceContextDigest)) || !entries.some(entry => entry.version.methodId === item.methodId && entry.version.contentDigest === item.contentDigest)) || new Set(evidence.map(item => `${item.methodId}:${item.contentDigest}`)).size !== evidence.length) return false;
     this.priorSources = evidence.map(item => ({ ...item }));
     this.entries.push(...entries);
     return true;
@@ -94,10 +94,10 @@ export class GeneralImageMethods {
     return entry?.trials.some(trial => trial.outcome === 'tested-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.candidateId !== null && eligible.has(trial.candidateId)) ? entry.version : null;
   }
 
-  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest: string }> | null {
+  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest: string; serviceContextDigest?: string }> | null {
     const entry = this.entries.find(item => item.version.methodId === methodId && item.version.contentDigest === digest);
     const trial = entry ? [...entry.trials].reverse().find(item => item.outcome === 'tested-here' && item.taskId === taskId && item.intentEpoch === intentEpoch && item.candidateId !== null && eligible.has(item.candidateId)) : undefined;
-    return trial?.review ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length, sourceDigest: trial.sourceDigest } : null;
+    return trial?.review ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length, sourceDigest: trial.sourceDigest, ...(trial.serviceContextDigest ? { serviceContextDigest: trial.serviceContextDigest } : {}) } : null;
   }
 
   proves(candidateId: string, taskId: string, intentEpoch: number, required: readonly string[], kind: 'method-tested' | 'method-reused'): boolean {
@@ -105,14 +105,15 @@ export class GeneralImageMethods {
     const trial = binding?.entry.trials[binding.index];
     if (!binding || !trial || trial.outcome !== 'tested-here' || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || !trial.review || required.length === 0 || required.some(id => !binding.requirementIds.includes(id) || !trial.review!.requirementIds.includes(id))) return false;
     if (kind === 'method-tested') return true;
-    return binding.entry.trials.some(other => other !== trial && other.outcome === 'tested-here' && other.methodDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest)
-      || this.priorSources.some(other => other.methodId === binding.entry.version.methodId && other.contentDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest);
+    return binding.entry.trials.some(other => other !== trial && other.outcome === 'tested-here' && other.methodDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest && (binding.entry.version.definition.artifact.kind !== 'image-service' || !!trial.serviceContextDigest && other.serviceContextDigest === trial.serviceContextDigest))
+      || this.priorSources.some(other => other.methodId === binding.entry.version.methodId && other.contentDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest && (binding.entry.version.definition.artifact.kind !== 'image-service' || !!trial.serviceContextDigest && other.serviceContextDigest === trial.serviceContextDigest));
   }
 
-  async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
+  async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null, serviceContextDigest?: string): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
     const entry = this.entries.find(item => !item.retired && item.version.methodId === version.methodId && item.version.contentDigest === version.contentDigest);
     if (!entry) return null;
     version = entry.version;
+    if (version.definition.artifact.kind === 'image-service' ? !serviceContextDigest || !/^[a-f0-9]{64}$/.test(serviceContextDigest) : serviceContextDigest !== undefined) return null;
     const invocation = parseGeneralImageMethodInvocation(value);
     if (!entry || !invocation || entry.trials.length >= GENERAL_IMAGE_METHOD_LIMITS.trials || !validateGeneralImageMethodInvocation(version.definition, invocation, assets)) return null;
     const source = assets.find(asset => asset.role === 'source');
@@ -122,12 +123,12 @@ export class GeneralImageMethods {
       digestGeneralImageMethodInvocation(invocation), pixelsDigest(source), protection ? pixelsDigest(protection) : Promise.resolve(null),
       Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await pixelsDigest(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
-    const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && trial.invocationDigest === invocationDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests));
+    const previousFailure = entry.trials.some(trial => trial.outcome === 'failed-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.methodDigest === version.contentDigest && trial.invocationDigest === invocationDigest && trial.serviceContextDigest === serviceContextDigest && trial.sourceDigest === sourceDigest && trial.protectionDigest === protectionDigest && trial.effectiveRegionDigest === regionDigest && JSON.stringify(trial.referenceDigests) === JSON.stringify(referenceDigests));
     if (previousFailure) return null;
     const invocationId = `${this.id()}-${++this.invocationSequence}`;
-    const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
+    const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}), taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
     entry.trials.push(trial);
-    return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest }, invocationId };
+    return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}) }, invocationId };
   }
   async attach(invocationId: string, candidateId: string, pixels: GeneralImagePixels, requirementIds: readonly string[]): Promise<void> {
     const entry = this.entries.find(item => item.trials.some(trial => trial.invocationId === invocationId));

@@ -1,6 +1,7 @@
 import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
+export const GENERAL_IMAGE_METHOD_SCHEMA_V2 = 'general-image-method-v2' as const;
 export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
 export type GeneralImageMethodScalar = number | boolean | string;
 export type GeneralImageMethodParameter =
@@ -11,9 +12,11 @@ export interface GeneralImageMethodReferenceSlot { readonly name: string; readon
 export type GeneralImageMethodCompositionField = 'brightness' | 'contrast' | 'stdDevX' | 'stdDevY' | 'overlap' | 'text' | 'color' | 'fontSize' | 'x' | 'y' | 'scale' | 'rotation' | 'name';
 export type GeneralImageMethodArtifact =
   | Readonly<{ kind: 'python'; program: string }>
-  | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>;
+  | Readonly<{ kind: 'composition'; plan: GeneralImageCompositionPlan; bindings: readonly Readonly<{ field: GeneralImageMethodCompositionField; parameter: string }>[] }>
+  | Readonly<{ kind: 'image-service'; target: 'task-allowed-area' | 'region-required'; promptParts: readonly GeneralImageMethodPromptPart[] }>;
+export type GeneralImageMethodPromptPart = Readonly<{ kind: 'literal'; text: string }> | Readonly<{ kind: 'parameter'; name: string }>;
 export interface GeneralImageMethodDefinition {
-  readonly schema: typeof GENERAL_IMAGE_METHOD_SCHEMA;
+  readonly schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2;
   readonly name: string;
   readonly purpose: string;
   readonly appliesWhen: string;
@@ -53,6 +56,7 @@ export interface GeneralImageMethodTrial {
   readonly invocationId: string;
   readonly methodDigest: string;
   readonly invocationDigest: string;
+  readonly serviceContextDigest?: string;
   readonly taskId: string;
   readonly intentEpoch: number;
   readonly sourceDigest: string;
@@ -69,6 +73,7 @@ export interface GeneralImageMethodExecution {
   readonly contentDigest: string;
   readonly invocation: GeneralImageMethodInvocation;
   readonly invocationDigest: string;
+  readonly serviceContextDigest?: string;
 }
 
 export interface GeneralImageMethodView {
@@ -89,9 +94,11 @@ export interface GeneralImageSelectedMethodEvidence {
   readonly methodId: string;
   readonly contentDigest: string;
   readonly sourceDigest: string;
+  readonly serviceContextDigest?: string;
 }
 export interface GeneralImageMethodEvidence {
   readonly basis: 'model' | 'human';
   readonly requirementCount: number;
   readonly sourceDigest?: string;
+  readonly serviceContextDigest?: string;
 }

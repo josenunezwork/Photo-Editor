@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import * as jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
@@ -14,12 +14,12 @@ const request: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, t
 const signal = () => new AbortController().signal;
 const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
 function output(data: string, overrides: Record<string, unknown> = {}) {
-  return new Response(JSON.stringify({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data }] }], ...overrides }), { status: 200 });
+  return new Response(JSON.stringify({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data }] }], ...overrides }), { status: 200 });
 }
 const canvasWidth = 1024, canvasHeight = 1024;
 const changed = new Uint8Array(canvasWidth * canvasHeight * 4);
 changed.fill(200);
-const image = Buffer.from(encodeRgba8Png({ width: canvasWidth, height: canvasHeight, data: changed })).toString('base64');
+const image = jpeg.encode({ width: canvasWidth, height: canvasHeight, data: changed }, 100).data.toString('base64');
 
 function service(fetcher: typeof fetch) { return createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
@@ -36,14 +36,14 @@ describe('Gemini image service', () => {
     });
     const adapter = service(fetcher);
     const [first, second] = await Promise.all([adapter.status(signal()), adapter.status(signal())]);
-    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap });
+    expect(first).toEqual({ provider: 'gemini', model, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-v1' });
     expect(second).toEqual(first);
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 200, 200, 200, 255, 0, 0, 0, 0, 200, 200, 200, 4]));
     expect(result).toMatchObject({ chargedMicros: cap, costStatus: 'upper-bound' });
     expect(headers).toEqual({ 'x-goog-api-key': 'local-test-key', 'Content-Type': 'application/json' });
-    expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/png', aspect_ratio: '1:1', image_size: '1K' } });
+    expect(body).toMatchObject({ model, store: false, tools: [], generation_config: { max_output_tokens: 4096, tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '1:1', image_size: '1K' } });
     const input = (body as unknown as { input: Array<{ type: string; data?: string }> }).input;
     expect(input.filter(item => item.type === 'image')).toHaveLength(2);
     const guide = await decodePngPixels(Buffer.from(input[3]!.data!, 'base64'));
@@ -53,7 +53,7 @@ describe('Gemini image service', () => {
   it('uses an unscaled, centered non-square canvas and restores source alpha', async () => {
     const sourcePixels = encodeGeneralImagePixels(3, 2, Uint8Array.from({ length: 24 }, (_, index) => index % 4 === 3 ? 99 : 33))!;
     const tall = new Uint8Array(1264 * 848 * 4).fill(180);
-    const png = Buffer.from(encodeRgba8Png({ width: 1264, height: 848, data: tall })).toString('base64');
+    const png = jpeg.encode({ width: 1264, height: 848, data: tall }, 100).data.toString('base64');
     let ratio: unknown;
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
       if (init?.method !== 'POST') return catalog();
@@ -77,17 +77,17 @@ describe('Gemini image service', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
   it('rejects incomplete, multiple or wrong-size output without forwarding an image', async () => {
-    const wrong = Buffer.from(encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array(4) })).toString('base64');
+    const wrong = jpeg.encode({ width: 1, height: 1, data: new Uint8Array(4) }, 100).data.toString('base64');
     const invalid = [
       output(image, { status: 'in_progress' }),
-      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image }, { type: 'image', mime_type: 'image/png', data: image }] }] }),
+      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image }, { type: 'image', mime_type: 'image/jpeg', data: image }] }] }),
       output(wrong),
-      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image, uri: 'https://example.test/image' }] }] }),
-      output(image, { steps: [{ type: 'function_call', name: 'unexpected' }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: image }] }] }),
+      output(image, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image, uri: 'https://example.test/image' }] }] }),
+      output(image, { steps: [{ type: 'function_call', name: 'unexpected' }, { type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image }] }] }),
     ];
     for (const response of invalid) {
       const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? response : catalog());
-      await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow('one admitted PNG');
+      await expect(service(fetcher).imageEdit({ ...request, mask: null }, signal())).rejects.toThrow('one admitted JPEG');
     }
   });
   it('discards a response that arrives after Stop', async () => {

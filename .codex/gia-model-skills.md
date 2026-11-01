@@ -31,7 +31,7 @@ single edits can use existing operations without creating a skill.
 
 ## Contract
 
-The current peer contract is general-image-v8; [visual and host method proof](gia-method-proof.md) amends the original v7 design below after the retained real trial.
+The visual-proof baseline uses general-image-v8; [reusable generative methods](gia-generative-methods.md) advances the current implementation to general-image-v9 while preserving saved V1 definitions and their digests. [Visual and host method proof](gia-method-proof.md) amends the original v7 design below after the retained real trial.
 
 1. V7 is a strict peer boundary. Add a separate `methodTypes` and `methodProtocol`
    family alongside existing General Image contracts. Never parse Markdown as
@@ -219,3 +219,11 @@ a separately qualified resampling path. Only source and an explicit effective
 mask are sent; material-reference recipes and reusable generative artifacts are
 outside this narrow adapter. One meaningful texture/material task qualifies the
 seam; broad quality certification is not inferred.
+
+The first actual Gemini request returned HTTP 400 because the live endpoint
+accepts JPEG output, while a guide example advertised PNG. Both the first call
+and one exact diagnostic remain fully reserved in the separate Gemini ledger.
+The adapter now requests JPEG and uses fixed reviewed Node worker decoding,
+bounded before and after decode, with pinned jpeg-js and no inherited secrets.
+This format correction needs a fresh real image result; mocked tests alone do
+not establish provider availability or visual quality.

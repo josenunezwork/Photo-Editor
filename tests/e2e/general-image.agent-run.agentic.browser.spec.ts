@@ -878,7 +878,7 @@ test('all requirements completes one task from an incumbent reference and keeps 
 test('the cost field keeps its exact name and allowance description before and after Start', async ({ page }) => {
   const workerWithImageService = {
     ...status,
-    imageService: { provider: 'fixture image service', model: 'fixture painter', maxCostMicrosPerCall: 2_000_000 },
+    imageService: { executionRevision: 'fixture-image-v1', provider: 'fixture image service', model: 'fixture painter', maxCostMicrosPerCall: 2_000_000 },
   };
   await page.route(`${worker}/v1/**`, async route => {
     const path = new URL(route.request().url()).pathname;

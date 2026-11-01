@@ -1,3 +1,4 @@
+import { sha256Text } from '@/lib/automation/core/digest';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCreativeExampleDataV1, deleteProject, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
@@ -64,6 +65,41 @@ describe('project image methods', () => {
       release();
       expect(await loading).toEqual({ status: 'corrupt' });
     } finally { spy.mockRestore(); }
+  });
+
+  it('retains the original evidence hash domain when context is absent', async () => {
+    const initial = await listProjectMethods('project'); if (initial.status !== 'ready') throw new Error('missing project');
+    const evidence = { basis: 'model' as const, requirementCount: 1, sourceDigest: 'a'.repeat(64) };
+    expect(await saveProjectMethod('project', initial.fence, method, () => true, evidence)).toEqual({ status: 'saved' });
+    const rows = await runImageMethodTransaction('project', 'readonly', (_identity, values) => values);
+    const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as unknown as { evidenceDigest: string };
+    expect(row.evidenceDigest).toBe(await sha256Text(JSON.stringify([method.methodId, method.contentDigest, evidence.basis, evidence.requirementCount, evidence.sourceDigest]), { domain: 'general-image-method-evidence-v1' }));
+  });
+
+  it('rejects corrupted service context and blocks unauthorized evidence refresh', async () => {
+    const definitionV2: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v2', artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [{ kind: 'literal', text: 'Use linen.' }] } };
+    const version: GeneralImageMethodVersion = { ...method, definition: definitionV2, contentDigest: await digestGeneralImageMethodDefinition(definitionV2) };
+    const initial = await listProjectMethods('project'); if (initial.status !== 'ready') throw new Error('missing project');
+    const first = { basis: 'model' as const, requirementCount: 1, sourceDigest: 'a'.repeat(64), serviceContextDigest: 'b'.repeat(64) };
+    expect(await saveProjectMethod('project', initial.fence, version, () => true, first)).toEqual({ status: 'saved' });
+    expect(await saveProjectMethod('project', initial.fence, version, () => false, { ...first, serviceContextDigest: 'c'.repeat(64) })).toEqual({ status: 'stale' });
+    const checked = await listProjectMethods('project'); if (checked.status !== 'ready') throw new Error('missing method');
+    expect(checked.selectedEvidence[0]?.serviceContextDigest).toBe(first.serviceContextDigest);
+    await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
+      const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as unknown as { id: string; evidence: typeof first; evidenceDigest: string };
+      store.put({ ...row, evidence: { ...row.evidence, serviceContextDigest: 'c'.repeat(64) } });
+    });
+    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+  });
+
+  it('refuses context evidence that has no bound source digest', async () => {
+    const initial = await listProjectMethods('project'); if (initial.status !== 'ready') throw new Error('missing project');
+    const definitionV2: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v2', artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [{ kind: 'literal', text: 'Use linen.' }] } };
+    const version: GeneralImageMethodVersion = { ...method, definition: definitionV2, contentDigest: await digestGeneralImageMethodDefinition(definitionV2) };
+    await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, store) => {
+      store.put({ id: JSON.stringify(['image-method', 'project', version.methodId, version.contentDigest]), projectId: 'project', version, evidence: { basis: 'model', requirementCount: 1, serviceContextDigest: 'b'.repeat(64) } });
+    });
+    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
   });
 
   it('loads legacy evidence without claiming prior source reuse', async () => {

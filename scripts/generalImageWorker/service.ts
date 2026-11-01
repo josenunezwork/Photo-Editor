@@ -1,4 +1,4 @@
-import { validMethodExecution } from './methodExecution';
+import { validImageMethodExecution, validMethodExecution } from './methodExecution';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Sam2CleanupUncertainError } from './sam2Runner';
@@ -280,7 +280,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -329,7 +329,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
-          if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && parsed.routing.route !== 'repair')) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          const regionProposal = proposal.kind === 'region' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'region' ? proposal.initialAction : null;
+          if ((regionProposal && parsed.remainingRegionOperations === 0) || (regionProposal?.zeroMatchFallback && !parsed.regionCapabilities?.some(capability => capability.modelId === regionProposal.zeroMatchFallback!.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric')))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           grant.modelCost -= ceiling - receipt.reservedMicros;
           send(response, 200, { proposal, receipt }, origin);
         } catch (error) {
@@ -385,9 +387,14 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!await validImageMethodExecution(parsed, imageService!) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       grant.cost += ceiling; grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const result = parseGeneralImageServiceResult(await options.backend.imageEdit({ ...parsed, mask: targetMask ?? parsed.mask }, controller.signal));
-      if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, result ? 200 : 502, result ?? { code: 'invalid-provider-result' }, origin);
+      const { method, ...imageRequest } = parsed;
+      const result = parseGeneralImageServiceResult(await options.backend.imageEdit({ ...imageRequest, mask: targetMask ?? parsed.mask }, controller.signal));
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
+      if (!result || result.method) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+      const receipt = method ? { contentDigest: method.contentDigest, invocationDigest: method.invocationDigest, serviceContextDigest: method.serviceContextDigest! } : undefined;
+      send(response, 200, { ...result, ...(receipt ? { method: receipt } : {}) }, origin);
       function armTaskDeadline(granted: TaskGrant): void {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {

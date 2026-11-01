@@ -285,7 +285,7 @@ describe('general image provider backend', () => {
     const plan = schema.properties.proposal.anyOf.find(choice => choice.required.includes('requirements'));
     const experiment = schema.properties.proposal.anyOf.find(choice => choice.required.includes('program'));
     const compose = schema.properties.proposal.anyOf.find(choice => choice.properties?.plan?.anyOf);
-    expect(plan?.required).toEqual(['kind', 'requirements', 'methodRequirements', 'summary']);
+    expect(plan?.required).toEqual(['kind', 'requirements', 'methodRequirements', 'summary', 'initialAction']);
     expect(experiment?.required).toContain('requirementIds');
     expect(experiment?.required).toContain('targetRegionId');
     const composition = compose?.properties?.plan?.anyOf;
@@ -342,6 +342,29 @@ describe('general image provider backend', () => {
     const result = await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, methods: [metadataOnly] }, signal);
     expect(result.proposal).toMatchObject({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result' });
     expect(JSON.stringify(metadata(fetcher))).not.toContain('private-method');
+  });
+
+  it('offers generative method artifacts only when an image service is admitted', async () => {
+    const respond = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(respond).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, imageServicesAllowed: false }, signal);
+    expect(JSON.stringify(outbound(respond).text.format.schema)).not.toContain('general-image-method-v2');
+    const admitted = vi.fn<typeof fetch>(async (_url, init) => new Response(JSON.stringify({ model: JSON.parse(String(init?.body)).model, status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }) })));
+    await provider(admitted).propose({ ...request, routing: { route: 'repair', reason: 'method-development' }, imageServicesAllowed: true }, signal);
+    const schema = JSON.stringify(outbound(admitted).text.format.schema);
+    expect(schema).toContain('general-image-method-v2');
+    expect(schema).toContain('promptParts');
+    expect(schema).toContain('region-required');
+  });
+
+  it('accepts a planned text region with only an advertised geometric fallback', async () => {
+    const fallback = { modelId: 'sam2', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } };
+    const proposal = { kind: 'plan', requirements: ['Recolor subject'], methodRequirements: [], summary: 'Find and recolor.', initialAction: { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3', prompt: { kind: 'text', text: 'truck', exemplarBox: null } }, explanation: 'Find subject.', zeroMatchFallback: fallback } };
+    const capabilities = [{ modelId: 'sam2', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'geometric' as const, scoreKind: 'predicted-iou' as const }] }];
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse(proposal));
+    await expect(provider(fetcher).propose({ ...request, planRequired: true, shareEvidence: true, regionCapabilities: capabilities, remainingModelCalls: 2 }, signal)).resolves.toMatchObject({ proposal: { initialAction: { zeroMatchFallback: fallback } } });
+    expect(metadata(fetcher).remainingModelCalls).toBe(2);
+    const rejected = vi.fn<typeof fetch>(async () => proposalResponse(proposal));
+    await expect(provider(rejected).propose({ ...request, planRequired: true, shareEvidence: true, regionCapabilities: [] }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
   });
 
   it('requires a visual and host-obligation plan before candidate work when requested', async () => {

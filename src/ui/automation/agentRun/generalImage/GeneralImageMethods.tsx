@@ -60,12 +60,12 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     if (!projectId || !canSave || !assignmentFence || busy || !controller?.exportMethod || !controller.methodEvidence) return;
     const project = projectId;
     const captured = controller.getSnapshot();
-    let evidence: Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest?: string }> | null = null;
+    let evidence: Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest?: string; serviceContextDigest?: string }> | null = null;
     const stillAuthorized = () => {
       if (!mounted.current || currentProject.current !== project || currentController.current !== controller) return false;
       const current = controller.getSnapshot();
       const currentEvidence = evidence ? controller.methodEvidence?.(method.methodId, method.contentDigest) : null;
-      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest)
+      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest && currentEvidence.serviceContextDigest === evidence.serviceContextDigest)
         && captured.taskId !== null && current.taskId === captured.taskId && current.intentRevision === captured.intentRevision
         && !current.pendingDirection && !['stopped', 'expired', 'failed'].includes(current.phase)
         && !!current.methods?.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest && item.status === 'tested-here' && !item.retired);
@@ -75,8 +75,9 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     try {
       const version = await controller.exportMethod(method.methodId, method.contentDigest);
       if (!version || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
-      evidence = controller.methodEvidence(method.methodId, method.contentDigest);
-      if (!evidence || typeof evidence.sourceDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.sourceDigest) || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
+      const currentEvidence = controller.methodEvidence(method.methodId, method.contentDigest);
+      evidence = currentEvidence ? { ...currentEvidence } : null;
+      if (!evidence || typeof evidence.sourceDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.sourceDigest) || (version.definition.artifact.kind === 'image-service' && (typeof evidence.serviceContextDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.serviceContextDigest))) || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       const store = await import('@/lib/automation/generalImage/methodLibrary');
       if (!stillAuthorized()) return;
       const result = await store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence);
@@ -156,6 +157,11 @@ function MethodInspector({ version }: Readonly<{ version: GeneralImageMethodVers
       {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}
       {definition.referenceSlots.length ? <div><dt className="text-primary">{COPY.references}</dt><dd>{definition.referenceSlots.map(slot => `${slot.name} (${slot.required ? COPY.required : COPY.optional})`).join(', ')}</dd></div> : null}
     </dl>
-    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : <p>{COPY.native}: {definition.artifact.plan.kind}</p>}
+    {definition.artifact.kind === 'python' ? <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.code}</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{definition.artifact.program}</pre></details> : definition.artifact.kind === 'composition' ? <p>{COPY.native}: {definition.artifact.plan.kind}</p> : <section className="grid gap-1 border-t border-border pt-2" aria-label={COPY.serviceTemplate}>
+      <p className="font-medium text-primary">{COPY.serviceTemplate}</p>
+      <p className="whitespace-pre-wrap break-words">{definition.artifact.promptParts.map((part, index) => part.kind === 'literal' ? <span key={index}>{part.text}</span> : <span key={index} className="font-medium text-primary">{COPY.parameterPlaceholder(part.name)}</span>)}</p>
+      <p>{definition.artifact.target === 'region-required' ? COPY.serviceRegion : COPY.serviceAllowedArea}</p>
+      <p>{COPY.serviceFreshReview}</p>
+    </section>}
   </details>;
 }

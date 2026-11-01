@@ -19,10 +19,11 @@ describe('general image protocol', () => {
     expect(parseGeneralImageProposal(hostile)).toBeNull();
   });
   it('accepts only a closed image-service recipient descriptor', () => {
-    const imageService = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 1500000 };
+    const imageService = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 1500000, executionRevision: 'gemini-png-v1' };
     const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Edit', source, mask: null, maxCostMicros: 1500000, imageService };
     expect(parseGeneralImageServiceRequest(request)?.imageService).toEqual(imageService);
     expect(parseGeneralImageServiceRequest({ ...request, imageService: { ...imageService, extra: true } })).toBeNull();
+    expect(parseGeneralImageServiceRequest({ ...request, imageService: { ...imageService, executionRevision: '' } })).toBeNull();
     expect(parseGeneralImageServiceRequest({ ...request, imageService: { ...imageService, maxCostMicrosPerCall: 0 } })).toBeNull();
   });
   it('requires one unique source and a same-sized mask', () => {

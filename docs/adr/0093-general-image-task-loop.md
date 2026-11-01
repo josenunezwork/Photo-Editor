@@ -187,7 +187,7 @@ never silently changes providers. Task grants and image requests bind that
 descriptor. Credentials stay in Node memory. Gemini requests are stateless,
 ungrounded and contain only the admitted source and optional effective mask.
 The initial geometry scope uses known canonical canvases that contain the
-unscaled source, validates exact returned PNG dimensions, crops recorded padding
+unscaled source, validates exact returned JPEG dimensions, crops recorded padding
 and restores protected bytes and alpha. Unsupported dimensions fail before
 provider dispatch; arbitrary resampling and implicit attachment sharing are not
 admitted. Generated output remains a candidate requiring independent review and

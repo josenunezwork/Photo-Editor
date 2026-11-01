@@ -9,10 +9,11 @@ export function parseGeneralImageSelectedMethodEvidence(value: unknown, selected
   const values = readDenseDataArray(value, GENERAL_IMAGE_METHOD_LIMITS.methods);
   if (!values || selected.length > GENERAL_IMAGE_METHOD_LIMITS.methods) return null;
   const entries = values.map(value => {
-    const entry = readExactDataRecord(value, { required: ['methodId', 'contentDigest', 'sourceDigest'] });
+    const entry = readExactDataRecord(value, { required: ['methodId', 'contentDigest', 'sourceDigest'], optional: ['serviceContextDigest'] });
     return entry && id(entry.methodId) && digest(entry.contentDigest) && digest(entry.sourceDigest)
+      && (entry.serviceContextDigest === undefined || digest(entry.serviceContextDigest))
       && selected.some(method => method.methodId === entry.methodId && method.contentDigest === entry.contentDigest)
-      ? { methodId: entry.methodId, contentDigest: entry.contentDigest, sourceDigest: entry.sourceDigest } : null;
+      ? { methodId: entry.methodId, contentDigest: entry.contentDigest, sourceDigest: entry.sourceDigest, ...(typeof entry.serviceContextDigest === 'string' ? { serviceContextDigest: entry.serviceContextDigest } : {}) } : null;
   });
   if (entries.some(entry => entry === null)) return null;
   const parsed = entries as GeneralImageSelectedMethodEvidence[];

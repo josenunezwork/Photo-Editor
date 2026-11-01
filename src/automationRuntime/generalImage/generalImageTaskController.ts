@@ -46,7 +46,8 @@ import { GeneralImageModelTurnError, isRepairableGeneralImageModelTurnFailure } 
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
 import { GeneralImageMethods } from './generalImageMethods';
-import { instantiateGeneralImageMethodComposition } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { instantiateGeneralImageMethodComposition, renderGeneralImageMethodPrompt } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodExecution } from '@/lib/automation/generalImage/methodTypes';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -710,6 +711,7 @@ export function createGeneralImageTaskController(
       maxImageCostMicros: input.maxImageCostMicros,
       shareEvidence: input.sharePreviews,
       remainingInspections: GENERAL_IMAGE_LIMITS.maxInspections - view.inspections,
+      remainingModelCalls: GENERAL_IMAGE_LIMITS.maxModelCalls - view.modelCalls,
       remainingRegionOperations: worker.region === undefined ? 0 : GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations,
       remainingMethodCreations: methods.remainingCreations(),
       observations: plannerObservations(),
@@ -973,9 +975,15 @@ export function createGeneralImageTaskController(
   const run = async (runEpoch: number) => {
     let feedback = '';
     let plannerCrops: readonly GeneralImagePreview[] = [];
+    let queuedAction: Readonly<{ proposal: Extract<GeneralImageProposal, { kind: 'region' | 'method-load' }>; revision: number }> | null = null;
+    let routineTriageStreak = 0;
+    let localizationFailures = 0;
+    let localizationEscalated = false;
+    let streakRevision = view.intentRevision;
     while (live(runEpoch)) {
       if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'failed-here'); pendingMethod = null; syncMethods(); }
       if (!(await suspendAt(runEpoch, 'before-planner', 'planning'))) return;
+      if (view.intentRevision !== streakRevision) { streakRevision = view.intentRevision; routineTriageStreak = 0; localizationFailures = 0; localizationEscalated = false; }
       const requestRevision = view.intentRevision;
       set({ phase: 'planning', question: null });
       const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'planner' as const };
@@ -994,15 +1002,21 @@ export function createGeneralImageTaskController(
       }
       if (!live(runEpoch)) return;
       let proposal: GeneralImageProposal;
-      try {
-        const response = await proposeWithOneRepair(runEpoch, request, direction);
-        if (response === null) {
-          if (live(runEpoch) && pendingDirection !== null) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
-          return;
+      if (queuedAction !== null && queuedAction.revision === requestRevision) {
+        proposal = queuedAction.proposal;
+        queuedAction = null;
+      } else {
+        queuedAction = null;
+        try {
+          const response = await proposeWithOneRepair(runEpoch, request, direction);
+          if (response === null) {
+            if (live(runEpoch) && pendingDirection !== null) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
+            return;
+          }
+          proposal = response;
         }
-        proposal = response;
+        catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, error instanceof ModelAdmissionError && !modelReceiptInvalid ? 'partial' : 'failed'); } return; }
       }
-      catch (error) { if (live(runEpoch)) { restoreIncumbent(); fail(runEpoch, error instanceof ModelAdmissionError ? error.message : `The planner request failed: ${error instanceof Error ? error.message : 'unknown error'}`, error instanceof ModelAdmissionError && !modelReceiptInvalid ? 'partial' : 'failed'); } return; }
       if (!live(runEpoch)) return;
       if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
       const invalid = proposalError(proposal, input!.assets, request.imageServicesAllowed);
@@ -1012,6 +1026,7 @@ export function createGeneralImageTaskController(
       }
       if (planRequired && !planAdmitted && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) { feedback = 'A typed plan is required before task actions.'; continue; }
       if (proposal.kind === 'inspect') {
+        if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
         const crops = await inspectionPreviews(runEpoch, requestRevision, proposal, referenceCandidate(), PREVIOUS_CANDIDATE_ID);
         if (crops === null) {
           if (requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
@@ -1024,7 +1039,7 @@ export function createGeneralImageTaskController(
       }
       if (proposal.kind === 'critique') { fail(runEpoch, 'The planner returned a critic response.'); return; }
       if (proposal.kind === 'plan') {
-        if (planAdmitted) { setNote('Plan already admitted; take one task action.'); feedback = ''; continue; }
+        if (planAdmitted) { if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress'; setNote('Plan already admitted; take one task action.'); feedback = ''; continue; }
         const accepted = proposal.requirements.map(text => text.trim()).filter(text => text.length > 0 && text.length <= GENERAL_IMAGE_LIMITS.maxRequirementCharacters);
         if (accepted.length === 0 || accepted.length > GENERAL_IMAGE_LIMITS.maxRequirements) { setNote('Plan invalid; take one task action.'); feedback = ''; continue; }
         const canReplace = placeholderRequirement && view.candidates.length === 0 && view.steps.length === 0 && view.requirements.length === 1 && view.requirements[0]?.id === 'req-1';
@@ -1036,8 +1051,10 @@ export function createGeneralImageTaskController(
         if (obligations.length > 2 || new Set(obligations.map(item => `${item.kind}:${[...item.visualRequirementIndexes].sort((a, b) => a - b).join(',')}`)).size !== obligations.length || obligations.some(item => !['method-tested', 'method-reused'].includes(item.kind) || item.visualRequirementIndexes.length === 0 || new Set(item.visualRequirementIndexes).size !== item.visualRequirementIndexes.length || item.visualRequirementIndexes.some(index => !Number.isSafeInteger(index) || index < 0 || index >= visual.length))) { feedback = 'The method proof plan is invalid.'; continue; }
         const host = obligations.map((item, index) => Object.freeze({ id: `method-req-${index + 1}`, text: item.kind === 'method-tested' ? 'Test a reusable method against the requested visual result.' : 'Reuse the tested method on a different source.', status: 'open' as const, step: null, basis: null, proof: { kind: item.kind, visualRequirementIds: Object.freeze(item.visualRequirementIndexes.map(index => visual[index]!.id)) } }));
         const requirements = Object.freeze([...existing, ...visual, ...host]);
-        planAdmitted = true; planRequired = false; placeholderRequirement = false; set({ requirements, summary: proposal.summary }); journal('plan', proposal.summary);
-        setNote('Requirements recorded; continue with one task action.'); feedback = ''; continue;
+        planAdmitted = true; planRequired = false; placeholderRequirement = false; routineTriageStreak = 0; set({ requirements, summary: proposal.summary }); journal('plan', proposal.summary);
+        setNote('Requirements recorded; continue with one task action.'); feedback = '';
+        if (proposal.initialAction) queuedAction = { proposal: proposal.initialAction, revision: requestRevision };
+        continue;
       }
       if (proposal.kind === 'question') {
         routingReason = 'routine';
@@ -1062,9 +1079,10 @@ export function createGeneralImageTaskController(
       const source = sourceAsset(input!.assets)!;
       const mask = maskAsset(input!.assets);
       if (proposal.kind === 'method-request') { routingReason = 'method-development'; feedback = proposal.purpose; continue; }
-      if (proposal.kind === 'method-load') { feedback = methods.load(proposal.methodId, proposal.contentDigest) ? 'The selected method is available for inspection and fresh invocation.' : 'That method is unavailable.'; syncMethods(); continue; }
+      if (proposal.kind === 'method-load') { const previous = methods.loadedMethod(); const loaded = methods.load(proposal.methodId, proposal.contentDigest); const changed = loaded && (previous?.methodId !== proposal.methodId || previous.contentDigest !== proposal.contentDigest); if (changed) routineTriageStreak = 0; else if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress'; feedback = loaded ? changed ? 'The selected method is available for inspection and fresh invocation.' : 'That method is already loaded; use it or choose another action.' : 'That method is unavailable.'; syncMethods(); continue; }
       if (proposal.kind === 'method-retire') { feedback = methods.retire(proposal.methodId, proposal.contentDigest) ? 'The method is retired for this assignment.' : 'That method is unavailable.'; syncMethods(); continue; }
       if (proposal.kind === 'method-create' || proposal.kind === 'method-use') {
+        routineTriageStreak = 0;
         if (!planAdmitted) { planRequired = true; feedback = 'First make a typed visual and method proof plan.'; continue; }
         const proposed = proposal;
         const version = proposed.kind === 'method-create'
@@ -1078,16 +1096,26 @@ export function createGeneralImageTaskController(
         const effective = region ? effectiveRegionMaskAsset(region, mask) : null;
         if (region && (!effective || !hasEditableMaskPixels(effective))) { feedback = 'The method has no editable pixels within the protected mask.'; syncMethods(); continue; }
         const regionDigest = effective ? await sha256Bytes(decodeGeneralImagePixels(effective)!) : null;
+        let serviceContextDigest: string | undefined;
+        let servicePrompt: string | null = null;
+        if (version.definition.artifact.kind === 'image-service') {
+          if (!imageServiceCapacity() || !pairedStatus?.imageService) { feedback = 'The image service is not enabled or its allowance is exhausted.'; syncMethods(); continue; }
+          servicePrompt = renderGeneralImageMethodPrompt(version.definition, proposed.invocation);
+          if (!servicePrompt) { feedback = 'The image method prompt or parameters are invalid.'; syncMethods(); continue; }
+          serviceContextDigest = await digestGeneralImageImageServiceContext(pairedStatus.imageService);
+        }
         const trialMethods = methods;
         const allowedReferences = new Set(proposed.invocation.referenceBindings.map(binding => binding.assetId));
         const admittedAssets = input!.assets.filter(asset => asset.role !== 'reference' || allowedReferences.has(asset.id));
-        const trial = await trialMethods.begin(version, proposed.invocation, admittedAssets, view.taskId!, requestRevision, regionDigest);
+        const trial = await trialMethods.begin(version, proposed.invocation, admittedAssets, view.taskId!, requestRevision, regionDigest, serviceContextDigest);
         if (!live(runEpoch) || trialMethods !== methods) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); return; }
         if (requestRevision !== view.intentRevision) { if (trial) trialMethods.finish(trial.invocationId, 'unreviewed'); syncMethods(); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; }
         if (!trial) { feedback = 'The method parameters or admitted references are invalid, the trial limit is exhausted, or the exact invocation has already failed. Change the inputs or choose another method.'; syncMethods(); continue; }
         pendingMethod = trial; syncMethods();
         if (version.definition.artifact.kind === 'python') {
           proposal = { kind: 'experiment', program: version.definition.artifact.program, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(proposed.invocation.targetRegionId ? { targetRegionId: proposed.invocation.targetRegionId } : {}) };
+        } else if (version.definition.artifact.kind === 'image-service') {
+          proposal = { kind: 'image-edit', prompt: servicePrompt!, sourceAssetId: source.id, maskAssetId: mask?.id ?? null, explanation: `Test method: ${version.definition.name}`, requirementIds: proposed.requirementIds, ...(proposed.invocation.targetRegionId ? { targetRegionId: proposed.invocation.targetRegionId } : {}) };
         } else {
           const plan = instantiateGeneralImageMethodComposition(version.definition, proposed.invocation);
           if (!plan) { feedback = 'The method composition is invalid for this invocation.'; continue; }
@@ -1101,6 +1129,7 @@ export function createGeneralImageTaskController(
         if (proposal.operation.kind === 'segment') {
           const operation = proposal.operation;
           if (operation.sourceAssetId !== source.id || !status?.regionCapabilities?.some(capability => capability.modelId === operation.modelId && capability.scoreModes.some(mode => mode.promptKind === operation.prompt.kind))) {
+            if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
             feedback = 'The requested segmentation model or source is not available for this task.';
             continue;
           }
@@ -1108,11 +1137,13 @@ export function createGeneralImageTaskController(
         if (proposal.operation.kind === 'refine') {
           const refinements = generalImageTaskRegionRefinementDepth(regionState, proposal.operation.regionId);
           if (!regionState.resources.has(proposal.operation.regionId) || refinements >= GENERAL_IMAGE_REGION_LIMITS.maxRefinementsPerRegion) {
+            if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
             feedback = 'That object region is stale, unavailable, or has exhausted its refinement allowance.';
             continue;
           }
         }
         if (proposal.operation.kind === 'derive' && proposal.operation.regionIds.some(id => !regionState.resources.has(id))) {
+          if (request.routing.route === 'routine' && ++routineTriageStreak >= 2) routingReason = 'no-progress';
           feedback = 'The proposed region combination references an unavailable task-local region.';
           continue;
         }
@@ -1134,10 +1165,15 @@ export function createGeneralImageTaskController(
             && result.outcome.hasMore === (result.outcome.matchedCount > result.outcome.returnedCount)
             && (proposal.operation.kind !== 'derive' || (result.outcome.kind === 'derived' && result.outcome.matchedCount === 1 && result.outcome.returnedCount === 1 && !result.outcome.hasMore));
           if (validOutcome && result.regions.length === 0) {
-            routingReason = 'no-progress';
+            localizationFailures += 1;
+            if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; }
             journal('experiment', outcomeSummary, undefined, undefined, 'observation');
             setNote(outcomeSummary, 'result', requestRevision);
             feedback = input!.sharePreviews ? outcomeSummary : 'No usable local object region was retained. Choose another admitted action, ask a question, or finish.';
+            const fallback = proposal.operation.kind === 'segment' && proposal.operation.prompt.kind === 'text' && result.outcome.kind === 'instances' && result.outcome.matchedCount === 0 && result.outcome.returnedCount === 0 && !result.outcome.hasMore ? proposal.zeroMatchFallback : undefined;
+            if (fallback && regionState.operations < GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations && view.experiments < GENERAL_IMAGE_LIMITS.maxExperiments && status?.regionCapabilities?.some(capability => capability.modelId === fallback.modelId && capability.scoreModes.some(mode => mode.promptKind === 'geometric'))) {
+              queuedAction = { proposal: { kind: 'region', operation: { kind: 'segment', sourceAssetId: source.id, modelId: fallback.modelId, prompt: fallback.prompt }, explanation: 'Try the proposed geometric fallback.' }, revision: requestRevision };
+            }
             continue;
           }
           const validRegions = validOutcome && result.regions.length <= GENERAL_IMAGE_REGION_LIMITS.maxRegions
@@ -1155,6 +1191,7 @@ export function createGeneralImageTaskController(
           for (const region of admittedRegions) stored.set(region.id, region);
           const retainedAlphaBytes = [...stored.values()].reduce((total, region) => total + region.width * region.height, 0);
           if (!validRegions || rendered.length !== Math.min(result.regions.length, GENERAL_IMAGE_REGION_LIMITS.maxOverlayPreviews) || retainedAlphaBytes > GENERAL_IMAGE_REGION_LIMITS.maxAlphaBytes || admittedRegions.some(region => region.taskId !== view.taskId || region.intentEpoch !== requestRevision || region.sourceAssetId !== source.id || region.width !== source.width || region.height !== source.height || regionMaskAsset(region) === null || (proposal.operation.kind === 'refine' && !region.parentIds.includes(proposal.operation.regionId)))) {
+            localizationFailures += 1; if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; }
             feedback = 'The segmentation result did not bind to this task source.';
             continue;
           }
@@ -1163,6 +1200,9 @@ export function createGeneralImageTaskController(
             feedback = 'Direction changed. Re-plan before using the returned object region.';
             continue;
           }
+          localizationFailures = 0; routineTriageStreak = 0;
+          if (localizationEscalated && routingReason === 'no-progress') routingReason = 'routine';
+          localizationEscalated = false;
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions);
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
@@ -1171,11 +1211,12 @@ export function createGeneralImageTaskController(
           feedback = input!.sharePreviews ? outcomeSummary : '';
           continue;
         } catch {
-          if (live(runEpoch)) { if (requestRevision === view.intentRevision) routingReason = 'execution-failure'; set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
+          if (live(runEpoch)) { if (requestRevision === view.intentRevision) { localizationFailures += 1; if (localizationFailures >= 2) { routingReason = 'no-progress'; localizationEscalated = true; } } set({ activeRequirementIds: [] }); feedback = 'Object segmentation was unavailable; use an admitted local method, ask a question, or finish.'; continue; }
           return;
         } finally { endRequest(active); }
       }
       if (proposal.kind === 'compose') {
+        routineTriageStreak = 0;
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { feedback = 'The bounded local-work allowance is exhausted. Finish or ask for a new task.'; continue; }
         const region = regionState.resources.get(proposal.plan.regionId);
         if (region === undefined || canvas.stageComposition === undefined) { feedback = 'The requested editable composition cannot be staged for this task.'; continue; }
@@ -1280,6 +1321,7 @@ export function createGeneralImageTaskController(
         }
       }
       if (proposal.kind === 'experiment') {
+        routineTriageStreak = 0;
         if (view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { fail(runEpoch, 'The experiment limit was reached.', 'partial'); return; }
         lastProgram = proposal.program.slice(0, GENERAL_IMAGE_LIMITS.maxProgramCharacters);
         candidateProgram = lastProgram;
@@ -1290,6 +1332,7 @@ export function createGeneralImageTaskController(
         catch { if (live(runEpoch)) { set({ activeRequirementIds: [] }); recordAttempt(attemptKind, 'failed', claimed, null, 'The local experiment failed.', null, requestRevision); journal('failure', 'The experiment failed.'); feedback = 'Local program failed; try a different method.'; continue; } return; }
         finally { endRequest(active); }
       } else if (proposal.kind === 'image-edit') {
+        routineTriageStreak = 0;
         attemptKind = 'image-edit';
         if (!(await suspendAt(runEpoch, 'before-image-edit', 'experimenting'))) return;
         if (pendingDirection !== null || requestRevision !== view.intentRevision) { feedback = 'Direction changed. Re-plan before image service.'; continue; }
@@ -1303,9 +1346,17 @@ export function createGeneralImageTaskController(
         const serviceMask = proposal.maskAssetId === null ? null : input!.assets.find((asset) => asset.id === proposal.maskAssetId)!;
         const active = beginRequest('image-edit', { reservedMicros: reserved });
         try {
-          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
+          if (!live(runEpoch)) return;
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) { feedback = 'Direction changed. Re-plan before image service.'; continue; }
+          const service = await worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, maxCostMicros: reserved, ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }) }, abort!.signal);
           if (!live(runEpoch) || view.assignmentId !== reservationAssignment || view.taskId !== reservationTask) return;
+          if (requestRevision !== view.intentRevision || pendingDirection !== null) {
+            if (pendingMethod) { methods.finish(pendingMethod.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); }
+            feedback = 'Direction changed. Re-plan before using the image-service result.'; continue;
+          }
           if (!Number.isSafeInteger(service.chargedMicros) || service.chargedMicros < 0 || service.chargedMicros > reserved) { fail(runEpoch, 'The image service returned an invalid charge.'); return; }
+          if (pendingMethod && (!service.method || service.method.contentDigest !== pendingMethod.execution.contentDigest || service.method.invocationDigest !== pendingMethod.execution.invocationDigest || service.method.serviceContextDigest !== pendingMethod.execution.serviceContextDigest)) { fail(runEpoch, 'The image service returned an invalid method receipt.'); return; }
+          if (!pendingMethod && service.method !== undefined) { fail(runEpoch, 'The image service returned an unexpected method receipt.'); return; }
           // A reported charge settles this live reservation; the worker grant still consumes its full ceiling.
           if (service.costStatus === 'reported') { assignmentReserved -= reserved - service.chargedMicros; set({ imageCostMicros: assignmentReserved }); }
           result = { kind: 'candidate', pixels: service.pixels, report: { summary: service.summary, measurements: service.measurements } };
@@ -1401,7 +1452,7 @@ export function createGeneralImageTaskController(
       if (pairedStatus === null) { pairedStatus = status; pairedRoutingFingerprint = routingFingerprint; }
       else if (pairedRoutingFingerprint !== routingFingerprint || pairedStatus.workerId !== status.workerId || pairedStatus.provider !== status.provider || pairedStatus.model !== status.model
         || (status.imageService !== null && (pairedStatus.imageService?.provider !== status.imageService.provider || pairedStatus.imageService?.model !== status.imageService.model
-          || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService.maxCostMicrosPerCall))) {
+          || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService.maxCostMicrosPerCall || pairedStatus.imageService?.executionRevision !== status.imageService.executionRevision))) {
         set({ notice: { kind: 'worker-changed', text: 'The paired worker changed during this assignment.' } }); fail(runEpoch, 'The paired worker changed during this assignment. Start a new task to review the new provider choices.'); return;
       }
       await run(runEpoch);

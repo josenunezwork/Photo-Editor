@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
@@ -13,6 +13,7 @@ const fence = { incarnation: 'first', epoch: 'epoch' };
 const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
   definition: { schema: 'general-image-method-v1', name: 'Soft backdrop', purpose: 'Blur a background', appliesWhen: 'Subject mask is available', excludes: 'When edges are uncertain', guidance: 'Preserve the subject.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } },
   provenance: { model: 'test', route: 'repair' } };
+const serviceVersion: GeneralImageMethodVersion = { ...version, definition: { ...version.definition, schema: 'general-image-method-v2', parameters: [{ name: 'fabric', type: 'text', maxLength: 64, default: 'linen' }], artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Replace with <img src=x> ' }, { kind: 'parameter', name: 'fabric' }] } } };
 const summary: GeneralImageMethodView = { methodId: version.methodId, version: 1, contentDigest: version.contentDigest, name: version.definition.name, status: 'tested-here', trials: 1, origin: 'created', latestTrial: { outcome: 'tested-here', requirementIds: ['req-1'], summary: 'Checked current result.' } };
 const projects = [{ id: 'project-1', name: 'Campaign' }];
 const evidence = { basis: 'model', requirementCount: 1, sourceDigest: 'c'.repeat(64) } as const;
@@ -68,6 +69,51 @@ describe('GeneralImageMethods', () => {
     expect(screen.getByText(new RegExp(COPY.status['failed-here']))).toBeTruthy();
     expect(screen.getByText(COPY.reviewedRequirements(['Keep the subject sharp.']))).toBeTruthy();
     expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
+  });
+
+  it('shows service template and region guidance as inert text with a fresh-review explanation', () => {
+    const serviceController = { ...controller, inspectMethod: () => serviceVersion } as GeneralImageTaskController;
+    const { rerender } = render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={serviceController} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByText(COPY.inspect));
+    expect(screen.getByRole('region', { name: COPY.serviceTemplate }).textContent).toContain('Replace with <img src=x>');
+    expect(screen.getByText(COPY.parameterPlaceholder('fabric'))).toBeTruthy();
+    expect(screen.getByText(COPY.serviceRegion)).toBeTruthy();
+    expect(screen.getByText(COPY.serviceFreshReview)).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.queryByText(/Native composition/)).toBeNull();
+    const wholeArea = { ...serviceVersion, definition: { ...serviceVersion.definition, artifact: { kind: 'image-service' as const, target: 'task-allowed-area' as const, promptParts: [{ kind: 'literal' as const, text: 'Apply material' }] } } };
+    rerender(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={{ ...serviceController, inspectMethod: () => wholeArea }} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    expect(screen.getByText(COPY.serviceAllowedArea)).toBeTruthy();
+  });
+
+  it('revokes an in-flight save when service context changes', async () => {
+    let context = 'd'.repeat(64);
+    let finishSave: (() => void) | null = null;
+    const serviceController = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
+      inspectMethod: () => serviceVersion, exportMethod: async () => serviceVersion,
+      methodEvidence: () => ({ ...evidence, serviceContextDigest: context }),
+    } as unknown as GeneralImageTaskController;
+    store.saveProjectMethod.mockImplementationOnce(async (_project, _fence, _version, authorized: () => boolean) => {
+      await new Promise<void>(resolve => { finishSave = resolve; });
+      return { status: authorized() ? 'saved' : 'stale' };
+    });
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={serviceController} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(finishSave).not.toBeNull());
+    context = 'e'.repeat(64);
+    await act(async () => { (finishSave as unknown as () => void)(); });
+    expect((await screen.findByRole('status')).textContent).toBe(COPY.saveError);
+    expect(screen.queryByText(COPY.saved)).toBeNull();
+  });
+
+  it('does not save an image-service method without current service-context evidence', async () => {
+    const serviceController = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
+      inspectMethod: () => serviceVersion, exportMethod: async () => serviceVersion, methodEvidence: () => evidence,
+    } as unknown as GeneralImageTaskController;
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={serviceController} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect((await screen.findByRole('status')).textContent).toBe(COPY.saveUnavailable);
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
   });
 
   it('does not offer a save for a failed method or a changed project', () => {

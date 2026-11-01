@@ -128,7 +128,7 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
 // Task-bound SAM regions and native compositions remain charged to the explicit
 // first-use Agent family. Native inference and weights never enter this graph.
 // The matched-build justifications are in docs/plan/18-bundle-fence-history.md sections 9 through 12.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 815 * KB;
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 817 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

@@ -1,5 +1,6 @@
-import { validateGeneralImageMethodInvocation, verifyGeneralImageMethodExecution } from '@/lib/automation/generalImage/methodProtocol';
-import type { GeneralImageAssetInfo, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
+import { renderGeneralImageMethodPrompt, validateGeneralImageMethodInvocation, verifyGeneralImageMethodExecution } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import type { GeneralImageAssetInfo, GeneralImageExperimentRequest, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 
 /** An execution envelope binds the exact program and data before either worker boundary executes it. */
 export async function validMethodExecution(request: GeneralImageExperimentRequest, admitted?: readonly GeneralImageAssetInfo[]): Promise<boolean> {
@@ -20,4 +21,12 @@ export function methodContext(request: GeneralImageExperimentRequest): Readonly<
     parameters: Object.fromEntries(request.method.invocation.parameters.map(({ name, value }) => [name, value])),
     referenceBindings: Object.fromEntries(request.method.invocation.referenceBindings.map(({ name, assetId }) => [name, assetId])),
   };
+}
+
+/** A service-method execution is bound to the exact prompt, target, artifact and adapter behavior. */
+export async function validImageMethodExecution(request: GeneralImageServiceRequest, descriptor: GeneralImageImageServiceDescriptor): Promise<boolean> {
+  const method = request.method;
+  if (!method) return true;
+  if (method.definition.artifact.kind !== 'image-service' || !method.serviceContextDigest || method.invocation.targetRegionId !== request.targetRegionId || renderGeneralImageMethodPrompt(method.definition, method.invocation) !== request.prompt) return false;
+  return await verifyGeneralImageMethodExecution(method) && await digestGeneralImageImageServiceContext(descriptor) === method.serviceContextDigest;
 }

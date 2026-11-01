@@ -984,3 +984,14 @@ transport, inference and credentials remain absent from the browser graph. Root
 assigns a finite **815 kB** ceiling for these additional reachable behaviors,
 leaving **1,801 bytes**. Exact-limit and one-byte-over tests use the new value;
 all other artifact, boot, privacy, WASM and source-shape fences remain binding.
+
+
+The V9 generative recipe, context-proof, first-action and explicit-fallback
+implementation measures **815,126 bytes** on the same Node 24/zlib pair, including
+a **62,788-byte** image-task chunk. Compared with the preceding 813,199-byte
+snapshot, the family grows **1,927 bytes** and the task chunk grows 1,961 bytes;
+other chunk compression accounts for the 34-byte offset. The Node-only JPEG
+decoder and package do not enter the browser graph. Root assigns a finite
+**817 kB** Agentic Agent ceiling, leaving **1,874 bytes**. Exact-limit and
+one-byte-over tests move with it. No entry, boot, precache, non-Agent, source
+shape, privacy or WASM allowance changes.
