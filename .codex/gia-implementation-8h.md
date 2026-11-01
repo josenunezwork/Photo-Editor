@@ -307,12 +307,11 @@ The native Color Balance contract and canvas mapping are integrated with a narro
 source review reporting no confirmed findings. The engine math is unchanged;
 visual quality, protected pixels and runtime behavior still require qualification.
 
-The [fixed shared PNG reference scope](gia-collection-shared-reference.md) is now
-admitted. New contract, browser preparation and worker registry helpers proceed
-in parallel without touching the active sample integration files. Later sole
-collection owners will wire storage, execution and reference-aware critique.
-This enables the exact supplied logo in a saved Python method, without implying
-automatic localization or expanding image-service or SAM V3 method authority.
+The [fixed shared PNG reference scope](gia-collection-shared-reference.md) is
+integrated across contracts, browser preparation, worker registry/broker/service,
+Library storage, runtime and UI. This supplies an exact PNG to every declared
+reference slot of a compatible saved V1 Python method. It does not establish
+automatic localization or expand image-service or SAM V3 method authority.
 
 
 ## Sample integration checkpoint and learning bridge
@@ -323,9 +322,26 @@ numeric-repair context, selection-plus-trial budget headroom, saved-history copy
 and the browser's prior blocked-cost floor. These are source corrections, not
 executed results. No contact-sheet quality or collection performance claim follows.
 
-Shared-reference contracts, intake and worker registration are integrated; data,
-service, runtime and UI completion remains active. A separate checked learning
-source and host/panel bridge is integrated ahead of its CollectionTask consumer.
-The feature remains incomplete until that owner wires method-independent census
-and returning to the retained draft. New source publication stays lazy and does
-not transfer task grants or method qualification.
+The shared-reference path is integrated, including atomic quota reservation before
+copying reference bytes, private reads, exact epoch registration before children,
+and mandatory reference-aware critique. A delivered trial photo retains its
+review pixels until durable Continue; delivery alone does not consume the review.
+
+The checked learning bridge is also integrated through its collection consumer:
+method-independent census, explicit source choice, lazy exact-owner publication,
+ordinary explicit Start and proof-checked Save Method, then Back to Collection
+with the draft retained. Returning refreshes saved methods without starting work.
+The bridge transfers neither task grants nor method qualification.
+
+The [compact original Python transport](gia-collection-compact-execution.md) is
+integrated across contracts, broker, service and runtime. It derives the original
+request from admitted worker inputs and enters the same execution dispatcher.
+Route choice freezes before dispatch; uncertainty never falls back or repeats.
+Source review is separate from the still-deferred execution and traffic evidence.
+
+At the 20:38 UTC checkpoint, the integration tree is clean at 485c28c20 and main
+remains at 48a26791a. The unchanged qualified source is still 6bf3cdd66. Combined
+reference data/UI and compact execution source reviews are in progress; all
+execution checks remain deferred. The external provider harness is being prepared
+in another uninstalled derivative for collection journal and selection support.
+No installed credential helper or actual campaign ledger is changed.

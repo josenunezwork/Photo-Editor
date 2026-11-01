@@ -890,9 +890,11 @@ integrated inside a live collection attempt and its initial allowance. [sampled 
 integrated across contracts, provider, broker, storage, runtime and UI. Source
 review corrections cover selection-plus-trial affordability, selected-canary
 repair context, blocked receipt accounting and truthful history copy. Fixed shared
-PNG references and a retained-draft method-learning bridge are the next parallel
-implementation packages; neither is qualified by source completion. Regression source is written
-alongside code; the frozen combined qualification starts after the deferral. No
+PNG references, a retained-draft method-learning bridge and compact original Python
+transport are now integrated across their consumers. Delivered trial photos retain
+their review bytes until explicit Continue. None is qualified by source completion.
+Regression source is written alongside code; the frozen combined qualification
+starts after the deferral. No
 migration, browser delivery, native throughput or 500-image quality result is claimed.
 Existing live-image and scaling limitations remain open until evidence establishes
 otherwise.

@@ -15,6 +15,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Collections can supply one fixed PNG reference to a compatible saved Python method, retaining its exact identity across pause and explicit reattachment.
+- A collection draft can open one selected photo for method development and retain its sources while the user saves a method and returns. Starting the collection remains explicit.
 - Large collections can optionally choose one trial photo from a bounded contact-sheet sample under the original allowance. Selection uncertainty keeps the collection stopped, and each processed image still receives independent review.
 - Ordinary image tasks can stage editable masked Color Balance with luminosity preservation, adding a local recoloring option for neutral objects.
 - Image sets can use one disclosed contact-sheet call to choose their trial photo under the existing allowance. The chosen photo receives expert review; advisory groups never skip individual checks.
@@ -35,6 +37,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Delivering a collection trial photo retains the pixels needed to review it before Continue; stopping and resuming does not discard that review.
 - A stopped representative intake no longer appears to be choosing a photo. Known selection cost overages remain recorded in full while further work stops.
 - Recovery advice uses closed host states and model limits instead of interpreting or exposing raw action errors.
 - Image-service feedback distinguishes missing consent from exhausted allowances and provider failures, avoiding requests to enable an already enabled service.
