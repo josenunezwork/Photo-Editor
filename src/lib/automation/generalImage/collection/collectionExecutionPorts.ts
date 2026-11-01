@@ -12,7 +12,7 @@ import type { GeneralImageCollectionItemWrite, GeneralImageCollectionLease, Gene
 type ExecutionPort = Pick<GeneralImageCollectionStorePort, 'recordParentReceipt' | 'reserveStage' | 'noteSourceIssue' | 'stageItem' | 'reserveAttempt' | 'recordItemReceipt' | 'markDispatched' | 'commitAttempt' | 'releaseStagedSource' | 'stop' | 'quarantineInflight'>;
 function detached<T>(value: T): T { const copy = structuredClone(value); const freeze = (v: unknown): void => { if (v && typeof v === 'object') { for (const child of Object.values(v)) freeze(child); Object.freeze(v); } }; freeze(copy); return copy; }
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const reason = (value: string) => typeof value === 'string' && value.length <= 240 ? value : (() => { throw new Error('Invalid collection reason.'); })();
+const reason = (value: string) => typeof value === 'string' && value.length > 0 && value.length <= 240 ? value : (() => { throw new Error('Invalid collection reason.'); })();
 function checkedItem(state: CollectionStoreState, input: GeneralImageCollectionItemWrite, epoch: string, running = true): StoredCollectionItem {
   const item = state.items.find(item => item.memberId === input.memberId);
   if (!input.stillAuthorized() || !item || item.revision !== input.expectedRevision || state.header.ownerLeaseEpoch !== epoch || running && (state.header.stopped || !state.header.parentReceipt || state.header.parentReceipt.stopped)) throw new Error('Stale collection item mutation.');

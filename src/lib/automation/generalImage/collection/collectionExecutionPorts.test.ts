@@ -92,7 +92,8 @@ describe('collection execution persistence boundaries', () => {
   });
 
   it('records worker-ledger exclusion without fabricating an execution attempt', async () => {
-    const f = await fixture(); await f.api.noteSourceIssue({ ...f.write('two'), reason: 'worker-ledger-not-authorized' }, f.lease);
+    const f = await fixture(); await expect(f.api.noteSourceIssue({ ...f.write('two'), reason: '' }, f.lease)).rejects.toThrow();
+    await f.api.noteSourceIssue({ ...f.write('two'), reason: 'worker-ledger-not-authorized' }, f.lease);
     expect(f.holder.state.items[1]).toMatchObject({ executionState: 'unattempted', sourceRequired: true, reason: 'worker-ledger-not-authorized', attemptId: null, attempts: [] });
   });
 });
