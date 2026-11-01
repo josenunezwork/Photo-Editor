@@ -1,0 +1,16 @@
+export const COLLECTION_RUNTIME_COPY = Object.freeze({
+  canaryAttention: 'The trial photo needs attention before the collection can continue.',
+  paused: 'The collection paused without retrying an uncertain attempt.',
+  otherTab: 'This collection is active in another tab.',
+  unavailable: 'The collection is unavailable.',
+  sourceChanged: 'The selected original is missing or changed.',
+  notAdmitted: 'The collection attempt is not admitted.',
+  sourceMismatch: 'The current source does not match this member.',
+  serviceChanged: 'The image-service context changed.',
+  stopped: 'The collection attempt stopped.',
+  invalidAttempt: 'The worker returned an invalid collection attempt.',
+  missingPixels: 'The accepted image bytes are unavailable.',
+  invalidProof: 'The accepted image proof could not be bound.',
+  unsettled: 'The collection outcome could not be settled.',
+  unresolved: 'The collection attempt remains unresolved.',
+});

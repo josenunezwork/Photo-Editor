@@ -1,0 +1,325 @@
+import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { COLLECTION_JSON_BUDGET } from '@/lib/automation/generalImage/collection/collectionGuards';
+import { acquireGeneralImageActiveItemSlot } from './generalImageActiveItemSlots';
+import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunner';
+import { GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS, type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
+import type { CollectionSourceRegistry, CollectionStagedSource } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
+import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
+import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCreateInput, GeneralImageCollectionItemSnapshot, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
+import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionImageMember, type GeneralImageCollectionReceipt, type GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
+import { issueGeneralImageCollectionReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionRetireReceipt, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+
+const sameCollectionData = (left: unknown, right: unknown) => canonicalStableJson(left, COLLECTION_JSON_BUDGET) === canonicalStableJson(right, COLLECTION_JSON_BUDGET);
+
+export type GeneralImageCollectionPauseReason = 'destination' | 'storage' | 'source' | 'exception';
+export interface GeneralImageCollectionView {
+  readonly phase: 'idle' | 'starting' | 'canary' | 'held' | 'running' | 'paused' | 'complete' | 'stopped' | 'failed';
+  readonly snapshot: GeneralImageCollectionSnapshot | null;
+  readonly pauseReason: GeneralImageCollectionPauseReason | null;
+  readonly error: string | null;
+}
+export interface GeneralImageCollectionController {
+  getSnapshot(): GeneralImageCollectionView;
+  subscribe(listener: () => void): () => void;
+  start(input: GeneralImageCollectionCreateInput): Promise<boolean>;
+  resume(input: Readonly<{ projectId: string; collectionId: string }>): Promise<boolean>;
+  continue(token: GeneralImageCollectionCanaryPreviewToken): Promise<boolean>;
+  resumePending(options?: Readonly<{ retainForDownload: true }>): Promise<boolean>;
+  stop(): Promise<void>;
+}
+
+function thumbnail(pixels: Readonly<{ width: number; height: number; rgbaBase64: string }>): Blob | null {
+  const bytes = decodeGeneralImagePixels(pixels);
+  if (!bytes) return null;
+  const scale = Math.min(1, 256 / Math.max(pixels.width, pixels.height));
+  const width = Math.max(1, Math.round(pixels.width * scale)), height = Math.max(1, Math.round(pixels.height * scale));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const offset = (Math.min(pixels.height - 1, Math.floor(y * pixels.height / height)) * pixels.width + Math.min(pixels.width - 1, Math.floor(x * pixels.width / width))) * 4;
+    data.set(bytes.subarray(offset, offset + 4), (y * width + x) * 4);
+  }
+  return new Blob([new Uint8Array(encodeRgba8Png({ width, height, data }))], { type: 'image/png' });
+}
+
+/** One durable collection parent streams bounded sources; no reload starts execution. */
+export function createGeneralImageCollectionController(worker: GeneralImageCollectionWorkerPort, store: GeneralImageCollectionStorePort, registry: Pick<CollectionSourceRegistry, 'has' | 'stage'>, delivery?: CollectionDeliveryActions, options: Readonly<{ createId?: () => string; now?: () => number }> = {}): GeneralImageCollectionController {
+  let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, error: null };
+  const listeners = new Set<() => void>();
+  const id = options.createId ?? (() => crypto.randomUUID());
+  const now = options.now ?? Date.now;
+  let control: AbortController | null = null;
+  let lease: GeneralImageCollectionLease | null = null;
+  let parent: GeneralImageCollectionReceipt | null = null;
+  let busy = false, proceeding = false, retainForDownload = false;
+  let generation = 0;
+  let gate: (() => void) | null = null;
+  let stopping: Promise<void> | null = null;
+  let canaryIdentity: GeneralImageCollectionCanaryPreviewToken['identity'] | null = null;
+  const active = new Map<string, AbortController>();
+  let staging = Promise.resolve();
+  const set = (patch: Partial<GeneralImageCollectionView>) => { view = { ...view, ...patch }; listeners.forEach(listener => listener()); };
+  const parentRequest = (value: GeneralImageCollectionReceipt) => ({ version: GENERAL_IMAGE_PROTOCOL, collectionId: value.collectionId, manifestDigest: value.manifestDigest, ledgerId: value.ledgerId, admissionId: value.admissionId, executionEpoch: value.executionEpoch });
+  const refresh = async (run: number) => { const previous = view.snapshot; if (!previous) return null; const latest = await store.read(previous.fence.projectId, previous.fence.collectionId); if (run === generation && latest) set({ snapshot: latest }); return latest; };
+  const readItem = async (snapshot: GeneralImageCollectionSnapshot, memberId: string) => {
+    const offset = snapshot.manifest.members.findIndex(member => member.memberId === memberId);
+    if (offset < 0) throw new Error('Unknown collection member.');
+    const row = (await store.readPage({ fence: snapshot.fence, offset, limit: 1 }))[0];
+    if (!row || row.memberId !== memberId) throw new Error('The collection member changed.');
+    return row;
+  };
+  const stop = (): Promise<void> => {
+    if (stopping) return stopping;
+    control?.abort(); delivery?.revoke(); gate?.(); gate = null;
+    const snapshot = view.snapshot, owned = lease, oldParent = parent, run = generation;
+    stopping = (async () => {
+      await Promise.all([...active.keys()].map(taskId => worker.cancel(taskId).catch(() => {})));
+      if (oldParent) {
+        try {
+          const stopped = issueGeneralImageCollectionReceipt(await worker.stopCollection(parentRequest(oldParent), new AbortController().signal));
+          const latest = snapshot ? await store.read(snapshot.fence.projectId, snapshot.fence.collectionId) : null;
+          if (stopped?.stopped && latest && owned && stopped.ledgerId === oldParent.ledgerId && stopped.manifestDigest === oldParent.manifestDigest && stopped.executionEpoch === oldParent.executionEpoch) {
+            const saved = await store.recordParentReceipt({ fence: latest.fence, expectedRevision: latest.revision, receipt: stopped, stillAuthorized: () => generation === run }, owned);
+            if (generation === run) { parent = stopped; set({ snapshot: saved }); }
+          }
+        } catch { /* The original durable holds remain conservative when stop accounting is unavailable. */ }
+      }
+      if (snapshot && owned) { try { const latest = await store.read(snapshot.fence.projectId, snapshot.fence.collectionId); if (latest) { const saved = await store.stop(latest.fence, owned); if (generation === run) set({ snapshot: saved }); } } catch { /* Lifecycle invalidation already revokes further work. */ } }
+    })();
+    set({ phase: 'stopped' });
+    return stopping;
+  };
+  const hasDestination = async (snapshot: GeneralImageCollectionSnapshot) => delivery !== undefined && await delivery.canDeliver(snapshot);
+  const pause = async (reason: GeneralImageCollectionPauseReason, signal: AbortSignal) => {
+    if (signal.aborted) return;
+    await new Promise<void>(resolve => { gate = resolve; set({ phase: 'paused', pauseReason: reason }); if (signal.aborted) { gate = null; resolve(); } });
+  };
+  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal): Promise<'done' | 'storage' | 'source' | 'exception'> => {
+    const snapshot = view.snapshot, owned = lease, admitted = parent;
+    if (!snapshot || !owned || !admitted || signal.aborted || run !== generation) return 'exception';
+    const current = () => !signal.aborted && run === generation;
+    let row: GeneralImageCollectionItemSnapshot | null = null;
+    let staged: CollectionStagedSource | null = null;
+    let taskId: string | null = null;
+    let child: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let settled = false;
+    let releaseSlot: (() => void) | null = null;
+    try {
+      row = await readItem(snapshot, member.memberId);
+      if (!current() || row.executionState !== 'unattempted') return 'done';
+      releaseSlot = await acquireGeneralImageActiveItemSlot(signal);
+      if (!releaseSlot || !current()) return 'exception';
+      row = await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, stillAuthorized: current }, owned);
+      const predecessor = staging; let releaseStaging!: () => void;
+      staging = new Promise<void>(resolve => { releaseStaging = resolve; });
+      try { await predecessor; if (!current()) return 'exception'; staged = await registry.stage(member.memberId, { memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, { signal, isCurrent: current }); }
+      finally { releaseStaging(); }
+      if (!current() || !staged) return 'exception';
+      row = await store.stageItem({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, sourcePng: staged.pngBlob, stillAuthorized: current }, owned);
+      if (!current()) return 'exception';
+      const decoded = await decodeRgba8Png(new Uint8Array(await staged.pngBlob.arrayBuffer()));
+      if (!current()) return 'exception';
+      const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
+      if (!pixels) throw new Error('Source pixels are unavailable.');
+      const source = { ...pixels, id: 'source', name: 'Source', role: 'source' as const };
+      const critic = snapshot.manifest.routingPolicy.critic.maxCostMicrosPerCall, expert = snapshot.manifest.routingPolicy['expert-critic'].maxCostMicrosPerCall;
+      const modelMicros = member.memberId === admitted.canaryMemberId ? GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert : Math.max((GENERAL_IMAGE_LIMITS.maxInspections + 1) * critic + expert, GENERAL_IMAGE_LIMITS.maxInspections * critic + GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert);
+      const imageMicros = snapshot.manifest.method.definition.artifact.kind === 'image-service' ? snapshot.manifest.imageService?.maxCostMicrosPerCall ?? 0 : 0;
+      const held = { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };
+      const attemptId = id(); taskId = id(); const deadlineAt = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
+      row = await store.reserveAttempt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, attemptId, taskId, deadlineAt, budget: held, stillAuthorized: current }, owned);
+      if (!current()) return 'exception';
+      child = new AbortController(); const childSignal = child.signal; const revoke = () => child?.abort(); signal.addEventListener('abort', revoke, { once: true });
+      active.set(taskId, child); timer = setTimeout(revoke, Math.max(0, deadlineAt - now()));
+      let modelUsed = 0, imageUsed = 0, dispatched = false;
+      const childCurrent = () => current() && !childSignal.aborted && now() < deadlineAt;
+      const budget: GeneralImageFiniteCallBudget = { async reserve(kind, micros) {
+        if (!childCurrent() || !Number.isSafeInteger(micros) || micros < 0 || (kind === 'model' ? modelUsed + micros > held.modelMicros : imageUsed + micros > held.imageMicros)) return null;
+        if (kind === 'model') modelUsed += micros; else imageUsed += micros;
+        return { async dispatched() { if (!childCurrent() || !row) throw new Error('Stopped.'); if (!dispatched) { row = await store.markDispatched({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: childCurrent }, owned); dispatched = true; } }, async releaseNotSent() { if (kind === 'model') modelUsed -= micros; else imageUsed -= micros; } };
+      } };
+      let result;
+      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, deadlineAt, signal: childSignal, budget, now, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
+      finally { signal.removeEventListener('abort', revoke); }
+      if (!current() || !row) return 'exception';
+      if (!result.settlement) { await stop(); return 'exception'; }
+      const ready = result.outcome === 'ready' && result.png !== null && result.result !== null;
+      row = await store.commitAttempt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt: result.settlement, ...(ready ? { resultPng: result.png!, previewPng: result.finite?.status === 'ready' ? thumbnail(result.finite.pixels) : null } : {}), ...(result.finite?.preparation ? { preparation: result.finite.preparation, preparationOverlayThumbnail: result.finite.preparationOverlayPixels ? thumbnail(result.finite.preparationOverlayPixels) : null } : {}), ...(result.reason ? { reason: result.reason } : {}), stillAuthorized: childCurrent }, owned);
+      settled = true;
+      await refresh(run);
+      if (!current()) return 'exception';
+      if (!result.settlement.conclusive || view.snapshot?.stopped || result.settlement.retained.modelMicros > snapshot.manifest.budgets.modelMicros || result.settlement.retained.imageMicros > snapshot.manifest.budgets.imageMicros || result.settlement.retained.totalMicros > snapshot.manifest.budgets.totalMicros) { await stop(); return 'exception'; }
+      try { const binding = { collectionId: admitted.collectionId, manifestDigest: admitted.manifestDigest, admissionId: admitted.admissionId, executionEpoch: admitted.executionEpoch, memberId: member.memberId, attemptId }; const retired = parseGeneralImageCollectionRetireReceipt(await worker.retireItem({ version: GENERAL_IMAGE_PROTOCOL, taskId, collectionBinding: binding }, new AbortController().signal)); if (!retired || retired.taskId !== taskId || !sameCollectionData(retired.collectionBinding, binding) || retired.ledgerRevision < result.settlement.ledgerRevision) throw new Error('Retirement is uncertain.'); } catch { await stop(); return 'exception'; }
+      if (!retainForDownload && ready && member.memberId !== admitted.canaryMemberId && view.snapshot && delivery && await hasDestination(view.snapshot)) {
+        const delivered = await delivery.deliverRetained(view.snapshot, { memberId: member.memberId, expectedRevision: row.revision }, { signal, isCurrent: current });
+        await refresh(run);
+        if (delivered.status !== 'written') return 'storage';
+      }
+      if (result.finite && result.finite.status !== 'ready' && result.finite.providerBlocked) { await stop(); return 'exception'; }
+      return 'done';
+    } catch (error) {
+      if (!current()) return 'exception';
+      const reason = error instanceof Error ? Reflect.get(error, 'reason') : null;
+      if (reason === 'quota' || error instanceof Error && error.name === 'QuotaExceededError') return 'storage';
+      if (row?.executionState === 'unattempted') {
+        try { row = await store.noteSourceIssue({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, reason: COLLECTION_RUNTIME_COPY.sourceChanged, stillAuthorized: current }, owned); await refresh(run); } catch { /* A stale member cannot receive a replacement source claim. */ }
+        return 'source';
+      }
+      await stop(); return 'exception';
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      if (taskId) active.delete(taskId);
+      staged?.release();
+      if (row && (settled || row.executionState === 'unattempted') && (member.memberId !== admitted.canaryMemberId || admitted.continued)) { try { await store.releaseStagedSource({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: current }, owned); } catch { /* Store lifecycle and retained-result rules decide whether bytes remain needed. */ } }
+      releaseSlot?.();
+    }
+  };
+  const deliverReady = async (memberId: string, run: number, signal: AbortSignal): Promise<boolean> => {
+    const snapshot = await refresh(run);
+    if (!snapshot || signal.aborted || run !== generation || !delivery || !await hasDestination(snapshot)) return false;
+    const row = await readItem(snapshot, memberId);
+    if (row.deliveryState === 'written') return true;
+    if (row.executionState !== 'ready' || signal.aborted) return false;
+    try {
+      const result = await delivery.deliverRetained(snapshot, { memberId, expectedRevision: row.revision }, { signal, isCurrent: () => !signal.aborted && run === generation });
+      await refresh(run);
+      return !signal.aborted && result.status === 'written';
+    } catch { await refresh(run); return false; }
+  };
+  const execute = async (run: number, signal: AbortSignal) => {
+    if (!parent || !view.snapshot) return;
+    const canaryMember = view.snapshot.manifest.members.find(member => member.memberId === parent!.canaryMemberId);
+    if (canaryMember?.kind !== 'image') throw new Error('The collection canary is unavailable.');
+    if (!parent.continued) {
+      let row = await readItem(view.snapshot, canaryMember.memberId);
+      if (row.executionState === 'unattempted') { set({ phase: 'canary' }); await runMember(canaryMember, run, signal); if (signal.aborted) return; await refresh(run); row = await readItem(view.snapshot!, canaryMember.memberId); }
+      if (row.executionState !== 'ready') { set({ phase: 'paused', pauseReason: 'exception', error: COLLECTION_RUNTIME_COPY.canaryAttention }); return; }
+      const token = await store.readCanary({ fence: view.snapshot!.fence, memberId: canaryMember.memberId, expectedRevision: row.revision });
+      if (!token || !await store.isCanaryCurrent(token) || view.snapshot!.manifest.method.definition.regionPreparation && !token.overlay) throw new Error('The trial proof is unavailable.');
+      if (signal.aborted || run !== generation) return;
+      canaryIdentity = token.identity;
+      await new Promise<void>(resolve => { gate = resolve; set({ phase: 'held', pauseReason: null }); if (signal.aborted) { gate = null; resolve(); } });
+      if (signal.aborted || !parent?.continued) return;
+    }
+    while (!signal.aborted && run === generation && view.snapshot) {
+      if (!retainForDownload && !await hasDestination(view.snapshot)) { await pause('destination', signal); continue; }
+      let deliveryBlocked = false;
+      for (const member of retainForDownload ? [] : view.snapshot.manifest.members) {
+        if (signal.aborted || run !== generation) return;
+        if (member.kind !== 'image') continue;
+        const row = await readItem(view.snapshot, member.memberId);
+        if (row.executionState !== 'ready' || row.deliveryState === 'written') continue;
+        if (row.deliveryState === 'write-intent' || row.deliveryState === 'delivery-uncertain' || !await deliverReady(member.memberId, run, signal)) { deliveryBlocked = true; break; }
+      }
+      if (deliveryBlocked) { await pause('storage', signal); continue; }
+      const queue: GeneralImageCollectionImageMember[] = [];
+      for (const member of view.snapshot.manifest.members) {
+        if (signal.aborted || run !== generation) return;
+        if (member.kind !== 'image' || !parent?.authorizedMemberIds.includes(member.memberId)) continue;
+        const row = await readItem(view.snapshot, member.memberId);
+        if (row.executionState === 'unattempted') queue.push(member);
+      }
+      if (!queue.length) { await refresh(run); set({ phase: 'complete', pauseReason: null }); return; }
+      set({ phase: 'running', pauseReason: null, error: null });
+      let next = 0; let reason: GeneralImageCollectionPauseReason | null = null;
+      await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
+        while (!signal.aborted && !reason) { const member = queue[next++]; if (!member) return; const outcome = await runMember(member, run, signal); if (outcome !== 'done') reason = outcome; }
+      }));
+      if (signal.aborted) return;
+      await refresh(run);
+      if (reason) { if (reason === 'exception') { set({ phase: 'paused', pauseReason: 'exception' }); return; } await pause(reason, signal); }
+    }
+  };
+  const launch = (request: Readonly<{ kind: 'start'; input: GeneralImageCollectionCreateInput }> | Readonly<{ kind: 'resume'; projectId: string; collectionId: string }>): Promise<boolean> => {
+    if (busy || request.kind === 'start' && view.phase !== 'idle') return Promise.resolve(false);
+    busy = true; stopping = null; canaryIdentity = null; parent = null; retainForDownload = false;
+    const run = ++generation; control = new AbortController(); const signal = control.signal;
+    set({ phase: 'starting', pauseReason: null, error: null });
+    let resolveStart!: (value: boolean) => void;
+    const started = new Promise<boolean>(resolve => { resolveStart = resolve; });
+    const collectionId = request.kind === 'start' ? request.input.manifest.collectionId : request.collectionId;
+    void store.withLease(collectionId, async owned => {
+      lease = owned;
+      try {
+        const current = () => !signal.aborted && run === generation;
+        let snapshot: GeneralImageCollectionSnapshot | null;
+        if (request.kind === 'start') {
+          if (!parseGeneralImageCollectionManifest(request.input.manifest) || !await verifyGeneralImageCollectionAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest: request.input.manifest, manifestDigest: request.input.manifestDigest })) throw new Error('The collection changed.');
+          snapshot = await store.create(request.input, owned);
+        } else snapshot = await store.quarantineInflight(request.projectId, request.collectionId, owned);
+        if (!snapshot || !current()) throw new Error('Collection unavailable.');
+        set({ snapshot });
+        const status = await worker.status(signal);
+        if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) throw new Error('Collection worker unavailable.');
+        const previous = snapshot.parentReceipt;
+        let raw: GeneralImageCollectionReceipt;
+        if (request.kind === 'start') raw = await worker.admitCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest }, signal);
+        else {
+          if (!previous) throw new Error('The prior admission needs reconciliation.');
+          if (snapshot.counts.unattempted === 0) { set({ phase: 'complete', pauseReason: null }); resolveStart(true); return; }
+          const memberIds: string[] = [];
+          for (const member of snapshot.manifest.members) { if (!current()) throw new Error('Stopped.'); if (member.kind !== 'image' || !registry.has(member.memberId)) continue; const row = await readItem(snapshot, member.memberId); if (row.executionState === 'unattempted') memberIds.push(member.memberId); }
+          if (!memberIds.length && snapshot.counts.unattempted > 0) throw new Error('Reattach the unchanged originals before resuming.');
+          raw = await worker.resumeCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, ledgerId: previous.ledgerId, expectedExecutionEpoch: previous.executionEpoch, expectedLedgerRevision: previous.ledgerRevision, memberIds }, signal);
+        }
+        if (!current()) throw new Error('Stopped.');
+        const receipt = issueGeneralImageCollectionReceipt(raw);
+        if (!receipt || !await verifyGeneralImageCollectionReceipt(receipt, snapshot.manifest) || !current() || receipt.stopped || receipt.retained.modelMicros < snapshot.retainedBudget.modelMicros || receipt.retained.imageMicros < snapshot.retainedBudget.imageMicros || receipt.retained.totalMicros < snapshot.retainedBudget.totalMicros || receipt.retained.modelMicros > snapshot.manifest.budgets.modelMicros || receipt.retained.imageMicros > snapshot.manifest.budgets.imageMicros || receipt.retained.totalMicros > snapshot.manifest.budgets.totalMicros || receipt.executionEpoch !== (previous ? previous.executionEpoch + 1 : 1) || previous && (receipt.ledgerId !== previous.ledgerId || receipt.ledgerRevision < previous.ledgerRevision || receipt.retained.modelMicros < previous.retained.modelMicros || receipt.retained.imageMicros < previous.retained.imageMicros || receipt.retained.totalMicros < previous.retained.totalMicros)) throw new Error('The collection receipt is invalid.');
+        parent = receipt;
+        snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt, stillAuthorized: current }, owned);
+        if (!current()) throw new Error('Stopped.');
+        set({ snapshot }); resolveStart(true);
+        await execute(run, signal);
+      } catch {
+        resolveStart(false);
+        if (!signal.aborted) { set({ error: COLLECTION_RUNTIME_COPY.paused }); await stop(); }
+      } finally {
+        gate?.(); gate = null;
+        if (stopping) await stopping;
+        else if (parent) { try { await worker.stopCollection(parentRequest(parent), new AbortController().signal); } catch { /* Worker replay retains the original parent ledger. */ } }
+        if (generation === run) { lease = null; busy = false; }
+      }
+    }).then(result => { if (result === null && run === generation) { busy = false; resolveStart(false); set({ phase: 'failed', error: COLLECTION_RUNTIME_COPY.otherTab }); } }).catch(() => { if (run === generation) { busy = false; resolveStart(false); set({ phase: 'failed', error: COLLECTION_RUNTIME_COPY.unavailable }); } });
+    return started;
+  };
+  return {
+    getSnapshot: () => view,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    start: input => launch({ kind: 'start', input }),
+    resume: input => launch({ kind: 'resume', ...input }),
+    async continue(token) {
+      const snapshot = view.snapshot, admitted = parent, owned = lease, run = generation, signal = control?.signal;
+      if (!snapshot || !admitted || !owned || !signal || signal.aborted || view.phase !== 'held' || !gate || proceeding || !canaryIdentity || token.memberId !== admitted.canaryMemberId || !sameCollectionData(token.fence, snapshot.fence) || !sameCollectionData(token.identity, canaryIdentity) || snapshot.manifest.method.definition.regionPreparation && !token.overlay) return false;
+      proceeding = true;
+      try {
+        if (!await store.isCanaryCurrent(token) || signal.aborted || generation !== run) return false;
+        const continued = issueGeneralImageCollectionReceipt(await worker.continueCollection({ ...parentRequest(admitted), canaryMemberId: token.memberId, canaryAttemptId: token.identity.attemptId, candidatePixelDigest: token.identity.candidatePixelDigest, reviewReceiptId: token.identity.reviewReceiptId }, signal));
+        if (!continued?.continued || continued.stopped || continued.ledgerId !== admitted.ledgerId || continued.admissionId !== admitted.admissionId || continued.executionEpoch !== admitted.executionEpoch || continued.canaryMemberId !== admitted.canaryMemberId || continued.retained.modelMicros < snapshot.retainedBudget.modelMicros || continued.retained.imageMicros < snapshot.retainedBudget.imageMicros || continued.retained.totalMicros < snapshot.retainedBudget.totalMicros || !await verifyGeneralImageCollectionReceipt(continued, snapshot.manifest) || signal.aborted || generation !== run) throw new Error('The continuation receipt changed.');
+        const latest = await store.read(snapshot.fence.projectId, snapshot.fence.collectionId);
+        if (!latest || signal.aborted || generation !== run) return false;
+        const saved = await store.recordParentReceipt({ fence: latest.fence, expectedRevision: latest.revision, receipt: continued, stillAuthorized: () => !signal.aborted && generation === run }, owned);
+        if (signal.aborted || generation !== run || !gate) return false;
+        parent = continued; set({ snapshot: saved }); const resume = gate; gate = null; resume(); return true;
+      } catch { await stop(); return false; } finally { proceeding = false; }
+    },
+    async resumePending(options) {
+      const snapshot = view.snapshot, signal = control?.signal, run = generation;
+      if (!snapshot || !signal || signal.aborted || view.phase !== 'paused' || view.pauseReason === 'exception' || !gate || !parent?.continued) return false;
+      if (options?.retainForDownload) {
+        if (view.pauseReason !== 'destination' && view.pauseReason !== 'storage') return false;
+        retainForDownload = true;
+      } else if (!(retainForDownload && view.pauseReason === 'source')) {
+        if (!await hasDestination(snapshot) || run !== generation || signal.aborted) return false;
+        retainForDownload = false;
+      }
+      if (run !== generation || signal.aborted || !gate) return false;
+      const resume = gate; gate = null; resume(); return true;
+    },
+    stop,
+  };
+}
