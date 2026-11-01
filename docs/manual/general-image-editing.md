@@ -50,6 +50,14 @@ For a set, **Choose a representative photo automatically** adds a model selectio
 
 For a collection, choose **Project**, **Saved Method**, photos, **Common visual result**, optional **Visible requirements**, and **Method Settings**. Review the worker, sharing recipients, and allowances. **Collection Intake** keeps duplicates, unsupported entries, and unreadable files visible. Choose **Test Trial Photo**, inspect **Original**, **Located Editing Area** when available, and **Verified Result**, then choose **Continue With This Method**. Approval of the trial permits further work; it does not establish quality for the rest of the collection. Collection representative sampling is not part of this workflow.
 
+## Optional collection settings adjustment
+
+**Allow one numeric settings adjustment after a negative review** is off by default. Enable it before testing only when the selected saved method and paired worker support it. Eligible methods process the source alone, have bounded numeric settings, and use neither references nor target localization. Review the displayed sharing disclosure: the planner may receive the original and rejected-result previews and negative review findings.
+
+After a valid negative review on a later eligible photo, the model may propose one adjustment to one or two listed settings within their saved ranges. The method, source, other settings, and original deadline stay fixed. The full adjustment and review sequence must fit the same original collection allowance. The adjusted result receives independent checks and review; enabling the option does not mean an adjustment ran or improved the result. The original trial photo still requires your **Continue With This Method** before later photos run.
+
+Inspect **Settings Adjustment Activity** and **Settings Adjustment History** for the recorded findings, adjusted settings, and final outcome. Rejected-result previews are not retained in history. This option permits one bounded settings adjustment, with no further automatic repair cycle.
+
 ## Deliver collection results
 
 Read **Image Processing** and **PNG Delivery** separately. A **Verified results** outcome can still be **Awaiting delivery**. **Written and checked** confirms the delivered PNG bytes, while visual acceptance still depends on the result review.
@@ -70,9 +78,9 @@ Opening **Edit a Collection** or **Saved Collections** reads local history witho
 2. Choose **Reattach Original Photos**. Sources must match the originals; changed or missing files remain visible exceptions.
 3. Choose **Resume Unattempted Photos** to continue eligible, proven unattempted photos under the original allowance. Resume does not retry dispatched or uncertain work.
 
-For **Delivery uncertain**, inspect the recorded details before retrying. **Review New Output Name** offers a new filename; **Write New PNG** writes the retained verified result after your review. The previous output stays unchanged. Do not rerun image processing simply because delivery is uncertain.
+For **Delivery uncertain**, inspect the recorded details and use **Check Previous Write** when available. Checking compares the recorded output with the retained verified PNG; it writes no file and does not rerun image processing. A matching PNG can be recorded as written. If the previous write remains unconfirmed, **Review New Output Name** offers a new filename; **Write New PNG** writes the retained verified result after your review. The previous output stays unchanged. Do not rerun image processing simply because delivery is uncertain.
 
-A set’s **Needs Attention** filter helps isolate failures. **Repair Individually** opens an original for a new single-photo task; review the request, source, sharing, and allowance before Start. A collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
+A set’s **Needs Attention** filter helps isolate failures. **Repair Individually** opens an original for a new single-photo task; review the request, source, sharing, and allowance before Start. Outside the optional single settings adjustment, a collection exception does not automatically repair the method or retry an unknown attempt. Inspect the details and use a deliberate individual task when another attempt is appropriate.
 
 **Delete Collection** deletes local records and retained results after confirmation. Delivered files remain in their output folder. Preserve any needed retained results before deleting their local collection.
 
