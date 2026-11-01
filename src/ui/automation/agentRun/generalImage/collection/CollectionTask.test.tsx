@@ -44,6 +44,14 @@ describe('collection explicit submission', () => {
     expect(mocks.actions.chooseDestination).not.toHaveBeenCalled();
   });
 
+  it('explains a project containing only incompatible saved methods', async () => {
+    mocks.library.mockResolvedValue({ status: 'ready', methods: [{ ...method, definition: { ...method.definition, artifact: { kind: 'composition' } } }], fence: { incarnation: 'project', epoch: 'epoch' } });
+    panel();
+    expect(await screen.findByText(COPY.noMethods)).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Warm/ })).toBeNull();
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+  });
+
   it('refuses stale project lifecycle intake before reading selected files', async () => {
     mocks.ticket.mockResolvedValue(null);
     panel();
