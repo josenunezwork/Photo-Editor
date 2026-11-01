@@ -14,12 +14,14 @@ import type {
 import { createCollectionDelivery, type CollectionDeliveryOutcome, type CollectionDeliveryStore, type CollectionVerifiedDeliveryResult } from './collectionDelivery';
 import {
   grantCollectionDestination, inspectCollectionDestination, planCollectionOutputEntry, renewCollectionDestinationPermission,
-  type CollectionDestinationRecord, type CollectionFilesystem,
+  type CollectionDestinationRecord, type CollectionFilesystem, type CollectionOutputEntry,
 } from './collectionFilesystem';
 
 export interface CollectionDeliverySelection { readonly memberId: string; readonly expectedRevision: number }
 export interface CollectionDeliveryControl { readonly signal?: AbortSignal; readonly isCurrent: () => boolean }
 export interface CollectionDeliveryDestinationSummary { readonly destinationId: string; readonly folderName: string }
+declare const retryReviewBrand: unique symbol;
+export interface CollectionDeliveryRetryReview { readonly [retryReviewBrand]: true; readonly fileName: string; readonly previousIntentId: string }
 export interface CollectionDeliveryActionsOptions {
   readonly filesystem: CollectionFilesystem;
   readonly store: GeneralImageCollectionStorePort;
@@ -32,6 +34,8 @@ export interface CollectionDeliveryActions {
   inspectDestination(snapshot: GeneralImageCollectionSnapshot): Promise<'unsupported' | 'missing' | PermissionState>;
   canDeliver(snapshot: GeneralImageCollectionSnapshot): Promise<boolean>;
   deliverRetained(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
+  prepareRetry(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, expectedIntentId: string): CollectionDeliveryRetryReview;
+  retryUncertain(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, review: CollectionDeliveryRetryReview, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
   reconcile(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<CollectionDeliveryOutcome>;
   requestDownload(snapshot: GeneralImageCollectionSnapshot, selection: CollectionDeliverySelection, control: CollectionDeliveryControl): Promise<{ readonly status: 'handoff-requested' }>;
   revoke(): void;
@@ -47,6 +51,7 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
   const randomUUID = options.randomUUID ?? (() => crypto.randomUUID());
   let activeDestination: { readonly fence: GeneralImageCollectionFence; readonly record: CollectionDestinationRecord } | null = null;
   let inspectedDestination: { readonly fence: GeneralImageCollectionFence; readonly record: CollectionDestinationRecord } | null = null;
+  let pendingRetry: { readonly review: CollectionDeliveryRetryReview; readonly fence: GeneralImageCollectionFence; readonly selection: CollectionDeliverySelection; readonly entry: CollectionOutputEntry } | null = null;
   let operationGeneration = 0;
   let busy = false;
 
@@ -80,6 +85,7 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
     control: CollectionDeliveryControl,
     work: (result: GeneralImageCollectionCheckedResult, port: CollectionDeliveryStore<object>, token: object, recoveryIntentId: string | null) => Promise<CollectionDeliveryOutcome | { readonly status: 'handoff-requested' }>,
     recovery = false,
+    retryIntentId?: string,
   ): Promise<CollectionDeliveryOutcome | { readonly status: 'handoff-requested' }> {
     if (busy) throw new Error('collection-delivery-busy');
     busy = true;
@@ -97,7 +103,8 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
         writeIntent = await store.readWriteIntent(snapshot.fence, selection.memberId);
         if (!writeIntent) throw new Error('collection-delivery-intent-missing');
       } else {
-        permit = await store.issueDeliveryPermit(result);
+        permit = retryIntentId === undefined ? await store.issueDeliveryPermit(result)
+          : await store.issueReviewedDeliveryRetryPermit(result, retryIntentId);
         if (!permit) throw new Error('collection-delivery-permit-refused');
       }
       const verified: CollectionVerifiedDeliveryResult = { binding: result.fence, identity: result.identity, png: result.png };
@@ -200,10 +207,16 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
       return inspectCollectionDestination(filesystem, record);
     },
     async canDeliver(snapshot) {
-      if (!activeDestination || !sameFence(activeDestination.fence, snapshot.fence)) return false;
+      const active = activeDestination;
+      const generation = operationGeneration;
+      if (!active || !sameFence(active.fence, snapshot.fence)) return false;
       try {
         await assertSnapshot(snapshot);
-        return await inspectCollectionDestination(filesystem, activeDestination.record) === 'granted';
+        const saved = await destinationFor(snapshot);
+        if (!saved || saved.destinationId !== active.record.destinationId || saved.folderName !== active.record.folderName
+          || !await saved.directory.isSameEntry(active.record.directory)) return false;
+        const granted = await inspectCollectionDestination(filesystem, active.record) === 'granted';
+        return granted && generation === operationGeneration && active === activeDestination;
       } catch { return false; }
     },
     async deliverRetained(snapshot, selection, control) {
@@ -215,6 +228,29 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
         const entry = planCollectionOutputEntry(destination.record.destinationId, member.index + 1, randomUUID);
         return createCollectionDelivery(filesystem, port).write(token, destination.record, entry);
       });
+      if (outcome.status === 'handoff-requested') throw new Error('collection-delivery-outcome-mismatch');
+      return outcome;
+    },
+    prepareRetry(snapshot, selection, expectedIntentId) {
+      const destination = activeDestination;
+      if (!destination || !sameFence(destination.fence, snapshot.fence)) throw new Error('collection-delivery-destination-required');
+      const member = snapshot.manifest.members.find(value => value.memberId === selection.memberId);
+      if (!member || member.kind !== 'image' || !expectedIntentId) throw new Error('collection-delivery-intent-missing');
+      const entry = planCollectionOutputEntry(destination.record.destinationId, member.index + 1, randomUUID);
+      const review = Object.freeze({ fileName: entry.fileName, previousIntentId: expectedIntentId }) as CollectionDeliveryRetryReview;
+      pendingRetry = { review, fence: snapshot.fence, selection: { ...selection }, entry };
+      return review;
+    },
+    async retryUncertain(snapshot, selection, review, control) {
+      const pending = pendingRetry;
+      const destination = activeDestination;
+      if (!pending || pending.review !== review || !sameFence(pending.fence, snapshot.fence)
+        || pending.selection.memberId !== selection.memberId || pending.selection.expectedRevision !== selection.expectedRevision
+        || !destination || destination.record.destinationId !== pending.entry.destinationId) throw new Error('collection-delivery-retry-review-required');
+      pendingRetry = null;
+      const outcome = await operation(snapshot, selection, control, async (_result, port, token) => {
+        return createCollectionDelivery(filesystem, port).write(token, destination.record, pending.entry);
+      }, false, review.previousIntentId);
       if (outcome.status === 'handoff-requested') throw new Error('collection-delivery-outcome-mismatch');
       return outcome;
     },
@@ -238,6 +274,6 @@ export function createCollectionDeliveryActions(options: CollectionDeliveryActio
       if (outcome.status !== 'handoff-requested') throw new Error('collection-delivery-outcome-mismatch');
       return outcome;
     },
-    revoke() { operationGeneration += 1; activeDestination = null; inspectedDestination = null; },
+    revoke() { operationGeneration += 1; activeDestination = null; inspectedDestination = null; pendingRetry = null; },
   };
 }

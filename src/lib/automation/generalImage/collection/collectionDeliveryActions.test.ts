@@ -36,7 +36,7 @@ async function fixture() {
     read: vi.fn(async () => snapshot), readDestination: vi.fn(async () => saved),
     saveDestination: vi.fn(async (_fence: unknown, record: GeneralImageCollectionDestinationRecord) => { saved = record; }),
     readResult: vi.fn(async () => result), isResultCurrent: vi.fn(async () => true),
-    issueDeliveryPermit: vi.fn(async () => ({})),
+    issueDeliveryPermit: vi.fn(async () => ({})), issueReviewedDeliveryRetryPermit: vi.fn(async () => ({})),
     beginWriteIntent: vi.fn(async (_permit: unknown, intent: GeneralImageCollectionDeliveryIntent) => ({ fence: snapshot.fence, memberId: 'member', revision: 2, intent })),
     isWriteIntentCurrent: vi.fn(async () => true), verifyWritten: vi.fn(async (_intent: GeneralImageCollectionWriteIntent, _observation: GeneralImageCollectionDeliveryObservation, _stillAuthorized: () => boolean) => undefined),
     markDeliveryUncertain: vi.fn(async () => undefined), recordHandoff: vi.fn(async () => undefined),
@@ -93,6 +93,27 @@ describe('collection delivery actions', () => {
     f.actions.revoke();
     expect(await f.actions.canDeliver(f.snapshot)).toBe(false);
     await expect(f.actions.deliverRetained(f.snapshot, selection, control)).rejects.toThrow('collection-delivery-destination-required');
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it('binds an explicitly reviewed retry to the exact displayed new filename', async () => {
+    const f = await fixture();
+    await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
+    const review = f.actions.prepareRetry(f.snapshot, selection, 'prior-intent');
+    expect(f.methods.issueReviewedDeliveryRetryPermit).not.toHaveBeenCalled();
+    expect((await f.actions.retryUncertain(f.snapshot, selection, review, control)).status).toBe('written');
+    expect(f.methods.issueReviewedDeliveryRetryPermit).toHaveBeenCalledWith(f.result, 'prior-intent');
+    expect(f.methods.issueDeliveryPermit).not.toHaveBeenCalled();
+    expect(f.methods.beginWriteIntent.mock.calls[0]?.[1]).toMatchObject({ entryName: review.fileName });
+    await expect(f.actions.retryUncertain(f.snapshot, selection, review, control)).rejects.toThrow('collection-delivery-retry-review-required');
+  });
+
+  it('refuses a cloned filename review without requesting a data retry permit', async () => {
+    const f = await fixture();
+    await f.actions.inspectDestination(f.snapshot); await f.actions.renewDestination(f.snapshot);
+    const review = f.actions.prepareRetry(f.snapshot, selection, 'prior-intent');
+    await expect(f.actions.retryUncertain(f.snapshot, selection, { ...review }, control)).rejects.toThrow('collection-delivery-retry-review-required');
+    expect(f.methods.issueReviewedDeliveryRetryPermit).not.toHaveBeenCalled();
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
   });
 
