@@ -65,7 +65,13 @@ authority. New epochs do not initialize spending to zero. Retain full failed and
 unknown ceilings; record observed overage in full and stop. Release only proven
 never-dispatched or unused future capacity under existing conclusive rules.
 Reserve the maximum bounded journal event/byte capacity before accepting a job;
-never rotate away charges. Keep worker metadata free of pixels, prompts, code,
+never rotate away charges. The collection journal is separately bounded to
+128 MiB: two jobs reserve up to 64 events/member plus 16 job events at 2,048
+bytes/event, or 131,137,536 bytes total for two 500-member jobs. The existing
+8 MiB cohort journal is unchanged. Its operator-owned path is fixed beneath
+Library/Application Support/GIMPshop Web/collection-journal; requests and models
+cannot provide paths. Missing durable journal disables collection readiness.
+Keep worker metadata free of pixels, prompts, code,
 credentials and filesystem paths.
 
 Terminal task retirement clears pixel payloads only after operations settle and
@@ -85,7 +91,10 @@ cohorts. No unknown row kinds in imageCohorts and no independent database that
 escapes Delete/Forget/Erase. A database version upgrade requires a reader/cleanup
 compatibility precursor and an explicit safe rollback target before feature
 enablement. A compatibility-only mode may disable collection execution while
-retaining inspectable outcomes. Do not auto-clear unknown/new records.
+retaining inspectable outcomes. The isolated compatibility precursor is
+440ad10fd (source f36bf80b8), before feature writes; it is the prospective rollback
+target after qualification. No migration has run during implementation. Do not
+auto-clear unknown/new records.
 
 Destination grant is a separate user gesture. Browser-only code creates a fresh
 job directory, freezes new output names, records write intent before writing,

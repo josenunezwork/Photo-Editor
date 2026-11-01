@@ -150,11 +150,14 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--planner-provider` selects OpenAI (default) or Gemini before pairing. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
+| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker with separate fixed local cohort/collection journals; model credentials remain in its environment. `--planner-provider` selects OpenAI (default) or Gemini before pairing. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/methodExecution.ts`, `generalImageWorker/methodSchema.ts` | *(worker modules)* | Bind immutable methods and typed invocation data to admitted sandbox execution and closed model proposals. |
 | `generalImageWorker/methodRegionPreparation.ts`, `generalImageWorker/methodRegionPreparation.test.ts`, `generalImageWorker/serviceMethodPreparation.test.ts` | *(worker module and tests)* | Execute bounded fresh SAM preparation and bind privately issued results to exact ordinary or set-method execution. |
 | `generalImageWorker/cohortBroker.ts`, `generalImageWorker/cohortBroker.test.ts` | *(worker module and tests)* | Enforce admitted set membership, exact method tasks and fresh per-item review. |
+| `general-image-worker.collection-journal.contract.test.ts` | *(launcher tests)* | Checks separate collection journal configuration, truthful refusal and ordered cleanup without opening the worker. |
+| `generalImageWorker/collectionJournal.ts`, `generalImageWorker/collectionJournal.test.ts` | *(worker module and tests)* | Retain bounded parent collection allowances and exact attempt history across execution epochs; replay grants no authority. |
+| `generalImageWorker/nativeReadiness.ts`, `generalImageWorker/nativeReadiness.test.ts` | *(worker module and tests)* | Own native initialization under the shared native permit, independent of status-request cancellation. |
 | `generalImageWorker/cohortJournal.ts`, `generalImageWorker/cohortJournal.process.test.ts` | *(worker module and tests)* | Persist bounded set admission and reservation metadata before dispatch, retaining uncertain charges across restart. |
 | `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
@@ -173,7 +176,7 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 | `generalImageWorker/mixedBackend.ts`, `generalImageWorker/mixedBackend.test.ts` | *(worker module and tests)* | Combines one fixed planner/critic recipient with one fixed optional image provider, preserving recipient identity. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
-| `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task and admits independent model calls through bounded abortable pools while serializing local computation. |
+| `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task through bounded removable queues and admits separate sandbox/native pools with optional combined serialization. |
 | `generalImageWorker/taskRegionRegistry.ts` | *(worker module)* | Pins original task pixels and retains bounded raw regions, lineage and effective edit support. |
 | `generalImageWorker/sam2Runner.ts` | *(worker module)* | Supervises fixed native SAM 2.1 inference, bounded pixel/prompt data and exact process cleanup; see [setup](../docs/SAM_LOCAL_SETUP.md). |
 | `generalImageWorker/sam2Native.py` | *(fixed inference child)* | Loads the pinned SAM model on MPS and handles data-only point/box requests over bounded stdio. |
