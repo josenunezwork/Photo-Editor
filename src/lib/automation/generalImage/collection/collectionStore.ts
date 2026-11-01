@@ -119,6 +119,9 @@ const internals: CollectionStoreInternals = {
     return runImageCollectionTransaction(fence.projectId, 'readonly', view => {
       const fresh = requireState(fence, view);
       if (fresh.header.manifestDigest !== state.header.manifestDigest || JSON.stringify(fresh.header.manifest) !== JSON.stringify(state.header.manifest)) throw new Error('Collection manifest changed during read.');
+      if (fresh.header.reference?.referenceSetDigest !== state.header.reference?.referenceSetDigest
+        || JSON.stringify(fresh.header.selection) !== JSON.stringify(state.header.selection)
+        || JSON.stringify(fresh.header.parentReceipt?.selection) !== JSON.stringify(state.header.parentReceipt?.selection)) throw new Error('Collection selection or reference identity changed during read.');
       return fresh;
     });
   },
