@@ -515,3 +515,14 @@ budgets, a first-style canary, native foreground restoration and independent fin
 Astra review. Grouped generation/layout obedience, native seams and final quality
 remain unproven until inspected. A higher-resolution opt-in adapter is only under
 source/pricing investigation; no ceiling or live qualified default is changed.
+
+
+The optional 2K adapter is now integrated as 8924aa9ac from minimal qualified-main
+branch 5fabe32be. It has a distinct execution revision and exact private carrier
+profile, while source/output pixel ceilings, task wire and default 1K behavior
+remain unchanged. Two focused Node24 files passed 14 tests in 4.02s; independent
+source review reported no blocking finding. Actual 2K provider output and the
+external campaign guard still require the first image canary. The campaign uses
+2400 x 1600 logical sheets, within existing 4,194,304 pixels, before the private
+2528 x 1696 carrier pads/crops. Final native product bytes come from the frozen
+working originals, not from the generated carrier.
