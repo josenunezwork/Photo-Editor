@@ -1,3 +1,4 @@
+import { isGeneralImageCollectionCanaryReviewResumeCandidate } from './generalImageCollectionCanaryReview';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from '@/lib/automation/generalImage/collection/collectionReferenceStorage';
 import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, type GeneralImageCollectionReferenceIdentity, type GeneralImageCollectionReferencePolicy } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
@@ -14,13 +15,13 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionVisualRequirements, issueGeneralImageCollectionItemReceipt, issueGeneralImageCollectionItemResultReceipt } from '@/lib/automation/generalImage/collection/collectionProtocol';
-import type { GeneralImageCollectionImageMember, GeneralImageCollectionManifest, GeneralImageCollectionReceipt, GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
+import type { GeneralImageCollectionImageMember, GeneralImageCollectionManifest, GeneralImageCollectionReceipt, GeneralImageCollectionResultIdentity, GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import type { GeneralImageCollectionItemSnapshot, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { generalImageFiniteItemBudget } from './generalImageFiniteMethod';
 import { createGeneralImageCollectionController } from './generalImageCollectionController';
-import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunner';
+import { runGeneralImageCollectionItem, type GeneralImageCollectionItemRun } from './generalImageCollectionItemRunner';
 vi.mock('@/lib/image/pngDecoder', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/image/pngDecoder')>(); return { ...actual, decodeRgba8Png: vi.fn(actual.decodeRgba8Png) }; });
 vi.mock('./generalImageCollectionItemRunner', () => ({ runGeneralImageCollectionItem: vi.fn() }));
 
@@ -50,7 +51,7 @@ async function fixture(count = 500, sample = false, referenceForm = false) {
   const change = (memberId: string, patch: Partial<GeneralImageCollectionItemSnapshot> = {}) => { const index = rows.findIndex(row => row.memberId === memberId); rows[index] = { ...rows[index]!, ...patch, revision: rows[index]!.revision + 1 }; return rows[index]!; };
   const store: GeneralImageCollectionStorePort = {
     captureProjectTicket: vi.fn(), withLease: async (_id, work) => work({} as never), create: vi.fn(async () => snapshot), read: vi.fn(async () => snapshot), list: vi.fn(), readPage: vi.fn(async ({ offset, limit }) => rows.slice(offset, offset + limit)),
-    recordParentReceipt: vi.fn(async ({ receipt }) => { snapshot = { ...snapshot, revision: snapshot.revision + 1, parentReceipt: receipt, retainedBudget: receipt.retained }; return snapshot; }),
+    recordParentReceipt: vi.fn(async ({ receipt }) => { snapshot = { ...snapshot, revision: snapshot.revision + 1, parentReceipt: receipt, retainedBudget: receipt.retained, stopped: receipt.stopped, ledgerRevision: Math.max(snapshot.ledgerRevision, receipt.ledgerRevision) }; return snapshot; }),
     readReference: vi.fn(async () => referenceSetDigest ? { fence: snapshot.fence, revision: snapshot.reference!.revision, referenceSetDigest, identity: referenceIdentity, png, thumbnail: png } : null), isReferenceCurrent: vi.fn(async () => true), reattachReference: vi.fn(), recordReferenceRegistration: vi.fn(async ({ receipt }) => { order.push('reference-recorded'); snapshot = { ...snapshot, revision: snapshot.revision + 1, reference: { ...snapshot.reference!, lastRegistration: receipt } }; return snapshot; }),
     reserveSampleSelection: vi.fn(async () => { order.push('selection-reserved'); snapshot = { ...snapshot, revision: snapshot.revision + 1, selection: { status: 'reserved', reservation: {} as never } }; return snapshot; }),
     recordSampleSelection: vi.fn(async ({ result }) => { order.push('selection-recorded'); snapshot = { ...snapshot, revision: snapshot.revision + 1, parentReceipt: result, retainedBudget: result.retained, selection: result.selection?.state === 'selected' ? { status: 'selected', selectionId: result.selection.settlement.selectionId } : { status: 'blocked', reason: 'worker-blocked', reservation: null } }; return snapshot; }),
@@ -61,7 +62,7 @@ async function fixture(count = 500, sample = false, referenceForm = false) {
   const registry = { has: vi.fn((_memberId: string) => true), remove: vi.fn(), stage: vi.fn(async (_memberId: string, descriptor: { memberId: string; ordinal: number; sourceIdentity: GeneralImageCollectionImageMember['source'] }) => { order.push('stage'); return { descriptor, pngBlob: png, release: vi.fn() }; }) };
   let sequence = 0; const controller = createGeneralImageCollectionController(worker, store, registry, undefined, { createId: () => `id-${++sequence}` });
   const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, names: members.map(member => ({ memberId: member.memberId, name: 'Photo' })), ...(sheetPng ? { selectionSheetPng: sheetPng } : {}) };
-  return { controller, worker, store, registry, input, sheetPng, referencePolicy, referenceIdentity, referenceSetDigest, order, rows, png, parent, advanceHeaderRevision: () => { snapshot = { ...snapshot, revision: snapshot.revision + 1 }; }, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
+  return { controller, worker, store, registry, input, sheetPng, referencePolicy, referenceIdentity, referenceSetDigest, order, rows, png, parent, noteReservedAttempt: (budget: GeneralImageCollectionSnapshot['heldBudget']) => { const heldBudget = { modelMicros: snapshot.heldBudget.modelMicros + budget.modelMicros, imageMicros: snapshot.heldBudget.imageMicros + budget.imageMicros, totalMicros: snapshot.heldBudget.totalMicros + budget.totalMicros }; snapshot = { ...snapshot, revision: snapshot.revision + 1, counts: { ...snapshot.counts, active: snapshot.counts.active + 1, unattempted: snapshot.counts.unattempted - 1 }, heldBudget, remainingBudget: { modelMicros: snapshot.manifest.budgets.modelMicros - heldBudget.modelMicros, imageMicros: snapshot.manifest.budgets.imageMicros - heldBudget.imageMicros, totalMicros: snapshot.manifest.budgets.totalMicros - heldBudget.totalMicros } }; }, updateSnapshot: (patch: Partial<GeneralImageCollectionSnapshot>) => { snapshot = { ...snapshot, ...patch }; }, advanceHeaderRevision: () => { snapshot = { ...snapshot, revision: snapshot.revision + 1 }; }, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
 }
 
 async function sampleSelection(f: Awaited<ReturnType<typeof fixture>>, chosenIndex = 1): Promise<GeneralImageCollectionReceipt> {
@@ -76,8 +77,111 @@ async function sampleSelection(f: Awaited<ReturnType<typeof fixture>>, chosenInd
   } } };
 }
 
+async function retainedCanaryHistory(f: Awaited<ReturnType<typeof fixture>>) {
+  const member = f.input.manifest.members[0]; if (member?.kind !== 'image') throw new Error('Image fixture required');
+  const identity: GeneralImageCollectionResultIdentity = { collectionId: 'collection', memberId: member.memberId, attemptId: 'accepted-attempt', executionEpoch: 1, manifestDigest: f.input.manifestDigest, sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: f.input.manifest.method.contentDigest, invocationDigest: member.invocationDigest, candidatePixelDigest: 'c'.repeat(64), candidatePngDigest: 'd'.repeat(64), visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(f.input.manifest.visualRequirements), reviewReceiptId: 'e'.repeat(64) };
+  const retained = { modelMicros: 420_000, imageMicros: 0, totalMicros: 420_000 };
+  const previous = { ...f.parent, stopped: true, ledgerRevision: 2, retained };
+  f.updateCounts({ unattempted: 0, active: 0, ready: 1, written: 1, awaitingDelivery: 0, sourceRequired: 0 });
+  f.updateSnapshot({ parentReceipt: previous, stopped: true, ledgerRevision: 2, retainedBudget: retained, heldBudget: retained });
+  f.rows[0] = { ...f.rows[0]!, revision: 2, executionState: 'ready', deliveryState: 'written', sourceRequired: false, result: identity, attemptId: identity.attemptId, taskId: 'accepted-task', deadlineAt: 1 };
+  vi.mocked(f.registry.has).mockReturnValue(false);
+  vi.mocked(f.store.readCanary).mockImplementation(async ({ fence, expectedRevision }) => ({ fence, memberId: member.memberId, revision: expectedRevision, identity, png: f.png, source: f.png, result: f.png, overlay: null }));
+  vi.mocked(f.store.isCanaryCurrent).mockResolvedValue(true);
+  const renewed = { ...previous, stopped: false, admissionId: 'renewed-admission', executionEpoch: 2, ledgerRevision: 3, authorizedMemberIds: [] };
+  vi.mocked(f.worker.resumeCollection).mockResolvedValue(renewed);
+  vi.mocked(f.worker.continueCollection).mockResolvedValue({ ...renewed, continued: true, ledgerRevision: 4 });
+  return { previous, renewed, identity };
+}
+
 describe('bounded collection runtime', () => {
   beforeEach(() => { vi.mocked(runGeneralImageCollectionItem).mockReset(); vi.mocked(decodeRgba8Png).mockClear(); });
+  it('publishes durable active count and conservative hold before running the paid item path', async () => {
+    const f = await fixture(1); const reserve = vi.mocked(f.store.reserveAttempt).getMockImplementation()!;
+    vi.mocked(f.store.reserveAttempt).mockImplementation(async (input, lease) => {
+      const row = await reserve(input, lease); const before = (await f.store.read('project', 'collection'))!;
+      f.updateSnapshot({ revision: before.revision + 1, counts: { ...before.counts, unattempted: 0, active: 1 }, heldBudget: input.budget, remainingBudget: { modelMicros: before.manifest.budgets.modelMicros - input.budget.modelMicros, imageMicros: 0, totalMicros: before.manifest.budgets.totalMicros - input.budget.totalMicros } });
+      return row;
+    });
+    vi.mocked(runGeneralImageCollectionItem).mockImplementation(async () => {
+      const shown = f.controller.getSnapshot().snapshot!;
+      expect(shown.counts.active).toBe(1); expect(shown.heldBudget).toEqual(generalImageFiniteItemBudget(f.input.manifest, true));
+      return { outcome: 'unresolved', reason: 'Fixture stops after observation', itemReceipt: null, settlement: null, result: null, png: null, finite: null };
+    });
+    expect(await f.controller.start(f.input)).toBe(true);
+    await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledOnce());
+    expect(f.worker.status).toHaveBeenCalledOnce(); await f.controller.stop();
+  });
+  it('preserves two concurrent children while publishing their combined durable holds', async () => {
+    const f = await fixture(3); const previous = { ...f.parent, continued: true, stopped: true };
+    f.updateSnapshot({ parentReceipt: previous, stopped: true }); f.updateCounts({ ready: 1, written: 1, unattempted: 2, active: 0 });
+    f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, stopped: false, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: ['member-1', 'member-2'] });
+    const reserve = vi.mocked(f.store.reserveAttempt).getMockImplementation()!;
+    vi.mocked(f.store.reserveAttempt).mockImplementation(async (input, lease) => { const row = await reserve(input, lease); f.noteReservedAttempt(input.budget); return row; });
+    const finish: (() => void)[] = [];
+    vi.mocked(runGeneralImageCollectionItem).mockImplementation(async () => new Promise<GeneralImageCollectionItemRun>(resolve => { finish.push(() => resolve({ outcome: 'unresolved', reason: 'Fixture stopped', itemReceipt: null, settlement: null, result: null, png: null, finite: null })); }));
+    const seen: number[] = []; const unsubscribe = f.controller.subscribe(() => { const snapshot = f.controller.getSnapshot().snapshot; if (snapshot) seen.push(snapshot.counts.active); });
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(f.controller.getSnapshot().pauseReason).toBe('destination'));
+    expect(await f.controller.resumePending({ retainForDownload: true })).toBe(true);
+    await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledTimes(2));
+    const one = generalImageFiniteItemBudget(f.input.manifest, false);
+    expect(f.controller.getSnapshot().snapshot?.heldBudget).toEqual({ modelMicros: 2 * one.modelMicros, imageMicros: 0, totalMicros: 2 * one.totalMicros });
+    expect(seen).toContain(2); expect(seen.every(active => active <= 2)).toBe(true);
+    await f.controller.stop(); finish.forEach(release => release()); unsubscribe();
+  });
+
+  it('does not publish a stale reservation snapshot or dispatch after Stop during its refresh', async () => {
+    const f = await fixture(1); const read = vi.mocked(f.store.read).getMockImplementation()!; let finish!: () => void; let blocked = false;
+    vi.mocked(f.store.read).mockImplementation(async (projectId, collectionId) => {
+      const captured = await read(projectId, collectionId);
+      if (!blocked && f.rows[0]?.executionState === 'admitted') { blocked = true; await new Promise<void>(resolve => { finish = resolve; }); }
+      return captured;
+    });
+    expect(await f.controller.start(f.input)).toBe(true);
+    await vi.waitFor(() => expect(blocked).toBe(true));
+    await f.controller.stop(); finish(); await Promise.resolve(); await Promise.resolve();
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'stopped', snapshot: { stopped: true } });
+    expect(runGeneralImageCollectionItem).not.toHaveBeenCalled(); expect(f.worker.admitItem).not.toHaveBeenCalled();
+  });
+  it('renews only the accepted sole canary review without reattaching sources or admitting work', async () => {
+    const f = await fixture(1); const history = await retainedCanaryHistory(f);
+    expect(isGeneralImageCollectionCanaryReviewResumeCandidate((await f.store.read('project', 'collection'))!)).toBe(true);
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe('held'));
+    const request = vi.mocked(f.worker.resumeCollection).mock.calls[0]![0];
+    expect(request).toMatchObject({ ledgerId: history.previous.ledgerId, expectedExecutionEpoch: 1, expectedLedgerRevision: 2, memberIds: [] });
+    expect(f.store.readCanary).toHaveBeenCalledTimes(2); expect(f.worker.continueCollection).not.toHaveBeenCalled();
+    expect(f.registry.stage).not.toHaveBeenCalled(); expect(f.store.reserveAttempt).not.toHaveBeenCalled(); expect(runGeneralImageCollectionItem).not.toHaveBeenCalled();
+    expect(f.controller.getSnapshot().snapshot?.retainedBudget).toEqual(history.previous.retained);
+    const token = (await f.store.readCanary({ fence: f.controller.getSnapshot().snapshot!.fence, memberId: 'member-0', expectedRevision: f.rows[0]!.revision }))!;
+    expect(await f.controller.continue(token)).toBe(true);
+    await vi.waitFor(() => expect(f.controller.getSnapshot().phase).toBe('complete'));
+    expect(f.worker.continueCollection).toHaveBeenCalledOnce(); expect(f.store.recordParentReceipt).toHaveBeenCalledTimes(2);
+    expect(f.registry.stage).not.toHaveBeenCalled(); expect(f.store.reserveAttempt).not.toHaveBeenCalled();
+  });
+  it('refuses review renewal when retained canary proof is missing or no longer current', async () => {
+    for (const missing of [true, false]) {
+      const f = await fixture(1); await retainedCanaryHistory(f);
+      if (missing) vi.mocked(f.store.readCanary).mockResolvedValue(null); else vi.mocked(f.store.isCanaryCurrent).mockResolvedValue(false);
+      expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(false);
+      expect(f.controller.getSnapshot().phase).not.toBe('complete'); expect(f.worker.resumeCollection).not.toHaveBeenCalled();
+      expect(f.store.reserveAttempt).not.toHaveBeenCalled(); expect(runGeneralImageCollectionItem).not.toHaveBeenCalled();
+    }
+  });
+  it('keeps the metadata review candidate narrow and leaves completed continued history read-only', async () => {
+    const f = await fixture(1); await retainedCanaryHistory(f); const snapshot = (await f.store.read('project', 'collection'))!;
+    expect(isGeneralImageCollectionCanaryReviewResumeCandidate({ ...snapshot, counts: { ...snapshot.counts, active: 1 } })).toBe(false);
+    expect(isGeneralImageCollectionCanaryReviewResumeCandidate({ ...snapshot, counts: { ...snapshot.counts, ready: 0 } })).toBe(false);
+    expect(isGeneralImageCollectionCanaryReviewResumeCandidate({ ...snapshot, parentReceipt: { ...snapshot.parentReceipt!, continued: true } })).toBe(false);
+    expect(isGeneralImageCollectionCanaryReviewResumeCandidate({ ...snapshot, parentReceipt: { ...snapshot.parentReceipt!, canaryMemberId: 'other' } })).toBe(false);
+    const larger = await fixture(2); expect(isGeneralImageCollectionCanaryReviewResumeCandidate({ ...(await larger.store.read('project', 'collection'))!, counts: { ...snapshot.counts }, parentReceipt: larger.parent })).toBe(false);
+    f.updateSnapshot({ parentReceipt: { ...snapshot.parentReceipt!, continued: true } });
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    expect(f.controller.getSnapshot().phase).toBe('complete'); expect(f.worker.resumeCollection).not.toHaveBeenCalled();
+  });
+
   it('re-registers the exact stored reference for the resumed epoch and records it before a child', async () => {
     const f = await fixture(2, false, true);
     const history = { ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent };
