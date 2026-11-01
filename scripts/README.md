@@ -150,18 +150,23 @@ which project, on which port, is tabulated in `docs/agents/e2e-discipline.md`.
 
 | Script | Alias | Purpose |
 |---|---|---|
-| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
+| `general-image-worker.ts` | `automation:image-worker` | Starts the explicitly paired loopback image worker; model credentials remain in its environment. `--planner-provider` selects OpenAI (default) or Gemini before pairing. `--model-repair-calls` and `--model-concurrency` set disclosed limits; `--routine-model` selects a catalog-available model with known pricing. |
 | `generalImageWorker/dockerRunner.ts` | *(worker module)* | Supervises bounded isolated containers and their cleanup through an explicit local Unix socket. |
 | `generalImageWorker/methodExecution.ts`, `generalImageWorker/methodSchema.ts` | *(worker modules)* | Bind immutable methods and typed invocation data to admitted sandbox execution and closed model proposals. |
 | `generalImageWorker/cohortBroker.ts`, `generalImageWorker/cohortBroker.test.ts` | *(worker module and tests)* | Enforce admitted set membership, exact method tasks and fresh per-item review. |
 | `generalImageWorker/cohortJournal.ts`, `generalImageWorker/cohortJournal.process.test.ts` | *(worker module and tests)* | Persist bounded set admission and reservation metadata before dispatch, retaining uncertain charges across restart. |
 | `generalImageWorker/imageServiceFailure.ts`, `generalImageWorker/imageServiceFailure.test.ts` | *(worker module and tests)* | Classify image-service failures into a closed, sanitized recovery vocabulary. |
 | `generalImageWorker/provider.ts` | *(worker module)* | Brokers disclosed planner, critic and optional image-edit requests. |
+| `generalImageWorker/modelContract.ts`, `generalImageWorker/modelContract.test.ts` | *(worker module and tests)* | Shares admitted planner/critic schema, privacy projection and final semantic validation across fixed recipients. |
+| `generalImageWorker/policyIdentity.ts` | *(worker module)* | Canonically binds reviewed planner recipient and adapter revision into immutable routing policy identity. |
+| `generalImageWorker/geminiProvider.ts`, `generalImageWorker/geminiProvider.test.ts` | *(worker module and tests)* | Adapts the admitted model contract to a fixed Gemini planner/critic recipient without image-edit authority or fallback. |
+| `generalImageWorker/geminiProviderRouting.ts`, `generalImageWorker/geminiProviderRouting.test.ts` | *(worker module and tests)* | Resolves reviewed Gemini model families and bounds combined answer/thinking reservations with expiring pricing. |
+| `generalImageWorker/launcherBackend.ts`, `generalImageWorker/launcherBackend.test.ts` | *(worker module and tests)* | Validates explicit planner/image selections and constructs only the selected recipient backends. |
 | `generalImageWorker/geminiImageService.ts` | *(worker module)* | Resolves a reviewed optional Gemini image recipient and validates canonical-canvas JPEG output with exact protected-pixel restoration. |
 | `generalImageWorker/geminiImageService.test.ts` | *(worker tests)* | Checks image request privacy, geometry, response admission and cancellation without provider calls. |
 | `generalImageWorker/geminiJpegDecode.ts`, `generalImageWorker/geminiJpegDecodeWorker.mjs` | *(fixed decoder modules)* | Validate exact JPEG geometry before a bounded, cancellable decode in a fixed Node worker with no inherited environment. |
 | `generalImageWorker/geminiJpegDecode.test.ts` | *(decoder tests)* | Reject malformed frames and geometry changes and check worker lifetime and pixel bounds. |
-| `generalImageWorker/mixedBackend.ts`, `generalImageWorker/mixedBackend.test.ts` | *(worker module and tests)* | Combines OpenAI planning and criticism with one fixed optional image provider, preserving recipient identity. |
+| `generalImageWorker/mixedBackend.ts`, `generalImageWorker/mixedBackend.test.ts` | *(worker module and tests)* | Combines one fixed planner/critic recipient with one fixed optional image provider, preserving recipient identity. |
 | `generalImageWorker/providerRouting.ts` | *(worker module)* | Resolves available model families once per worker session, pins known pricing and bounds model token reservations. |
 | `generalImageWorker/service.ts` | *(worker module)* | Admits exact-origin, bearer-authenticated bounded task requests. |
 | `generalImageWorker/serviceScheduler.ts` | *(worker module)* | Orders each task and admits independent model calls through bounded abortable pools while serializing local computation. |

@@ -77,3 +77,36 @@ originals/results and fresh subset intake stay readable. Bump peer protocol V11 
 V12 so old peers use the existing update-required path; storage version and digest
 domain remain unchanged. No retrospective adapter revision or Gemini recipient is
 invented. This follow-up is part of the provider package, not optional cleanup.
+
+
+## Accepted method-learning package
+
+Add bounded observations bound to an exact method content digest. They remain
+advisory and can never issue qualification, satisfy tested/reused proof, widen
+capabilities or block materially different invocations by themselves. Assignment
+observations capture host-derived outcome/reason/conditions and bounded local
+critic summary. Populate the existing latest-trial summary UI.
+
+Persist at most four observations only through an explicit action on an existing
+qualified saved method, with the same project incarnation/currentness fences.
+Keep original method/qualification/evidence/provenance bytes unchanged. An optional
+sidecar on the existing row avoids a new row kind or store migration; malformed
+sidecars must not destroy readable legacy definitions. Removing observations is
+explicit and does not remove qualification.
+
+For this first cut, external planner projection contains only bounded host-derived
+structural facts and outcome codes for explicitly selected method versions. Never
+send stored free-text summaries, requirement text, raw directions, source/reference
+pixel digests, receipts or opaque scope fingerprints through this new field.
+Critics receive no learning observations. Free-text remains local, inert and
+inspectable. Do not introduce another sharing assumption while this implementation
+is unqualified. Shared contract instructions identify the structured projection
+as advisory data, not executable rules or capability evidence.
+
+Partition: core observation/types/parser/projection; assignment runtime capture
+and planner context; Library optional-sidecar transactions; existing Methods UI
+inspection/explicit retain/remove. Core owns methodTypes and request/parser fields;
+runtime owns generalImageMethods/controller; Library owns methodLibrary; UI owns
+GeneralImageMethods components. Root reconciles integration and docs. Deferred
+regressions cover exact-version/privacy/proof separation, project deletion races,
+unsaved-method refusal and unchanged qualification bytes.

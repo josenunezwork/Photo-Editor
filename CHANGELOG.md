@@ -15,6 +15,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Image sets provide state filters, full-size source/result inspection, and fresh set drafts from explicitly selected retained originals. Previous outcomes and charges stay intact; the new set requires fresh method selection, sharing and first-photo review.
+- The paired worker can explicitly select Gemini for all planner/critic stages while keeping OpenAI as the default. Planner recipient and reviewed adapter revision are bound into task policy identity.
+- Clarification can fill an answer draft from the submitted request; task blockers, historical critiques and the retained working result are presented separately.
 - Failed or interrupted image-set items can open their original photo in a new document for individual repair. The new task retains its goal and visual requirements, with a fresh Start and sharing choices.
 - Image tasks can test, version and explicitly save reusable project methods, including bounded image-service recipes. A new or unqualified method example receives goal-bound expert review; compatible reuse still receives a fresh review.
 - **Edit a Set** pilots a saved source-only method on up to 12 selected photos. Test and review the first photo before continuing, then open accepted results as new single-layer editable documents. Provider sharing and allowances are disclosed before work starts.
@@ -24,11 +27,16 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Image-service feedback distinguishes missing consent from exhausted allowances and provider failures, avoiding requests to enable an already enabled service.
+- Automatic method selection omits known structurally unavailable inputs before its cutoff. Reordered named inputs cannot bypass a failed composition or image-service invocation.
+- Retained set settings carry forward only for the exact source method content; choosing different content restores its own defaults.
 - Gemini image edits omit an unsupported output-delivery option while retaining validated inline image responses and region protection.
 - Image-task Python instructions use dictionary access for task context, avoiding invalid generated attribute access and unnecessary method repair. New mask uncertainty prompts a matching overlay inspection.
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
+- Mask planning checks actual defect and multipart coverage before editing; independent critique checks remnants and omitted parts separately from outside-mask protection.
+- Image worker peers use V12 recipient-bound policies. Existing OpenAI set history remains readable without retroactively inventing adapter identity or execution authority.
 - Image tasks favor structure-preserving operations for appearance edits and independently check object identity inside the edited area. Repeated reviewed failures inform the next planning turn; automatic method trials check required review capacity before computing.
 - Settled set items retain bounded negative critic findings, and stopped or interrupted items show readable states without automatic repair.
 - Task-created masked adjustments retain their captured edit area independently of the live selection. Native projects containing this setting use format version 6; ordinary documents retain their previous format version.

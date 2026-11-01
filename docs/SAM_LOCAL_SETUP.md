@@ -88,6 +88,28 @@ download weights. Model weights stay outside the application repository and web
 build. Each native child retains at most one image embedding; new sources or
 encoder contexts replace it. Repeated point prompts can reuse that encoding.
 
+## Selecting the planner recipient
+
+OpenAI remains the default planner and critic. The optional fixed Gemini route is
+selected before pairing with `--planner-provider gemini`. Load `GEMINI_API_KEY`
+locally through the key manager; never put a key in arguments or project files.
+Routine planning and criticism use Flash — latest, while repair and expert review
+use Argon — latest, resolved against known pricing and the available catalog.
+Readiness stops when a model or price is unknown or the reviewed schedule expires.
+A failed call never changes recipients.
+
+To select Gemini for both roles, add `--planner-provider gemini --image-provider
+gemini --image-cost-micros 1500000` to the worker command. Without an image-cost
+flag, optional image services remain disabled. Gemini planning with OpenAI image
+editing is currently rejected explicitly; OpenAI planning with Gemini images
+remains supported. The editor discloses model and image recipients and their
+separate task allowances. Changing planner recipient requires a fresh pairing and
+Start; old policies and saved history cannot authorize the new recipient.
+
+The implementation-first branch has not yet qualified this planner adapter against
+a live generation response. Its deferred verification state is tracked in
+[the implementation scope](../.codex/gia-implementation-8h.md).
+
 ## Using masks in an image task
 
 The optional image recipient can be selected at worker launch. For Gemini, load
@@ -203,7 +225,7 @@ mask and reserved candidate must fit the task's 8,388,608-pixel admission limit,
 so capturing an explicit selection as an input mask currently lowers that route to
 about 2.8 MP. Derived masks and staged compositions have separate finite resource
 limits; a large or exhausted task refuses rather than silently weakening protection.
-The task protocol is `general-image-v11`; update and restart an older worker, then pair again.
+The task protocol is `general-image-v12`; update and restart an older worker, then pair again.
 
 Native compositions use the same bounded repair loop as raster candidates. A
 revision request can produce a new candidate while the best accepted result is
