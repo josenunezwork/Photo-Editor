@@ -243,3 +243,24 @@ representative model call through the same typed context and original cumulative
 ledgers. No model ledger was bootstrapped and no paid request was made in this
 implementation phase. Shared-ledger admission and output-shape fixes were
 reviewed in source; live provider and migration proof remain deferred.
+
+## Expanded implementation integration
+
+The collection runtime, closed worker/broker, durable journal, source intake,
+checked browser delivery and lazy user surface are integrated on the isolated
+branch. The additive v8 compatibility precursor is committed separately from
+feature writes. Collection persistence transactions are split among a sole
+facade owner and isolated record, read-proof and delivery-proof specialists.
+No database upgrade or collection run has executed.
+
+SAM support reuse now has distinct live accounting, private origin verification,
+fresh one-use receipts and a checked logical-operation callback. Saved model
+identity remains unchanged. Historical method proof is read structurally through
+the existing checked Library record; it never becomes current preparation
+authority. Source review found and fixed compatibility and asynchronous-lineage
+issues, plus collection delivery contention and partial-resume status. Execution
+proof remains deferred.
+
+The draft [workflow guide](../docs/manual/general-image-editing.md) describes the
+implemented paths while explicitly identifying pending qualification. Neither
+source review nor this documentation establishes 500-photo quality or speed.
