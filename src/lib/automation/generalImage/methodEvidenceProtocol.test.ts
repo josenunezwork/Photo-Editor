@@ -12,9 +12,9 @@ describe('local selected method evidence admission', () => {
   it('binds current preparation independently of the original qualified source', () => {
     const model = { modelId: 'sam', checkpointSha256: 'c'.repeat(64), executionRevision: 'sam-text-v1' };
     const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: contentDigest, originalInvocationDigest: '1'.repeat(64), resolvedInvocationDigest: '2'.repeat(64),
-      sourceDigest, sourceSha256: sourceDigest, protectionDigest: null, effectiveMaskSha256: '3'.repeat(64), model, completedOperations: 1 })!;
+      sourceDigest, sourceSha256: sourceDigest, protectionDigest: null, effectiveMaskSha256: '3'.repeat(64), model, completedOperations: 1, proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'current-computation', supportKey: '5'.repeat(64) })!;
     const qualification = issueGeneralImageMethodQualification({ schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: contentDigest, serviceContextDigest: null, scopeDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), candidateDigest: 'e'.repeat(64), basis: 'human', expertReceipt: null,
-      preparation: { ...preparation, sourceDigest: 'd'.repeat(64), sourceSha256: 'd'.repeat(64), effectiveMaskSha256: '4'.repeat(64) } });
+      preparation: { ...preparation, sourceDigest: 'd'.repeat(64), sourceSha256: 'd'.repeat(64), effectiveMaskSha256: '4'.repeat(64), originPreparationId: 'qualified-computation', supportKey: '6'.repeat(64) } });
     const parsed = parseGeneralImageSelectedMethodEvidence([{ ...evidence, qualification, preparation }], selected);
     expect(parsed?.[0]?.preparation).toBe(preparation);
     expect(isIssuedGeneralImageMethodRegionPreparationSummary(parsed?.[0]?.preparation)).toBe(true);

@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
 import { describe, expect, it } from 'vitest';
 import { hasKnownImageMethodStructuralIncompatibility, rankImageMethods } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
@@ -80,7 +81,7 @@ describe('local image-method retrieval', () => {
       artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Recolor the truck.' }] },
       regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside' },
     } };
-    const capability = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [model] };
+    const capability = { version: PREPARATION_SCHEMA, ready: true, executionRevision: PREPARATION_REVISION, models: [model] };
     expect(hasKnownImageMethodStructuralIncompatibility(prepared, { goal: '', supportsRegions: false })).toBe(false);
     expect(hasKnownImageMethodStructuralIncompatibility(prepared, { goal: '', supportsRegions: false, methodRegionPreparation: capability })).toBe(false);
     for (const incompatible of [

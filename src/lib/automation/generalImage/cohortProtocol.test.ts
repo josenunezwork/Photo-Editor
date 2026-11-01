@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
@@ -32,7 +33,7 @@ describe('cohort admission', () => {
     expect(parseGeneralImageCohortManifest({ ...prepared, items: [{ ...prepared.items[0], invocation: { ...invocation, targetRegionId: 'old-region' } }] })).toBeNull();
     const item = prepared.items[0]!;
     const preparation = { methodContentDigest: method.contentDigest, originalInvocationDigest: item.invocationDigest, resolvedInvocationDigest: '1'.repeat(64), sourceDigest: item.sourcePixelDigest, sourceSha256: item.sourcePixelDigest,
-      protectionDigest: null, effectiveMaskSha256: '2'.repeat(64), model: preparedDefinition.regionPreparation.model, completedOperations: 1 };
+      protectionDigest: null, effectiveMaskSha256: '2'.repeat(64), model: preparedDefinition.regionPreparation.model, completedOperations: 1, proofRevision: 'sam-support-reuse-v1' as const, logicalOperations: 1, supportOrigin: 'computed' as const, originPreparationId: 'cohort-computation', supportKey: '8'.repeat(64) };
     const identity = { cohortId: prepared.cohortId, itemId: item.itemId, manifestDigest: '3'.repeat(64), sourcePixelDigest: item.sourcePixelDigest, candidatePixelDigest: '4'.repeat(64), candidatePngDigest: '5'.repeat(64), methodContentDigest: method.contentDigest, invocationDigest: item.invocationDigest, visualRequirementsDigest: '6'.repeat(64), preparation };
     expect(parseGeneralImageCohortResultIdentity(identity)?.invocationDigest).toBe(item.invocationDigest);
     expect(parseGeneralImageCohortResultIdentity({ ...identity, invocationDigest: preparation.resolvedInvocationDigest })).toBeNull();
@@ -77,7 +78,7 @@ describe('cohort admission', () => {
   it('admits local critic bindings and capability discovery without widening planner authority', () => {
     const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
     expect(parseGeneralImageWorkerStatus(status)?.cohortCapabilities).toEqual(status.cohortCapabilities);
-    const methodRegionPreparation = { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [{ modelId: 'sam', checkpointSha256: 'f'.repeat(64), executionRevision: 'native-sam-text-v1' }] };
+    const methodRegionPreparation = { version: PREPARATION_SCHEMA, ready: true, executionRevision: PREPARATION_REVISION, models: [{ modelId: 'sam', checkpointSha256: 'f'.repeat(64), executionRevision: 'native-sam-text-v1' }] };
     expect(parseGeneralImageWorkerStatus({ ...status, methodRegionPreparation })?.methodRegionPreparation).toEqual(methodRegionPreparation);
     expect(parseGeneralImageWorkerStatus({ ...status, methodRegionPreparation: { ...methodRegionPreparation, command: 'shell' } })).toBeNull();
     expect(parseGeneralImageWorkerStatus({ ...status, cohortCapabilities: { ...status.cohortCapabilities, path: '/private' } })).toBeNull();

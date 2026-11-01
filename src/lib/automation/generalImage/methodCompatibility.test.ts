@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA as PREPARATION_SCHEMA, GENERAL_IMAGE_METHOD_REGION_PREPARATION_REVISION as PREPARATION_REVISION } from './methodRegionPreparationTypes';
 import { describe, expect, it } from 'vitest';
 import { inspectGeneralImageMethodCompatibility } from './methodCompatibility';
 import { hasKnownImageMethodStructuralIncompatibility } from './methodRetrieval';
@@ -12,7 +13,7 @@ const model = { modelId: 'sam3', checkpointSha256: 'b'.repeat(64), executionRevi
 const prepared: GeneralImageMethodVersion = { ...method, definition: { ...method.definition, schema: 'general-image-method-v3', referenceSlots: [], regionPreparation: {
   kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'truck' }], matches: 'exactly-one', target: 'inside',
 } } };
-const capability = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [model] };
+const capability = { version: PREPARATION_SCHEMA, ready: true, executionRevision: PREPARATION_REVISION, models: [model] };
 
 describe('method structural compatibility diagnostics', () => {
   it('keeps unknowns eligible and does not require distinct assets for multiple slots', () => {

@@ -71,7 +71,7 @@ async function regionalVersion(): Promise<GeneralImageMethodVersion> {
 function issuedPreparation(version: GeneralImageMethodVersion, sourceDigest = 'a'.repeat(64)): GeneralImageMethodRegionPreparationSummary {
   const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: version.contentDigest,
     originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest, sourceSha256: sourceDigest,
-    protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: preparationModel, completedOperations: 1, proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'origin-computed', supportKey: '8'.repeat(64) });
+    protectionDigest: null, effectiveMaskSha256: 'd'.repeat(64), model: preparationModel, completedOperations: 1, proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: `computed-${sourceDigest.slice(0, 12)}`, supportKey: sourceDigest });
   if (!preparation) throw new Error('Invalid preparation fixture.');
   return preparation;
 }

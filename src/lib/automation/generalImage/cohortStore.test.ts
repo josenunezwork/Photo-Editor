@@ -306,7 +306,7 @@ const preparationModel = { modelId: 'sam-3.1', checkpointSha256: '1'.repeat(64),
 function preparedSummary(manifest: GeneralImageCohortManifest): GeneralImageMethodRegionPreparationSummary {
   const preparation = issueGeneralImageMethodRegionPreparationSummary({ methodContentDigest: manifest.method.contentDigest,
     originalInvocationDigest: manifest.items[0]!.invocationDigest, resolvedInvocationDigest: 'b'.repeat(64), sourceDigest: manifest.items[0]!.sourcePixelDigest,
-    sourceSha256: manifest.items[0]!.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'c'.repeat(64), model: preparationModel, completedOperations: 1 });
+    sourceSha256: manifest.items[0]!.sourcePixelDigest, protectionDigest: null, effectiveMaskSha256: 'c'.repeat(64), model: preparationModel, completedOperations: 1, proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'cohort-computation', supportKey: '8'.repeat(64) });
   if (!preparation) throw new Error('Invalid preparation fixture.');
   return preparation;
 }
