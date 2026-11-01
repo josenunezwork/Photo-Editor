@@ -128,19 +128,20 @@ async function captureProjectTicket(projectId: string, methodFence: GeneralImage
   if (!lifecycle) return null; const ticket = Object.freeze({}) as GeneralImageCollectionProjectTicket; tickets.set(ticket, lifecycle); return ticket;
 }
 async function create(input: GeneralImageCollectionCreateInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot> {
-  const manifest = parseGeneralImageCollectionManifest(input.manifest); const lifecycle = input.projectTicket && tickets.get(input.projectTicket);
-  if (!manifest || !lifecycle || input.projectId !== lifecycle.projectId || !Array.isArray(input.names) || input.names.length !== manifest.members.length) throw new Error('Invalid collection intake.');
-  const owner = assertLease(lease, manifest.collectionId); const names = input.names.map(row => readExactDataRecord(row, { required: ['memberId', 'name'] }));
+  const projectId = input.projectId; const manifestDigest = input.manifestDigest; const projectTicket = input.projectTicket;
+  const manifest = parseGeneralImageCollectionManifest(input.manifest); const lifecycle = projectTicket && tickets.get(projectTicket);
+  if (!manifest || !lifecycle || projectId !== lifecycle.projectId || !Array.isArray(input.names) || input.names.length !== manifest.members.length) throw new Error('Invalid collection intake.');
+  const owner = assertLease(lease, manifest.collectionId); const names = input.names.map(value => { const row = readExactDataRecord(value, { required: ['memberId', 'name'] }); return row ? { memberId: row.memberId, name: row.name } : null; });
   if (names.some(row => !row || !collectionId(row.memberId) || typeof row.name !== 'string' || row.name.length < 1 || row.name.length > 240) || new Set(names.map(row => row!.memberId)).size !== names.length) throw new Error('Invalid collection local names.');
-  if (!await verifyGeneralImageCollectionManifest(manifest) || await digestGeneralImageCollectionManifest(manifest) !== input.manifestDigest) throw new Error('Invalid collection manifest.');
-  const methodKey = JSON.stringify(['image-method', input.projectId, manifest.method.methodId, manifest.method.contentDigest]);
-  const savedBytes = await runImageCollectionTransaction(input.projectId, 'readonly', view => JSON.stringify(view.methods.find(row => isRecord(row) && row.id === methodKey)));
-  const methods = await listProjectMethods(input.projectId);
+  if (!await verifyGeneralImageCollectionManifest(manifest) || await digestGeneralImageCollectionManifest(manifest) !== manifestDigest) throw new Error('Invalid collection manifest.');
+  const methodKey = JSON.stringify(['image-method', projectId, manifest.method.methodId, manifest.method.contentDigest]);
+  const savedBytes = await runImageCollectionTransaction(projectId, 'readonly', view => JSON.stringify(view.methods.find(row => isRecord(row) && row.id === methodKey)));
+  const methods = await listProjectMethods(projectId);
   if (methods.status !== 'ready' || methods.fence.incarnation !== lifecycle.projectIncarnation || methods.fence.epoch !== lifecycle.methodEpoch
     || !methods.evidence.some(row => row.methodId === manifest.method.methodId && row.contentDigest === manifest.method.contentDigest && row.summary.qualification)
     || !methods.methods.some(method => JSON.stringify(method) === JSON.stringify(manifest.method))) throw new Error('Collection requires a current qualified saved method.');
-  const fence: GeneralImageCollectionFence = { projectId: input.projectId, projectIncarnation: lifecycle.projectIncarnation, collectionId: manifest.collectionId, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, collectionEpoch: crypto.randomUUID(), generation: 1 };
-  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest: input.manifestDigest, createdAt: Date.now(), stopped: false,
+  const fence: GeneralImageCollectionFence = { projectId, projectIncarnation: lifecycle.projectIncarnation, collectionId: manifest.collectionId, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, collectionEpoch: crypto.randomUUID(), generation: 1 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: Date.now(), stopped: false,
     parentReceipt: null, retainedBudget: emptyCollectionBudget(), ledgerRevision: 0, balanceRevision: 0, ownerLeaseEpoch: owner, metadataReservedBytes: 0 };
   const items: StoredCollectionItem[] = manifest.members.map(member => { const name = names.find(row => row!.memberId === member.memberId)?.name;
     if (typeof name !== 'string') throw new Error('Missing collection local name.');
@@ -148,14 +149,14 @@ async function create(input: GeneralImageCollectionCreateInput, lease: GeneralIm
       sourceRequired: member.kind === 'image', attemptId: null, taskId: null, deadlineAt: null, reason: member.kind === 'unsupported' ? member.reason : null,
       deliveryIntent: null, active: false, reservedBytes: 0, metadataHoldBytes: 0, budget: emptyCollectionBudget(), admission: null, terminal: null,
       attempts: [], deliveryHistory: [], leaseEpoch: null, sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }; });
-  return runImageCollectionTransaction(input.projectId, 'readwrite', view => {
+  return runImageCollectionTransaction(projectId, 'readwrite', view => {
     assertLease(lease, manifest.collectionId);
-    if (!lifecycleCurrent(fence, view) || collectionEpoch(view.methods, methodFenceKey(input.projectId)) !== lifecycle.methodEpoch) throw new Error('Stale collection intake ticket.');
+    if (!lifecycleCurrent(fence, view) || collectionEpoch(view.methods, methodFenceKey(projectId)) !== lifecycle.methodEpoch) throw new Error('Stale collection intake ticket.');
     const saved = view.methods.find(row => isRecord(row) && row.id === methodKey);
     if (!isRecord(saved) || JSON.stringify(saved) !== savedBytes || JSON.stringify(parseGeneralImageMethodVersion(saved.version)) !== JSON.stringify(manifest.method)) throw new Error('Saved collection method changed.');
-    if (readStoredCollectionHeader(view.rows, input.projectId, manifest.collectionId)) throw new Error('Collection already exists.');
-    const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === input.projectId && imageCollectionIdFromKey(row.id) !== null).length
-      + view.cohorts.filter(row => isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === input.projectId && row.id !== cohortForgetKey(input.projectId)).length;
+    if (readStoredCollectionHeader(view.rows, projectId, manifest.collectionId)) throw new Error('Collection already exists.');
+    const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) !== null).length
+      + view.cohorts.filter(row => isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === projectId && row.id !== cohortForgetKey(projectId)).length;
     if (jobs >= 2) throw new GeneralImageCollectionStoreError('quota');
     return immutable(applyMutation(view, { header, items, rows: view.rows }, { items, result: collectionSnapshot }, true));
   });

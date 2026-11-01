@@ -9,9 +9,10 @@ import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceip
 import type { GeneralImageCollectionManifest } from './collectionTypes';
 import { generalImageCollectionStore as store } from './collectionStore';
 
-const listing = vi.hoisted(() => ({ value: null as unknown }));
-vi.mock('../methodLibrary', () => ({ listProjectMethods: async () => listing.value }));
+const listing = vi.hoisted(() => ({ value: null as unknown, onRead: null as (() => void) | null }));
+vi.mock('../methodLibrary', () => ({ listProjectMethods: async () => { listing.onRead?.(); return listing.value; } }));
 beforeEach(() => {
+  listing.onRead = null;
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('navigator', { locks: { request: async (_name: string, _options: unknown, callback: (lock: object) => Promise<unknown>) => callback({}) } });
 });
@@ -58,6 +59,15 @@ describe('collection atomic storage facade', () => {
       const last = input.manifest.members[12]!; if (last.kind !== 'image') throw new Error('image');
       await expect(store.reserveStage({ fence: snapshot.fence, memberId: last.memberId, expectedRevision: 1, sourceIdentity: last.source, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'quota' });
       await runImageCollectionTransaction('project', 'readonly', view => { expect(view.rows.spool).toHaveLength(0); expect(imageCollectionUsage(view.rows).reservedBytes).toBeGreaterThan(0); });
+    });
+  });
+
+  it('snapshots intake identity and local names before async method checks', async () => {
+    const f = await fixture(); const input = await f.input('collection'); const expectedDigest = input.manifestDigest;
+    listing.onRead = () => { input.manifestDigest = 'f'.repeat(64); input.projectId = 'other'; input.names[0]!.name = 'mutated.png'; };
+    await store.withLease('collection', async lease => {
+      const saved = await store.create(input, lease); expect(saved.manifestDigest).toBe(expectedDigest); expect(saved.fence.projectId).toBe('project');
+      expect((await store.readPage({ fence: saved.fence, offset: 0, limit: 1 }))[0]!.name).toBe('member-0.png');
     });
   });
 
