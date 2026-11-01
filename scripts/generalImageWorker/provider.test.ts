@@ -725,6 +725,20 @@ describe('closed representative selection', () => {
     expect(invalid).toHaveBeenCalledTimes(1);
   });
 
+  it('blocks tool-bearing output despite the output_text shortcut and valid settled accounting', async () => {
+    for (const decision of [{ kind: 'chosen', chosenIndex: 1, reason: 'Clear view' }, { invalid: true }]) {
+      const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ...payload(decision), output: [{ type: 'function_call', id: 'call-1', call_id: 'call-1', name: 'execute', arguments: '{}' }] })));
+      await expect(provider(fetcher).selectRepresentative!(selectionRequest(), signal)).rejects.toMatchObject({ reason: 'provider-refused', receipt: { reservedMicros: policy.routine.maxCostMicrosPerCall } });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('accepts bounded assistant text alongside separate inert reasoning', async () => {
+    const decision = { kind: 'chosen', chosenIndex: 1, reason: 'Clear view' };
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ...payload(decision), output: [{ type: 'reasoning', id: 'reason-1', summary: [{ type: 'summary_text', text: 'Compare visible views' }] }, { type: 'message', id: 'message-1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: JSON.stringify(decision), annotations: [] }] }] })));
+    expect((await provider(fetcher).selectRepresentative!(selectionRequest(), signal)).decision?.chosenIndex).toBe(1);
+  });
+
   it('refuses changed policy and cancellation before generation', async () => {
     const fetcher = vi.fn<typeof fetch>();
     const backend = provider(fetcher);

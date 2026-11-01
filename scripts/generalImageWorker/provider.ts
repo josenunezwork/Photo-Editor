@@ -101,6 +101,44 @@ function responseFailureReason(value: unknown): 'output-incomplete' | 'provider-
     : null;
 }
 
+/** Selection accepts text and inert reasoning only; other Responses output items cannot settle a decision. */
+function closedSelectionOutput(value: Record<string, unknown>): boolean {
+  if (value.output_text !== undefined && !validString(value.output_text, MAX_PROVIDER_RESPONSE_BYTES, 1)) return false;
+  if (value.output === undefined) return value.output_text !== undefined;
+  if (!Array.isArray(value.output) || value.output.length > 128) return false;
+  let messageText = '';
+  for (const item of value.output) {
+    if (!isRecord(item)) return false;
+    if (item.type === 'reasoning') {
+      if (Object.keys(item).some(key => !['id', 'type', 'summary', 'content', 'encrypted_content', 'status'].includes(key))
+        || (item.id !== undefined && !validString(item.id, 256, 1))
+        || (item.status !== undefined && item.status !== 'completed')
+        || !Array.isArray(item.summary) || item.summary.length > 128
+        || item.summary.some(part => !isRecord(part) || Object.keys(part).some(key => !['type', 'text'].includes(key)) || part.type !== 'summary_text' || !validString(part.text, MAX_PROVIDER_RESPONSE_BYTES))
+        || (item.content !== undefined && (!Array.isArray(item.content) || item.content.length > 128 || item.content.some(part => !isRecord(part) || Object.keys(part).some(key => !['type', 'text'].includes(key)) || part.type !== 'reasoning_text' || !validString(part.text, MAX_PROVIDER_RESPONSE_BYTES))))
+        || (item.encrypted_content !== undefined && item.encrypted_content !== null && !validString(item.encrypted_content, MAX_PROVIDER_RESPONSE_BYTES))) return false;
+      continue;
+    }
+    if (item.type !== 'message' || item.role !== 'assistant'
+      || Object.keys(item).some(key => !['id', 'type', 'role', 'status', 'content'].includes(key))
+      || (item.id !== undefined && !validString(item.id, 256, 1))
+      || (item.status !== undefined && item.status !== 'completed')
+      || !Array.isArray(item.content) || item.content.length < 1 || item.content.length > 128) return false;
+    for (const part of item.content) {
+      if (!isRecord(part)) return false;
+      if (part.type === 'refusal') {
+        if (Object.keys(part).some(key => !['type', 'refusal'].includes(key)) || !validString(part.refusal, MAX_PROVIDER_RESPONSE_BYTES, 1)) return false;
+      } else if (part.type !== 'output_text' || !validString(part.text, MAX_PROVIDER_RESPONSE_BYTES, 1)
+        || Object.keys(part).some(key => !['type', 'text', 'annotations', 'logprobs'].includes(key))
+        || (part.annotations !== undefined && (!Array.isArray(part.annotations) || part.annotations.length !== 0))
+        || (part.logprobs !== undefined && (!Array.isArray(part.logprobs) || part.logprobs.length !== 0))) return false;
+      if (part.type === 'output_text') messageText += part.text as string;
+      if (messageText.length > MAX_PROVIDER_RESPONSE_BYTES) return false;
+    }
+  }
+  return value.output_text === undefined || messageText.length === 0 || value.output_text === messageText;
+}
+
 async function boundedJson(response: Response, maximumBytes = MAX_PROVIDER_RESPONSE_BYTES): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Provider response was unavailable.');
@@ -340,6 +378,7 @@ export function createGeneralImageProviderBackend(options: GeneralImageProviderO
       const usage = parseProviderUsage(payload.usage, selected.model, count.input_tokens, policy.maxOutputTokens);
       if (!usage || responseFailureReason(payload) !== null) throw new GeneralImageModelTurnError('provider-refused');
       const receipt: GeneralImageModelReceipt = { taskId: request.selectionId, intentEpoch: 0, policyId: policy.policyId, route: 'routine', model: selected.model, reservedMicros: selected.maxCostMicrosPerCall, usage };
+      if (!closedSelectionOutput(payload)) throw new GeneralImageModelTurnError('provider-refused', receipt);
       const output = extractOutputText(payload);
       if (output === null) throw new GeneralImageModelTurnError('output-incomplete', receipt);
       let parsed: unknown;
