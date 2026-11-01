@@ -1,0 +1,57 @@
+{
+  "schema": "exact-lock-execution-qualification-proposal-v1",
+  "status": "PROPOSED_NOT_QUALIFIED",
+  "candidateLockSha256": "079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a",
+  "baselineHead": "d210cf394cac2b494843ae5e936cc815ee60aa46",
+  "dependencyAddition": {
+    "name": "jpeg-js",
+    "version": "0.4.4",
+    "transitiveRuntimeDependencies": 0,
+    "native": false,
+    "installHook": false,
+    "optional": false
+  },
+  "coverageAcceptance": "RED_EXISTING_FLOOR_UNCHANGED",
+  "unchangedProductionBucket": {
+    "name": "src/ui/!(automation)/**",
+    "files": 656,
+    "sourceManifestSha256": "808b739d5c6532b52af3aab3e77bb45a35855ae299753786f336bde8efaa2e14"
+  },
+  "baselineNode24": {
+    "node": "v24.20.0",
+    "testFiles": 1643,
+    "passed": 21076,
+    "skipped": 32,
+    "forcedForks": {
+      "coveredBranches": 19819,
+      "totalBranches": 25867,
+      "wallSeconds": 826.71
+    },
+    "qualifiedLayout": {
+      "coveredBranches": 19818,
+      "totalBranches": 25866,
+      "wallSeconds": 734.61,
+      "rawCoverageSha256": "13ebcd5771a4bf4dbaac608593a18988a0715232ecdf05f0bf6b55fb2ea4dc59"
+    }
+  },
+  "candidateReceipts": "PENDING_BOTH_NODE24_AND_NODE26",
+  "limits": {
+    "sourceWorkers": 6,
+    "browserForks": 3,
+    "platforms": [
+      "darwin"
+    ],
+    "nodeMajors": [
+      24,
+      26
+    ]
+  },
+  "conditions": [
+    "Every ordinary and coverage test executes successfully; existing skip identities remain accounted for.",
+    "No new collection, framework, teardown or coverage-floor failure outside the reproduced baseline bucket.",
+    "Compare matching baseline source and previously covered function evidence on each runtime.",
+    "Complete concurrent qualification, refusal probes and discovery parity on both runtimes.",
+    "Candidate fingerprint is temporary until evidence reviewed; unknown-lock guards remain exact.",
+    "Numeric coverage thresholds and coverage-breach classification remain unchanged and RED."
+  ]
+}

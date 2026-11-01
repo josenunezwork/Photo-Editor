@@ -71,6 +71,7 @@ organize related records and do not determine implementation status.
 | [`gia-image-cohorts.md`](gia-image-cohorts.md) | Explicit compute-only image sets, canary reuse, aggregate budgets and new-document result opening |
 | [`gia-image-concurrency.md`](gia-image-concurrency.md) | Independent bounded remote-image work without blocking local SAM and Python |
 | [`gia-method-qualification.md`](gia-method-qualification.md) | Expert first-example qualification, cheap compatible reuse and stronger set canaries |
+| [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |

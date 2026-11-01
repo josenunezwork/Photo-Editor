@@ -68,3 +68,23 @@ node tests/runner/qualify.mjs --two-source-workers
 The legacy flag and `withTwoSourceWorkerProjects` export retain their names. The count comes only from `dependency-qualification.json`, with no numeric CLI or environment override. Separate Node and jsdom cohorts require the complete declared set of simultaneous fresh peers: every exact peer identity must be observed and every peer must acknowledge full membership before any fixture can finish. Traces prove distinct thread identities and independent native module caches, environments, storage, mocks and timers. Negative probes reduce capacity by one and withhold one peer acknowledgement; both must fail the full handshake. All seven original isolation/native-load scenarios remain. The qualifier also compares default, serial and alternate discovery and routing, and maintains eighteen production-config refusal probes, including the ten historical checks plus maxConcurrency, poolOptions, sequence, NODE_PATH and the four VITEST worker-capacity environment variables. Full discovery, complete ordinary outcomes and complete coverage must also pass before accepting a runtime or dependency change.
 
 The matched original-corpus experiment on Node 26.3.0 saved 100.44 seconds: 265.30 → 164.86 s across all 1079 files / 14290 cases. CPU rose 1.44% and the command's reported maximum RSS rose 22.73%. Production Node 24/26 qualification and full coverage now pass. The final parallel coverage gate took 331.95 s and 603.03 CPU seconds, versus 326.18 s and 402.28 CPU seconds in the earlier serial run. These were not a fresh matched pair; no cause is established and no new coverage speedup is claimed. Keep `npm run test:coverage` as the canonical coverage command. The accepted speed claim is the matched ordinary-suite result above.
+
+
+## Exact JPEG lock execution exception
+
+The general zero-error/floor qualification rule above remains the default. The
+prospective [exact-lock specification](../../.codex/gia-jpeg-runner-qualification.md)
+authorizes a named exception only for lock SHA
+`079733b20261b4ae4915ef13b60af9a2c7a9f5ecc09ae70dc788430c7196727a`, whose sole
+addition is pinned pure-JavaScript `jpeg-js@0.4.4`. Matching clean-main Node24
+runs reproduce the existing non-automation UI branch-floor breach in both
+runner layouts. The proposal includes raw-report/source hashes.
+
+Execution/isolation qualification may be promoted only after the specification's
+complete Darwin Node24/26 fixture, discovery, ordinary and coverage-execution
+matrix and matching baseline comparisons. An unaccepted candidate fingerprint
+may be used only in an isolated qualification checkout. Coverage acceptance stays
+**RED** under its existing thresholds and refusal classifier; the reviewed
+record must say so. No test, floor, runtime/platform guard, worker count, process
+exception or landing-gate step is waived. This is not a reusable baseline-failure
+switch or permission to qualify another dependency tree.
