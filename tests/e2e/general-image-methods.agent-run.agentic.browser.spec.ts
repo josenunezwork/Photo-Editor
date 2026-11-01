@@ -10,8 +10,8 @@ import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agen
 
 const worker = 'http://127.0.0.1:48732';
 const pairing = `${worker}/#${'a'.repeat(64)}`;
-const policy = { policyId: 'd'.repeat(64), routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
-const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'deterministic fixture', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null };
+const policy = { policyId: 'd'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'fixture-routine', maxCostMicrosPerCall: 21_000 }, repair: { model: 'fixture-repair', maxCostMicrosPerCall: 210_000 }, critic: { model: 'fixture-critic', maxCostMicrosPerCall: 21_000 }, 'expert-critic': { model: 'fixture-expert', maxCostMicrosPerCall: 210_000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64_000, maxOutputTokens: 8192 };
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'browser-fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, modelRouting: policy, providerReady: true, imageService: null };
 const definition: GeneralImageMethodDefinition = {
   schema: GENERAL_IMAGE_METHOD_SCHEMA, name: 'Color treatment', purpose: 'Apply a controlled color treatment', appliesWhen: 'The requested treatment applies to the entire image', excludes: 'A protected region is required', guidance: 'Preserve the source alpha.',
   parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], referenceSlots: [],

@@ -21,7 +21,7 @@ function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30,
 function fixture() {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = {
@@ -205,7 +205,7 @@ describe('general image adaptive feedback boundaries', () => {
 
   it('keeps verdict and attempted IDs before a bounded note and excludes adaptive history from critic, experiment, and image-edit payloads', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 } });
     const longNote = `PROJECTION_NOTE_SENTINEL ${'n'.repeat(500)}`;
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, plan(['Improve color.', 'Repair the subject.'])))

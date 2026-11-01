@@ -34,7 +34,7 @@ function fixture(options: {
 } = {}) {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(),
     experiment: vi.fn(),
     imageEdit: vi.fn(),
@@ -68,7 +68,7 @@ const statusWithImageService = {
   version: GENERAL_IMAGE_PROTOCOL,
   workerId: 'worker',
   runtime: 'ready' as const,
-  provider: 'test',
+  provider: 'openai',
   model: 'test-model',
   providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
   imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image-model', maxCostMicrosPerCall: 10 },
@@ -85,7 +85,7 @@ describe('general image steering runtime', () => {
     const started = controller.start(input(source));
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     expect(controller.hold()).toBe(true);
-    status.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    status.resolve({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-planner', modelCalls: 0, experiments: 0 }));
     expect(worker.propose).not.toHaveBeenCalled();
     expect(worker.cancel).not.toHaveBeenCalled();

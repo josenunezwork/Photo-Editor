@@ -15,7 +15,7 @@ function asset(id: string, role: GeneralImageAsset['role'], bytes = [10, 20, 30,
 function fixture() {
   const source = asset('source', 'source');
   const worker: GeneralImageWorkerPort = {
-    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
     propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
@@ -67,7 +67,7 @@ describe('general image task controller', () => {
       bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const,
       parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 3, returnedCount: 1, hasMore: true } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
@@ -100,7 +100,7 @@ describe('general image task controller', () => {
       provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the left object.' }))
@@ -123,7 +123,7 @@ describe('general image task controller', () => {
       id: 'outside-protection', taskId: 'task-1', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: 'd1802f7855373b702f3d9553ff46dc49294bbde4094b43070591132c9ac7a57c', maskSha256: 'a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89', width: 2, height: 1,
       provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 0.5, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255, 0)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.25, 0.5]], background: [], box: null } }, explanation: 'Find the protected object.' }))
@@ -143,7 +143,7 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
@@ -162,7 +162,7 @@ describe('general image task controller', () => {
     const { controller, worker, source } = fixture();
     let resolveRegion: (value: { regions: readonly never[]; outcome: { kind: 'alternatives'; matchedCount: number; returnedCount: number; hasMore: boolean } }) => void = () => { throw new Error('Region request was not created.'); };
     worker.region = vi.fn().mockImplementation(() => new Promise(resolve => { resolveRegion = resolve; }));
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find an object.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] }));
@@ -181,7 +181,7 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1,
       score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: 'local-overlay', alpha8Base64: btoa(String.fromCharCode(255)),
     };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [region], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find the subject.' }))
@@ -204,7 +204,7 @@ describe('general image task controller', () => {
       width: 1, height: 1, provenance: 'model' as const, modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.9, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(255)),
     };
     const derived = { ...initial, id: 'derived', provenance: 'derived' as const, modelId: 'derived' as const, checkpointSha256: null, score: null, scoreKind: null, parentIds: ['initial'] };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn()
       .mockResolvedValueOnce({ regions: [initial], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })
       .mockResolvedValueOnce({ regions: [derived], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } });
@@ -221,7 +221,7 @@ describe('general image task controller', () => {
 
   it('treats a valid no-match segmentation result as planner feedback instead of a worker failure', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, regionCapabilities: [{ modelId: 'sam2.1-hiera-small', checkpointSha256: 'c'.repeat(64), scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] });
     worker.region = vi.fn().mockResolvedValue({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'region', operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, explanation: 'Find every subject.' }))
@@ -363,7 +363,7 @@ describe('general image task controller', () => {
 
   it('does not dispatch an image-service call when the remaining allowance is below its disclosed ceiling', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve the shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'The allowance is too small.', unmet: ['Image-service allowance'] }));
@@ -376,7 +376,7 @@ describe('general image task controller', () => {
   it.each(['sent', 'notSent'] as const)('blocks a billing failure, keeps local work available, and accounts for %s dispatch', async dispatch => {
     const { controller, worker, source } = fixture();
     const descriptor = { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' };
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: descriptor });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: descriptor });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'local', explanation: 'Use local editing.' }));
@@ -392,7 +392,7 @@ describe('general image task controller', () => {
 
   it('does not release a stale not-sent result after the task direction changes', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Improve shadows.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use image editing.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Direction changed.', unmet: [] }));
@@ -410,7 +410,7 @@ describe('general image task controller', () => {
   it('keeps the pinned image recipient while a temporary outage allows local correction', async () => {
     const { controller, worker, source } = fixture();
     const descriptor = { provider: 'gemini', model: 'image-model', maxCostMicrosPerCall: 10, executionRevision: 'fixture-image-v1' };
-    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
+    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
     vi.mocked(worker.status).mockResolvedValueOnce({ ...baseStatus, imageService: descriptor }).mockResolvedValueOnce({ ...baseStatus, imageService: null });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'Local edit.' }))
@@ -431,7 +431,7 @@ describe('general image task controller', () => {
 
   it('rejects a different available image recipient after the assignment starts', async () => {
     const { controller, worker, source } = fixture();
-    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
+    const baseStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY };
     vi.mocked(worker.status).mockResolvedValueOnce({ ...baseStatus, imageService: { executionRevision: 'fixture-image-v1', provider: 'gemini', model: 'original', maxCostMicrosPerCall: 10 } }).mockResolvedValueOnce({ ...baseStatus, imageService: { executionRevision: 'fixture-image-v1', provider: 'gemini', model: 'changed', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'first', explanation: 'Local edit.' }))
@@ -446,7 +446,7 @@ describe('general image task controller', () => {
 
   it('chains a revised image-service candidate into the next local experiment without replacing the original source', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Repair the logo area.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the admitted image service.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Use the service result as a basis for a local repair.', issues: [] }))
@@ -511,7 +511,7 @@ describe('general image task controller', () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'expired', summary: 'The task time limit was reached.' });
     expect(worker.cancel).toHaveBeenCalledWith('task-1');
-    resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    resolveStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await pending;
     vi.useRealTimers();
   });
@@ -662,7 +662,7 @@ describe('general image task controller', () => {
     vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history-1', layerId: 'layer-1', form: 'overlay', binding: input(source).binding, sourceKey: null });
     await controller.start(input(source)); await controller.keep('human');
     vi.mocked(canvas.capture).mockResolvedValue({ binding: { documentId: 'doc-1', revision: 3, generation: 4 }, asset: { ...source, ...pixels([12, 20, 30, 255]) }, sourceKey: null });
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'other-worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'other-worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await controller.continueAssignment(null);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', error: expect.stringContaining('changed') });
   });
@@ -739,7 +739,7 @@ describe('general image task controller', () => {
 
   it('does not reuse a lower reported image-service charge as worker-grant capacity', async () => {
     const { controller, worker, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image-test', model: 'image-model', maxCostMicrosPerCall: 10 } });
     vi.mocked(worker.propose)
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'First edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'First.', requirementIds: ['req-1'] }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Second edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Second.', requirementIds: ['req-1'] }))
@@ -800,7 +800,7 @@ describe('general image task controller', () => {
   it('keeps a proven publication when preview creation throws synchronously', async () => {
     const source = asset('source', 'source');
     const worker: GeneralImageWorkerPort = {
-      status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+      status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
       propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'experiment', program: 'edit', explanation: 'Edit.' })),
       experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels: pixels([40, 20, 30, 255]), report: { summary: 'Candidate.', measurements: {} } }),
       imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
@@ -832,7 +832,7 @@ describe('general image task controller', () => {
 
   it('never refunds an unknown old image-service reservation after a fresh continuation', async () => {
     const { controller, worker, canvas, source } = fixture();
-    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image', maxCostMicrosPerCall: 60 } });
+    vi.mocked(worker.status).mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { executionRevision: 'fixture-image-v1', provider: 'image', model: 'image', maxCostMicrosPerCall: 60 } });
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Edit.', sourceAssetId: 'source', maskAssetId: null, explanation: 'Edit.' }))
       .mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Allowance retained.', unmet: [] }));
     let release!: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => void;
@@ -933,7 +933,7 @@ describe('general image task controller', () => {
   it('preserves a stopped task end time when Stop cancels its deferred successor capture', async () => {
     let clock = 0;
     const source = asset('source', 'source');
-    const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }), propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] })), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
+    const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }), propose: vi.fn().mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Paused.', unmet: [] })), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
     const capture = new Promise<Awaited<ReturnType<GeneralImageCanvasPort['capture']>>>(() => undefined);
     const canvas: GeneralImageCanvasPort = { capture: vi.fn().mockImplementation(() => capture), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas, { now: () => clock, createTaskId: (() => { let id = 0; return () => `task-${++id}`; })() });
@@ -980,7 +980,7 @@ describe('general image task controller', () => {
     const started = controller.start({ ...input(source), sharePreviews: true });
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     controller.setPace('each-candidate');
-    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic', experiments: 1, modelCalls: 1 }));
     expect(worker.cancel).not.toHaveBeenCalled();
     expect(controller.steer('Keep the highlights soft.')).toBe('queued');
@@ -1036,7 +1036,7 @@ describe('general image task controller', () => {
     const started = controller.start({ ...input(source), sharePreviews: true });
     await vi.waitFor(() => expect(worker.status).toHaveBeenCalledTimes(1));
     expect(controller.steer('Keep the original sky.')).toBe('queued');
-    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
+    releaseStatus({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
     await started;
 
     expect(worker.propose).not.toHaveBeenCalled();

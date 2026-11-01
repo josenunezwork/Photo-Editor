@@ -14,7 +14,7 @@ const budgets = { modelMicros: 1000, imageMicros: 0, totalMicros: 1000 };
 const definition: GeneralImageMethodVersion['definition'] = { schema: 'general-image-method-v1', name: 'Tone', purpose: 'Adjust tone',
   appliesWhen: 'A photo is present', excludes: '', guidance: '', referenceSlots: [],
   parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
-const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test',
+const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test',
   providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 afterEach(() => vi.restoreAllMocks());

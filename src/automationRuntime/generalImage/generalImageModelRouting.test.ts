@@ -9,7 +9,7 @@ const pixel = (r: number) => ({ width: 1, height: 1, rgbaBase64: btoa(String.fro
 const source: GeneralImageAsset = { id: 'source', name: 'source', role: 'source', ...pixel(10) };
 const edit: GeneralImageProposal = { kind: 'experiment', program: 'edit', explanation: 'Edit.' };
 const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Finished.', unmet: [] };
-const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test-routine', providerReady: true, imageService: null, modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 8 } } as const;
+const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test-routine', providerReady: true, imageService: null, modelRouting: { ...GENERAL_IMAGE_TEST_POLICY, maxRepairCallsPerTask: 8 } } as const;
 const input = { goal: 'Edit this image.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 } as const;
 function fixture() {
   const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue(status), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };

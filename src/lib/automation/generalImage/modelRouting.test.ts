@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { describe, expect, it } from 'vitest';
 import { isRepairableGeneralImageModelTurnFailure } from './errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy, parseGeneralImageRouting } from './modelRouting';
@@ -31,7 +32,7 @@ describe('model routing wire contracts', () => {
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerProvider: 'other' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerAdapterRevision: 'openai-responses-v2' })).toBeNull();
     expect(parseGeneralImageModelRoutingPolicy({ ...policy, plannerProvider: 'gemini' })).toBeNull();
-    const status = { version: 'general-image-v11', workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
+    const status = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null };
     expect(parseGeneralImageWorkerStatus(status)?.provider).toBe('openai');
     expect(parseGeneralImageWorkerStatus({ ...status, provider: 'gemini' })).toBeNull();
   });

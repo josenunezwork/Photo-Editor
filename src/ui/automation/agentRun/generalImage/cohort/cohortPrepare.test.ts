@@ -6,7 +6,7 @@ import type { GeneralImageCohortProjectTicket } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
 
-const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'test', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 100, executionRevision: 'adapter-1' }, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
+const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: 'test', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 100, executionRevision: 'adapter-1' }, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true } };
 const definition: GeneralImageMethodVersion['definition'] = { schema: 'general-image-method-v1', name: 'Tone', purpose: 'Adjust color', appliesWhen: 'A photo is present', excludes: 'No photo', guidance: 'Preserve alpha.', parameters: [{ name: 'strength', type: 'number', min: 0, max: 1, default: 0.5 }], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
 const source = { itemId: 'item-1', name: 'Photo.png', width: 1, height: 1, sourcePixelDigest: 'a'.repeat(64), sourcePng: new Blob(['source']), thumbnail: new Blob(['thumb']) };
 const projectTicket = {} as GeneralImageCohortProjectTicket;
