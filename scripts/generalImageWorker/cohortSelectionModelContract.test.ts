@@ -36,3 +36,26 @@ describe('representative selection model contract', () => {
     expect(validateGeneralImageCohortSelectionModelDecision({ ...decision, hints: [hint, hint] }, original)).toBeNull();
   });
 });
+
+it('describes only the bounded collection sample and preserves cohort projection when context is absent', () => {
+  const original = request();
+  const cohort = prepareGeneralImageCohortSelectionModelContract(original);
+  const sample = prepareGeneralImageCohortSelectionModelContract({ ...original, sampleContext: { kind: 'collection-sample' } });
+  expect(sample.instructions).toContain('Only a bounded sample');
+  expect(sample.preview.metadata).toContain('sample cell indexes');
+  expect(sample.metadata).toBe(cohort.metadata);
+  expect(sample.schema).toEqual(cohort.schema);
+  expect(cohort.instructions).not.toContain('Only a bounded sample');
+  const hidden = { ...original, sampleContext: { kind: 'collection-sample' as const }, collectionId: 'secret-collection', memberIds: ['secret-member'], sourceDigests: ['secret-digest'], sheet: { ...original.sheet, cells: original.sheet.cells.map(cell => ({ ...cell, fileName: 'secret-name', memberId: 'secret-member' })) } };
+  expect(prepareGeneralImageCohortSelectionModelContract(hidden).metadata).not.toContain('secret');
+});
+
+it('rejects malformed sample context and a singleton sample while retaining a singleton cohort', () => {
+  const original = request();
+  const singleton = { ...original, sheet: { ...original.sheet, cells: [original.sheet.cells[0]!] } };
+  expect(() => prepareGeneralImageCohortSelectionModelContract(singleton)).not.toThrow();
+  expect(() => prepareGeneralImageCohortSelectionModelContract({ ...singleton, sampleContext: { kind: 'collection-sample' } })).toThrow();
+  expect(() => prepareGeneralImageCohortSelectionModelContract({ ...original, sampleContext: { kind: 'collection-sample', collectionId: 'hidden' } } as GeneralImageCohortSelectionModelRequest)).toThrow();
+  const uncertain = { kind: 'uncertain', chosenIndex: null, reason: 'Sample cannot support a confident choice' };
+  expect(validateGeneralImageCohortSelectionModelDecision(uncertain, { ...original, sampleContext: { kind: 'collection-sample' } })).toEqual(uncertain);
+});

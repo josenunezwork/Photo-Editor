@@ -16,7 +16,7 @@ export function createGeneralImageMixedBackend(options: Readonly<{ planner: Gene
       try { imageService = await options.imageService.status(signal); }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      return { ...status, ...(status.cohortSelection ? { cohortSelection: { ...status.cohortSelection, ready: status.cohortSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService };
+      return { ...status, ...(status.cohortSelection ? { cohortSelection: { ...status.cohortSelection, ready: status.cohortSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService };
     },
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),
     ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),

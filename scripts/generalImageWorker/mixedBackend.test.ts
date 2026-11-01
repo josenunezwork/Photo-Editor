@@ -55,3 +55,19 @@ it('forwards numeric collection repair only to the selected planner', async () =
   expect(planner.proposeCollectionRepair).toHaveBeenCalledWith(request, signal, 123);
   expect(imageService.imageEdit).not.toHaveBeenCalled();
 });
+
+it('reports sample selection only when the selected planner supports its fixed operation', async () => {
+  const { planner, imageService } = fixture();
+  const signal = new AbortController().signal;
+  vi.mocked(planner.status).mockResolvedValue({ ...plannerStatus, collectionSelection: { version: 'general-image-collection-sample-trial-v1', ready: true } });
+  const mixed = createGeneralImageMixedBackend({ planner, imageService });
+  expect(await mixed.status(signal)).toMatchObject({ collectionSelection: { ready: false } });
+  const result = { decision: { kind: 'uncertain' as const, chosenIndex: null, reason: 'Sample uncertainty' }, receipt: { taskId: 'sample', intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine' as const, model: 'planner', reservedMicros: 1, usage: null } };
+  planner.selectRepresentative = vi.fn(async () => result);
+  const supported = createGeneralImageMixedBackend({ planner, imageService });
+  expect(await supported.status(signal)).toMatchObject({ collectionSelection: { ready: true } });
+  const request = { sampleContext: { kind: 'collection-sample' } } as Parameters<NonNullable<GeneralImageWorkerBackend['selectRepresentative']>>[0];
+  expect(await supported.selectRepresentative!(request, signal)).toBe(result);
+  expect(planner.selectRepresentative).toHaveBeenCalledWith(request, signal);
+  expect(imageService.imageEdit).not.toHaveBeenCalled();
+});
