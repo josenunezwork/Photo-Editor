@@ -112,3 +112,5 @@ export function createGeneralImageCohortWorkerClient(pairingUri: string): Genera
     async stopCohort(input, signal) { const response = readExactDataRecord(await request('cohort/stop', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },
   };
 }
+
+export { createTransport as createGeneralImageWorkerTransport };

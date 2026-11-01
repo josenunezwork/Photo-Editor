@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionCapability, GeneralImageCollectionExecutionBinding } from './collection/collectionTypes';
 import type { GeneralImageCohortSelectionCapability } from './cohortSelectionTypes';
 import type { GeneralImageMethodRegionPreparationCapability, GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodLearningProjection } from './methodLearning';
@@ -49,7 +50,7 @@ export type GeneralImageObservation =
   | Readonly<{ sequence: number; report: GeneralImageProgramReport }>
   | Readonly<{ sequence: number; diagnostic: GeneralImageExperimentDiagnostic }>;
 export type GeneralImageModelRoute = 'routine' | 'repair' | 'critic' | 'expert-critic';
-export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'cohort-canary';
+export type GeneralImageRoutingReason = 'routine' | 'method-development' | 'execution-failure' | 'candidate-revision' | 'no-progress' | 'critic' | 'uncertain-review' | 'method-qualification' | 'cohort-canary' | 'collection-canary';
 export interface GeneralImageModelRoutingPolicy {
   readonly policyId: string;
   readonly plannerProvider: 'openai' | 'gemini';
@@ -106,6 +107,7 @@ export interface GeneralImageModelRequest {
   readonly remainingMethodCreations?: number;
   readonly remainingModelCalls?: number;
   /** Local broker-only binding; provider payloads omit this field. */
+  readonly collectionBinding?: GeneralImageCollectionExecutionBinding & Readonly<{ candidatePixelDigest: string }>;
   readonly cohortBinding?: Readonly<{ cohortId: string; itemId: string; candidatePixelDigest: string }>;
   readonly observations: readonly GeneralImageObservation[];
   readonly userDirections: readonly string[];
@@ -145,12 +147,12 @@ export type GeneralImageProposal =
   | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
   | Readonly<{ kind: 'critique'; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
-export interface GeneralImageExperimentRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution }
+export interface GeneralImageExperimentRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly program: string; readonly assets: readonly GeneralImageAsset[]; readonly targetRegionId?: string; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 /** Image-service candidates retain the narrow pixel-only result contract. */
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
-export interface GeneralImageServiceRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution }
+export interface GeneralImageServiceRequest { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageServiceResult extends GeneralImageExperimentResult { readonly chargedMicros: number; readonly costStatus: 'upper-bound' | 'reported'; readonly method?: Readonly<{ contentDigest: string; invocationDigest: string; serviceContextDigest: string }> }
-export interface GeneralImageWorkerStatus { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly cohortSelection?: GeneralImageCohortSelectionCapability; readonly cohortCapabilities?: Readonly<{ version: 'general-image-cohort-v1'; ready: boolean }>; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
+export interface GeneralImageWorkerStatus { readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly workerId: string; readonly runtime: 'ready' | 'unavailable'; readonly provider: string; readonly model: string; readonly providerReady: boolean; readonly modelRouting: GeneralImageModelRoutingPolicy; readonly imageService: GeneralImageImageServiceDescriptor | null; readonly methodRegionPreparation?: GeneralImageMethodRegionPreparationCapability; readonly collection?: GeneralImageCollectionCapability; readonly cohortSelection?: GeneralImageCohortSelectionCapability; readonly cohortCapabilities?: Readonly<{ version: 'general-image-cohort-v1'; ready: boolean }>; readonly regionCapabilities?: readonly GeneralImageRegionCapability[] }
 export interface GeneralImageWorkerPort {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;

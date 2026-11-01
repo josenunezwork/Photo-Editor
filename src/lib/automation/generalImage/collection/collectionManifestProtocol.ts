@@ -1,0 +1,79 @@
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { parseGeneralImageImageServiceDescriptor } from '@/lib/automation/generalImage/protocol';
+import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
+import { GENERAL_IMAGE_COLLECTION_DECODE_REVISION as DECODE, GENERAL_IMAGE_COLLECTION_LIMITS as LIMIT, GENERAL_IMAGE_COLLECTION_SCHEMA as SCHEMA, type GeneralImageCollectionAdmission, type GeneralImageCollectionManifest, type GeneralImageCollectionMember, type GeneralImageCollectionSourceIdentity } from './collectionTypes';
+import { COLLECTION_JSON_BUDGET as BUDGET, collectionCount as count, collectionHash as hash, collectionId as id, collectionText as text, parseGeneralImageCollectionBudgets } from './collectionGuards';
+
+export function parseGeneralImageCollectionSourceIdentity(value: unknown): GeneralImageCollectionSourceIdentity | null {
+  const v = readExactDataRecord(value, { required: ['originalSha256', 'sourcePixelDigest', 'width', 'height', 'encodedBytes', 'decodeRevision'] });
+  return v && hash(v.originalSha256) && hash(v.sourcePixelDigest) && count(v.width, LIMIT.pixelsPerMember) && v.width > 0 && count(v.height, LIMIT.pixelsPerMember) && v.height > 0 && v.width * v.height <= LIMIT.pixelsPerMember && count(v.encodedBytes, LIMIT.encodedBytesPerMember) && v.encodedBytes > 0 && v.decodeRevision === DECODE
+    ? { originalSha256: v.originalSha256, sourcePixelDigest: v.sourcePixelDigest, width: v.width, height: v.height, encodedBytes: v.encodedBytes, decodeRevision: DECODE } : null;
+}
+export function parseGeneralImageCollectionMember(value: unknown): GeneralImageCollectionMember | null {
+  const v = readExactDataRecord(value, { required: ['memberId', 'index', 'kind'], optional: ['source', 'invocation', 'invocationDigest', 'duplicateOfMemberId', 'originalSha256', 'encodedBytes', 'reason'] });
+  if (!v || !id(v.memberId) || !count(v.index, LIMIT.members - 1)) return null;
+  if (v.kind === 'image') {
+    const x = readExactDataRecord(value, { required: ['memberId', 'index', 'kind', 'source', 'invocation', 'invocationDigest'], optional: ['duplicateOfMemberId'] });
+    const source = x ? parseGeneralImageCollectionSourceIdentity(x.source) : null;
+    const invocation = x ? parseGeneralImageMethodInvocation(x.invocation) : null;
+    return x && source && invocation && invocation.referenceBindings.length === 0 && invocation.targetRegionId === undefined && hash(x.invocationDigest) && (x.duplicateOfMemberId === undefined || id(x.duplicateOfMemberId))
+      ? { memberId: v.memberId, index: v.index, kind: 'image', source, invocation, invocationDigest: x.invocationDigest, ...(typeof x.duplicateOfMemberId === 'string' ? { duplicateOfMemberId: x.duplicateOfMemberId } : {}) } : null;
+  }
+  const x = readExactDataRecord(value, { required: ['memberId', 'index', 'kind', 'originalSha256', 'encodedBytes', 'reason'] });
+  if (!x || x.kind !== 'unsupported' || !(x.originalSha256 === null || hash(x.originalSha256)) || !count(x.encodedBytes) || !['unsupported-format', 'file-too-large', 'pixel-limit', 'decode-failed', 'read-failed'].includes(x.reason as string)
+    || (x.originalSha256 === null && x.reason !== 'read-failed' && x.reason !== 'file-too-large') || (x.reason === 'file-too-large' && x.encodedBytes <= LIMIT.encodedBytesPerMember)) return null;
+  return { memberId: v.memberId, index: v.index, kind: 'unsupported', originalSha256: x.originalSha256, encodedBytes: x.encodedBytes, reason: x.reason } as GeneralImageCollectionMember;
+}
+export function parseGeneralImageCollectionManifest(value: unknown): GeneralImageCollectionManifest | null {
+  try { canonicalStableJson(value, BUDGET); } catch { return null; }
+  const v = readExactDataRecord(value, { required: ['schema', 'collectionId', 'members', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets', 'canaryPolicy'] });
+  const members = v ? readDenseDataArray(v.members, LIMIT.members)?.map(parseGeneralImageCollectionMember) : null;
+  const method = v ? parseGeneralImageMethodVersion(v.method) : null;
+  const routingPolicy = v ? parseGeneralImageModelRoutingPolicy(v.routingPolicy) : null;
+  const budgets = v ? parseGeneralImageCollectionBudgets(v.budgets) : null;
+  const imageService = v?.imageService === null ? null : parseGeneralImageImageServiceDescriptor(v?.imageService);
+  const requirements = v ? readDenseDataArray(v.visualRequirements, 6) : null;
+  const canary = v ? readExactDataRecord(v.canaryPolicy, { required: ['kind'] }) : null;
+  if (!v || v.schema !== SCHEMA || !id(v.collectionId) || !members?.length || members.some(member => !member) || !method || method.definition.referenceSlots.length !== 0 || method.definition.artifact.kind === 'composition' || !routingPolicy || !budgets || budgets.modelMicros < 1 || budgets.totalMicros < 1 || budgets.modelMicros > 1_000_000_000 || budgets.imageMicros > 1_000_000_000 || budgets.totalMicros > 1_000_000_000
+    || !text(v.goal, 4000) || v.sharePreviews !== true || typeof v.shareImageService !== 'boolean' || !requirements?.length || canary?.kind !== 'first-eligible') return null;
+  const artifact = method.definition.artifact;
+  if (artifact.kind === 'image-service' ? !v.shareImageService || !imageService || !hash(v.serviceContextDigest) || (artifact.target !== 'task-allowed-area' && method.definition.schema !== 'general-image-method-v3') : v.shareImageService || v.imageService !== null || v.serviceContextDigest !== null) return null;
+  const valid = members as GeneralImageCollectionMember[];
+  if (new Set(valid.map(member => member.memberId)).size !== valid.length) return null;
+  for (let index = 0; index < valid.length; index++) {
+    const member = valid[index]!;
+    if (member.index !== index) return null;
+    if (member.kind !== 'image') continue;
+    if (!(method.definition.schema === 'general-image-method-v3' ? validateGeneralImageMethodPreparationInvocation(method.definition, member.invocation) : validateGeneralImageMethodInvocation(method.definition, member.invocation, []))) return null;
+    if (member.duplicateOfMemberId) {
+      const original = valid.slice(0, index).find(other => other.memberId === member.duplicateOfMemberId);
+      if (original?.kind !== 'image' || original.source.sourcePixelDigest !== member.source.sourcePixelDigest || original.source.width !== member.source.width || original.source.height !== member.source.height || original.source.decodeRevision !== member.source.decodeRevision) return null;
+    }
+  }
+  const visualRequirements = requirements.map(value => { const x = readExactDataRecord(value, { required: ['id', 'text'] }); return x && id(x.id) && !x.id.startsWith('method-req-') && text(x.text, 300) ? { id: x.id, text: x.text } : null; });
+  if (visualRequirements.some(requirement => !requirement) || new Set(visualRequirements.map(requirement => requirement?.id)).size !== visualRequirements.length) return null;
+  return { schema: SCHEMA, collectionId: v.collectionId, members: valid, method, goal: v.goal, visualRequirements: visualRequirements as NonNullable<typeof visualRequirements[number]>[], sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets, canaryPolicy: { kind: 'first-eligible' } };
+}
+export function digestGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: SCHEMA }); }
+export function digestGeneralImageCollectionVisualRequirements(value: GeneralImageCollectionManifest['visualRequirements']): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' }); }
+export function parseGeneralImageCollectionAdmission(value: unknown): GeneralImageCollectionAdmission | null {
+  const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest'] });
+  const manifest = v ? parseGeneralImageCollectionManifest(v.manifest) : null;
+  return v?.version === 'general-image-v13' && manifest && hash(v.manifestDigest) && manifest.members.some(member => member.kind === 'image') ? { version: 'general-image-v13', manifest, manifestDigest: v.manifestDigest } : null;
+}
+export async function verifyGeneralImageCollectionAdmission(value: GeneralImageCollectionAdmission): Promise<boolean> {
+  const parsed = parseGeneralImageCollectionAdmission(value);
+  if (!parsed || await digestGeneralImageCollectionManifest(parsed.manifest) !== parsed.manifestDigest || await digestGeneralImageMethodDefinition(parsed.manifest.method.definition) !== parsed.manifest.method.contentDigest) return false;
+  if (parsed.manifest.imageService && await digestGeneralImageImageServiceContext(parsed.manifest.imageService) !== parsed.manifest.serviceContextDigest) return false;
+  for (const member of parsed.manifest.members) if (member.kind === 'image' && await digestGeneralImageMethodInvocation(member.invocation) !== member.invocationDigest) return false;
+  return true;
+}
+
+export async function verifyGeneralImageCollectionManifest(value: GeneralImageCollectionManifest): Promise<boolean> {
+  const manifest = parseGeneralImageCollectionManifest(value);
+  return !!manifest && await verifyGeneralImageCollectionAdmission({ version: 'general-image-v13', manifest, manifestDigest: await digestGeneralImageCollectionManifest(manifest) });
+}

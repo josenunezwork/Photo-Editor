@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionExecutionBinding } from './collection/collectionTypes';
 import type { GeneralImageMethodInvocation, GeneralImageMethodPromptPart, GeneralImageMethodVersion } from './methodTypes';
 import type { GeneralImageAsset } from './types';
 import type { GeneralImageRegionResource } from './regionTypes';
@@ -38,6 +39,7 @@ export interface GeneralImageMethodRegionPreparationRequest {
   readonly method: GeneralImageMethodVersion;
   readonly invocation: GeneralImageMethodInvocation;
   readonly invocationDigest: string;
+  readonly collectionBinding?: GeneralImageCollectionExecutionBinding;
   readonly cohortBinding?: GeneralImageMethodRegionPreparationCohortBinding;
 }
 /** Compact proof data has no reusable handle and never grants execution authority. */

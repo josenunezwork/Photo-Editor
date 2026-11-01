@@ -1,3 +1,4 @@
+import { parseGeneralImageCollectionExecutionBinding } from './collection/collectionReceiptProtocol';
 import { digestGeneralImagePixels } from './pixelDigest';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -76,16 +77,18 @@ export function isIssuedGeneralImageMethodRegionPreparationSummary(value: unknow
   try { return snapshot !== undefined && canonicalStableJson(value, budget) === snapshot; } catch { return false; }
 }
 export function parseGeneralImageMethodRegionPreparationRequest(value: unknown): GeneralImageMethodRegionPreparationRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['cohortBinding'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['cohortBinding', 'collectionBinding'] });
   const source = v ? parseGeneralImageAsset(v.source) : null;
   const protectionMask = v?.protectionMask === null ? null : parseGeneralImageAsset(v?.protectionMask);
   const method = v ? parseGeneralImageMethodVersion(v.method) : null;
   const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
   const cohort = v?.cohortBinding === undefined ? null : readExactDataRecord(v.cohortBinding, { required: ['cohortId', 'itemId', 'manifestDigest', 'admissionId'] });
+  const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
+  if (v?.collectionBinding !== undefined && (!collectionBinding || v.cohortBinding !== undefined || protectionMask !== null || v.intentEpoch !== 0 || source?.id !== 'source' || source.name !== 'Source')) return null;
   if (!v || v.version !== 'general-image-v13' || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !source || source.role !== 'source' || !method || !invocation || !hash(v.invocationDigest) || !validateGeneralImageMethodPreparationInvocation(method.definition, invocation)
     || (v.protectionMask !== null && (!protectionMask || protectionMask.role !== 'mask' || protectionMask.width !== source.width || protectionMask.height !== source.height))
     || (v.cohortBinding !== undefined && (!cohort || !id(cohort.cohortId) || !id(cohort.itemId) || !hash(cohort.manifestDigest) || !id(cohort.admissionId) || source.id !== 'source' || protectionMask !== null || v.intentEpoch !== 0))) return null;
-  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest,
+  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest, ...(collectionBinding ? { collectionBinding } : {}),
     ...(cohort ? { cohortBinding: { cohortId: cohort.cohortId as string, itemId: cohort.itemId as string, manifestDigest: cohort.manifestDigest as string, admissionId: cohort.admissionId as string } } : {}) };
 }
 export async function verifyGeneralImageMethodRegionPreparationRequest(value: GeneralImageMethodRegionPreparationRequest): Promise<boolean> {
