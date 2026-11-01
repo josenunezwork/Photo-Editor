@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
+import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
+import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
 import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
@@ -36,7 +37,7 @@ import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, gener
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
   readonly initialPairingAddress?: string;
-  readonly sourceSeed?: Extract<OpenCollectionLearningSourceResult, { status: 'ready' }> | null;
+  readonly collectionHandoff?: GeneralImageCollectionHandoff | null;
   readonly onBackToCollection?: () => void;
   readonly repairDraft?: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }> | null;
   readonly projectId?: string | null;
@@ -88,7 +89,9 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, sourceSeed = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onEditSet, onEditCollection, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+  const sourceSeed = collectionHandoff?.source ?? null;
+  const individualSource = collectionHandoff?.kind === 'edit-individually' ? collectionHandoff.source : null;
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -116,6 +119,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const currentProjectId = useRef(projectId);
   currentProjectId.current = projectId;
   const [goal, setGoal] = useState(initialGoal);
+  const [individualCriteria, setIndividualCriteria] = useState(() => individualSource?.context.visualRequirements.map(requirement => requirement.text).join('\n') ?? '');
   const [pairingAddress, setPairingAddress] = useState(initialPairingAddress);
   const initialCapture = sourceSeed?.capture ?? repairDraft?.capture ?? null;
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => initialCapture ? [initialCapture.asset] : []);
@@ -325,13 +329,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (pairingRequest.current === request && mounted.current) setPairing(false);
     }
   }
-  function refuseLearningSeed() {
-    setSourceCapture(null); setSelectionNeedsRecapture(true); setError(LEARNING_COPY.stale);
+  function refuseCollectionSeed() {
+    setSourceCapture(null); setSelectionNeedsRecapture(true); setError(individualSource ? INDIVIDUAL_COPY.stale : LEARNING_COPY.stale);
   }
   async function start() {
     const controller = state.controller;
     if (!controller || startingRef.current || startDisabledReason !== null || !source || !sourceCapture) return;
-    if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseLearningSeed(); return; }
+    if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
+    const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria) : goal;
+    if (individualSource && submittedGoal.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) { setError(INDIVIDUAL_COPY.requestTooLong); return; }
     const taskAssets = preparedTaskAssets;
     if (!taskAssets) { setError(COPY.selectionCaptureInvalid); return; }
     if (taskAssets.length > MAX_ASSETS || taskAssets.reduce((sum, asset) => sum + asset.width * asset.height, source.width * source.height) > GENERAL_IMAGE_LIMITS.maxTotalPixels) { setError(COPY.taskAssetLimit); return; }
@@ -363,7 +369,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       if (sourceSeed && sourceCapture === sourceSeed.capture) {
         const seedCurrent = sourceSeed.isCurrent() && projectId === sourceSeed.context.projectId && await sourceSeed.validateCurrent() && sourceSeed.isCurrent();
         if (!mounted.current || currentProjectId.current !== projectId || currentController.current !== controller) return;
-        if (!seedCurrent) { refuseLearningSeed(); return; }
+        if (!seedCurrent) { refuseCollectionSeed(); return; }
       }
       if (!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && !repairDraft.isCurrent()) { setError(COHORT_COPY.repairStale); return; }
       const nextAllowance = allowImageServices ? maxCostMicros : 0;
@@ -373,7 +379,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentProjectId(projectId);
       setAssignmentFence(fence);
       setError(null);
-      await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
+      await controller.start({ goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         sourceKey: sourceCapture.sourceKey, ...(!sourceSeed && repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) });
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
@@ -524,11 +530,13 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3" data-general-image-body="true">
         <div className="grid gap-3">
-          {!view?.taskId && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{LEARNING_COPY.ready}</p> : null}
+          {!view?.taskId && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
+          {individualSource ? <section aria-label={INDIVIDUAL_COPY.recordedFailure} className="grid gap-1 rounded border border-border bg-panel-raised p-2"><h4 className="text-[12px] font-medium text-primary">{INDIVIDUAL_COPY.recordedFailure}</h4><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.outcomes[individualSource.context.recordedFailure.outcome]}</p><p className="text-[12px] text-secondary">{INDIVIDUAL_COPY.advisory}</p></section> : null}
           {!view?.taskId && repairDraft ? <p role="status" className="text-[12px] text-secondary">{COHORT_COPY.repairReady}</p> : null}
           {!view?.taskId && onEditSet ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COHORT_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset || !state.worker?.cohortCapabilities?.ready || state.worker.cohortCapabilities.version !== 'general-image-cohort-v1'} onClick={() => { if (state.worker) onEditSet(pairingAddress, projectId, goal, state.worker); }}>{COHORT_COPY.entry}</button></section> : null}
           {!view?.taskId && onEditCollection ? <section className="grid gap-1 border-b border-border pb-2"><p className="text-[11px] leading-4 text-secondary">{COLLECTION_COPY.entryMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={starting || pairing || loadingAsset} onClick={() => onEditCollection(pairingAddress, projectId, goal, state.worker ?? undefined)}>{COLLECTION_COPY.entry}</button></section> : null}
           {!view?.taskId ? <GeneralImageSetup {...setupProps} mode="edit" pace={pace} locked={starting} /> : null}
+          {!view?.taskId && individualSource ? <section className="grid gap-1 text-[12px] text-primary"><label htmlFor={`${id}-individual-criteria`}>{INDIVIDUAL_COPY.criteria}</label><textarea id={`${id}-individual-criteria`} aria-describedby={`${id}-individual-criteria-meaning`} className="focus-ring min-h-20 rounded border border-control bg-input p-2" value={individualCriteria} maxLength={GENERAL_IMAGE_LIMITS.maxGoalCharacters} disabled={starting} onChange={event => setIndividualCriteria(event.target.value)} /><p id={`${id}-individual-criteria-meaning`} className="text-secondary">{INDIVIDUAL_COPY.criteriaMeaning}</p></section> : null}
           {!view?.taskId && projectId ? <p className="break-words text-[11px] leading-4 text-secondary">{METHODS_COPY.projectDisclosure}</p> : null}
           {!view?.taskId ? (<section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>

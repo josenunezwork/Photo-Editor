@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
+import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collectionIndividualRequestGoal } from './generalImageCollectionIndividualCopy';
 import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
@@ -141,7 +143,7 @@ describe('GeneralImageTaskPanel', () => {
     const seed = { status: 'ready', owner: {} as never, capture, context, isCurrent: () => true, validateCurrent } as Extract<OpenCollectionLearningSourceResult, { status: 'ready' }>;
     const request = collectionLearningRequestGoal(context.goal, context.visualRequirements);
     const onBack = vi.fn();
-    const rendered = render(<TooltipProvider><GeneralImageTaskPanel initialGoal={request} sourceSeed={seed} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onBackToCollection={onBack} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    const rendered = render(<TooltipProvider><GeneralImageTaskPanel initialGoal={request} collectionHandoff={{ kind: 'develop-method', source: seed }} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} onBackToCollection={onBack} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
     expect(screen.getByText(LEARNING_COPY.ready)).toBeTruthy();
     expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe(request);
     expect(task.start).not.toHaveBeenCalled();
@@ -168,7 +170,7 @@ describe('GeneralImageTaskPanel', () => {
     const capture = { binding: { documentId: 'learning-doc', revision: 1, generation: 1 }, sourceKey: 'learning-source', asset: source };
     const seed = { status: 'ready', owner: {} as never, capture, context: { projectId: 'project-1', goal: 'Edit', visualRequirements: [] }, isCurrent: () => true, validateCurrent: vi.fn(async () => false) } as Extract<OpenCollectionLearningSourceResult, { status: 'ready' }>;
     const freshCapture = { ...capture, binding: { documentId: 'fresh-doc', revision: 2, generation: 1 } };
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" sourceSeed={seed} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => freshCapture)} /></TooltipProvider>);
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" collectionHandoff={{ kind: 'develop-method', source: seed }} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => freshCapture)} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
@@ -180,6 +182,32 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ binding: freshCapture.binding })));
     expect(seed.validateCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps individual criteria editable and the historical failure outside the fresh ordinary request', async () => {
+    const task = controller();
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods: [], fence: { incarnation: 'i', epoch: 'e' } });
+    const capture = { binding: { documentId: 'individual-doc', revision: 1, generation: 1 }, sourceKey: 'original-source', asset: source };
+    const context = { projectId: 'project-1', collectionId: 'collection', memberId: 'member', goal: 'Recolor the truck', visualRequirements: [{ id: 'keep', text: 'Keep the lettering' }], recordedFailure: { kind: 'recorded-collection-outcome' as const, outcome: 'unresolved' as const } };
+    const seed = { status: 'ready', owner: {} as never, capture, context, isCurrent: () => true, validateCurrent: vi.fn(async () => true) } as Extract<OpenCollectionIndividualSourceResult, { status: 'ready' }>;
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal={context.goal} collectionHandoff={{ kind: 'edit-individually', source: seed }} initialPairingAddress="pair" projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect((screen.getByLabelText(SETUP_COPY.goal) as HTMLTextAreaElement).value).toBe(context.goal);
+    expect((screen.getByLabelText(INDIVIDUAL_COPY.criteria) as HTMLTextAreaElement).value).toBe('Keep the lettering');
+    expect(screen.getByText(INDIVIDUAL_COPY.outcomes.unresolved)).toBeTruthy();
+    expect(screen.getByText(INDIVIDUAL_COPY.advisory)).toBeTruthy();
+    expect(task.start).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(INDIVIDUAL_COPY.criteria), { target: { value: 'Keep the lettering and wheels' } });
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(task.start).mock.calls[0]![0];
+    expect(input).toEqual(expect.objectContaining({ goal: collectionIndividualRequestGoal(context.goal, 'Keep the lettering and wheels'), assets: [source], binding: capture.binding, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 }));
+    expect(input).not.toHaveProperty('repairContext');
+    expect(input).not.toHaveProperty('collectionBinding');
+    expect(input.goal).not.toContain(INDIVIDUAL_COPY.outcomes.unresolved);
+    expect(input.goal).not.toContain(INDIVIDUAL_COPY.advisory);
+    expect(screen.getByLabelText(SETUP_COPY.addReference)).toBeTruthy();
   });
 
   it('refuses a repair capture that becomes stale during project library preparation', async () => {
