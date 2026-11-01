@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import type { GeneralImageCohortSnapshot, GeneralImageCohortStorePort, GeneralImageCohortStoredItem } from '@/lib/automation/generalImage/cohortStoreTypes';
 import { readGeneralImageCohortPolicyIdentity } from '@/lib/automation/generalImage/cohortHistory';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CohortPreparationDetails } from './CohortPreparationDetails';
+import { GeneralImageMethodLocalization } from '../GeneralImageMethodLocalization';
+import { needsCohortPreparationPreview, readCohortPreparationPreview, type CohortPreparationPreview } from './cohortPreparationPreview';
 import { COHORT_COPY as COPY } from './cohortCopy';
 
 export function CohortPolicyHistory({ snapshot }: Readonly<{ snapshot: GeneralImageCohortSnapshot }>) {
@@ -27,27 +30,31 @@ export function CohortBlobImage({ blob, alt, native = false }: Readonly<{ blob: 
 }
 
 export function CohortInspection({ snapshot, item, store }: Readonly<{ snapshot: GeneralImageCohortSnapshot; item: GeneralImageCohortStoredItem; store: GeneralImageCohortStorePort }>) {
-  const [loaded, setLoaded] = useState<Readonly<{ snapshot: GeneralImageCohortSnapshot; item: GeneralImageCohortStoredItem; source: Blob; result: Blob | null }> | null>(null);
+  const [loaded, setLoaded] = useState<Readonly<{ snapshot: GeneralImageCohortSnapshot; item: GeneralImageCohortStoredItem; source: Blob; result: Blob | null; preparation: CohortPreparationPreview | null }> | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setLoaded(null); setFailed(false);
     void (async () => {
+      const preparation = await readCohortPreparationPreview(store, snapshot, item);
       if (item.state === 'ready') {
         const result = await store.readReadyResult(snapshot.fence.projectId, snapshot.fence.cohortId, item.itemId);
         if (!result || result.revision !== item.revision) throw new Error('stale');
         const source = await store.readSource(result.fence, item.itemId);
         if (!await store.isReadyResultCurrent(result)) throw new Error('stale');
-        if (!cancelled) setLoaded({ snapshot, item, source, result: result.png });
+        if (preparation && !await store.isPreparationCurrent(preparation)) throw new Error('stale');
+        if (!cancelled) setLoaded({ snapshot, item, source, result: result.png, preparation });
       } else if (item.state === 'needs-repair' || item.state === 'unresolved') {
         const source = await store.readRepairSource({ fence: snapshot.fence, itemId: item.itemId, expectedRevision: item.revision });
         if (!source || !await store.isRepairSourceCurrent(source)) throw new Error('stale');
-        if (!cancelled) setLoaded({ snapshot, item, source: source.png, result: null });
+        if (preparation && !await store.isPreparationCurrent(preparation)) throw new Error('stale');
+        if (!cancelled) setLoaded({ snapshot, item, source: source.png, result: null, preparation });
       } else {
         const source = await store.readSource(snapshot.fence, item.itemId);
         const latest = await store.read(snapshot.fence.projectId, snapshot.fence.cohortId);
         if (!latest || latest.manifestDigest !== snapshot.manifestDigest || latest.fence.generation !== snapshot.fence.generation || latest.fence.cohortEpoch !== snapshot.fence.cohortEpoch || latest.items.find(entry => entry.itemId === item.itemId)?.revision !== item.revision) throw new Error('stale');
-        if (!cancelled) setLoaded({ snapshot, item, source, result: null });
+        if (preparation && !await store.isPreparationCurrent(preparation)) throw new Error('stale');
+        if (!cancelled) setLoaded({ snapshot, item, source, result: null, preparation });
       }
     })().catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
@@ -59,11 +66,12 @@ export function CohortInspection({ snapshot, item, store }: Readonly<{ snapshot:
     <p>{COPY.methodIdentity(snapshot.manifest.method.definition.name, snapshot.manifest.method.version)}</p>
     <p className="break-all text-secondary">{snapshot.manifest.method.contentDigest}</p>
     <p>{snapshot.manifest.goal}</p>
+    <GeneralImageMethodLocalization method={snapshot.manifest.method} />
     <details><summary className="min-h-11 cursor-pointer">{COPY.requirements}</summary><ul>{snapshot.manifest.visualRequirements.map(requirement => <li key={requirement.id}>{requirement.text}</li>)}</ul></details>
     <details><summary className="min-h-11 cursor-pointer">{COPY.exactParameters}</summary><dl>{invocation?.parameters.map(parameter => <div key={parameter.name}><dt>{parameter.name}</dt><dd className="break-words">{String(parameter.value)}</dd></div>)}</dl></details>
     {item.reason ? <p>{COPY.itemReason(item.reason)}</p> : null}
     {item.state === 'needs-repair' || item.state === 'unresolved' ? <p className="text-secondary">{COPY.retainedFailure}</p> : null}
-    {failed ? <p role="status">{COPY.unavailablePreview}</p> : current ? <div className="grid gap-2"><figure><figcaption>{COPY.original}</figcaption><div className="max-h-[60vh] overflow-auto"><CohortBlobImage blob={current.source} alt={COPY.original} native /></div></figure>{current.result ? <figure><figcaption>{COPY.result}</figcaption><div className="max-h-[60vh] overflow-auto"><CohortBlobImage blob={current.result} alt={COPY.result} native /></div></figure> : null}</div> : <p role="status">{COPY.loading}</p>}
+    {failed ? <p role="status">{COPY.unavailablePreview}</p> : current ? <div className="grid gap-2"><figure><figcaption>{COPY.original}</figcaption><div className="max-h-[60vh] overflow-auto"><CohortBlobImage blob={current.source} alt={COPY.original} native /></div></figure>{current.preparation?.overlayThumbnail ? <figure><figcaption>{COPY.support}</figcaption><div className="max-h-[60vh] overflow-auto"><CohortBlobImage blob={current.preparation.overlayThumbnail} alt={COPY.support} native /></div><CohortPreparationDetails preview={current.preparation} /></figure> : needsCohortPreparationPreview(snapshot) ? <p>{COPY.supportUnavailable}</p> : null}{current.result ? <figure><figcaption>{COPY.result}</figcaption><div className="max-h-[60vh] overflow-auto"><CohortBlobImage blob={current.result} alt={COPY.result} native /></div></figure> : null}</div> : <p role="status">{COPY.loading}</p>}
   </section>;
 }
 

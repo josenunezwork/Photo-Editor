@@ -1,5 +1,6 @@
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
-import { digestGeneralImageMethodInvocation, validateGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodInvocation, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { matchesGeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { digestGeneralImageCohortManifest, parseGeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortProtocol';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -7,8 +8,12 @@ import type { GeneralImageCohortBudgets, GeneralImageCohortManifest } from '@/li
 import type { GeneralImageCohortCreateInput, GeneralImageCohortProjectTicket } from '@/lib/automation/generalImage/cohortStoreTypes';
 import type { CohortPreparedSource } from './cohortAssetIntake';
 
-export function isCohortMethodEligible(method: GeneralImageMethodVersion): boolean {
+export function isCohortMethodEligible(method: GeneralImageMethodVersion, status?: GeneralImageWorkerStatus | null): boolean {
   const artifact = method.definition.artifact;
+  if (method.definition.schema === 'general-image-method-v3') return method.definition.referenceSlots.length === 0
+    && (artifact.kind === 'python' || artifact.kind === 'image-service')
+    && status?.runtime === 'ready'
+    && matchesGeneralImageMethodRegionPreparationCapability(method.definition, status.methodRegionPreparation);
   return method.definition.referenceSlots.length === 0 && (artifact.kind === 'python' || (artifact.kind === 'image-service' && artifact.target === 'task-allowed-area'));
 }
 
@@ -18,13 +23,16 @@ export async function prepareCohortInput(input: Readonly<{
   visualSharing: boolean; imageSharing: boolean; budgets: GeneralImageCohortBudgets;
 }>): Promise<GeneralImageCohortCreateInput | null> {
   const { method, status } = input;
-  if (!isCohortMethodEligible(method) || !input.visualSharing || !status.cohortCapabilities?.ready || status.cohortCapabilities.version !== 'general-image-cohort-v1') return null;
+  if (!isCohortMethodEligible(method, status) || !input.visualSharing || !status.cohortCapabilities?.ready || status.cohortCapabilities.version !== 'general-image-cohort-v1') return null;
   const imageMethod = method.definition.artifact.kind === 'image-service';
   if (imageMethod && (!input.imageSharing || !status.imageService)) return null;
   const imageService = imageMethod ? status.imageService : null;
   const items = await Promise.all(input.sources.map(async (source, index) => {
     const invocation = { parameters: method.definition.parameters.map(parameter => ({ name: parameter.name, value: input.values[index]?.[parameter.name] ?? parameter.default })), referenceBindings: [] };
-    if (!validateGeneralImageMethodInvocation(method.definition, invocation, [])) return null;
+    const valid = method.definition.schema === 'general-image-method-v3'
+      ? validateGeneralImageMethodPreparationInvocation(method.definition, invocation, [])
+      : validateGeneralImageMethodInvocation(method.definition, invocation, []);
+    if (!valid) return null;
     return { itemId: source.itemId, sourcePixelDigest: source.sourcePixelDigest, width: source.width, height: source.height, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   }));
   if (items.some(item => item === null)) return null;

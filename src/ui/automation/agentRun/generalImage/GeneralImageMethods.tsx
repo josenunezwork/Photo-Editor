@@ -7,6 +7,7 @@ import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/ask
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 import type { GeneralImageMethodLearningObservation } from '@/lib/automation/generalImage/methodLearning';
 import type { GeneralImageProjectMethodLearning } from '@/lib/automation/generalImage/methodLibrary';
+import { GeneralImageMethodLocalization } from './GeneralImageMethodLocalization';
 import { GeneralImageMethodObservations } from './GeneralImageMethodObservations';
 import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalImageMethodLearningCopy';
 import { latestProjectMethods } from './generalImageMethodsSelection';
@@ -228,6 +229,7 @@ function qualificationLabel(qualification: GeneralImageMethodEvidence['qualifica
 function MethodInspector({ version }: Readonly<{ version: GeneralImageMethodVersion }>) {
   const definition = version.definition;
   return <details><summary className="focus-ring min-h-11 cursor-pointer rounded py-2 text-primary">{COPY.inspect}</summary>
+    <GeneralImageMethodLocalization method={version} />
     <dl className="grid gap-2 break-words"><div><dt className="text-primary">{COPY.purpose}</dt><dd>{definition.purpose}</dd></div><div><dt className="text-primary">{COPY.applies}</dt><dd>{definition.appliesWhen}</dd></div><div><dt className="text-primary">{COPY.excludes}</dt><dd>{definition.excludes}</dd></div><div><dt className="text-primary">{COPY.guidance}</dt><dd className="whitespace-pre-wrap">{definition.guidance}</dd></div>
       {definition.parameters.length ? <div><dt className="text-primary">{COPY.parameters}</dt><dd>{definition.parameters.map(parameter => parameter.name).join(', ')}</dd></div> : null}
       {definition.referenceSlots.length ? <div><dt className="text-primary">{COPY.references}</dt><dd>{definition.referenceSlots.map(slot => `${slot.name} (${slot.required ? COPY.required : COPY.optional})`).join(', ')}</dd></div> : null}

@@ -13,6 +13,31 @@ const projectTicket = {} as GeneralImageCohortProjectTicket;
 const budgets = { modelMicros: 2_000_000, imageMicros: 5_000_000, totalMicros: 7_000_000 };
 
 describe('cohort admission preparation', () => {
+  const model = { modelId: 'sam-3.1', checkpointSha256: 'f'.repeat(64), executionRevision: 'sam-fixed-1' };
+  const regionPreparation = { kind: 'sam-text' as const, model, queryParts: [{ kind: 'literal' as const, text: 'truck logo' }], matches: 'exactly-one' as const, target: 'inside' as const };
+  const v3Definition: GeneralImageMethodVersion['definition'] = { ...definition, schema: 'general-image-method-v3', referenceSlots: [], regionPreparation, artifact: { kind: 'image-service', target: 'region-required', promptParts: [{ kind: 'literal', text: 'Recolor the logo' }] } };
+  const preparedStatus: GeneralImageWorkerStatus = { ...status, methodRegionPreparation: { version: 'general-image-method-region-preparation-v1', ready: true, executionRevision: 'sam-text-region-preparation-v1', models: [model] } };
+
+  it('admits a regional V3 base invocation without inventing a region handle', async () => {
+    const method: GeneralImageMethodVersion = { methodId: 'method-3', version: 1, contentDigest: await digestGeneralImageMethodDefinition(v3Definition), parentDigest: null, definition: v3Definition, provenance: { model: 'test', route: 'repair' } };
+    expect(isCohortMethodEligible(method, preparedStatus)).toBe(true);
+    const prepared = await prepareCohortInput({ projectId: 'project-1', projectTicket, goal: 'Recolor the logo', method, sources: [source], values: [{}], status: preparedStatus, visualSharing: true, imageSharing: true, budgets });
+    expect(prepared?.manifest.items[0]?.invocation.targetRegionId).toBeUndefined();
+    expect(prepared?.manifest.items[0]?.invocation.referenceBindings).toEqual([]);
+    expect(prepared?.manifest.method.definition.regionPreparation).toEqual(regionPreparation);
+  });
+
+  it('refuses V3 without the exact advertised ready preparation identity', async () => {
+    const method: GeneralImageMethodVersion = { methodId: 'method-3', version: 1, contentDigest: await digestGeneralImageMethodDefinition(v3Definition), parentDigest: null, definition: v3Definition, provenance: { model: 'test', route: 'repair' } };
+    expect(isCohortMethodEligible(method)).toBe(false);
+    expect(isCohortMethodEligible(method, status)).toBe(false);
+    expect(isCohortMethodEligible(method, { ...preparedStatus, methodRegionPreparation: { ...preparedStatus.methodRegionPreparation!, ready: false } })).toBe(false);
+    for (const changed of [{ ...model, modelId: 'other' }, { ...model, checkpointSha256: 'e'.repeat(64) }, { ...model, executionRevision: 'other' }]) {
+      expect(isCohortMethodEligible(method, { ...preparedStatus, methodRegionPreparation: { ...preparedStatus.methodRegionPreparation!, models: [changed] } })).toBe(false);
+    }
+    expect(await prepareCohortInput({ projectId: 'project-1', projectTicket, goal: 'Recolor the logo', method, sources: [source], values: [{}], status, visualSharing: true, imageSharing: true, budgets })).toBeNull();
+  });
+
   it('freezes the common visual request, per-photo values and aggregate allowance', async () => {
     const method: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'test', route: 'repair' } };
     const prepared = await prepareCohortInput({ projectId: 'project-1', projectTicket, goal: 'Warm the photo', method, sources: [source], values: [{ strength: 0.8 }], status, visualSharing: true, imageSharing: false, budgets });

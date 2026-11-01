@@ -11,11 +11,11 @@ const mocks = vi.hoisted(() => {
   let view: Record<string, unknown> = { phase: 'idle', snapshot: null, error: null };
   const controller = { getSnapshot: vi.fn(() => view), subscribe: vi.fn((listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); }), start: vi.fn(async () => true), continue: vi.fn(async () => true), stop: vi.fn(async () => {}), markOpened: vi.fn(async () => true) };
   return { IntakeError, controller, setView(next: Record<string, unknown>) { view = next; listeners.forEach(listener => listener()); }, reset() { view = { phase: 'idle', snapshot: null, error: null }; listeners.clear(); },
-    subset: vi.fn(), prepareSubset: vi.fn(), status: vi.fn(), methods: vi.fn(), ticket: vi.fn(), list: vi.fn(), read: vi.fn(), quarantine: vi.fn(), readSource: vi.fn(), ready: vi.fn(), current: vi.fn(), preflight: vi.fn(), prepare: vi.fn(), open: vi.fn(), revoke: vi.fn(), withLease: vi.fn(), remove: vi.fn() };
+    subset: vi.fn(), prepareSubset: vi.fn(), status: vi.fn(), methods: vi.fn(), ticket: vi.fn(), list: vi.fn(), read: vi.fn(), quarantine: vi.fn(), readSource: vi.fn(), ready: vi.fn(), current: vi.fn(), preparation: vi.fn(), preparationCurrent: vi.fn(), preflight: vi.fn(), prepare: vi.fn(), open: vi.fn(), revoke: vi.fn(), withLease: vi.fn(), remove: vi.fn() };
 });
 vi.mock('@/lib/automation/generalImage/client', () => ({ createGeneralImageCohortWorkerClient: () => ({ status: mocks.status }) }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: mocks.methods }));
-vi.mock('@/lib/automation/generalImage/cohortStore', () => ({ generalImageCohortStore: { captureProjectTicket: mocks.ticket, list: mocks.list, read: mocks.read, quarantineInflight: mocks.quarantine, readSource: mocks.readSource, readReadyResult: mocks.ready, isReadyResultCurrent: mocks.current, withLease: mocks.withLease, delete: mocks.remove } }));
+vi.mock('@/lib/automation/generalImage/cohortStore', () => ({ generalImageCohortStore: { captureProjectTicket: mocks.ticket, list: mocks.list, read: mocks.read, quarantineInflight: mocks.quarantine, readSource: mocks.readSource, readReadyResult: mocks.ready, isReadyResultCurrent: mocks.current, readPreparation: mocks.preparation, isPreparationCurrent: mocks.preparationCurrent, withLease: mocks.withLease, delete: mocks.remove } }));
 vi.mock('@/automationRuntime/generalImage/generalImageCohortController', () => ({ createGeneralImageCohortController: () => mocks.controller }));
 vi.mock('./cohortAssetIntake', () => ({ CohortIntakeError: mocks.IntakeError, preflightCohortFiles: mocks.preflight }));
 vi.mock('./cohortOpenResult', () => ({ createCohortOpenGate: () => ({ open: mocks.open, revoke: mocks.revoke }) }));
@@ -40,6 +40,53 @@ async function readySetup() {
 }
 
 describe('CohortTask', () => {
+  const regionalSet = { ...set, manifest: { ...set.manifest, method: { ...method, definition: { ...method.definition, schema: 'general-image-method-v3' } } } };
+  const preparation = { itemId: 'item-1', expectedRevision: undefined, overlayThumbnail: image, overlayPngDigest: 'e'.repeat(64), preparation: { methodContentDigest: 'a'.repeat(64), originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), sourceSha256: 'f'.repeat(64), protectionDigest: null, effectiveMaskSha256: '1'.repeat(64), completedOperations: 1, model: { modelId: 'sam', checkpointSha256: '2'.repeat(64), executionRevision: 'fixed' } } };
+  it('blocks V3 continuation when support cannot be inspected without inventing an overlay', async () => {
+    await readySetup();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalled());
+    mocks.preparation.mockResolvedValue(null);
+    await act(async () => { mocks.setView({ phase: 'held', snapshot: regionalSet, error: null }); });
+    expect(await screen.findByText(COPY.canarySupportUnavailable)).toBeTruthy();
+    expect((screen.getByRole('button', { name: COPY.continue }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('img', { name: COPY.support })).toBeNull();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+  });
+
+  it('shows checked support and refuses continuation if its fresh identity differs', async () => {
+    await readySetup();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalled());
+    mocks.preparation.mockResolvedValue(preparation);
+    mocks.preparationCurrent.mockResolvedValue(true);
+    await act(async () => { mocks.setView({ phase: 'held', snapshot: regionalSet, error: null }); });
+    expect(await screen.findByRole('img', { name: COPY.support })).toBeTruthy();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+    mocks.preparation.mockResolvedValue({ ...preparation, overlayPngDigest: '9'.repeat(64) });
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    expect(await screen.findByText(COPY.canarySupportUnavailable)).toBeTruthy();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+  });
+
+  it('passes a fresh checked preparation only after the explicit regional canary checkpoint', async () => {
+    await readySetup();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalled());
+    mocks.preparation.mockResolvedValue(preparation);
+    mocks.preparationCurrent.mockResolvedValue(true);
+    await act(async () => { mocks.setView({ phase: 'held', snapshot: regionalSet, error: null }); });
+    expect(await screen.findByRole('img', { name: COPY.support })).toBeTruthy();
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+    const fresh = { ...preparation };
+    mocks.preparation.mockResolvedValue(fresh);
+    fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
+    await waitFor(() => expect(mocks.controller.continue).toHaveBeenCalledWith(fresh));
+  });
+
   it('reuses an already checked worker and retains the typed goal without another check', async () => {
     render(<CohortTask initialGoal="Warm the truck" initialStatus={status as never} initialProjectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} pairingAddress="pair" actions={actions as never} onClose={vi.fn()} />);
     expect((screen.getByLabelText(COPY.goal) as HTMLTextAreaElement).value).toBe('Warm the truck');
