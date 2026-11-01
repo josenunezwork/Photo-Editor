@@ -178,3 +178,15 @@ sources and tasks compute their own support. No pixels, mask capabilities or
 qualification are persisted or shared across tasks. Existing protection, registry
 resource limits, Stop, independent critique and publication boundaries remain.
 This amendment establishes no native speed or visual-quality qualification.
+
+
+## Editable Color Balance amendment — implementation pending
+
+The [bounded native color scope](../../.codex/gia-native-color-balance.md) extends
+the existing masked-adjustment allowlist with Color Balance. It reuses the
+existing native engine operation, with three finite bounded values per color
+axis and luminosity preservation fixed on. No generated math, arbitrary effect
+name or new endpoint is admitted. Source/region protection, staged review,
+editable publication and Undo remain unchanged. Reusable native methods may
+store the fixed plan with name binding only; general property paths remain
+excluded. This adds a local recoloring option and makes no visual-quality claim.
