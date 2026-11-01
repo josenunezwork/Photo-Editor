@@ -129,6 +129,16 @@ describe('general image provider backend', () => {
     expect(guidance).toContain('Restore original source alpha and every original byte outside effective support');
   });
 
+  it('describes the injected target mask and the exact sandbox context', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(fetcher).propose(request, signal);
+    expect(metadata(fetcher).experimentContract).toEqual({ context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 });
+    const guidance = outbound(fetcher).instructions;
+    expect(guidance).toContain('images["mask"][..., 3] / 255.0');
+    expect(guidance).toContain('first derive the inverse of the subject region');
+    expect(guidance).toContain('Pillow GaussianBlur does not support F-mode float images');
+  });
+
   it('retains the complete planner program independently of evidence sharing', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Need a reference.', unmet: [] }));
     const previousProgram = 'x'.repeat(32_768);

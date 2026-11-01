@@ -108,3 +108,30 @@ requested quality work after measured deduplication attempts. The earlier 797 kB
 red remains evidence. See fence history section 10; startup, install and other
 artifact limits remain independent. Full integration and the live canary are
 pending at this progress entry.
+
+The full gate at `169fbe8c0` passed (21,001 unit tests, 32 existing skips,
+212 editor and 282 Agent Run browser cases, five census layouts, 18m29s).
+The built-agentic suite passed 40 cases, both privacy policies passed, and the
+agentic Agent family measured 797,598 / 799,000 bytes. These are source-bound
+results for that commit; the following Node-only contract correction needs
+its own final combined verification.
+
+The real Luna blur canary made eight generation calls, estimated at
+$0.005421475, without a reviewed useful output. SAM prompts and inversion were
+appropriate, but four programs looked for mask arrays in `context`, returning
+observations instead of edits. The runtime exposes only `sourceAssetId` there;
+targeted masks are injected as `images["mask"]`. The final Gaussian fallback
+had no remaining admitted critic call and was not kept. The failed trial is
+retained separately; it does not establish improved live image quality.
+
+The Node guidance now states the exact context and mask keys, requires deriving
+background support before targeting it, and describes supported float-array blur
+methods. A fixed probe in the real isolated image confirms that Pillow Gaussian
+blur rejects F-mode floats. No host fallback, runtime authority or browser
+contract changes are introduced. A further bounded canary may retain all prior
+reservations and reserve 10,000 microUSD per new generation: the admitted 30,000
+input tokens at the maximum Standard cache-write rate ($0.25/M), plus 2,048 output
+tokens at $0.50/M, cost at most 8,524 microUSD. Eight such reservations plus the
+existing 420,000 remain within the original 500,000-microUSD allowance. Physical
+call admission is recorded prospectively in its own immutable local test receipt;
+application task limits remain unchanged.
