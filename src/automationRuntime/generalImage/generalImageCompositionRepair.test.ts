@@ -1,6 +1,8 @@
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const pixel = (value: number) => ({ width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(value, 20, 30, 255)) });
@@ -20,6 +22,40 @@ function fixture(now?: () => number, rejectCandidatePreview = false) {
 afterEach(() => vi.useRealTimers());
 
 describe('native composition review settlement', () => {
+  it('does not certify a stage whose native kind differs from the requested composition', async () => {
+    const { controller, worker, canvas } = fixture();
+    vi.mocked(canvas.stageComposition!).mockResolvedValueOnce({ stagedId: 'mismatched', pixels: pixel(20), plan: { kind: 'source-cutout', regionId: region.id, name: 'Subject' } });
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, compose(0.1))).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Unavailable.', unmet: ['Subject'] }));
+    await controller.start(input);
+    expect(canvas.releaseComposition).toHaveBeenCalledWith('mismatched');
+    expect(vi.mocked(worker.propose).mock.calls.every(([request]) => request.browserCompositionEvidence === undefined)).toBe(true);
+  });
+
+  it('does not dispatch stale native composition evidence after steering during hashing', async () => {
+    const { controller, worker, canvas } = fixture();
+    const cutout: GeneralImageProposal = { kind: 'compose', plan: { kind: 'source-cutout', regionId: region.id, name: 'Subject' }, explanation: 'Cut out subject.' };
+    const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Direction received.', unmet: ['Subject'] };
+    vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, segment)).mockImplementationOnce(async request => generalImageTestTurn(request, cutout)).mockImplementationOnce(async request => generalImageTestTurn(request, finish));
+    const original = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+    let release!: () => void; let entered = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let restoreDigest: (() => void) | undefined;
+    vi.mocked(canvas.stageComposition!).mockImplementationOnce(async ({ plan }) => {
+      const digestSpy = vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (...args) => { entered = true; await gate; return original(...args); });
+      restoreDigest = () => digestSpy.mockRestore();
+      return { stagedId: 'staged-private', pixels: pixel(20), plan };
+    });
+    try {
+      const running = controller.start(input);
+      await vi.waitFor(() => expect(entered).toBe(true));
+      expect(controller.steer('Make the cutout larger.')).toBe('queued');
+      release(); await running;
+      expect(vi.mocked(worker.propose).mock.calls.every(([request]) => request.role !== 'critic')).toBe(true);
+      expect(vi.mocked(worker.propose).mock.calls.every(([request]) => request.browserCompositionEvidence === undefined)).toBe(true);
+      expect(canvas.releaseComposition).toHaveBeenCalledWith('staged-private');
+    } finally { restoreDigest?.(); }
+  });
+
   it('does not report a region update when segmentation fails', async () => {
     const { controller, worker } = fixture();
     vi.mocked(worker.region!).mockRejectedValueOnce(new Error('Region unavailable'));
@@ -60,6 +96,10 @@ describe('native composition review settlement', () => {
     expect(critic).toMatchObject({ role: 'critic', planAllowed: false, browserRegionMeasurement: { regionId: region.id, insidePixels: 1, changedInsidePixels: 1, maxOutsideRegionDelta: 0 } });
     expect(critic.previousProgram).toBeNull();
     expect(critic.journal).toEqual([]);
+    expect(Object.isFrozen(controller.getSnapshot().candidates[0]!.pixels)).toBe(true);
+    expect(critic.browserCompositionEvidence).toEqual({ kind: 'masked-adjustment', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), candidateSha256: await sha256Bytes(decodeGeneralImagePixels(pixel(20))!), editable: true });
+    expect(JSON.stringify(critic.browserCompositionEvidence)).not.toContain('stage-1');
+    expect(vi.mocked(worker.propose).mock.calls.filter(([request]) => request.role === 'planner').every(([request]) => request.browserCompositionEvidence === undefined)).toBe(true);
   });
   it.each(['stop', 'deadline'] as const)('keeps %s terminal when the pending critic settles late', async mode => {
     if (mode === 'deadline') vi.useFakeTimers();

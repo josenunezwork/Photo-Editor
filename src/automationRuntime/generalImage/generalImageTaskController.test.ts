@@ -50,6 +50,7 @@ describe('general image task controller', () => {
     expect(vi.mocked(worker.experiment).mock.calls[0]![0]).toMatchObject({ intentEpoch: 0 });
     expect(vi.mocked(worker.propose).mock.calls[0]![0].browserMeasurement).toBeUndefined();
     expect(vi.mocked(worker.propose).mock.calls[1]![0].browserMeasurement).toEqual(expect.objectContaining({ changedPixels: 1 }));
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].browserCompositionEvidence).toBeUndefined();
     expect(vi.mocked(worker.propose).mock.calls[1]![0].feedback).not.toContain('Adjusted warmth.');
 
     await expect(controller.keep()).resolves.toMatchObject({ status: 'published' });
@@ -385,6 +386,7 @@ describe('general image task controller', () => {
 
     await controller.start({ ...input(source), sharePreviews: true, maxImageCostMicros: 10 , maxModelCostMicros: 5_000_000});
     const experiment = vi.mocked(worker.experiment).mock.calls[0]![0];
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].browserCompositionEvidence).toBeUndefined();
     expect(experiment.assets.find((asset) => asset.id === 'source')).toEqual(source);
     expect(experiment.assets.find((asset) => asset.id === 'previous-candidate')).toMatchObject({ role: 'reference', rgbaBase64: pixels([40, 50, 60, 255]).rgbaBase64 });
     expect(vi.mocked(worker.propose).mock.calls[2]![0].feedback).toContain('“previous-candidate”');

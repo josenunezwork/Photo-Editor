@@ -14,6 +14,8 @@ const plan = { kind: 'plan', requirements: visual.map(item => item.text), method
 describe('visual and host method proof contracts', () => {
   it('admits bounded visual references and rejects malformed or duplicate host obligations', () => {
     expect(parseGeneralImageProposalForRole(plan, 'planner')).toEqual(plan);
+    const twoTests = [{ kind: 'method-tested', visualRequirementIndexes: [0] }, { kind: 'method-tested', visualRequirementIndexes: [1] }];
+    expect(parseGeneralImageProposalForRole({ ...plan, methodRequirements: twoTests }, 'planner')).toMatchObject({ methodRequirements: twoTests });
     expect(parseGeneralImageProposalForRole({ ...plan, methodRequirements: null }, 'planner')).toMatchObject({ methodRequirements: [] });
     for (const methodRequirements of [
       [{ kind: 'method-tested', visualRequirementIndexes: [] }],
@@ -21,13 +23,16 @@ describe('visual and host method proof contracts', () => {
       [{ kind: 'method-tested', visualRequirementIndexes: [2] }],
       [{ kind: 'method-tested', visualRequirementIndexes: [-1] }],
       [{ kind: 'method-tested', visualRequirementIndexes: [0.5] }],
-      [{ kind: 'method-tested', visualRequirementIndexes: [0] }, { kind: 'method-tested', visualRequirementIndexes: [1] }],
+      [{ kind: 'method-tested', visualRequirementIndexes: [0, 1] }, { kind: 'method-tested', visualRequirementIndexes: [1, 0] }],
       [{ kind: 'self-certified', visualRequirementIndexes: [0] }],
       [{ kind: 'method-tested', visualRequirementIndexes: [0], proof: true }],
     ]) expect(parseGeneralImageProposalForRole({ ...plan, methodRequirements }, 'planner')).toBeNull();
   });
   it('keeps host proof and unknown IDs out of critic input', () => {
     expect(parseGeneralImageModelRequest({ ...request, requirements: [...visual, host] })?.requirements).toEqual([...visual, host]);
+    const another = { ...host, id: 'method-req-2', proof: { kind: 'method-tested', visualRequirementIds: ['req-2'] } };
+    expect(parseGeneralImageModelRequest({ ...request, requirements: [...visual, host, another] })?.requirements).toEqual([...visual, host, another]);
+    expect(parseGeneralImageModelRequest({ ...request, requirements: [...visual, host, { ...another, proof: host.proof }] })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, requirements: [...visual, { ...host, proof: { ...host.proof, visualRequirementIds: ['missing'] } }] })).toBeNull();
     const critic = { ...request, role: 'critic', planRequired: undefined, planAllowed: false, routing: { route: 'critic', reason: 'critic' }, requirements: visual.map(({ id, text }) => ({ id, text })) };
     delete critic.planRequired;
@@ -35,6 +40,22 @@ describe('visual and host method proof contracts', () => {
     expect(parseGeneralImageModelRequest({ ...critic, requirements: [{ id: host.id, text: host.text }] })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, requirements: [{ id: 'req-1', text: 'Blue truck', proof: { kind: 'visual' } }] })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...critic, planRequired: false })).toBeNull();
+  });
+  it('limits composition evidence to a shared independent critic and closes the schema', () => {
+    const critic = { ...request, role: 'critic', planAllowed: false, planRequired: undefined, routing: { route: 'critic', reason: 'critic' }, shareEvidence: true, requirements: visual.map(({ id, text }) => ({ id, text })) };
+    delete critic.planRequired;
+    const evidence = { kind: 'text-behind-subject', sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), editable: true };
+    expect(parseGeneralImageModelRequest({ ...critic, browserCompositionEvidence: evidence })?.browserCompositionEvidence).toEqual(evidence);
+    expect(parseGeneralImageModelRequest({ ...critic, shareEvidence: false, browserCompositionEvidence: evidence })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, shareEvidence: true, browserCompositionEvidence: evidence })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, browserCompositionEvidence: { ...evidence, kind: 'shell' } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, browserCompositionEvidence: { ...evidence, editable: false } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, browserCompositionEvidence: { ...evidence, sourceSha256: 'bad' } })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...critic, browserCompositionEvidence: { ...evidence, stagedId: 'private' } })).toBeNull();
+  });
+  it('admits sixteen experiments but rejects a seventeenth', () => {
+    expect(parseGeneralImageModelRequest({ ...request, remainingExperiments: 16 })?.remainingExperiments).toBe(16);
+    expect(parseGeneralImageModelRequest({ ...request, remainingExperiments: 17 })).toBeNull();
   });
   it('requires a plan-capable planner for the plan-required marker', () => {
     expect(parseGeneralImageModelRequest(request)?.planRequired).toBe(true);

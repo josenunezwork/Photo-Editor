@@ -336,7 +336,7 @@ describe('general image requirement continuation boundaries', () => {
     expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', modelCalls: stopped.modelCalls, experiments: stopped.experiments });
   });
 
-  it('consumes all local and image-service capacity on failures without retries or deadline changes', async () => {
+  it('bounds local work and the image allowance without changing the deadline', async () => {
     const { controller, worker, source } = fixture();
     const imageStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'test', model: 'test-model', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: { provider: 'image', model: 'image-model', maxCostMicrosPerCall: 1 } };
     vi.mocked(worker.status).mockResolvedValue(imageStatus);
@@ -345,32 +345,32 @@ describe('general image requirement continuation boundaries', () => {
       .mockImplementationOnce(async request => generalImageTestTurn(request, experiment('initial-local', ['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, critique(['req-1'])))
       .mockImplementationOnce(async request => generalImageTestTurn(request, finish('Hold the accepted result before the remaining work.')));
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 4; index += 1) {
       vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, { kind: 'image-edit', prompt: `Service attempt ${index + 1}.`, sourceAssetId: 'source', maskAssetId: null, explanation: 'Use the paired image service.', requirementIds: ['req-2'] }));
     }
-    for (let index = 0; index < 7; index += 1) vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, experiment(`local-observation-${index + 1}`, ['req-2'])));
+    for (let index = 0; index < GENERAL_IMAGE_LIMITS.maxExperiments - 1; index += 1) vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, experiment(`local-observation-${index + 1}`, ['req-2'])));
     vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, finish('All bounded capacity is exhausted.')));
     vi.mocked(worker.experiment)
       .mockResolvedValueOnce({ kind: 'candidate', pixels: pixels([45, 20, 30, 255]), report: { summary: 'Initial incumbent.', measurements: {} } });
-    for (let index = 0; index < 7; index += 1) vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'observation', report: { summary: `Observation ${index + 1}.`, measurements: {} } });
+    for (let index = 0; index < GENERAL_IMAGE_LIMITS.maxExperiments - 1; index += 1) vi.mocked(worker.experiment).mockResolvedValueOnce({ kind: 'observation', report: { summary: `Observation ${index + 1}.`, measurements: {} } });
     vi.mocked(worker.imageEdit).mockRejectedValue(new Error('image service unavailable'));
 
     controller.setPace('until-complete');
-    await controller.start(input(source, { maxImageCostMicros: 8 }));
+    await controller.start(input(source, { maxImageCostMicros: 4 }));
     const before = controller.getSnapshot();
     expect(before).toMatchObject({ phase: 'partial', incumbentCandidateId: 'candidate-1', experiments: 1 });
     await controller.proceed();
 
     const after = controller.getSnapshot();
     const plannerRequests = vi.mocked(worker.propose).mock.calls.map(([request]) => request).filter(request => request.role === 'planner');
-    expect(worker.imageEdit).toHaveBeenCalledTimes(8);
-    expect(worker.experiment).toHaveBeenCalledTimes(8);
-    expect(after).toMatchObject({ phase: 'partial', experiments: GENERAL_IMAGE_LIMITS.maxExperiments, imageCostMicros: 8, canProceed: false, deadlineAt: before.deadlineAt });
-    expect(after.modelCalls).toBeLessThan(GENERAL_IMAGE_LIMITS.maxModelCalls);
+    expect(worker.imageEdit).toHaveBeenCalledTimes(4);
+    expect(worker.experiment).toHaveBeenCalledTimes(GENERAL_IMAGE_LIMITS.maxExperiments);
+    expect(after).toMatchObject({ phase: 'partial', experiments: GENERAL_IMAGE_LIMITS.maxExperiments, imageCostMicros: 4, canProceed: false, deadlineAt: before.deadlineAt });
+    expect(after.modelCalls).toBe(GENERAL_IMAGE_LIMITS.maxModelCalls);
     expect(after.attempts).toHaveLength(GENERAL_IMAGE_VIEW_LIMITS.maxAttempts);
-    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 1));
+    expect(after.attempts.map(attempt => attempt.sequence)).toEqual(Array.from({ length: GENERAL_IMAGE_VIEW_LIMITS.maxAttempts }, (_, index) => index + 5));
     expect(plannerRequests.at(-1)).toMatchObject({ imageServicesAllowed: false, remainingExperiments: 0 });
-    expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(8);
-    expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(8);
+    expect(plannerRequests.filter(request => request.imageServicesAllowed).length).toBeGreaterThanOrEqual(4);
+    expect(plannerRequests.at(-1)?.maxImageCostMicros).toBe(4);
   });
 });

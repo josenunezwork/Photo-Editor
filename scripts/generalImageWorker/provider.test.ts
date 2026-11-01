@@ -120,6 +120,25 @@ describe('general image provider backend', () => {
     expect(metadata(planner)).not.toHaveProperty('browserRegionMeasurement');
   });
 
+  it('shares only checked composition evidence with the critic and keeps visual review independent', async () => {
+    const evidence = { kind: 'text-behind-subject' as const, sourceSha256: 'a'.repeat(64), candidateSha256: 'b'.repeat(64), editable: true as const, stagedId: 'private-stage', authorPlan: 'private-author-plan' };
+    const reply = () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'The lettering is visible.', issues: [] });
+    const shared = vi.fn<typeof fetch>(async () => reply());
+    await provider(shared).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: true, browserCompositionEvidence: evidence }, signal);
+    expect(metadata(shared).browserCompositionEvidence).toEqual({ kind: evidence.kind, sourceSha256: evidence.sourceSha256, candidateSha256: evidence.candidateSha256, editable: true });
+    const body = JSON.stringify(outbound(shared));
+    expect(body).not.toContain('private-stage');
+    expect(body).not.toContain('private-author-plan');
+    expect(outbound(shared).instructions).toContain('independent host witness that the current native composition is editable');
+    expect(outbound(shared).instructions).toContain('does not establish text visibility, legibility, occlusion, or visual quality');
+    const withheld = vi.fn<typeof fetch>(async () => reply());
+    await provider(withheld).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, shareEvidence: false, browserCompositionEvidence: evidence }, signal);
+    expect(metadata(withheld).browserCompositionEvidence).toBeNull();
+    const planner = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }));
+    await provider(planner).propose({ ...request, shareEvidence: true, browserCompositionEvidence: evidence }, signal);
+    expect(metadata(planner)).not.toHaveProperty('browserCompositionEvidence');
+  });
+
   it('describes the limits of the critic brightness aggregate', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'revise', summary: 'Review the result.', issues: [] }));
     await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false }, signal);

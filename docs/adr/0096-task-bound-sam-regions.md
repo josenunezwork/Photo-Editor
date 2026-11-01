@@ -107,3 +107,17 @@ Text prompts currently target the fixed SAM 3.1 capability and admit its
 to the Node-only native protocol without importing that runtime into the
 browser. This narrows the earlier generic 300-character ceiling; it does not
 change the fixed native implementation, checkpoint, mask or source authority.
+
+
+## Independent native editability evidence — 2026-10-31
+
+The real editable-text trial showed that a flattened preview cannot prove
+editability. A sharing-enabled critic may additionally receive a bounded
+browserCompositionEvidence record containing only the existing native
+composition kind, source/candidate digests and editable:true. The browser
+issues it only for a retained result returned by checked native staging, after
+matching stage kind/region and rechecking current task/intent and stage identity
+after hashing. It never includes a stage capability, plan, names, code, method
+history or host process requirement. Python and image-service candidates do not
+receive this witness. The critic still judges visible quality, occlusion and
+legibility from pixels. Native Keep and current-source fences remain mandatory.

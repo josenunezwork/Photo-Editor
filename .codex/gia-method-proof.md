@@ -90,3 +90,29 @@ Run Node 24 verify:quick per coherent commit, meaningful focused checks, then
 freeze for the full gate/built-agentic/privacy checks and varied real-image
 campaign. Keep the same prospective $25/96-generation ledger; no reset or erased
 failed outcomes. No further live launch until source is verified and frozen.
+
+
+## Final live-trial corrections
+
+The project-mode V8 campaign reached tested host method state for background
+softening and tone correction. Its driver incorrectly treated a briefly
+inaccessible Save control after closing a modal as a missing tested method;
+the retained activity and screenshots show the tested state and button. The
+driver now waits for modal closure and visible current controls. A flattened
+composition preview left the critic uncertain about editability; ADR 0096 now
+admits the independent bounded native-staging witness without planner code.
+
+A detailed recolor attempt used all eight shared local-work slots on eight
+segmentation/derivation operations, leaving no slot to render its method. Raise
+maxExperiments to sixteen, retaining the separate eight-region-operation limit,
+twenty-four model calls, six candidates, ten-minute deadline and spend limits.
+The existing sixteen-attempt view bound is sufficient. maxTurns has no consumer
+and is unchanged. This makes room for image trials after bounded localization.
+
+Verification must cover the sixteen-operation boundary, the independently
+limiting call/image-service ceilings, critic-only shared composition evidence,
+current stage and digest identity, and witness absence for raster/service output.
+The driver uses All requirements for method tasks and keeps original calls and
+reservations in the campaign ledger. Future dispatches may reserve a matched
+validated preflight token count plus full output tokens; old worst-case
+reservations remain unchanged, with no refunds or repricing.

@@ -213,7 +213,9 @@ function detachAsset(asset: GeneralImageAsset): GeneralImageAsset {
 
 function detachPixels(pixels: GeneralImagePixels): GeneralImagePixels | null {
   const rgba = decodeGeneralImagePixels(pixels);
-  return rgba === null ? null : encodeGeneralImagePixels(pixels.width, pixels.height, rgba);
+  if (rgba === null) return null;
+  const detached = encodeGeneralImagePixels(pixels.width, pixels.height, rgba);
+  return detached === null ? null : Object.freeze(detached);
 }
 
 function explanationForMeasurement(measurement: GeneralImageMeasurement): string {
@@ -727,6 +729,18 @@ export function createGeneralImageTaskController(
       ? await measureGeneralImageRegion({ source: sourceAsset(input.assets)!, candidate: candidate.pixels, region, protectionMask: maskAsset(input.assets), taskId: view.taskId!, intentEpoch: revision })
       : null;
     if (!live(run) || revision !== view.intentRevision) return null;
+    const staged = candidateCompositions.get(candidate.id);
+    let compositionEvidence: GeneralImageModelRequest['browserCompositionEvidence'];
+    if (input.sharePreviews && staged && candidate.composition && candidate.stagedCompositionId === staged.stagedId && candidate.composition.kind === staged.plan.kind && view.candidates.some(item => item.id === candidate.id && item.stagedCompositionId === staged.stagedId)) {
+      const source = sourceAsset(input.assets);
+      const sourceBytes = source ? decodeGeneralImagePixels(source) : null;
+      const candidateBytes = decodeGeneralImagePixels(candidate.pixels);
+      if (!sourceBytes || !candidateBytes) return null;
+      const task = view.taskId;
+      const [sourceSha256, candidateSha256] = await Promise.all([sha256Bytes(sourceBytes), sha256Bytes(candidateBytes)]);
+      if (!live(run) || revision !== view.intentRevision || view.taskId !== task || candidateCompositions.get(candidate.id) !== staged || !view.candidates.some(item => item.id === candidate.id && item.stagedCompositionId === staged.stagedId)) return null;
+      compositionEvidence = { kind: staged.plan.kind, sourceSha256, candidateSha256, editable: true };
+    }
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing: expert ? { route: 'expert-critic', reason: 'uncertain-review' } : { route: 'critic', reason: 'critic' }, maxModelCostMicros: input.maxModelCostMicros, planAllowed: false, goal: view.goal,
       assets: input.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })), journal: [], previews: Object.freeze([...shared, ...crops]), previousProgram: null,
@@ -737,6 +751,7 @@ export function createGeneralImageTaskController(
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
       step: view.step,
       browserMeasurement: candidate.measurement,
+      ...(compositionEvidence ? { browserCompositionEvidence: compositionEvidence } : {}),
       ...(regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
       ...(input.sharePreviews ? { regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [] } : {}),
     };
@@ -1196,7 +1211,7 @@ export function createGeneralImageTaskController(
             feedback = input!.sharePreviews ? `${summary} Visible fraction: ${staged.textVisibility.visibleFraction}.` : 'The editable composition could not be staged. Choose another bounded method or ask for input.';
             continue;
           }
-          if (staged === null || !pixelsEqualShape(source, staged.pixels)) {
+          if (staged === null || !pixelsEqualShape(source, staged.pixels) || staged.plan.kind !== proposal.plan.kind || staged.plan.regionId !== proposal.plan.regionId) {
             if (staged !== null) void queueCompositionRelease(staged.stagedId);
             feedback = 'The editable composition could not be staged against the current source.';
             continue;
@@ -1205,11 +1220,11 @@ export function createGeneralImageTaskController(
           const repeated = view.candidates.find(entry => modelRejectedCandidates.has(entry.id)
             && entry.reviewRevision === view.intentRevision && candidateLedgerShapes.get(entry.id) === shape
             && JSON.stringify(entry.composition) === JSON.stringify(proposal.plan) && samePixels(entry.pixels, staged.pixels));
-          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: proposal.plan });
+          const candidate = addCandidate({ kind: 'candidate', pixels: staged.pixels, report: { summary: proposal.explanation, measurements: {} } }, source, mask, claimed, { stagedId: staged.stagedId, plan: staged.plan });
           if (candidate === null) { void queueCompositionRelease(staged.stagedId); feedback = 'The staged composition did not pass local source or preservation checks.'; continue; }
           if (pendingMethod) { const trial = pendingMethod; const trialMethods = methods; await trialMethods.attach(trial.invocationId, candidate.id, candidate.pixels, claimed); if (!live(runEpoch) || trialMethods !== methods || pendingMethod !== trial) { trialMethods.finish(trial.invocationId, 'unreviewed'); if (pendingMethod === trial) { pendingMethod = null; syncMethods(); } void queueCompositionRelease(staged.stagedId); return; } if (requestRevision !== view.intentRevision) { trialMethods.finish(trial.invocationId, 'unreviewed'); pendingMethod = null; syncMethods(); void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before dispatching work.'; continue; } syncMethods(); }
           candidateRegions.set(candidate.id, region);
-          candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: proposal.plan });
+          candidateCompositions.set(candidate.id, { stagedId: staged.stagedId, plan: staged.plan });
           candidateLedgerShapes.set(candidate.id, shape);
           lastCandidate = candidate;
           recordAttempt('experiment', 'candidate', claimed, candidate, candidate.reviewSummary);
