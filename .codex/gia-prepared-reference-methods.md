@@ -101,8 +101,10 @@ ordinary runtime; finite runtime; persistence/rollback readers; provider schema;
 UI/intake. Freeze APIs before dependent work and keep one writer per checkout.
 Current review-preview persistence owner finishes first before V4 storage edits.
 
-All tests, typecheck, lint, syntax, browser/native/API and migration execution stay
-deferred until approximately 2026-11-02 00:57 UTC. Author old-byte/unsupported-peer,
+Long code/browser suites and migration execution stay deferred until approximately
+2026-11-02 00:57 UTC. The owner subsequently clarified that API/native image
+experiments may continue; bounded integration compiles are recorded separately in
+gia-implementation-8h.md and are not qualification. Author old-byte/unsupported-peer,
 reference/source/mask substitution, one-use/Stop, incomplete census, omitted preview,
 wire/quota, changed-reference qualification and rollback-reader regressions. The
 later combined gate and inspected real-image results remain required. Source

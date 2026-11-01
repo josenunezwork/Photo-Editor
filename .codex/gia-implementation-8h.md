@@ -476,3 +476,42 @@ $0.51/$1.50; these are not invoices. Wave4 may add at most two independent $1.50
 Gemini edits and two full $0.41 expert reservations after native support inspection,
 inside those original remaining balances. The sole experiment owner coordinates
 all reservations and records actual overlap, outcomes and uncertainty.
+
+
+## Integration repair and real campaign checkpoint
+
+The combined application compile initially reported 116 diagnostics and the script
+compile 18. Scoped parallel repairs corrected real parser shadowing, precise
+IndexedDB key typing, method capability forwarding/readiness, case-insensitive
+module resolution, typed fixtures and journal narrowing without weakening stored
+or live authority. Application compile at cc6b4f365 passed; script compile at
+a394aa44d passed. Later focused source corrections are not covered by those exact
+receipts. Unit/browser suites and complete qualification remain deferred.
+
+Provider-private source comparison is implemented in a394aa44d, corrected by
+2a69f9cb3 and 0dcb8aa61. It preserves the browser/storage critique contract and
+existing partial-progress acceptance, while refusing contradictory or unclear
+structured evidence. No live quality improvement is established.
+
+Wave4 produced plausible green velvet but the expert requested revision for
+changed seat channels and backrest buttons. Wave5 used the original source and
+fresh source-bound masks with explicit structure guidance; the independent critic
+accepted all four unchanged requirements. The qualified image adapter has no
+explicit reference input, so wave5 is a fresh original-source fallback, not a
+reference-guided repair. Both retained exact protected pixels/alpha. Artifacts
+live under /private/tmp/photo-editor-image-experiment-20261101-wave4 and wave5.
+Original ledgers now retain $98.39 OpenAI and $21.00 Gemini, leaving $1.61/$29.00.
+These holds are conservative reservations, not invoices.
+
+The owner supplied the Salsbury project and requested eight folders, each containing
+a different environment treatment of the entire image set, then Astra review.
+The campaign has nine sources (six raster files plus three saved-page banners),
+with five same-scene official higher-resolution counterparts. Original inputs
+remain unchanged. Staging is /private/tmp/salsbury-harness-20261101; working and
+creative manifests bind current sources, brand reference and eight directions.
+Product details, logos/text/screens and existing people remain protected. The
+initial plan uses two grouped image calls per style within existing original
+budgets, a first-style canary, native foreground restoration and independent final
+Astra review. Grouped generation/layout obedience, native seams and final quality
+remain unproven until inspected. A higher-resolution opt-in adapter is only under
+source/pricing investigation; no ceiling or live qualified default is changed.
