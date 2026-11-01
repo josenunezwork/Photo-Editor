@@ -6,6 +6,7 @@ import type { GeneralImageAssetInfo, GeneralImageExperimentRequest, GeneralImage
 export async function validMethodExecution(request: GeneralImageExperimentRequest, admitted?: readonly GeneralImageAssetInfo[]): Promise<boolean> {
   const method = request.method;
   if (!method) return true;
+  if (method.definition.schema==='general-image-method-v3' && (!method.preparation || method.preparation.resolvedInvocationDigest!==method.invocationDigest || method.preparation.targetRegionId!==request.targetRegionId || method.preparation.taskId!==request.taskId || method.preparation.intentEpoch!==request.intentEpoch)) return false;
   if (method.definition.artifact.kind !== 'python' || method.definition.artifact.program !== request.program || method.invocation.targetRegionId !== request.targetRegionId) return false;
   if (!validateGeneralImageMethodInvocation(method.definition, method.invocation, request.assets)) return false;
   if (admitted && method.invocation.referenceBindings.some(({ assetId }) => {
@@ -27,6 +28,7 @@ export function methodContext(request: GeneralImageExperimentRequest): Readonly<
 export async function validImageMethodExecution(request: GeneralImageServiceRequest, descriptor: GeneralImageImageServiceDescriptor): Promise<boolean> {
   const method = request.method;
   if (!method) return true;
+  if (method.definition.schema==='general-image-method-v3' && (!method.preparation || method.preparation.resolvedInvocationDigest!==method.invocationDigest || method.preparation.targetRegionId!==request.targetRegionId || method.preparation.taskId!==request.taskId || method.preparation.intentEpoch!==request.intentEpoch)) return false;
   if (method.definition.artifact.kind !== 'image-service' || !method.serviceContextDigest || method.invocation.targetRegionId !== request.targetRegionId || renderGeneralImageMethodPrompt(method.definition, method.invocation) !== request.prompt) return false;
   return await verifyGeneralImageMethodExecution(method) && await digestGeneralImageImageServiceContext(descriptor) === method.serviceContextDigest;
 }

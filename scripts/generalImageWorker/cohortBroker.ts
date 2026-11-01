@@ -1,4 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { matchesGeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { measureGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
+import { methodRegionPreparationOverlay } from './methodRegionPreparation';
 import type { CohortJournal } from './cohortJournal';
 import { digestGeneralImageCohortVisualRequirements, verifyGeneralImageCohortAdmission } from '@/lib/automation/generalImage/cohortProtocol';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
@@ -8,7 +13,7 @@ import type { GeneralImageAsset, GeneralImageExperimentRequest, GeneralImageMode
 
 export type { CohortJournal, CohortJournalEvent } from './cohortJournal';
 interface Parent { manifest:GeneralImageCohortManifest; manifestDigest:string; admissionId:string; visualRequirementsDigest:string; revoked:boolean; continued:boolean; blocked:boolean; active:number; modelUsed:number; imageUsed:number; usedItems:Set<string> }
-export interface CohortChild { readonly parent:Parent; readonly item:GeneralImageCohortManifestItem; readonly taskId:string; source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; acceptedDigest:string|null; executing:boolean; executed:boolean; terminal:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean }
+export interface CohortChild { state:'admitted'|'preparing'|'prepared'|'executing'|'reviewing'|'terminal'; preparation:GeneralImageMethodRegionPreparationResult|null; readonly parent:Parent; readonly item:GeneralImageCohortManifestItem; readonly taskId:string; source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; acceptedDigest:string|null; executing:boolean; executed:boolean; terminal:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean }
 export interface CohortReservation { readonly parent:Parent; readonly taskId:string; readonly reservationId:string; readonly category:'model'|'image'; readonly amountMicros:number }
 function visibleChange(source:GeneralImagePixels,candidate:GeneralImagePixels):boolean {
   const a=decodeGeneralImagePixels(source), b=decodeGeneralImagePixels(candidate); if(!a || !b || a.length!==b.length) return false;
@@ -48,6 +53,7 @@ export class GeneralImageCohortBroker {
     if (!await verifyGeneralImageCohortAdmission(admission)) return null;
     live(signal); const manifest=admission.manifest;
     if (!this.healthy || !status.providerReady || status.provider!==status.modelRouting.plannerProvider || !same(manifest.routingPolicy,status.modelRouting) || (manifest.imageService && !same(manifest.imageService,status.imageService))) return null;
+    if(manifest.method.definition.schema==='general-image-method-v3' && !matchesGeneralImageMethodRegionPreparationCapability(manifest.method.definition,status.methodRegionPreparation)) return null;
     const requirementsDigest=await digestGeneralImageCohortVisualRequirements(manifest.visualRequirements); live(signal);
     return await this.exclusive(async()=>{
       live(signal);
@@ -67,7 +73,7 @@ export class GeneralImageCohortBroker {
     live(signal);
     return await this.exclusive(async()=>{
       live(signal); if (this.parent(request)!==parent || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.children.has(request.taskId) || (!parent.continued && item.itemId!==parent.manifest.items[0]?.itemId)) return null;
-      const child:CohortChild={parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
+      const child:CohortChild={state:'admitted',preparation:null,parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
       parent.active++; parent.usedItems.add(item.itemId); this.children.set(request.taskId,child);
       return {child,receipt:{cohortId:request.cohortId,manifestDigest:request.manifestDigest,admissionId:request.admissionId,itemId:item.itemId,taskId:request.taskId,sourcePixelDigest:item.sourcePixelDigest,methodContentDigest:parent.manifest.method.contentDigest,invocationDigest:item.invocationDigest,visualRequirementsDigest:parent.visualRequirementsDigest,budgets:parent.manifest.budgets}};
     });
@@ -78,23 +84,50 @@ export class GeneralImageCohortBroker {
   async continue(request:GeneralImageCohortContinue,signal:AbortSignal):Promise<boolean> {
     return await this.exclusive(async()=>{ live(signal); const parent=this.parent(request); const child=this.children.get(request.canaryTaskId); if (!parent || parent.blocked || parent.continued || !child || child.parent!==parent || child.item.itemId!==parent.manifest.items[0]?.itemId || child.item.itemId!==request.canaryItemId || child.acceptedDigest!==request.candidatePixelDigest) return false; parent.continued=true; return true; });
   }
+  beginPreparation(child:CohortChild, request:GeneralImageMethodRegionPreparationRequest):boolean {
+    const binding=request.cohortBinding; const p=child.parent;
+    if (p.revoked || p.blocked || child.terminal || child.state!=='admitted' || !child.source || !binding || request.intentEpoch!==0 || request.taskId!==child.taskId || binding.cohortId!==p.manifest.cohortId || binding.manifestDigest!==p.manifestDigest || binding.admissionId!==p.admissionId || binding.itemId!==child.item.itemId || request.protectionMask!==null || !isDeepStrictEqual(request.source,child.source) || !isDeepStrictEqual(request.method,p.manifest.method) || !isDeepStrictEqual(request.invocation,child.item.invocation) || request.invocationDigest!==child.item.invocationDigest || p.manifest.method.definition.schema!=='general-image-method-v3') return false;
+    child.state='preparing';
+    return true;
+  }
+  prepared(child:CohortChild,result:GeneralImageMethodRegionPreparationResult):boolean {
+    if (child.parent.revoked || child.parent.blocked || child.terminal || child.state!=='preparing' || result.receipt.taskId!==child.taskId || result.receipt.intentEpoch!==0 || result.receipt.sourceDigest!==child.item.sourcePixelDigest || result.receipt.methodContentDigest!==child.parent.manifest.method.contentDigest || result.receipt.originalInvocationDigest!==child.item.invocationDigest) return false;
+    child.preparation=structuredClone(result); child.state='prepared'; return true;
+  }
   private exactMethod(child:CohortChild,method:GeneralImageExperimentRequest['method']):boolean {
-    const m=child.parent.manifest.method;
-    return !!method && method.contentDigest===m.contentDigest && method.invocationDigest===child.item.invocationDigest && same(method.definition,m.definition) && same(method.invocation,child.item.invocation) && (method.serviceContextDigest??null)===child.parent.manifest.serviceContextDigest;
+    const m=child.parent.manifest.method; const prepared=child.preparation;
+    if (!method || method.contentDigest!==m.contentDigest || !same(method.definition,m.definition) || (method.serviceContextDigest??null)!==child.parent.manifest.serviceContextDigest) return false;
+    return m.definition.schema==='general-image-method-v3'
+      ? child.state==='prepared' && !!prepared && isDeepStrictEqual(method.preparation,prepared.receipt) && method.invocationDigest===prepared.receipt.resolvedInvocationDigest && isDeepStrictEqual(method.invocation,prepared.invocation)
+      : child.state==='admitted' && method.preparation===undefined && method.invocationDigest===child.item.invocationDigest && same(method.invocation,child.item.invocation);
+  }
+  private beginExecution(child:CohortChild):boolean {
+    if (child.parent.revoked || child.parent.blocked || child.terminal || child.executing || child.executed) return false;
+    child.executing=true; child.state='executing'; return true;
   }
   async allowExperiment(child:CohortChild,request:GeneralImageExperimentRequest):Promise<boolean> {
-    return !child.parent.blocked && !child.terminal && !child.executed && !child.executing && request.intentEpoch===0 && child.parent.manifest.method.definition.artifact.kind==='python' && this.exactMethod(child,request.method) && request.assets.length===1 && !!child.source && same(request.assets[0],child.source) && await digestGeneralImagePixels(request.assets[0]!)===child.item.sourcePixelDigest;
+    if (child.parent.blocked || child.terminal || child.executed || child.executing || request.intentEpoch!==0 || child.parent.manifest.method.definition.artifact.kind!=='python' || !this.exactMethod(child,request.method) || request.assets.length!==1 || !child.source || !same(request.assets[0],child.source) || !this.beginExecution(child)) return false;
+    const valid=await digestGeneralImagePixels(request.assets[0]!)===child.item.sourcePixelDigest;
+    if (!valid || child.parent.revoked || child.terminal) { this.finish(child); return false; }
+    return true;
   }
   async allowImage(child:CohortChild,request:GeneralImageServiceRequest):Promise<boolean> {
-    return !child.parent.blocked && !child.terminal && !child.executed && !child.executing && request.intentEpoch===0 && child.parent.manifest.method.definition.artifact.kind==='image-service' && this.exactMethod(child,request.method) && request.mask===null && request.targetRegionId===undefined && !!child.source && same(request.source,child.source) && same(request.imageService,child.parent.manifest.imageService) && await digestGeneralImagePixels(request.source)===child.item.sourcePixelDigest;
+    const target=child.preparation?.receipt.targetRegionId;
+    if (child.parent.blocked || child.terminal || child.executed || child.executing || request.intentEpoch!==0 || child.parent.manifest.method.definition.artifact.kind!=='image-service' || !this.exactMethod(child,request.method) || request.mask!==null || request.targetRegionId!==target || !child.source || !same(request.source,child.source) || !same(request.imageService,child.parent.manifest.imageService) || !this.beginExecution(child)) return false;
+    const valid=await digestGeneralImagePixels(request.source)===child.item.sourcePixelDigest;
+    if (!valid || child.parent.revoked || child.terminal) { this.finish(child); return false; }
+    return true;
   }
   async candidate(child:CohortChild,pixels:GeneralImagePixels):Promise<boolean> {
     if (child.parent.revoked || child.terminal || !child.source || pixels.width!==child.source.width || pixels.height!==child.source.height) return false;
-    const measurement=measureGeneralImageCandidate(child.source,pixels,null); if (!measurement || measurement.changedPixels===0 || !visibleChange(child.source,pixels)) return false;
+    if(child.parent.manifest.method.definition.schema==='general-image-method-v3' && (child.state!=='executing' || !child.preparation)) return false;
+    const measurement=measureGeneralImageCandidate(child.source,pixels,child.preparation?.effectiveMask ?? null); if (!measurement || measurement.changedPixels===0 || (child.preparation && measurement.maxOutsideMaskDelta!==0) || !visibleChange(child.source,pixels)) return false;
+    const before=decodeGeneralImagePixels(child.source), after=decodeGeneralImagePixels(pixels);
+    if(!before || !after || before.some((value,index)=>index%4===3 && value!==after[index])) return false;
     const digest=await digestGeneralImagePixels(pixels); if (child.parent.revoked || child.terminal) return false;
-    child.candidate=pixels; child.candidateDigest=digest; child.executed=true; child.executing=false; return true;
+    child.candidate=pixels; child.candidateDigest=digest; child.executed=true; child.executing=false; child.state='reviewing'; return true;
   }
-  finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; child.executing=false; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
+  finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; child.state='terminal'; child.executing=false; child.preparation=null; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
   block(child:CohortChild):void { child.parent.blocked=true; this.finish(child); }
   async criticRequest(child:CohortChild,request:GeneralImageModelRequest):Promise<GeneralImageModelRequest|null> {
     const p=child.parent; const binding=request.cohortBinding; const candidate=child.candidate; const sourceAsset=child.source;
@@ -112,8 +145,17 @@ export class GeneralImageCohortBroker {
       previews.push(preview.crop ? await createGeneralImagePreviewCrop(pixels,preview.assetId,preview.role,preview.crop) : await createGeneralImagePreview(pixels,preview.assetId,preview.role));
     }
     if (!source || !result || p.revoked || child.terminal) return null;
-    const measurement=measureGeneralImageCandidate(sourceAsset,candidate,null); if (!measurement || !measurement.changedPixels) return null;
-    return { ...request, previews, browserMeasurement:measurement };
+    const measurement=measureGeneralImageCandidate(sourceAsset,candidate,child.preparation?.effectiveMask ?? null); if (!measurement || !measurement.changedPixels) return null;
+    const prepared=child.preparation;
+    if (!prepared) return { ...request, previews, browserMeasurement:measurement };
+    const regionMeasurement=await measureGeneralImageRegion({source:sourceAsset,candidate,region:prepared.region,protectionMask:null,taskId:child.taskId,intentEpoch:0});
+    const overlay=methodRegionPreparationOverlay(sourceAsset,prepared.effectiveMask);
+    if (!regionMeasurement || !overlay || p.revoked || child.terminal) return null;
+    const overlayId=`region-overlay-${prepared.region.id}`;
+    previews.push(await createGeneralImagePreview(overlay,overlayId,'region'));
+    if (p.revoked || child.terminal) return null;
+    const {alpha8Base64:_alpha,...reference}=prepared.region;
+    return { ...request, previews, browserMeasurement:measurement, regions:[{...reference,overlayPreviewId:overlayId}], browserRegionMeasurement:regionMeasurement };
   }
   reviewed(child:CohortChild,result:GeneralImageModelTurnResult):void {
     if (child.parent.revoked || child.terminal) return;

@@ -1,3 +1,6 @@
+import { GeneralImageMethodRegionPreparations, METHOD_REGION_PREPARATION_EXECUTION_REVISION } from './methodRegionPreparation';
+import { parseGeneralImageMethodRegionPreparationRequest } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import type { GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageCohortBroker, type CohortJournal } from './cohortBroker';
 import { cohortChildAllowance, parseGeneralImageCohortAdmission, parseGeneralImageCohortContinue, parseGeneralImageCohortItemAdmission, parseGeneralImageCohortStop } from '@/lib/automation/generalImage/cohortProtocol';
 import { ImageServiceFailure } from './imageServiceFailure';
@@ -34,7 +37,7 @@ export interface Sam31WorkerRunner { status(signal: AbortSignal): Promise<Sam31S
 export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam2?: Sam2WorkerRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly cohortJournal?: CohortJournal }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
-interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; regions: GeneralImageTaskRegionRegistry | null }
+interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null }
 interface Operation { taskId: string | null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
@@ -89,6 +92,7 @@ function taskRegions(grant: TaskGrant, taskId: string, assets: readonly GeneralI
 
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   if (!Number.isSafeInteger(epoch) || epoch < 0 || (grant.intentEpoch !== null && epoch < grant.intentEpoch)) return false;
+  if (!grant.preparations.useIntentEpoch(epoch)) return false;
   grant.intentEpoch = epoch;
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
@@ -100,10 +104,11 @@ function sourceDigest(asset: GeneralImageAsset): string | null {
 
 function enforceEffectiveMask(outcome: GeneralImageExperimentOutcome, source: GeneralImageAsset, mask: GeneralImageAsset): GeneralImageExperimentOutcome | null {
   if (outcome.kind !== 'candidate') return outcome;
+  if (outcome.pixels.width!==source.width || outcome.pixels.height!==source.height) return null;
   const before = decodeGeneralImagePixels(source); const candidate = decodeGeneralImagePixels(outcome.pixels); const support = decodeGeneralImagePixels(mask);
   if (!before || !candidate || !support || before.length !== candidate.length || before.length !== support.length) return null;
   const clamped = candidate.slice();
-  for (let offset = 0; offset < clamped.length; offset += 4) if (support[offset + 3] === 0) clamped.set(before.subarray(offset, offset + 4), offset);
+  for (let offset = 0; offset < clamped.length; offset += 4) { if (support[offset + 3] === 0) clamped.set(before.subarray(offset, offset + 4), offset); clamped[offset + 3] = before[offset + 3]!; }
   const pixels = encodeGeneralImagePixels(source.width, source.height, clamped);
   return pixels ? { ...outcome, pixels } : null;
 }
@@ -123,7 +128,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
   const operations = new Set<Operation>(); const scheduler = new GeneralImageServiceScheduler();
   let statusControls = 0; let cancelControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const cohort = options.cohortJournal ? new GeneralImageCohortBroker(options.cohortJournal) : null;
-  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true; grant.regions = null; };
+  const retireGrant = (grant: TaskGrant): void => { grant.revoked = true; grant.regions = null; grant.preparations.revoke(); };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = cohort?.child(id); if (child) cohort?.finish(child); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, GENERAL_IMAGE_LIMITS.taskTimeoutMs));
@@ -177,7 +182,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     if (grant.expires <= Date.now()) { retireGrant(grant); return null; }
     return grant;
   };
-  const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal): Promise<GeneralImageRegionResult | null> => {
+  const region = async (request: NonNullable<ReturnType<typeof parseGeneralImageRegionRequest>>, grant: TaskGrant, signal: AbortSignal, strictCensus = false): Promise<GeneralImageRegionResult | null> => {
     if (grant.regionCalls >= 8) return null;
     const registry = taskRegions(grant, request.taskId, request.assets);
     if (!registry || !advanceIntent(grant, request.intentEpoch)) return null;
@@ -205,12 +210,17 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         : { version: SAM31_VERSION, requestId: `region_${grant.regionCalls}`, source: input, mode: 'text', text: prompt.text }, signal);
       if (response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
       resources = response.masks.map((mask, index) => ({ id: `region_${grant.regionCalls}_${index + 1}`, taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: source.id, sourceSha256, maskSha256: createHash('sha256').update(Buffer.from(mask.alpha8Base64, 'base64')).digest('hex'), width: source.width, height: source.height, provenance: 'model', modelId: response.modelId, checkpointSha256: response.checkpointSha256, version: 1, bounds: { x: 0, y: 0, width: source.width, height: source.height }, coverage: 1, score: mask.score, scoreKind: mask.scoreKind, parentIds: request.operation.kind === 'refine' ? [request.operation.regionId] : [], overlayPreviewId: null, alpha8Base64: mask.alpha8Base64 }));
+      if (strictCensus && (response.mode !== 'text' || !Number.isSafeInteger(response.detectedCount) || typeof response.hasMore !== 'boolean' || response.detectedCount !== response.masks.length || response.hasMore || response.masks.length < 1 || response.masks.length > 4)) return null;
       const discovered = response as Sam31Response & Readonly<{ detectedCount?: number; hasMore?: boolean }>;
       outcome = { kind: prompt.kind === 'text' ? 'instances' : 'alternatives', matchedCount: discovered.detectedCount ?? resources.length, returnedCount: resources.length, hasMore: discovered.hasMore ?? false };
     } else return null;
     if (resources.length === 0) return outcome.matchedCount === 0 && !outcome.hasMore ? { regions: [], outcome } : null;
     try { const regions = registry.admitNative(resources); return regions.length === outcome.returnedCount ? { regions, outcome } : null; }
     catch { return null; }
+  };
+  const preparationCapability = (status: Sam31Status | null): GeneralImageMethodRegionPreparationCapability => {
+    const ready=!!status && status.state==='ready' && status.modelId===SAM31_MODEL_ID && status.checkpointSha256===SAM31_CHECKPOINT_SHA256 && status.capabilities.includes('text');
+    return { version:'general-image-method-region-preparation-v1',ready,executionRevision:METHOD_REGION_PREPARATION_EXECUTION_REVISION,models:ready ? [{modelId:SAM31_MODEL_ID,checkpointSha256:SAM31_CHECKPOINT_SHA256,executionRevision:METHOD_REGION_PREPARATION_EXECUTION_REVISION}] : [] };
   };
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => send(response, 500, { code: 'worker-failed' }, origin));
@@ -249,7 +259,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && path === '/v1/cancel');
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel' ? 'cancel' : 'status';
@@ -276,7 +286,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)] }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status) }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -285,7 +295,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7' || value.version === 'general-image-v8' || value.version === 'general-image-v9' || value.version === 'general-image-v10' || value.version === 'general-image-v11' || value.version === 'general-image-v12')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -295,7 +305,15 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!cohort) { send(response, 503, { code: 'cohort-unavailable' }, origin); return; }
         if (path === '/v1/cohort/admit') {
           const admission = parseGeneralImageCohortAdmission(value); if (!admission) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-          const status = await options.backend.status(controller.signal); if (!beforeDeadline()) throw new Error('cancelled');
+          let status = await options.backend.status(controller.signal); if (!beforeDeadline()) throw new Error('cancelled');
+          if(admission.manifest.method.definition.schema==='general-image-method-v3') {
+            releaseSlot=await scheduler.acquireLocal(controller.signal);
+            const nativeStatus=options.sam31 ? await options.sam31.status(controller.signal) : null;
+            if(!beforeDeadline()) throw new Error('cancelled');
+            const methodRegionPreparation=preparationCapability(nativeStatus);
+            if(!methodRegionPreparation.ready) { send(response,409,{code:'method-region-unavailable'},origin); return; }
+            status={...status,methodRegionPreparation};
+          }
           const receipt = await cohort.admit(admission, status, controller.signal); if (!beforeDeadline()) throw new Error('cancelled');
           send(response, receipt ? 200 : 409, receipt ?? { code: 'cohort-unavailable' }, origin); return;
         }
@@ -307,7 +325,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if (!admitted || grants.has(item.taskId) || revokedUnknown.has(item.taskId) || grants.size >= MAX_TASKS) { if (admitted) cohort.finish(admitted.child); send(response, 409, { code: 'task-unavailable' }, origin); return; }
           const manifest=admitted.child.parent.manifest;
           const asset={id:item.source.id,name:item.source.name,role:item.source.role,width:item.source.width,height:item.source.height};
-          grants.set(item.taskId,{expires:Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,maxCost:cohortChildAllowance(manifest.budgets.imageMicros),maxModelCost:cohortChildAllowance(manifest.budgets.modelMicros),modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:manifest.sharePreviews,identity:JSON.stringify({goal:manifest.goal,assets:[asset]}),assets:[asset],images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,regions:null});
+          grants.set(item.taskId,{expires:Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs,maxCost:cohortChildAllowance(manifest.budgets.imageMicros),maxModelCost:cohortChildAllowance(manifest.budgets.modelMicros),modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:manifest.sharePreviews,identity:JSON.stringify({goal:manifest.goal,assets:[asset]}),assets:[asset],images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null});
           send(response, 200, admitted.receipt, origin); return;
         }
         if (path === '/v1/cohort/continue') {
@@ -335,7 +353,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const child = operation.taskId ? cohort?.child(operation.taskId) ?? null : null;
       if (operation.taskId && cohort?.hasTask(operation.taskId) && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
+      if (child && !['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare'].includes(path)) { send(response, 403, { code: 'task-unavailable' }, origin); return; }
       let turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
       if (path === '/v1/turn' && !turn) { send(response, 400, { code: 'invalid-request' }, origin); return; }
       if (turn?.cohortBinding && !child) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -357,7 +375,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (!grant && ((parsed.imageService && !matchesImageService(currentImageService, parsed.imageService)) || (parsed.imageServicesAllowed && (!currentImageService || (currentImageService.provider !== 'openai' && !parsed.imageService))))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
         const identity = JSON.stringify({ goal: parsed.goal, assets: parsed.assets });
         if (!grant && parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development')) && !revokedUnknown.has(parsed.taskId) && grants.size < MAX_TASKS) {
-          grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, regions: null };
+          grant = { expires: Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, regionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null };
           grants.set(parsed.taskId, grant);
         }
         if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= GENERAL_IMAGE_LIMITS.maxModelCalls || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -394,6 +412,24 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         }
         return;
       }
+      if (path === '/v1/method/region-prepare') {
+        const parsed=parseGeneralImageMethodRegionPreparationRequest(value); const grant=parsed ? liveGrant(parsed.taskId) : null;
+        if (!parsed || !grant || (!child && parsed.cohortBinding)) { send(response,409,{code:'task-unavailable'},origin); return; }
+        const registry=taskRegions(grant,parsed.taskId,[parsed.source,...(parsed.protectionMask ? [parsed.protectionMask] : [])]);
+        if (!registry || !advanceIntent(grant,parsed.intentEpoch) || (child && !cohort!.beginPreparation(child,parsed))) { send(response,409,{code:'task-unavailable'},origin); return; }
+        operation!.taskId=parsed.taskId; armTaskDeadline(grant);
+        try {
+          const result=await grant.preparations.prepare(parsed,{
+            registry,signal:controller.signal,
+            current:()=>beforeDeadline(grant) && liveGrant(parsed.taskId)===grant && grant.intentEpoch===parsed.intentEpoch && (!child || cohort!.child(child.taskId)===child && !child.terminal),
+            capability:async()=>preparationCapability(options.sam31 ? await options.sam31.status(controller.signal) : null),
+            region:async operation=>region({version:parsed.version,taskId:parsed.taskId,intentEpoch:parsed.intentEpoch,assets:[parsed.source,...(parsed.protectionMask ? [parsed.protectionMask] : [])],operation},grant,controller.signal,true),
+          });
+          if (!result || (child && !cohort!.prepared(child,result))) { if(child) cohort!.finish(child); if(beforeDeadline(grant)) send(response,409,{code:'method-region-unavailable'},origin); return; }
+          if(beforeDeadline(grant) && liveGrant(parsed.taskId)===grant) send(response,200,result,origin);
+        } catch(error) { if(child) cohort!.finish(child); throw error; }
+        return;
+      }
       if (path === '/v1/region') {
         const parsed = parseGeneralImageRegionRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -413,11 +449,12 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         const parsed = parseGeneralImageExperimentRequest(value); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (child && (!await cohort!.allowExperiment(child, parsed) || !beforeDeadline(grant) || cohort!.child(child.taskId) !== child)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-        if (!await validMethodExecution(parsed, grant.assets) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!await validMethodExecution(parsed, grant.assets) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) cohort!.finish(child); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
         if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
         if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) cohort!.finish(child); send(response,409,{code:'task-unavailable'},origin); return; }
         if (child) child.executing = true;
         grant.experiments += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
         const assets = targetMask === null ? parsed.assets : [...parsed.assets.filter(asset => asset.role !== 'mask'), targetMask];
@@ -445,7 +482,8 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const ceiling = imageService?.maxCostMicrosPerCall ?? 0;
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : grant.imageService.provider !== 'openai') || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      if (!await validImageMethodExecution(parsed, imageService!) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!await validImageMethodExecution(parsed, imageService!) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) cohort!.finish(child); send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) cohort!.finish(child); send(response,409,{code:'task-unavailable'},origin); return; }
       const reservation = child ? await cohort!.reserve(child, 'image', ceiling, controller.signal) : null;
       if (child && (!reservation || !beforeDeadline(grant) || cohort!.child(child.taskId) !== child)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (child) child.executing = true;
@@ -461,8 +499,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
         if (beforeDeadline(grant) && liveGrant(parsed.taskId) === grant) send(response, 422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch }, origin);
         return;
       }
-      const result = parseGeneralImageServiceResult(rawResult);
-      if (reservation) await cohort!.settle(reservation, result?.chargedMicros ?? ceiling);
+      const parsedResult = parseGeneralImageServiceResult(rawResult);
+      const checkedPixels = parsedResult && targetMask ? enforceEffectiveMask({kind:'candidate',pixels:parsedResult.pixels,report:{summary:parsedResult.summary,measurements:parsedResult.measurements}},registry.sourceAsset(),targetMask) : null;
+      const result = parsedResult && targetMask ? checkedPixels?.kind==='candidate' ? {...parsedResult,pixels:checkedPixels.pixels} : null : parsedResult;
+      if (reservation) await cohort!.settle(reservation, parsedResult?.chargedMicros ?? ceiling);
       if (child && result && result.chargedMicros <= ceiling) { if (!await cohort!.candidate(child, result.pixels)) cohort!.finish(child); } else if (child) cohort!.finish(child);
       if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
       if (!result || result.method || result.chargedMicros > ceiling) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
