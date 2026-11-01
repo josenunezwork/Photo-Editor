@@ -12,6 +12,9 @@ import { digestGeneralImageCollectionRepairNegative } from './collectionRepairPr
 import { digestGeneralImageCollectionSelectionInput, digestGeneralImageCollectionSelectionPolicy } from './collectionSelectionProtocol';
 import type { GeneralImageCollectionSamplePolicy, GeneralImageCollectionSelectionSettlement } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairProof } from './collectionRepairTypes';
+import { digestGeneralImageCollectionReferenceSet } from './collectionReferenceProtocol';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from './collectionReferenceStorage';
+import type { GeneralImageCollectionReferencePolicy } from './collectionReferenceTypes';
 import { createCollectionReadPorts } from './collectionReadPorts';
 import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionManifest, GeneralImageCollectionResultIdentity } from './collectionTypes';
@@ -152,6 +155,30 @@ async function sampledHistoryFixture(repaired = false, targetFirst = false, choo
     admission: f.item.admission ? { ...f.item.admission, manifestDigest, isCanary: chosenMemberId === target.memberId } : null };
   f.holder.value = { ...f.holder.value, header, items: [item] };
   return { ...f, header, item, settlement };
+}
+
+async function referenceResultFixture() {
+  const f = await fixture(); const original = f.header.manifest.members[0]!;
+  if (original.kind !== 'image' || f.header.manifest.method.definition.schema !== 'general-image-method-v1') throw new Error('A V1 image method is required.');
+  const definition: GeneralImageMethodDefinition = { ...f.header.manifest.method.definition, referenceSlots: [{ name: 'logo', required: true }] };
+  const invocation = { parameters: [], referenceBindings: [{ name: 'logo', assetId: 'collection-reference' }] };
+  const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const policy: GeneralImageCollectionReferencePolicy = { version: 'general-image-collection-reference-v1', executionRevision: 'fixed-png-reference-v1',
+    assetId: 'collection-reference', source: { ...original.source, originalSha256: hash(75) },
+    canonicalPngDigest: await sha256Bytes(f.sourceBytes), canonicalPngBytes: f.sourceBytes.length,
+    bindings: [{ name: 'logo', assetId: 'collection-reference' }] };
+  const manifest: GeneralImageCollectionManifest = { ...f.header.manifest, members: [{ ...original, invocation, invocationDigest }],
+    method: { ...f.header.manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) }, sharedReference: policy };
+  const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+  const referenceSetDigest = await digestGeneralImageCollectionReferenceSet(policy);
+  const item: StoredCollectionItem = { ...f.item, terminal: { ...f.item.terminal!, collectionBinding: { ...f.item.terminal!.collectionBinding,
+    manifestDigest, referenceSetDigest }, result: { ...f.item.terminal!.result!, manifestDigest, invocationDigest,
+      methodContentDigest: manifest.method.contentDigest, referenceSetDigest } } };
+  const header: StoredCollectionHeader = { ...f.header, manifest, manifestDigest,
+    parentReceipt: { ...f.header.parentReceipt!, manifestDigest }, reference: { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG,
+      revision: 1, state: 'missing', referenceSetDigest, reservedBytes: 0, thumbnailPngDigest: null, lastRegistration: null } };
+  f.holder.value = { ...f.holder.value, header, items: [item] };
+  return { ...f, header, item, referenceSetDigest };
 }
 
 describe('checked collection history readers', () => {
@@ -336,5 +363,43 @@ describe('sampled collection trial readers', () => {
       parentReceipt: { ...header.parentReceipt!, stopped: true } } };
     expect(await reads.readResult(input)).toBeNull(); expect(await reads.readCanary(input)).toBeNull();
     expect(await reads.isResultCurrent(token)).toBe(false); expect(await reads.isCanaryCurrent(token)).toBe(false);
+  });
+});
+
+describe('reference-bound accepted collection results', () => {
+  it('verifies the exact reference set without requiring retained reference PNGs for result delivery', async () => {
+    const { reads, input, holder, header, referenceSetDigest } = await referenceResultFixture();
+    const result = (await reads.readResult(input))!;
+    expect(result.identity.referenceSetDigest).toBe(referenceSetDigest);
+    expect(await reads.isResultCurrent(result)).toBe(true);
+    holder.value = { ...holder.value, header: { ...header, reference: { ...header.reference!, revision: header.reference!.revision + 1 } } };
+    expect(await reads.isResultCurrent(result)).toBe(true);
+    expect(holder.value.rows.spool).toHaveLength(1);
+  });
+
+  it('rejects an omitted or substituted set digest under a frozen reference policy', async () => {
+    for (const change of ['omitted', 'substituted'] as const) {
+      const { reads, input, holder, item } = await referenceResultFixture();
+      const { referenceSetDigest: omittedResult, ...result } = item.terminal!.result!; void omittedResult;
+      const { referenceSetDigest: omittedBinding, ...binding } = item.terminal!.collectionBinding; void omittedBinding;
+      holder.value = { ...holder.value, items: [{ ...item, terminal: { ...item.terminal!,
+        collectionBinding: { ...binding, ...(change === 'substituted' ? { referenceSetDigest: hash(77) } : {}) },
+        result: { ...result, ...(change === 'substituted' ? { referenceSetDigest: hash(77) } : {}) } } }] };
+      expect(await reads.readResult(input)).toBeNull();
+    }
+  });
+
+  it('rejects an unexpected reference digest on legacy results and invalidates changed reference policy metadata', async () => {
+    const legacy = await fixture(); const item = legacy.item;
+    const original = (await legacy.reads.readResult(legacy.input))!;
+    expect(original.identity).not.toHaveProperty('referenceSetDigest');
+    legacy.holder.value = { ...legacy.holder.value, items: [{ ...item, terminal: { ...item.terminal!,
+      collectionBinding: { ...item.terminal!.collectionBinding, referenceSetDigest: hash(77) },
+      result: { ...item.terminal!.result!, referenceSetDigest: hash(77) } } }] };
+    expect(await legacy.reads.readResult(legacy.input)).toBeNull();
+    const f = await referenceResultFixture(); const result = (await f.reads.readResult(f.input))!;
+    f.holder.value = { ...f.holder.value, header: { ...f.header, manifest: { ...f.header.manifest,
+      sharedReference: { ...f.header.manifest.sharedReference!, canonicalPngDigest: hash(78) } } } };
+    expect(await f.reads.isResultCurrent(result)).toBe(false); expect(await f.reads.readResult(f.input)).toBeNull();
   });
 });

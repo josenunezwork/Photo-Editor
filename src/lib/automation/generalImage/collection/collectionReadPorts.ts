@@ -71,6 +71,7 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
   // Only the member's retained identities participate: unrelated progress does
   // not invalidate an immutable accepted result from an earlier execution epoch.
   const metadata = JSON.stringify({ fence: state.header.fence, manifestDigest: state.header.manifestDigest, member,
+    ...(manifest.sharedReference ? { sharedReference: manifest.sharedReference, referenceSetDigest: result?.referenceSetDigest } : {}),
     revision: item.revision, ...(kind !== 'source' ? { terminal, state: item.executionState, taskId: item.taskId, attemptId: item.attemptId,
       hasResult: !!spool.resultPng, ...(result?.repair ? { repair, deadlineAt: item.deadlineAt, admission: item.admission,
         canaryMemberId, ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: parent?.selection, localSelection: state.header.selection } : {}) } : {}) } : {}),
