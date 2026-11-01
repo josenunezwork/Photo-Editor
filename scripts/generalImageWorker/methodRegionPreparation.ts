@@ -53,9 +53,13 @@ export class GeneralImageMethodRegionPreparations {
   }
   revoke(): void { this.revoked = true; this.issued.clear(); this.supportMemo.clear(); this.registry = null; this.capabilityIdentity = null; }
   async prepare(input: GeneralImageMethodRegionPreparationRequest, host: MethodRegionPreparationHost): Promise<GeneralImageMethodRegionPreparationResult | null> {
-    if (this.preparing) return null;
+    if (this.preparing) { this.supportMemo.clear(); return null; }
     this.preparing = true;
-    try { return await this.prepareExclusive(input, host); } catch (error) { this.supportMemo.clear(); throw error; } finally { this.preparing = false; }
+    try {
+      const result = await this.prepareExclusive(input, host);
+      if (!result) this.supportMemo.clear();
+      return result;
+    } catch (error) { this.supportMemo.clear(); throw error; } finally { this.preparing = false; }
   }
   private async prepareExclusive(input: GeneralImageMethodRegionPreparationRequest, host: MethodRegionPreparationHost): Promise<GeneralImageMethodRegionPreparationResult | null> {
     if (this.registry !== host.registry) { this.supportMemo.clear(); this.issued.clear(); this.registry = host.registry; this.capabilityIdentity = null; }

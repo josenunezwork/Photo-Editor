@@ -178,4 +178,23 @@ describe('worker-issued method region preparation',()=>{
     expect(f.region).toHaveBeenCalledTimes(1);
   });
 
+  it('computes fresh support after a different query is refused without revoking prior issued authority', async () => {
+    const f = await fixture(); const reserve = vi.fn(() => true); f.host.reserveReusedOperations = reserve;
+    const region = f.host.region;
+    f.host.region = async operation => operation.kind === 'segment' && operation.prompt.kind === 'text' && operation.prompt.text === 'table'
+      ? { regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } }
+      : region(operation);
+    const first = (await f.preparation.prepare(f.request, f.host))!;
+    expect(await f.preparation.prepare(await variation(f.request, 2, 'table'), f.host)).toBeNull();
+    const next = (await f.preparation.prepare(await variation(f.request, 3), f.host))!;
+    expect(next.receipt.supportOrigin).toBe('computed');
+    expect(next.receipt.originPreparationId).toBe(next.receipt.preparationId);
+    expect(next.receipt.completedOperations).toBe(1);
+    expect(next.receipt.supportKey).toBe(first.receipt.supportKey);
+    expect(f.region).toHaveBeenCalledTimes(2);
+    expect(reserve).not.toHaveBeenCalled();
+    expect(f.preparation.authorize(execution(f, first), 0, f.registry)).toBe(true);
+    expect(await f.preparation.prepare(f.request, f.host)).toBeNull();
+  });
+
 });
