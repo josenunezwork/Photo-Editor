@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA } from './collectionRepairTypes'
 import { applyGeneralImageCollectionRepairProposal, createGeneralImageCollectionRepairPolicy, deriveGeneralImageCollectionRepairNegative, digestGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairExecuteRequest, parseGeneralImageCollectionRepairModelProposal, parseGeneralImageCollectionRepairProposeRequest, parseGeneralImageCollectionRepairProof, projectGeneralImageCollectionRepairModelRequest, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
 import { issueGeneralImageCollectionRepairTrace, isIssuedGeneralImageCollectionRepairTrace } from './collectionIssuanceProtocol';
 import { digestGeneralImageCollectionManifest, parseGeneralImageCollectionManifest, parseGeneralImageCollectionAdmission, verifyGeneralImageCollectionManifest } from './collectionManifestProtocol';
-import { collectionAttemptBudget } from './collectionRepairBudget';
+import { GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING, collectionAttemptBudget } from './collectionRepairBudget';
 
 const hash = (value: number) => value.toString(16).padStart(64, '0');
 async function fixture(enabled = true): Promise<GeneralImageCollectionManifest> {
@@ -61,6 +61,33 @@ describe('one bounded collection numeric repair', () => {
     expect(collectionAttemptBudget(disabled, false)).toEqual({ modelMicros: r, imageMicros: 0, totalMicros: r });
     expect(collectionAttemptBudget(enabled, false)).toEqual({ modelMicros: 2 * r + p, imageMicros: 0, totalMicros: 2 * r + p });
     expect(collectionAttemptBudget(enabled, true).modelMicros).toBe(2 * e);
+  });
+
+  it('refuses live admission when the full repair hold cannot fit the existing wire limit', async () => {
+    const enabled = await fixture();
+    const price = { model: 'priced', maxCostMicrosPerCall: 10_000_000 };
+    const manifest = { ...enabled, budgets: { modelMicros: 1_000_000_000, imageMicros: 0, totalMicros: 1_000_000_000 }, routingPolicy: { ...enabled.routingPolicy, routine: { ...price }, repair: { ...price }, critic: { ...price }, 'expert-critic': { ...price } } };
+    expect(GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING).toBe(100_000_000);
+    expect(() => collectionAttemptBudget(manifest, false)).toThrow();
+    expect(collectionAttemptBudget(manifest, true).modelMicros).toBe(20_000_000);
+    expect(await verifyGeneralImageCollectionManifest(manifest)).toBe(true);
+    expect(parseGeneralImageCollectionManifest(manifest)?.numericRepair).toEqual(manifest.numericRepair);
+    expect(parseGeneralImageCollectionAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest, manifestDigest: await digestGeneralImageCollectionManifest(manifest) })).toBeNull();
+    const { numericRepair: _numericRepair, ...originalOnly } = manifest;
+    expect(collectionAttemptBudget(originalOnly, false).modelMicros).toBe(60_000_000);
+    expect(parseGeneralImageCollectionAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest: originalOnly, manifestDigest: await digestGeneralImageCollectionManifest(originalOnly) })).not.toBeNull();
+  });
+
+  it('excludes fixed numeric controls while retaining useful adjustable controls', async () => {
+    const manifest = await fixture();
+    const fixed = { name: 'constant', type: 'number' as const, min: 1, max: 1, default: 1 };
+    const definition = { ...manifest.method.definition, parameters: [...manifest.method.definition.parameters, fixed] };
+    expect(createGeneralImageCollectionRepairPolicy(definition)?.numericParameters).toEqual(['strength', 'warmth']);
+    const fixedOnly = { ...definition, parameters: [fixed] };
+    expect(createGeneralImageCollectionRepairPolicy(fixedOnly)).toBeNull();
+    const changedManifest = { ...manifest, method: { ...manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) }, numericRepair: { version: GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA, numericParameters: ['constant'] } };
+    expect(parseGeneralImageCollectionManifest(changedManifest)).toBeNull();
+    expect(parseGeneralImageCollectionRepairModelProposal({ kind: 'adjust', changes: [{ name: 'constant', value: 1 }], reason: null }, [{ name: 'constant', min: 1, max: 1, current: 1 }])).toBeNull();
   });
 
   it('derives only a complete conclusive negative and projects no code or other-member history', async () => {

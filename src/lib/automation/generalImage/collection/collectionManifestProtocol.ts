@@ -1,3 +1,4 @@
+import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -66,7 +67,7 @@ export function digestGeneralImageCollectionVisualRequirements(value: GeneralIma
 export function parseGeneralImageCollectionAdmission(value: unknown): GeneralImageCollectionAdmission | null {
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest'] });
   const manifest = v ? parseGeneralImageCollectionManifest(v.manifest) : null;
-  return v?.version === 'general-image-v13' && manifest && hash(v.manifestDigest) && manifest.members.some(member => member.kind === 'image') ? { version: 'general-image-v13', manifest, manifestDigest: v.manifestDigest } : null;
+  return v?.version === 'general-image-v13' && manifest && hash(v.manifestDigest) && manifest.members.some(member => member.kind === 'image') && supportsGeneralImageCollectionModelHolds(manifest) ? { version: 'general-image-v13', manifest, manifestDigest: v.manifestDigest } : null;
 }
 export async function verifyGeneralImageCollectionAdmission(value: GeneralImageCollectionAdmission): Promise<boolean> {
   const parsed = parseGeneralImageCollectionAdmission(value);

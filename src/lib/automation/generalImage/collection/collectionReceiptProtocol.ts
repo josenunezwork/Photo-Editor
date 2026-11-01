@@ -1,3 +1,4 @@
+import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -52,7 +53,7 @@ export function parseGeneralImageCollectionResume(value: unknown): GeneralImageC
   const v = readExactDataRecord(value, { required: ['version', 'manifest', 'manifestDigest', 'ledgerId', 'expectedExecutionEpoch', 'expectedLedgerRevision', 'memberIds'] });
   const manifest = v ? parseGeneralImageCollectionManifest(v.manifest) : null;
   const memberIds = v ? ids(v.memberIds) : null;
-  return v?.version === 'general-image-v13' && manifest && hash(v.manifestDigest) && id(v.ledgerId) && count(v.expectedExecutionEpoch) && v.expectedExecutionEpoch > 0 && count(v.expectedLedgerRevision) && v.expectedLedgerRevision > 0 && memberIds && memberIds.every(memberId => manifest.members.some(member => member.kind === 'image' && member.memberId === memberId))
+  return v?.version === 'general-image-v13' && manifest && supportsGeneralImageCollectionModelHolds(manifest) && hash(v.manifestDigest) && id(v.ledgerId) && count(v.expectedExecutionEpoch) && v.expectedExecutionEpoch > 0 && count(v.expectedLedgerRevision) && v.expectedLedgerRevision > 0 && memberIds && memberIds.every(memberId => manifest.members.some(member => member.kind === 'image' && member.memberId === memberId))
     ? { version: 'general-image-v13', manifest, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, expectedExecutionEpoch: v.expectedExecutionEpoch, expectedLedgerRevision: v.expectedLedgerRevision, memberIds } : null;
 }
 export function parseGeneralImageCollectionItemAdmission(value: unknown): GeneralImageCollectionItemAdmission | null {

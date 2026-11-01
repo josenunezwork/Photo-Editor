@@ -21,7 +21,7 @@ const decline = (value: unknown): value is 'not-numeric' | 'insufficient-evidenc
 export function createGeneralImageCollectionRepairPolicy(definition: GeneralImageMethodDefinition): GeneralImageCollectionRepairPolicy | null {
   const parsed = parseGeneralImageMethodDefinition(definition);
   if (!parsed || parsed.schema === 'general-image-method-v3' || parsed.artifact.kind !== 'python' || parsed.referenceSlots.length !== 0) return null;
-  const names = parsed.parameters.filter(parameter => parameter.type === 'number').map(parameter => parameter.name);
+  const names = parsed.parameters.filter(parameter => parameter.type === 'number' && parameter.min < parameter.max).map(parameter => parameter.name);
   return names.length > 0 && names.length <= LIMIT.parameters ? { version: SCHEMA, numericParameters: names } : null;
 }
 export function parseGeneralImageCollectionRepairPolicy(value: unknown, definition: GeneralImageMethodDefinition): GeneralImageCollectionRepairPolicy | null {
@@ -37,7 +37,7 @@ export function parseGeneralImageCollectionRepairCapability(value: unknown): Gen
 }
 export function parseGeneralImageCollectionRepairModelProposal(value: unknown, parameters: readonly GeneralImageCollectionRepairModelParameter[]): GeneralImageCollectionRepairProposal | null {
   if (parameters.length < 1 || parameters.length > LIMIT.parameters || new Set(parameters.map(parameter => parameter.name)).size !== parameters.length
-    || parameters.some(parameter => !id(parameter.name) || !finite(parameter.min) || !finite(parameter.max) || parameter.min > parameter.max || !finite(parameter.current) || parameter.current < parameter.min || parameter.current > parameter.max)) return null;
+    || parameters.some(parameter => !id(parameter.name) || !finite(parameter.min) || !finite(parameter.max) || parameter.min >= parameter.max || !finite(parameter.current) || parameter.current < parameter.min || parameter.current > parameter.max)) return null;
   const v = readExactDataRecord(value, { required: ['kind', 'changes', 'reason'] });
   const changes = v ? readDenseDataArray(v.changes, LIMIT.changes) : null;
   if (!v || !changes) return null;
