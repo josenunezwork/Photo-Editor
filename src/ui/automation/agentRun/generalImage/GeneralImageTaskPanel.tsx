@@ -28,6 +28,7 @@ import { generalImageAssignmentCostDisclosure, generalImageCostDisclosure, gener
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
+  readonly initialPairingAddress?: string;
   readonly repairDraft?: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }> | null;
   readonly projectId?: string | null;
   readonly projects?: readonly Readonly<{ id: string; name: string }>[];
@@ -77,7 +78,7 @@ function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: Gen
 }
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
-export function GeneralImageTaskPanel({ initialGoal, repairDraft = null, projectId: initialProjectId = null, projects = [], onClose, onEditSet, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', repairDraft = null, projectId: initialProjectId = null, projects = [], onClose, onEditSet, pairWorker, readAsset, captureCurrentPhoto }: GeneralImageTaskPanelProps) {
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const currentController = useRef<GeneralImageTaskController | null>(null);
@@ -105,7 +106,7 @@ export function GeneralImageTaskPanel({ initialGoal, repairDraft = null, project
   const currentProjectId = useRef(projectId);
   currentProjectId.current = projectId;
   const [goal, setGoal] = useState(initialGoal);
-  const [pairingAddress, setPairingAddress] = useState('');
+  const [pairingAddress, setPairingAddress] = useState(initialPairingAddress);
   const [assets, setAssets] = useState<readonly GeneralImageAsset[]>(() => repairDraft ? [repairDraft.capture.asset] : []);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => repairDraft?.capture ?? null);
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => repairDraft && !repairDraft.capture.selectionMask ? 'ignore' : 'editable');

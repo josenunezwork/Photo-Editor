@@ -17,7 +17,7 @@ import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
 import { COHORT_COPY as COPY } from './cohortCopy';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
-interface Props { readonly initialGoal: string; readonly initialStatus?: GeneralImageWorkerStatus; readonly initialProjectId: string | null; readonly projects: readonly Readonly<{ id: string; name: string }>[]; readonly pairingAddress: string; readonly actions: CanvasActions | null; readonly onClose: () => void; readonly onRepair?: (draft: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }>) => void }
+interface Props { readonly initialGoal: string; readonly initialStatus?: GeneralImageWorkerStatus; readonly initialProjectId: string | null; readonly projects: readonly Readonly<{ id: string; name: string }>[]; readonly pairingAddress: string; readonly actions: CanvasActions | null; readonly onClose: () => void; readonly onRepair?: (draft: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }>, pairingAddress: string) => void }
 const ACTIVE = new Set<GeneralImageCohortView['phase']>(['starting', 'canary', 'held', 'running']);
 const toMicros = (value: string) => Math.min(1_000_000_000, Math.max(0, Math.round((Number(value) || 0) * 1_000_000)));
 
@@ -161,7 +161,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     try {
       const result = await actions.openGeneralImageRepairSource({ fence: snapshot.fence, itemId, expectedRevision: revision }, pending.signal);
       if (!mounted.current) return;
-      if (result.status === 'ready' && !pending.signal.aborted) onRepair(result);
+      if (result.status === 'ready' && !pending.signal.aborted) onRepair(result, address);
       else if (result.status === 'ready') setMessage(COPY.repairOpenedWithoutCapture);
       else if (result.status === 'opened-without-capture') setMessage(COPY.repairOpenedWithoutCapture);
       else if (!pending.signal.aborted) setError(COPY.repairOpenFailed);

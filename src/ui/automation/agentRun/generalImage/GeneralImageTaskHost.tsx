@@ -21,10 +21,11 @@ export interface GeneralImageTaskHostProps {
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
 export function GeneralImageTaskHost({ initialGoal, actions, projectId, projects, onClose }: GeneralImageTaskHostProps) {
   const [repairDraft, setRepairDraft] = useState<Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }> | null>(null);
+  const [repairPairingAddress, setRepairPairingAddress] = useState('');
   const [singleGoal, setSingleGoal] = useState(initialGoal);
   const [cohort, setCohort] = useState<Readonly<{ pairingAddress: string; projectId: string | null; goal: string; status: GeneralImageWorkerStatus }> | null>(null);
-  if (cohort) return <Suspense fallback={<p className="text-[12px] text-secondary">{COHORT_COPY.loading}</p>}><CohortTask initialGoal={cohort.goal} initialStatus={cohort.status} initialProjectId={cohort.projectId} projects={projects} pairingAddress={cohort.pairingAddress} actions={actions} onClose={() => setCohort(null)} onRepair={draft => { setRepairDraft(draft); setSingleGoal(draft.context.goal); setCohort(null); }} /></Suspense>;
-  return <div className="flex h-full min-h-0 flex-1 flex-col"><GeneralImageTaskPanel initialGoal={singleGoal} repairDraft={repairDraft} projectId={repairDraft?.context.projectId ?? projectId} projects={projects} onClose={onClose} onEditSet={(pairingAddress, selectedProjectId, goal, status) => { setRepairDraft(null); setSingleGoal(goal); setCohort({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+  if (cohort) return <Suspense fallback={<p className="text-[12px] text-secondary">{COHORT_COPY.loading}</p>}><CohortTask initialGoal={cohort.goal} initialStatus={cohort.status} initialProjectId={cohort.projectId} projects={projects} pairingAddress={cohort.pairingAddress} actions={actions} onClose={() => setCohort(null)} onRepair={(draft, address) => { setRepairPairingAddress(address); setRepairDraft(draft); setSingleGoal(draft.context.goal); setCohort(null); }} /></Suspense>;
+  return <div className="flex h-full min-h-0 flex-1 flex-col"><GeneralImageTaskPanel initialGoal={singleGoal} initialPairingAddress={repairPairingAddress} repairDraft={repairDraft} projectId={repairDraft?.context.projectId ?? projectId} projects={projects} onClose={onClose} onEditSet={(pairingAddress, selectedProjectId, goal, status) => { setRepairDraft(null); setRepairPairingAddress(''); setSingleGoal(goal); setCohort({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     captureCurrentPhoto={async (selection, signal) => {
       if (!actions?.generalImage) return null;
       return actions.generalImage.capture(signal, { selection });

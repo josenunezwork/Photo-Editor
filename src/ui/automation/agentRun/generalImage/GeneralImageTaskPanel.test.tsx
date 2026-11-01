@@ -65,8 +65,9 @@ describe('GeneralImageTaskPanel', () => {
     let current = true;
     const capture = { binding: { documentId: 'opened-document', revision: 1, generation: 1 }, sourceKey: 'opened', asset: source };
     const draft = { status: 'ready' as const, owner: {} as never, capture, isCurrent: () => current, context: { projectId: 'project-1', goal: 'Edit', visualRequirements: [{ id: 'criterion-1', text: 'Keep the lettering' }], methodHint: { methodId: 'method', contentDigest: 'a'.repeat(64) }, failureReason: 'Unresolved' } };
-    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
-    fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+    render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" initialPairingAddress="remembered-pair" repairDraft={draft} projectId="project-1" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))} readAsset={vi.fn(async () => null)} captureCurrentPhoto={vi.fn(async () => null)} /></TooltipProvider>);
+    expect((screen.getByLabelText(SETUP_COPY.pairingAddress) as HTMLInputElement).value).toBe('remembered-pair');
+    expect((screen.getByRole('button', { name: COPY.start }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
     await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));

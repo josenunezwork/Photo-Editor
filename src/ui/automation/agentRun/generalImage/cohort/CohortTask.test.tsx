@@ -159,7 +159,7 @@ describe('CohortTask', () => {
     expect(openRepair).toHaveBeenCalledWith({ fence: failed.fence, itemId: 'item-1', expectedRevision: 4 }, expect.any(AbortSignal));
     const draft = { status: 'ready', capture: {}, context: {}, owner: {}, isCurrent: () => true };
     await act(async () => { finish(draft); });
-    expect(handoff).toHaveBeenCalledWith(draft);
+    expect(handoff).toHaveBeenCalledWith(draft, 'pair');
   });
 
   it('reports an opened document when capture fails without handing off', async () => {
