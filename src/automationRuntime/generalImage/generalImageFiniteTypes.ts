@@ -1,5 +1,5 @@
 import type { VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentOutcome, type GeneralImageImageServiceDescriptor, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCollectionRepairNegative } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageMethodInvocation, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
@@ -36,6 +36,7 @@ export interface GeneralImageFiniteMethodInput {
   readonly signal: AbortSignal;
   readonly budget: GeneralImageFiniteCallBudget;
   readonly isCanary: boolean;
+  readonly executeOriginalPython?: () => Promise<GeneralImageExperimentOutcome>;
   readonly prepare?: () => Promise<VerifiedGeneralImageMethodPreparation | null>;
   readonly reviewCounters?: GeneralImageFiniteReviewCounters;
   readonly collectNegative?: boolean;

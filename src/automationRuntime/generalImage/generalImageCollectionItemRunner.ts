@@ -1,3 +1,4 @@
+import { supportsGeneralImageCollectionCompactExecution } from '@/lib/automation/generalImage/collection/collectionExecuteProtocol';
 import { isVerifiedGeneralImageCollectionReference, type VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { runGeneralImageCollectionNumericRepair, type GeneralImageCollectionRepairActivity } from './generalImageCollectionNumericRepair';
@@ -80,12 +81,28 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     await input.onAdmitted(receipt);
     if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
     const binding = { collectionId: receipt.collectionId, manifestDigest: receipt.manifestDigest, admissionId: receipt.admissionId, executionEpoch: receipt.executionEpoch, memberId: receipt.memberId, attemptId: receipt.attemptId, ...(referenceSetDigest ? { referenceSetDigest } : {}) };
+    let executeOriginalPython: GeneralImageFiniteMethodInput['executeOriginalPython'];
+    const executeItem = worker.executeItem;
+    if (manifest.method.definition.artifact.kind === 'python' && executeItem) {
+      let compact = false;
+      try { const status = await worker.status(signal); compact = supportsGeneralImageCollectionCompactExecution(status?.collectionExecution, manifest.method.definition); }
+      catch { /* An unadvertised route stays legacy before original execution starts. */ }
+      if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
+      if (compact) {
+        let attempted = false;
+        executeOriginalPython = async () => {
+          if (attempted || !current()) throw new Error(COLLECTION_RUNTIME_COPY.stopped);
+          attempted = true;
+          return executeItem.call(worker, { version: GENERAL_IMAGE_PROTOCOL, taskId, collectionBinding: binding }, signal);
+        };
+      }
+    }
     const counters: GeneralImageFiniteReviewCounters = { modelCalls: 0, inspections: 0, experiments: 0 };
     let repairProof: GeneralImageCollectionRepairProof | undefined;
     let repairTrace: GeneralImageCollectionRepairTrace | undefined;
     const finiteWorker: GeneralImageFiniteMethodWorker = { experiment: (request, requestSignal) => worker.experiment({ ...request, collectionBinding: binding }, requestSignal), imageEdit: (request, requestSignal) => worker.imageEdit({ ...request, collectionBinding: binding }, requestSignal), propose: (request, requestSignal, candidatePixelDigest) => worker.propose({ ...request, collectionBinding: { ...binding, candidatePixelDigest } }, requestSignal) };
     const finiteInput: GeneralImageFiniteMethodInput = {
-      kind: 'collection', task: { ...manifest, budgets: receipt.budgets }, invocation: member.invocation, invocationDigest, requirementsDigest, source, ...(input.reference ? { reference: input.reference } : {}), taskId, signal, budget: input.budget, isCanary: receipt.isCanary, ...(repairEnabled ? { collectNegative: true, reviewCounters: counters } : {}),
+      kind: 'collection', ...(executeOriginalPython ? { executeOriginalPython } : {}), task: { ...manifest, budgets: receipt.budgets }, invocation: member.invocation, invocationDigest, requirementsDigest, source, ...(input.reference ? { reference: input.reference } : {}), taskId, signal, budget: input.budget, isCanary: receipt.isCanary, ...(repairEnabled ? { collectNegative: true, reviewCounters: counters } : {}),
       prepare: async () => { const status = await worker.status(signal); if (!current()) return null; return prepareGeneralImageMethodRegion({ prepareMethodRegion: worker.prepareMethodRegion ? (request, requestSignal) => worker.prepareMethodRegion!({ ...request, collectionBinding: binding }, requestSignal) : undefined }, { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, source, protectionMask: null, method: manifest.method, invocation: member.invocation, invocationDigest, collectionBinding: binding }, status.methodRegionPreparation, signal, current); },
     };
     finite = await runGeneralImageFiniteMethod(finiteWorker, finiteInput);

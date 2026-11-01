@@ -33,6 +33,38 @@ describe('source-neutral finite method executor', () => {
     expect(candidateDigest).toBe(await digestGeneralImagePixels(f.pixels));
   });
 
+  it('uses compact original execution once while retaining fresh local checks, review and counters', async () => {
+    const f = await fixture('collection');
+    const executeOriginalPython = vi.fn().mockResolvedValue({ kind: 'candidate', pixels: f.pixels, report: { summary: 'Changed', measurements: {} } });
+    const counters = { modelCalls: 0, inspections: 0, experiments: 0 };
+    const result = await runGeneralImageFiniteMethod(f.worker, { ...f.input, executeOriginalPython, reviewCounters: counters });
+    expect(result).toMatchObject({ status: 'ready', candidateDigest: await digestGeneralImagePixels(f.pixels) });
+    expect(executeOriginalPython).toHaveBeenCalledOnce(); expect(executeOriginalPython).toHaveBeenCalledWith();
+    expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.worker.propose).toHaveBeenCalledOnce();
+    expect(counters).toEqual({ modelCalls: 1, inspections: 0, experiments: 1 });
+  });
+  it('keeps compact failure unresolved without invoking legacy computation or review', async () => {
+    const f = await fixture('collection'); const executeOriginalPython = vi.fn().mockRejectedValue(new Error('unknown completion'));
+    expect(await runGeneralImageFiniteMethod(f.worker, { ...f.input, executeOriginalPython })).toMatchObject({ status: 'unresolved' });
+    expect(executeOriginalPython).toHaveBeenCalledOnce(); expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.worker.propose).not.toHaveBeenCalled();
+    expect(f.input.budget.reserve).not.toHaveBeenCalled();
+  });
+  it('requires fresh V3 preparation before compact original execution', async () => {
+    const f = await fixture('collection'); const executeOriginalPython = vi.fn(); const prepare = vi.fn().mockResolvedValue(null);
+    const definition = { ...f.input.task.method.definition, schema: 'general-image-method-v3' as const, referenceSlots: [] as const, artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text' as const, model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }, queryParts: [{ kind: 'literal' as const, text: 'chair' }], matches: 'exactly-one' as const, target: 'inside' as const } };
+    const method = { ...f.input.task.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) };
+    expect(await runGeneralImageFiniteMethod(f.worker, { ...f.input, task: { ...f.input.task, method }, prepare, executeOriginalPython })).toMatchObject({ status: 'needs-repair', settlementEligible: true });
+    expect(prepare).toHaveBeenCalledOnce(); expect(executeOriginalPython).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled(); expect(f.worker.propose).not.toHaveBeenCalled();
+  });
+
+  it('refuses compact dispatch on cohorts and after Stop', async () => {
+    const f = await fixture('cohort'); const executeOriginalPython = vi.fn();
+    expect(await runGeneralImageFiniteMethod(f.worker, { ...f.input, executeOriginalPython })).toMatchObject({ status: 'unresolved' });
+    const control = new AbortController(); control.abort();
+    expect(await runGeneralImageFiniteMethod(f.worker, { ...f.input, kind: 'collection', signal: control.signal, executeOriginalPython })).toMatchObject({ status: 'unresolved' });
+    expect(executeOriginalPython).not.toHaveBeenCalled(); expect(f.worker.experiment).not.toHaveBeenCalled();
+  });
+
   it('does not dispatch computation after Stop', async () => {
     const f = await fixture('collection'); const abort = new AbortController(); abort.abort();
     expect(await runGeneralImageFiniteMethod(f.worker, { ...f.input, signal: abort.signal })).toMatchObject({ status: 'unresolved' });

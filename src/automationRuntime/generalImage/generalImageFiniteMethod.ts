@@ -26,6 +26,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     const actualInvocationDigest = await digestGeneralImageMethodInvocation(invocation);
     if (!alive() || actualInvocationDigest !== invocationDigest) return unresolved();
     const artifact = version.definition.artifact;
+    if (input.executeOriginalPython && (input.kind !== 'collection' || artifact.kind !== 'python')) return unresolved();
     const reference = input.reference;
     if (reference && (input.kind !== 'collection' || version.definition.schema !== 'general-image-method-v1' || artifact.kind !== 'python' || !isVerifiedGeneralImageCollectionReference(reference) || !matchesGeneralImageCollectionReferenceInvocation(reference.policy, version.definition, invocation))) return unresolved();
     if (artifact.kind === 'composition') return fail('This method needs unsupported inputs.');
@@ -44,7 +45,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     if (artifact.kind === 'python') {
       if (input.reviewCounters && input.reviewCounters.experiments >= GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments) return unresolved();
       if (input.reviewCounters) input.reviewCounters.experiments += 1;
-      const result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program: artifact.program, assets: reference ? [source, reference.asset] : [source], ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId } : {}), method: execution }, signal);
+      const result = input.executeOriginalPython ? await input.executeOriginalPython() : await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program: artifact.program, assets: reference ? [source, reference.asset] : [source], ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId } : {}), method: execution }, signal);
       if (!alive()) return unresolved();
       if (result.kind !== 'candidate') return fail('The method did not produce an image.');
       pixels = result.pixels;
