@@ -16,7 +16,7 @@ export function cohortCanaryItem(snapshot: GeneralImageCohortSnapshot) {
 export function CohortRepresentativeSelection({ snapshot }: Readonly<{ snapshot: GeneralImageCohortSnapshot }>) {
   const selection = snapshot.selection;
   if (snapshot.manifest.canarySelectionPolicy?.kind !== 'representative' || !selection) return null;
-  if (selection.status === 'pending' || selection.status === 'selecting') return <p role="status">{COPY.phase.selecting}</p>;
+  if (selection.status === 'pending' || selection.status === 'selecting') return <p role="status">{snapshot.stopped ? COPY.phase.stopped : COPY.phase.selecting}</p>;
   if (selection.status === 'blocked') return <p className="text-secondary">{COPY.representativeBlocked}</p>;
   const chosen = cohortCanaryItem(snapshot);
   if (!chosen) return <p className="text-secondary">{COPY.representativeBlocked}</p>;

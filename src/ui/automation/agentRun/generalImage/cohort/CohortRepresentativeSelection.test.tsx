@@ -38,4 +38,12 @@ describe('stored representative presentation', () => {
     expect(screen.getByText(COPY.representativeFallbackMeaning)).toBeTruthy();
     expect(screen.queryByText(COPY.representativeChosen(first.name))).toBeNull();
   });
+
+  it('shows Stop instead of ongoing selection when the parent stops before reservation', () => {
+    const stopped = { ...snapshot, stopped: true, selection: { status: 'pending', revision: 0 } } as unknown as GeneralImageCohortSnapshot;
+    render(<CohortRepresentativeSelection snapshot={stopped} />);
+    expect(screen.getByRole('status').textContent).toBe(COPY.phase.stopped);
+    expect(screen.queryByText(COPY.phase.selecting)).toBeNull();
+    expect(cohortCanaryItem(stopped)).toBeNull();
+  });
 });
