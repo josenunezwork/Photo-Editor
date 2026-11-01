@@ -98,6 +98,20 @@ describe('compute-only cohort item', () => {
     expect(calls.map(call => call[0].routing.route)).toEqual(['critic', 'expert-critic', 'expert-critic']);
     expect(calls[2]![0].remainingInspections).toBe(0);
   });
+  it.each([3, 4])('bounds an uncertainty escalation after %i routine inspections', async routineInspections => {
+    const { worker, input } = await fixture(false);
+    const inspect = { kind: 'inspect' as const, views: [{ assetId: 'candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] };
+    const uncertain = { kind: 'critique' as const, verdict: 'uncertain' as const, uncertainReason: 'ambiguous-result' as const, summary: 'Unclear.', issues: [] };
+    const accepted = { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+    const proposals = [...Array.from({ length: routineInspections }, () => inspect), uncertain, ...(routineInspections === 3 ? [inspect] : []), accepted];
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, proposals.shift()!));
+    const previewCrop: typeof import('@/lib/automation/generalImage/pixels').createGeneralImagePreviewCrop = async (pixels, assetId, role, rect) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } });
+    expect(await runGeneralImageMethodItem(worker, { ...input, previewCrop })).toMatchObject({ status: 'ready' });
+    const routes = vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route);
+    expect(routes.filter(route => route === 'critic')).toHaveLength(routineInspections + 1);
+    expect(routes.filter(route => route === 'expert-critic')).toHaveLength(routineInspections === 3 ? 2 : 1);
+    expect(routes).toHaveLength(6);
+  });
   it('ignores a candidate arriving after Stop', async () => {
     const { worker, input, controller } = await fixture();
     vi.mocked(worker.experiment).mockImplementation(async () => { controller.abort(); return { kind: 'candidate', pixels: input.source, report: { summary: '', measurements: {} } }; });

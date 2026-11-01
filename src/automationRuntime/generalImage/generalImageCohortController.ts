@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_COHORT_LIMITS, type GeneralImageCohortBudgets, type Gener
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortLease, GeneralImageCohortReadyResult, GeneralImageCohortSnapshot, GeneralImageCohortStorePort } from '@/lib/automation/generalImage/cohortStoreTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { runGeneralImageMethodItem, type GeneralImageCohortCallBudget } from './generalImageMethodItemRunner';
+import { GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS, runGeneralImageMethodItem, type GeneralImageCohortCallBudget } from './generalImageMethodItemRunner';
 
 export interface GeneralImageCohortView { readonly phase: 'idle' | 'starting' | 'canary' | 'held' | 'running' | 'complete' | 'stopped' | 'failed'; readonly snapshot: GeneralImageCohortSnapshot | null; readonly error: string | null }
 export interface GeneralImageCohortController {
@@ -64,9 +64,13 @@ export function createGeneralImageCohortController(worker: GeneralImageCohortWor
   };
   const budgetFor = (item: GeneralImageCohortManifestItem, snapshot: GeneralImageCohortSnapshot): GeneralImageCohortBudgets => {
     const policy = snapshot.manifest.routingPolicy;
-    const modelMicros = (GENERAL_IMAGE_LIMITS.maxInspections + 2) * Math.max(policy.critic.maxCostMicrosPerCall, policy['expert-critic'].maxCostMicrosPerCall);
+    const critic = policy.critic.maxCostMicrosPerCall;
+    const expert = policy['expert-critic'].maxCostMicrosPerCall;
+    const modelMicros = item.itemId === snapshot.manifest.items[0]?.itemId
+      ? GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS * expert
+      : Math.max((GENERAL_IMAGE_LIMITS.maxInspections + 1) * critic + expert,
+        GENERAL_IMAGE_LIMITS.maxInspections * critic + GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS * expert);
     const imageMicros = snapshot.manifest.method.definition.artifact.kind === 'image-service' ? snapshot.manifest.imageService?.maxCostMicrosPerCall ?? 0 : 0;
-    void item;
     return { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };
   };
   const runItem = async (item: GeneralImageCohortManifestItem) => {

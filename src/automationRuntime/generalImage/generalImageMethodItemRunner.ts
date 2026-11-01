@@ -9,6 +9,8 @@ import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/mod
 import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 
+export const GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS = 2;
+
 /** Reservations are made durably before dispatch and retained unless a trusted result proves no dispatch. */
 export interface GeneralImageCohortCallBudget {
   reserve(kind: 'model' | 'image', micros: number): Promise<{ dispatched(): Promise<void>; releaseNotSent(): Promise<void> } | null>;
@@ -90,9 +92,11 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
     const previews = await Promise.all([makePreview(source, source.id, 'source'), makePreview(pixels, 'candidate', 'candidate')]);
     if (!alive()) return unresolved();
     const canary = manifest.items[0]?.itemId === item.itemId;
-    let expert = canary, expertInspected = false, inspections = 0;
+    let expert = canary, expertInspected = false, inspections = 0, expertCalls = 0, criticCalls = 0;
     let crops: readonly GeneralImagePreview[] = [];
     for (let turn = 0; turn < GENERAL_IMAGE_LIMITS.maxInspections + 2; turn += 1) {
+      if (expert ? expertCalls >= GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS : criticCalls >= GENERAL_IMAGE_LIMITS.maxInspections + 1) return fail('The critic could not complete its review.');
+      if (expert) expertCalls += 1; else criticCalls += 1;
       const route = expert ? 'expert-critic' : 'critic';
       const ceiling = manifest.routingPolicy[route].maxCostMicrosPerCall;
       const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: manifest.routingPolicy.policyId, routing: expert ? { route, reason: canary ? 'cohort-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: cohortChildAllowance(manifest.budgets.modelMicros), planAllowed: false, goal: manifest.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: cohortChildAllowance(manifest.budgets.imageMicros), requirements: manifest.visualRequirements, step: 1, browserMeasurement: measurement, cohortBinding: { cohortId: manifest.cohortId, itemId: item.itemId, candidatePixelDigest: candidateDigest } };

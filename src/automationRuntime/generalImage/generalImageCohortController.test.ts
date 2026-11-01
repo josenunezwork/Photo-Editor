@@ -2,29 +2,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { digestGeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from '@/lib/automation/generalImage/cohortProtocol';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import type { GeneralImageCohortStorePort, GeneralImageCohortSnapshot } from '@/lib/automation/generalImage/cohortStoreTypes';
 import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage/cohortTypes';
 import { runGeneralImageMethodItem } from './generalImageMethodItemRunner';
 import { createGeneralImageCohortController } from './generalImageCohortController';
-vi.mock('./generalImageMethodItemRunner', () => ({ runGeneralImageMethodItem: vi.fn() }));
+vi.mock('./generalImageMethodItemRunner', async importOriginal => ({ ...(await importOriginal<typeof import('./generalImageMethodItemRunner')>()), runGeneralImageMethodItem: vi.fn() }));
 
-async function fixture(count = 3, allowance = 100_000_000) {
+async function fixture(count = 3, allowance = 100_000_000, policy: GeneralImageModelRoutingPolicy = GENERAL_IMAGE_TEST_POLICY) {
   const data = new Uint8Array([20, 30, 40, 1]);
   const png = new Blob([new Uint8Array(encodeRgba8Png({ width: 1, height: 1, data }))]);
   const sourcePixelDigest = await sha256Bytes(data);
   const sourcePngDigest = await sha256Bytes(new Uint8Array(await png.arrayBuffer()));
   const items = Array.from({ length: count }, (_, index) => index + 1).map(n => ({ itemId: `item-${n}`, sourcePixelDigest, width: 1, height: 1, invocation: { parameters: [], referenceBindings: [] }, invocationDigest: 'a'.repeat(64) }));
-  const manifest = { cohortId: 'cohort-1', items, method: { methodId: 'method-1', version: 1, contentDigest: 'b'.repeat(64), parentDigest: null, definition: { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'pass' } }, provenance: { model: 'sol', route: 'repair' as const } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: allowance, imageMicros: 0, totalMicros: allowance } };
+  const manifest = { cohortId: 'cohort-1', items, method: { methodId: 'method-1', version: 1, contentDigest: 'b'.repeat(64), parentDigest: null, definition: { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'pass' } }, provenance: { model: 'sol', route: 'repair' as const } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: policy, budgets: { modelMicros: allowance, imageMicros: 0, totalMicros: allowance } };
+  manifest.method.contentDigest = await digestGeneralImageMethodDefinition(manifest.method.definition);
+  for (const item of items) item.invocationDigest = await digestGeneralImageMethodInvocation(item.invocation);
   const manifestDigest = await digestGeneralImageCohortManifest(manifest);
   const fence = { projectId: 'project', cohortId: 'cohort-1', cohortEpoch: 'epoch', projectIncarnation: 'incarnation', forgetEpoch: null, eraseEpoch: null, generation: 1 };
   let snapshot: GeneralImageCohortSnapshot = { fence, manifest, manifestDigest, createdAt: 1, stopped: false, committedBytes: 0, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, items: items.map(item => ({ itemId: item.itemId, revision: 0, state: 'queued', sourcePixelDigest, sourcePngDigest, width: 1, height: 1, name: 'Photo', thumbnail: null, resultThumbnail: null, identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, dispatched: false, opened: false, reason: null })) };
   const change = (itemId: string, state: 'working' | 'ready' | 'needs-repair' | 'unresolved') => { snapshot = { ...snapshot, items: snapshot.items.map(item => item.itemId === itemId ? { ...item, revision: item.revision + 1, state } : item) }; return snapshot; };
   const store: GeneralImageCohortStorePort = { captureProjectTicket: vi.fn(), withLease: async (_id, cb) => cb({} as never), quarantineInflight: vi.fn(), create: vi.fn().mockImplementation(async () => snapshot), read: vi.fn().mockImplementation(async () => snapshot), list: vi.fn(), readSource: vi.fn().mockResolvedValue(png), reserveItem: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), markDispatched: vi.fn().mockImplementation(async ({ itemId }) => change(itemId, 'working')), commitItem: vi.fn().mockImplementation(async ({ itemId, state }) => change(itemId, state)), stop: vi.fn().mockImplementation(async () => { snapshot = { ...snapshot, stopped: true }; return snapshot; }), readReadyResult: vi.fn(), isReadyResultCurrent: vi.fn(), markOpened: vi.fn(), delete: vi.fn() };
-  const worker: GeneralImageCohortWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, runtime: 'ready', providerReady: true, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true }, modelRouting: GENERAL_IMAGE_TEST_POLICY }), admitCohort: vi.fn().mockResolvedValue({ cohortId: manifest.cohortId, manifestDigest, admissionId: 'admission' }), admitItem: vi.fn(), continueCohort: vi.fn().mockResolvedValue(undefined), stopCohort: vi.fn().mockResolvedValue(undefined), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
+  const worker: GeneralImageCohortWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, runtime: 'ready', providerReady: true, cohortCapabilities: { version: 'general-image-cohort-v1', ready: true }, modelRouting: policy }), admitCohort: vi.fn().mockResolvedValue({ cohortId: manifest.cohortId, manifestDigest, admissionId: 'admission' }), admitItem: vi.fn(), continueCohort: vi.fn().mockResolvedValue(undefined), stopCohort: vi.fn().mockResolvedValue(undefined), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
   const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, sources: items.map(item => ({ itemId: item.itemId, name: 'Photo', sourcePng: png, thumbnail: null })) };
   const ready = { status: 'ready' as const, taskId: 'task', pixels: encodeGeneralImagePixels(1, 1, new Uint8Array([50, 40, 30, 2]))!, candidateDigest: 'c'.repeat(64), measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 0 }, summary: 'Accepted', reviewReceiptId: 'd'.repeat(64) };
   const controller = createGeneralImageCohortController(worker, store, (() => { let n = 0; return () => `task-${++n}`; })());
@@ -51,8 +54,9 @@ describe('cohort canary and stop', () => {
     expect(worker.continueCohort).toHaveBeenCalledOnce();
     expect(runGeneralImageMethodItem).toHaveBeenCalledTimes(3);
   });
-  it('fits twelve accepted Luna reviews within a five dollar set allowance', async () => {
-    const { controller, store, input, ready } = await fixture(12, 5_000_000);
+  it('fits an expert canary and eleven Luna reviews within a five dollar set allowance', async () => {
+    const policy = { ...GENERAL_IMAGE_TEST_POLICY, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 410_000 } };
+    const { controller, store, worker, input, ready } = await fixture(12, 5_000_000, policy);
     const reserve = vi.mocked(store.reserveItem).getMockImplementation()!;
     const commit = vi.mocked(store.commitItem).getMockImplementation()!;
     const held = new Map<string, number>();
@@ -71,20 +75,54 @@ describe('cohort canary and stop', () => {
       }
       return commit(entry, lease);
     });
+    const actual = await vi.importActual<typeof import('./generalImageMethodItemRunner')>('./generalImageMethodItemRunner');
+    const requirementsDigest = await digestGeneralImageCohortVisualRequirements(input.manifest.visualRequirements);
+    vi.mocked(worker.admitItem).mockImplementation(async request => {
+      const item = input.manifest.items.find(value => value.itemId === request.itemId)!;
+      return { cohortId: request.cohortId, manifestDigest: request.manifestDigest, admissionId: request.admissionId, itemId: item.itemId, taskId: request.taskId, sourcePixelDigest: item.sourcePixelDigest, methodContentDigest: input.manifest.method.contentDigest, invocationDigest: item.invocationDigest, visualRequirementsDigest: requirementsDigest, budgets: input.manifest.budgets };
+    });
+    vi.mocked(worker.experiment).mockResolvedValue({ kind: 'candidate', pixels: ready.pixels, report: { summary: 'Changed', measurements: {} } });
+    let canaryTurn = 0;
+    vi.mocked(worker.propose).mockImplementation(async request => {
+      const firstCanary = request.cohortBinding!.itemId === 'item-1' && canaryTurn++ === 0;
+      const proposal = firstCanary ? { kind: 'inspect' as const, views: [{ assetId: 'candidate', rect: { x: 0, y: 0, width: 1, height: 1 } }] } : { kind: 'critique' as const, verdict: 'accept' as const, summary: 'Accepted.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      return { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: null } };
+    });
+    vi.mocked(runGeneralImageMethodItem).mockImplementation(async (port, item) => actual.runGeneralImageMethodItem(port, { ...item,
+      preview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+      previewCrop: async (pixels, assetId, role, rect) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==', crop: { ...rect, sourceWidth: pixels.width, sourceHeight: pixels.height } }),
+    }));
+    expect(await controller.start(input)).toBe(true);
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
+    expect(await controller.continue()).toBe(true);
+    await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('complete'));
+    expect(held.size).toBe(12);
+    expect([...held.values()].reduce((sum, value) => sum + value, 0)).toBe(1_051_000);
+    expect(peak).toBeLessThanOrEqual(5_000_000);
+    expect(controller.getSnapshot().snapshot?.items.every(item => item.state === 'ready')).toBe(true);
+    expect(worker.propose).toHaveBeenCalledTimes(13);
+    expect(vi.mocked(worker.propose).mock.calls.filter(call => call[0].routing.route === 'expert-critic')).toHaveLength(2);
+  });
+  it.each([
+    { critic: 21_000, expert: 410_000, amounts: [21_000, 21_000, 21_000, 21_000, 410_000, 410_000], expected: 904_000 },
+    { critic: 410_000, expert: 21_000, amounts: [410_000, 410_000, 410_000, 410_000, 410_000, 21_000], expected: 2_071_000 },
+  ])('reserves the complete worst-case non-canary call sequence', async ({ critic, expert, amounts, expected }) => {
+    const policy = { ...GENERAL_IMAGE_TEST_POLICY, critic: { model: 'routine', maxCostMicrosPerCall: critic }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: expert } };
+    const { controller, store, input, ready } = await fixture(2, 20_000_000, policy);
     vi.mocked(runGeneralImageMethodItem).mockImplementation(async (_worker, item) => {
-      const call = await item.budget.reserve('model', 21_000);
-      expect(call).not.toBeNull();
-      await call!.dispatched();
+      for (const amount of item.item.itemId === 'item-1' ? [expert, expert] : amounts) {
+        const call = await item.budget.reserve('model', amount);
+        expect(call).not.toBeNull();
+        await call!.dispatched();
+      }
       return ready;
     });
     expect(await controller.start(input)).toBe(true);
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('held'));
     expect(await controller.continue()).toBe(true);
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe('complete'));
-    expect(held.size).toBe(12);
-    expect([...held.values()].reduce((sum, value) => sum + value, 0)).toBe(252_000);
-    expect(peak).toBeLessThanOrEqual(5_000_000);
-    expect(controller.getSnapshot().snapshot?.items.every(item => item.state === 'ready')).toBe(true);
+    expect(vi.mocked(store.reserveItem).mock.calls[0]![0].budget.modelMicros).toBe(2 * expert);
+    expect(vi.mocked(store.reserveItem).mock.calls[1]![0].budget.modelMicros).toBe(expected);
   });
   it('retains a failed dispatched call ceiling at terminal settlement', async () => {
     const { controller, store, input } = await fixture();

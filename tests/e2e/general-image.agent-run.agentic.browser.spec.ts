@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from '@/ui/automation/agen
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from '@/ui/automation/agentRun/generalImage/generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageActionCopy';
+import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from '@/ui/automation/agentRun/generalImage/generalImageMethodsCopy';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import type { GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -835,6 +836,8 @@ test('all requirements completes one task from an incumbent reference and keeps 
   await panel.getByRole('combobox', { name: COMPARE_COPY.mode, exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(panel.getByRole('slider', { name: COMPARE_COPY.swipe, exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: METHODS_COPY.open, exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(taskUsageSummary).toBeFocused();
   await page.keyboard.press('Tab');

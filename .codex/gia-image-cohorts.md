@@ -138,3 +138,11 @@ Use a few attributed fixtures and actual receipts, not another large benchmark.
 Run required quick checks and final frozen project/browser/privacy gates. If
 source/grant contracts cannot be coherent within 45 minutes of implementation,
 cut scope to an honestly serial transient-document queue instead of fake ports.
+
+
+The review-capacity reservation follows the runner's permitted route sequences.
+For inspection limit I, routine ceiling C and expert ceiling E, a non-canary
+holds max((I+1)C+E, IC+2E); the canary holds two expert ceilings. This covers
+both model-price orderings and the runner's one-expert-inspection continuation.
+Each attempted call still retains its full ceiling. Unused future capacity may
+settle only through the existing conclusive, current terminal commit.
