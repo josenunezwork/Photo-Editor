@@ -299,3 +299,17 @@ trial selection under the original collection allowance. Pending selection carri
 no executable provisional trial; uncertainty retains its hold and blocks further
 work. Every processed image still receives fresh independent review. This wave is
 source implementation only and carries no demonstrated selection-quality claim.
+
+
+## Additional independent implementation
+
+The native Color Balance contract and canvas mapping are integrated with a narrow
+source review reporting no confirmed findings. The engine math is unchanged;
+visual quality, protected pixels and runtime behavior still require qualification.
+
+The [fixed shared PNG reference scope](gia-collection-shared-reference.md) is now
+admitted. New contract, browser preparation and worker registry helpers proceed
+in parallel without touching the active sample integration files. Later sole
+collection owners will wire storage, execution and reference-aware critique.
+This enables the exact supplied logo in a saved Python method, without implying
+automatic localization or expanding image-service or SAM V3 method authority.
