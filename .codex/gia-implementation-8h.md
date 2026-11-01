@@ -345,3 +345,16 @@ reference data/UI and compact execution source reviews are in progress; all
 execution checks remain deferred. The external provider harness is being prepared
 in another uninstalled derivative for collection journal and selection support.
 No installed credential helper or actual campaign ledger is changed.
+
+
+## Collection operator workflow follow-up
+
+Admit the bounded individual-edit and retained-review-sheet scopes above. Separate
+owners cover checked source, canvas, host/panel, collection UI, preview persistence
+and paged rendering. An independent progress slice uses existing snapshot facts
+only: event-driven refresh after reservation, visible pinned recipients, accounted
+total including current holds, and no invented ETA or currently-running model.
+The same controller owner fixes Resume for a retained uncontinued trial when no
+unattempted members remain. The UI must not require source reattachment merely to
+return to that trial review. No fresh work, budget or automatic Continue follows.
+All execution and qualification remain deferred.

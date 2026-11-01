@@ -174,3 +174,20 @@ budget, deadline and result gates as the full request path. Explicit capability
 negotiation freezes the route per attempt; uncertainty never triggers fallback
 or another execution. No manifest/result semantics, storage version, paid
 operation or execution authority changes. Payload savings remain unmeasured.
+
+
+## Individual editing and retained review previews
+
+The [individual edit scope](../../.codex/gia-collection-individual-edit.md) extends
+the checked learning-source handoff to an explicit failed-item original. A private
+source/row/lifecycle-bound request opens a new ordinary editable document with the
+original request as draft text. New explicit Start/sharing/allowances apply; no
+collection execution, charges or outcome is rewritten. One exact original may be
+explicitly reattached for this handoff without resuming the collection.
+
+The [review sheet scope](../../.codex/gia-collection-review-sheet.md) permits one
+bounded, quota-counted, lineage-bound before/after preview per accepted result to
+remain after full-size delivery cleanup. Preview tokens are display-only. They
+never authorize canary acceptance, publication or delivery. Existing full-size
+readers and explicit actions remain unchanged. New optional metadata uses current
+stores and cleanup transactions, with no migration or retrospective proof.
