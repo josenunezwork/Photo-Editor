@@ -1,3 +1,4 @@
+import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isRecord } from '@/lib/guards';
 import { boundCohortSelectionModelResult, observedCohortSelectionCost, verifyCohortSelectionSheet } from './cohortSelection';
@@ -21,7 +22,7 @@ export type { CohortJournal, CohortJournalEvent } from './cohortJournal';
 interface ParentSelection { state:'pending'|'selecting'|'selected'|'blocked'; readonly selectionPolicyDigest:string; readonly inputDigest:string; readonly controller:AbortController; selectionId:string|null; receipt:GeneralImageCohortSelectionReceipt|null; chosenIndex:number|null }
 export interface CohortSelectionHandle { readonly parent:Parent; readonly selection:ParentSelection; readonly selectionId:string; readonly signal:AbortSignal; readonly expires:number }
 interface Parent { readonly expires:number; readonly selection:ParentSelection|null; manifest:GeneralImageCohortManifest; manifestDigest:string; admissionId:string; visualRequirementsDigest:string; revoked:boolean; continued:boolean; blocked:boolean; active:number; modelUsed:number; imageUsed:number; usedItems:Set<string> }
-export interface CohortChild { state:'admitted'|'preparing'|'prepared'|'executing'|'reviewing'|'terminal'; preparation:GeneralImageMethodRegionPreparationResult|null; readonly parent:Parent; readonly item:GeneralImageCohortManifestItem; readonly taskId:string; source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; acceptedDigest:string|null; executing:boolean; executed:boolean; terminal:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean }
+export interface CohortChild { readonly releaseCapacity:()=>void; state:'admitted'|'preparing'|'prepared'|'executing'|'reviewing'|'terminal'; preparation:GeneralImageMethodRegionPreparationResult|null; readonly parent:Parent; readonly item:GeneralImageCohortManifestItem; readonly taskId:string; source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; acceptedDigest:string|null; executing:boolean; executed:boolean; terminal:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean }
 export interface CohortReservation { readonly parent:Parent; readonly taskId:string; readonly reservationId:string; readonly category:'model'|'image'; readonly amountMicros:number }
 function visibleChange(source:GeneralImagePixels,candidate:GeneralImagePixels):boolean {
   const a=decodeGeneralImagePixels(source), b=decodeGeneralImagePixels(candidate); if(!a || !b || a.length!==b.length) return false;
@@ -48,7 +49,7 @@ export class GeneralImageCohortBroker {
     if (!this.healthy) throw new Error('Cohort journal unavailable.');
     try { await this.journal.record(event); } catch (error) { this.healthy = false; for (const parent of this.parents.values()) parent.blocked = true; throw error; }
   }
-  constructor(private readonly journal:CohortJournal) {}
+  constructor(private readonly journal:CohortJournal,private readonly capacity=new GeneralImageChildCapacity(),private readonly deferCapacityRelease=false) {}
   private async exclusive<T>(fn:()=>Promise<T>):Promise<T> {
     const before=this.gate; let release!:()=>void; this.gate=new Promise(resolve=>{release=resolve;});
     await before; try { return await fn(); } finally { release(); }
@@ -183,7 +184,8 @@ export class GeneralImageCohortBroker {
     live(signal);
     return await this.exclusive(async()=>{
       live(signal); if (this.parent(request)!==parent || parent.selection && parent.selection.state!=='selected' || parent.blocked || parent.active>=2 || [...this.children.values()].filter(child => !child.terminal).length >= 2 || parent.usedItems.has(item.itemId) || this.children.has(request.taskId) || (!parent.continued && item.itemId!==this.canaryItemId(parent))) return null;
-      const child:CohortChild={state:'admitted',preparation:null,parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
+      const releaseCapacity=this.capacity.acquire(request.taskId);if(!releaseCapacity)return null;
+      const child:CohortChild={releaseCapacity,state:'admitted',preparation:null,parent,item,taskId:request.taskId,source:request.source,candidate:null,candidateDigest:null,acceptedDigest:null,executing:false,executed:false,terminal:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false};
       parent.active++; parent.usedItems.add(item.itemId); this.children.set(request.taskId,child);
       return {child,receipt:{cohortId:request.cohortId,manifestDigest:request.manifestDigest,admissionId:request.admissionId,itemId:item.itemId,taskId:request.taskId,sourcePixelDigest:item.sourcePixelDigest,methodContentDigest:parent.manifest.method.contentDigest,invocationDigest:item.invocationDigest,visualRequirementsDigest:parent.visualRequirementsDigest,budgets:parent.manifest.budgets}};
     });
@@ -243,7 +245,8 @@ export class GeneralImageCohortBroker {
     const digest=await digestGeneralImagePixels(pixels); if (child.parent.revoked || child.terminal) return false;
     child.candidate=pixels; child.candidateDigest=digest; child.executed=true; child.executing=false; child.state='reviewing'; return true;
   }
-  finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; child.state='terminal'; child.executing=false; child.preparation=null; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
+  finish(child:CohortChild):void { if (!child.terminal) { child.terminal=true; if(!this.deferCapacityRelease)child.releaseCapacity(); child.state='terminal'; child.executing=false; child.preparation=null; child.parent.active=Math.max(0,child.parent.active-1); child.source=null; child.candidate=null; } }
+  retireCapacity(taskId:string):void{const child=this.children.get(taskId);if(child?.terminal)child.releaseCapacity();}
   block(child:CohortChild):void { child.parent.blocked=true; this.finish(child); }
   async criticRequest(child:CohortChild,request:GeneralImageModelRequest):Promise<GeneralImageModelRequest|null> {
     const p=child.parent; const binding=request.cohortBinding; const candidate=child.candidate; const sourceAsset=child.source; const prepared=child.preparation;

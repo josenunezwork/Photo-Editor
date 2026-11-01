@@ -29,6 +29,7 @@ export interface CollectionJournal {
 }
 export interface CollectionJournalOptions { readonly maxBytes?: number; readonly maxEvents?: number; readonly maxCollections?: number }
 export const COLLECTION_JOURNAL_MAX_RECORD_BYTES = 2048;
+// Two maximum collections reserve 2 × (500 × 64 + 16) × 2048 = 131,137,536 bytes; 128 MiB bounds that commitment.
 const MAX_BYTES = 128 * 1024 * 1024;
 const MAX_EVENTS = 128000;
 const MAX_COLLECTIONS = 128;

@@ -1,3 +1,5 @@
+import type { CollectionJournal, CollectionJournalEvent } from './collectionJournal';
+import { digestGeneralImageCollectionManifest } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
@@ -26,13 +28,13 @@ function turnResult(request: GeneralImageModelRequest, proposal: GeneralImagePro
 const payload: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5000000, planAllowed: true, goal: 'Restore color', assets: [{ id: 'source', name: 'Photo', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: true, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' }, maxImageCostMicros: 250000, requirements: [{ id: 'req-1', text: 'Restore color', status: 'open' }], step: 1 };
 let service: GeneralImageWorkerService | null = null;
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); const port = address.port; server.close(() => resolve(port)); }); });
-async function fixture(cohortJournal?: CohortJournal) {
+async function fixture(cohortJournal?: CohortJournal,collectionJournal?:CollectionJournal) {
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
  const samResponse: Sam2Response = { version: SAM2_VERSION, requestId: 'sam_1', sourceSha256: 'a'.repeat(64), width: 1, height: 1, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps', masks: [{ alpha8Base64: '/w==', confidence: 0.9 }], elapsedMs: { encode: 1, decode: 1 } };
  const sam2 = { status: vi.fn(async () => ({ version: SAM2_VERSION, state: 'ready' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: 'mps' as const })), segment: vi.fn(async () => samResponse), close: vi.fn(async () => undefined) };
- service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token, cohortJournal }); await service.listen();
+ service = createGeneralImageWorkerService({ backend, runner, sam2, port, origin, token, cohortJournal,collectionJournal }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
  return { call, backend, runner, sam2, port };
 }
@@ -48,6 +50,23 @@ describe('paired worker HTTP boundary', () => {
   f.backend.selectRepresentative=vi.fn(async()=>{throw new Error('No dispatch expected.');});
   expect(await(await f.call('status')).json()).toMatchObject({cohortSelection:{ready:true}});
   expect(f.backend.selectRepresentative).not.toHaveBeenCalled();
+ });
+ it('drains terminal retirement journal writes before close resolves or rejects',async()=>{
+  const events:CollectionJournalEvent[]=[];let entered!:()=>void,release!:()=>void;
+  const writing=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  const journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{if(event.kind==='terminal'){entered();await gate;}events.push(event);},close:async()=>{}};
+  const f=await fixture(undefined,journal);
+  const source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},invocation={parameters:[],referenceBindings:[]};
+  const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Tint',purpose:'Tint photo',appliesWhen:'Photo',excludes:'',guidance:'',parameters:[],referenceSlots:[],artifact:{kind:'python',program:'def edit(images, context): pass'}};
+  const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
+  const manifest={schema:'general-image-collection-v1' as const,collectionId:'collection-close',members:[{memberId:'member-1',index:0,kind:'image' as const,source:sourceIdentity,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)}],method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair' as const}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true as const,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:{kind:'first-eligible' as const}};
+  const admission=await f.call('collection/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)});expect(admission.status).toBe(200);
+  const receipt=await admission.json();const parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
+  expect((await f.call('collection/item',{...parent,memberId:'member-1',attemptId:'attempt-close',taskId:'task-close',source,sourceIdentity,deadlineAt:Date.now()+599000})).status).toBe(200);
+  const cancelled=f.call('cancel',{taskId:'task-close'}).catch(()=>null);await writing;
+  let closed=false;const current=service!;service=null;const closing=current.close().then(()=>{closed=true;});
+  await Promise.resolve();expect(closed).toBe(false);release();await cancelled;await closing;
+  expect(closed).toBe(true);expect(events.some(event=>event.kind==='terminal')).toBe(true);expect(events.some(event=>event.kind==='retire')).toBe(true);
  });
  it('runs two image edits independently of local compute and cancels a third queued edit', async () => {
   const {call,backend,runner,sam2}=await fixture();

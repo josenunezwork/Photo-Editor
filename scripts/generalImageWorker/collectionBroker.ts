@@ -1,0 +1,209 @@
+import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual as same } from 'node:util';
+import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
+import { createGeneralImagePreview, createGeneralImagePreviewCrop, decodeGeneralImagePixels, measureGeneralImageCandidate } from '@/lib/automation/generalImage/pixels';
+import { measureGeneralImageRegion } from '@/lib/automation/generalImage/regionMeasurement';
+import { summarizeGeneralImageMethodRegionPreparation, matchesGeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { digestGeneralImageCollectionReviewReceipt, digestGeneralImageCollectionVisualRequirements, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
+import type { GeneralImageCollectionAdmission, GeneralImageCollectionBudgets, GeneralImageCollectionContinue, GeneralImageCollectionExecutionBinding, GeneralImageCollectionImageMember, GeneralImageCollectionItemAdmission, GeneralImageCollectionItemReceipt, GeneralImageCollectionItemResultRequest, GeneralImageCollectionItemResultReceipt, GeneralImageCollectionManifest, GeneralImageCollectionParentRequest, GeneralImageCollectionReceipt, GeneralImageCollectionResume, GeneralImageCollectionRetireRequest, GeneralImageCollectionRetireReceipt, GeneralImageCollectionResultIdentity } from '@/lib/automation/generalImage/collection/collectionTypes';
+import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImagePixels, type GeneralImageServiceRequest, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GeneralImageChildCapacity } from './childCapacity';
+import { methodRegionPreparationOverlay } from './methodRegionPreparation';
+import { collectionJournalCapacityForMembers, type CollectionJournal, type CollectionJournalEvent } from './collectionJournal';
+
+const unique=()=>`collection_${randomBytes(16).toString('hex')}`;
+const live=(signal:AbortSignal)=>{if(signal.aborted)throw new DOMException('Cancelled.','AbortError');};
+type AdmissionEvent=Extract<CollectionJournalEvent,{kind:'admission'}>;
+type AttemptEvent=Extract<CollectionJournalEvent,{kind:'attempt'}>;
+type TerminalEvent=Extract<CollectionJournalEvent,{kind:'terminal'}>;
+interface AttemptLedger { admission:AttemptEvent; model:number; image:number; terminal:TerminalEvent|null; retired:boolean }
+interface Ledger { admission:AdmissionEvent; revision:number; epoch:number; stopped:boolean; continued:boolean; attempts:Map<string,AttemptLedger> }
+interface Session { manifest:GeneralImageCollectionManifest; digest:string; admissionId:string; epoch:number; authorized:Set<string>; criteriaDigest:string; revoked:boolean; blocked:boolean }
+export interface CollectionChild {
+  readonly taskId:string; readonly member:GeneralImageCollectionImageMember; readonly binding:GeneralImageCollectionExecutionBinding;
+  readonly session:Session; readonly deadlineAt:number; readonly releaseCapacity:()=>void; readonly isCanary:boolean;
+  source:GeneralImageAsset|null; candidate:GeneralImagePixels|null; candidateDigest:string|null; candidatePngDigest:string|null;
+  preparation:GeneralImageMethodRegionPreparationResult|null; state:'admitted'|'preparing'|'prepared'|'executing'|'reviewing'|'terminal';
+  terminal:boolean; executing:boolean; executed:boolean; uncertain:boolean; expertCalls:number; expertFollowupAllowed:boolean;
+  accepted:boolean; conclusive:boolean; reviewReceiptId:string|null; settled:GeneralImageCollectionItemResultReceipt|null;
+}
+export interface CollectionReservation { readonly child:CollectionChild; readonly category:'model'|'image'; readonly amountMicros:number }
+
+/** A distinct durable collection ledger admits finite children without manufacturing cohort grants. */
+export class GeneralImageCollectionBroker {
+  private readonly ledgers=new Map<string,Ledger>();
+  private readonly sessions=new Map<string,Session>();
+  private readonly children=new Map<string,CollectionChild>();
+  private readonly tasks=new Set<string>();
+  private readonly attemptedIds=new Set<string>();
+  private readonly settledReceipts=new Map<string,GeneralImageCollectionItemResultReceipt>();
+  private readonly retired=new Map<string,GeneralImageCollectionRetireReceipt>();
+  private cursor=0;
+  private gate:Promise<void>=Promise.resolve();
+  private healthy=true;
+  constructor(private readonly journal:CollectionJournal,private readonly capacity:GeneralImageChildCapacity) {this.refresh();}
+  get ready():boolean{return this.healthy;}
+  private refresh():void {
+    const events=this.journal.eventsSince(this.cursor);this.cursor+=events.length;
+    for(const event of events) {
+      if(event.kind==='admission'){this.ledgers.set(event.collectionId,{admission:event,revision:1,epoch:0,stopped:true,continued:false,attempts:new Map()});continue;}
+      const ledger=this.ledgers.get(event.collectionId);if(!ledger)throw new Error('Collection ledger unavailable.');ledger.revision++;
+      if(event.kind==='epoch'){ledger.epoch=event.executionEpoch;ledger.stopped=false;}
+      else if(event.kind==='stop')ledger.stopped=true;
+      else if(event.kind==='continue')ledger.continued=true;
+      else if(event.kind==='attempt'){ledger.attempts.set(event.memberId,{admission:event,model:0,image:0,terminal:null,retired:false});this.tasks.add(event.taskId);this.attemptedIds.add(event.attemptId);}
+      else {const attempt=[...ledger.attempts.values()].find(item=>item.admission.attemptId===event.attemptId);if(!attempt)throw new Error('Collection attempt unavailable.');if(event.kind==='charge')attempt[event.category]+=event.amountMicros;else if(event.kind==='terminal')attempt.terminal=event;else attempt.retired=true;}
+    }
+  }
+  private async exclusive<T>(fn:()=>Promise<T>):Promise<T>{const before=this.gate;let release!:()=>void;this.gate=new Promise(resolve=>{release=resolve;});await before;try{return await fn();}finally{release();}}
+  private async record(event:CollectionJournalEvent):Promise<void>{try{await this.journal.record(event);this.refresh();}catch{this.healthy=false;for(const session of this.sessions.values())session.revoked=true;throw new Error('Collection journal unavailable.');}}
+  private retained(ledger:Ledger):GeneralImageCollectionBudgets {
+    let modelMicros=0,imageMicros=0;
+    for(const attempt of ledger.attempts.values()){modelMicros+=attempt.terminal?.retainedModelMicros??Math.max(attempt.model,attempt.admission.heldModelMicros);imageMicros+=attempt.terminal?.retainedImageMicros??Math.max(attempt.image,attempt.admission.heldImageMicros);}
+    return{modelMicros,imageMicros,totalMicros:modelMicros+imageMicros};
+  }
+  private receipt(session:Session):GeneralImageCollectionReceipt {const ledger=this.ledgers.get(session.manifest.collectionId)!;return{collectionId:session.manifest.collectionId,manifestDigest:session.digest,ledgerId:ledger.admission.ledgerId,admissionId:session.admissionId,executionEpoch:session.epoch,ledgerRevision:ledger.revision,retained:this.retained(ledger),authorizedMemberIds:[...session.authorized],canaryMemberId:ledger.admission.canaryMemberId,continued:ledger.continued,stopped:session.revoked||ledger.stopped};}
+  private parent(request:GeneralImageCollectionParentRequest):Session|null {const session=this.sessions.get(request.collectionId),ledger=this.ledgers.get(request.collectionId);return session && ledger && !session.revoked && !ledger.stopped && session.digest===request.manifestDigest && ledger.admission.ledgerId===request.ledgerId && session.admissionId===request.admissionId && session.epoch===request.executionEpoch ? session:null;}
+  policy(request:GeneralImageCollectionParentRequest):GeneralImageCollectionManifest['routingPolicy']|null{return this.parent(request)?.manifest.routingPolicy??null;}
+  snapshotReceipt(request:GeneralImageCollectionParentRequest):GeneralImageCollectionReceipt|null{const session=this.sessions.get(request.collectionId),ledger=this.ledgers.get(request.collectionId);return session&&ledger&&session.digest===request.manifestDigest&&session.admissionId===request.admissionId&&session.epoch===request.executionEpoch&&ledger.admission.ledgerId===request.ledgerId?this.receipt(session):null;}
+  async retireTask(taskId:string,signal:AbortSignal):Promise<void>{const child=this.children.get(taskId);if(child?.terminal)await this.retire({version:'general-image-v13',collectionBinding:child.binding,taskId},signal);}
+  hasTask(taskId:string):boolean{return this.tasks.has(taskId);}
+  child(taskId:string):CollectionChild|null {const child=this.children.get(taskId);return child&&!child.session.revoked?child:null;}
+  binding(child:CollectionChild):GeneralImageCollectionExecutionBinding{return child.binding;}
+  current(child:CollectionChild):boolean{return this.children.get(child.taskId)===child&&!child.session.revoked&&!child.session.blocked&&Date.now()<child.deadlineAt;}
+  private validStatus(manifest:GeneralImageCollectionManifest,status:GeneralImageWorkerStatus):boolean{return status.providerReady&&status.model===manifest.routingPolicy.routine.model&&status.provider===manifest.routingPolicy.plannerProvider&&same(status.modelRouting,manifest.routingPolicy)&&(!manifest.imageService||same(status.imageService,manifest.imageService))&&(manifest.method.definition.schema!=='general-image-method-v3'||matchesGeneralImageMethodRegionPreparationCapability(manifest.method.definition,status.methodRegionPreparation));}
+  async admit(request:GeneralImageCollectionAdmission,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
+    if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);
+    const canary=request.manifest.members.find((member):member is GeneralImageCollectionImageMember=>member.kind==='image');if(!canary)return null;
+    const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
+    return await this.exclusive(async()=>{live(signal);if(!this.healthy||this.ledgers.has(request.manifest.collectionId))return null;await this.journal.reserveCapacity(request.manifest.collectionId,request.manifest.members.length);live(signal);const capacity=collectionJournalCapacityForMembers(request.manifest.members.length),ledgerId=unique();await this.record({eventId:unique(),kind:'admission',collectionId:request.manifest.collectionId,ledgerId,manifestDigest:request.manifestDigest,memberCount:request.manifest.members.length,...request.manifest.budgets,canaryMemberId:canary.memberId,reservedEvents:capacity.events,reservedBytes:capacity.bytes});live(signal);return await this.issueEpoch(request.manifest,request.manifestDigest,request.manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId),criteriaDigest,signal);});
+  }
+  private async issueEpoch(manifest:GeneralImageCollectionManifest,digest:string,memberIds:readonly string[],criteriaDigest:string,signal:AbortSignal):Promise<GeneralImageCollectionReceipt>{
+    const ledger=this.ledgers.get(manifest.collectionId)!,epoch=ledger.epoch+1,admissionId=unique();
+    const authorizedMemberIdsDigest=await sha256Text(canonicalStableJson(memberIds,{maxDepth:2,maxNodes:1000,maxStringCodeUnits:50000,maxUtf8Bytes:60000}),{domain:'general-image-collection-epoch-members-v1'});live(signal);
+    await this.record({eventId:unique(),kind:'epoch',collectionId:manifest.collectionId,executionEpoch:epoch,admissionId,authorizedMemberIdsDigest});
+    if(signal.aborted){await this.record({eventId:unique(),kind:'stop',collectionId:manifest.collectionId,executionEpoch:epoch});live(signal);}
+    const session:Session={manifest:structuredClone(manifest),digest,admissionId,epoch,authorized:new Set(memberIds),criteriaDigest,revoked:false,blocked:false};this.sessions.set(manifest.collectionId,session);return this.receipt(session);
+  }
+  /** Resume treats the supplied revision as a last-observed floor; latest durable attempts and charges stay authoritative. */
+  async resume(request:GeneralImageCollectionResume,status:GeneralImageWorkerStatus,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{
+    if(!await verifyGeneralImageCollectionAdmission(request)||!this.validStatus(request.manifest,status))return null;live(signal);const criteriaDigest=await digestGeneralImageCollectionVisualRequirements(request.manifest.visualRequirements);live(signal);
+    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.manifest.collectionId),old=this.sessions.get(request.manifest.collectionId);if(!ledger||old&&!old.revoked||ledger.admission.manifestDigest!==request.manifestDigest||ledger.admission.ledgerId!==request.ledgerId||ledger.epoch!==request.expectedExecutionEpoch||request.expectedLedgerRevision<1||request.expectedLedgerRevision>ledger.revision||!ledger.stopped||request.memberIds.some(id=>ledger.attempts.has(id)||!request.manifest.members.some(member=>member.memberId===id&&member.kind==='image')))return null;return await this.issueEpoch(request.manifest,request.manifestDigest,request.memberIds,criteriaDigest,signal);});
+  }
+  async admitItem(request:GeneralImageCollectionItemAdmission,signal:AbortSignal):Promise<{child:CollectionChild;receipt:GeneralImageCollectionItemReceipt}|null>{
+    const session=this.parent(request);if(!session||session.blocked||!session.authorized.has(request.memberId)||this.hasTask(request.taskId)||this.attemptedIds.has(request.attemptId))return null;
+    const member=session.manifest.members.find((item):item is GeneralImageCollectionImageMember=>item.memberId===request.memberId&&item.kind==='image');
+    if(!member||!same(member.source,request.sourceIdentity)||request.source.id!=='source'||request.source.role!=='source'||request.source.name!=='Source'||request.source.width!==member.source.width||request.source.height!==member.source.height||request.deadlineAt<=Date.now()||request.deadlineAt>Date.now()+GENERAL_IMAGE_LIMITS.taskTimeoutMs||await digestGeneralImagePixels(request.source)!==member.source.sourcePixelDigest)return null;live(signal);
+    return await this.exclusive(async()=>{live(signal);const ledger=this.ledgers.get(request.collectionId)!;if(this.parent(request)!==session||this.tasks.has(request.taskId)||this.attemptedIds.has(request.attemptId)||request.deadlineAt<=Date.now()||ledger.attempts.has(member.memberId)||!ledger.continued&&member.memberId!==ledger.admission.canaryMemberId)return null;
+      const isCanary=member.memberId===ledger.admission.canaryMemberId,C=session.manifest.routingPolicy.critic.maxCostMicrosPerCall,E=session.manifest.routingPolicy['expert-critic'].maxCostMicrosPerCall,I=GENERAL_IMAGE_LIMITS.maxInspections;
+      const heldModelMicros=isCanary?2*E:Math.max((I+1)*C+E,I*C+2*E),heldImageMicros=session.manifest.method.definition.artifact.kind==='image-service'?session.manifest.imageService!.maxCostMicrosPerCall:0,retained=this.retained(ledger),budgets=session.manifest.budgets;
+      if(retained.modelMicros+heldModelMicros>budgets.modelMicros||retained.imageMicros+heldImageMicros>budgets.imageMicros||retained.totalMicros+heldModelMicros+heldImageMicros>budgets.totalMicros)return null;
+      const releaseCapacity=this.capacity.acquire(request.taskId);if(!releaseCapacity)return null;
+      try{await this.record({eventId:unique(),kind:'attempt',collectionId:request.collectionId,executionEpoch:session.epoch,memberId:member.memberId,index:member.index,attemptId:request.attemptId,taskId:request.taskId,sourcePixelDigest:member.source.sourcePixelDigest,originalSha256:member.source.originalSha256,invocationDigest:member.invocationDigest,deadlineAt:request.deadlineAt,heldModelMicros,heldImageMicros});live(signal);if(this.parent(request)!==session){releaseCapacity();return null;}
+      const binding={collectionId:request.collectionId,manifestDigest:session.digest,admissionId:session.admissionId,executionEpoch:session.epoch,memberId:member.memberId,attemptId:request.attemptId};
+      const child:CollectionChild={taskId:request.taskId,member,binding,session,deadlineAt:request.deadlineAt,releaseCapacity,isCanary,source:request.source,candidate:null,candidateDigest:null,candidatePngDigest:null,preparation:null,state:'admitted',terminal:false,executing:false,executed:false,uncertain:false,expertCalls:0,expertFollowupAllowed:false,accepted:false,conclusive:false,reviewReceiptId:null,settled:null};this.children.set(request.taskId,child);
+      return{child,receipt:{...binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:request.taskId,sourceIdentity:member.source,methodContentDigest:session.manifest.method.contentDigest,invocationDigest:member.invocationDigest,visualRequirementsDigest:session.criteriaDigest,budgets:{modelMicros:heldModelMicros,imageMicros:heldImageMicros,totalMicros:heldModelMicros+heldImageMicros},deadlineAt:child.deadlineAt,isCanary}};
+      }catch(error){releaseCapacity();throw error;}
+    });
+  }
+  beginPreparation(child:CollectionChild,request:GeneralImageMethodRegionPreparationRequest):boolean {
+    if(!this.current(child)||child.terminal||child.state!=='admitted'||!same(request.collectionBinding,child.binding)||request.intentEpoch!==0||request.protectionMask!==null||!same(request.source,child.source)||!same(request.method,child.session.manifest.method)||!same(request.invocation,child.member.invocation)||request.invocationDigest!==child.member.invocationDigest)return false;child.state='preparing';return true;
+  }
+  prepared(child:CollectionChild,result:GeneralImageMethodRegionPreparationResult):boolean{if(!this.current(child)||child.terminal||child.state!=='preparing'||result.receipt.taskId!==child.taskId||result.receipt.originalInvocationDigest!==child.member.invocationDigest||result.receipt.methodContentDigest!==child.session.manifest.method.contentDigest||result.receipt.sourceDigest!==child.member.source.sourcePixelDigest)return false;child.preparation=structuredClone(result);child.state='prepared';return true;}
+  private exactMethod(child:CollectionChild,method:GeneralImageExperimentRequest['method']):boolean {
+    const frozen=child.session.manifest.method;if(!method||method.contentDigest!==frozen.contentDigest||!same(method.definition,frozen.definition)||(method.serviceContextDigest??null)!==child.session.manifest.serviceContextDigest)return false;
+    return frozen.definition.schema==='general-image-method-v3'?child.state==='prepared'&&!!child.preparation&&same(method.preparation,child.preparation.receipt)&&method.invocationDigest===child.preparation.receipt.resolvedInvocationDigest&&same(method.invocation,child.preparation.invocation):child.state==='admitted'&&method.preparation===undefined&&method.invocationDigest===child.member.invocationDigest&&same(method.invocation,child.member.invocation);
+  }
+  async allowExperiment(child:CollectionChild,request:GeneralImageExperimentRequest):Promise<boolean>{if(!this.current(child)||child.terminal||child.executed||child.executing||!same(request.collectionBinding,child.binding)||request.intentEpoch!==0||child.session.manifest.method.definition.artifact.kind!=='python'||!this.exactMethod(child,request.method)||request.assets.length!==1||!same(request.assets[0],child.source))return false;child.executing=true;child.state='executing';return true;}
+  async allowImage(child:CollectionChild,request:GeneralImageServiceRequest):Promise<boolean>{if(!this.current(child)||child.terminal||child.executed||child.executing||!same(request.collectionBinding,child.binding)||request.intentEpoch!==0||child.session.manifest.method.definition.artifact.kind!=='image-service'||!this.exactMethod(child,request.method)||request.mask!==null||request.targetRegionId!==child.preparation?.receipt.targetRegionId||!same(request.source,child.source)||!same(request.imageService,child.session.manifest.imageService))return false;child.executing=true;child.state='executing';return true;}
+  async candidate(child:CollectionChild,pixels:GeneralImagePixels):Promise<boolean>{
+    if(!this.current(child)||child.terminal||!child.source||child.state!=='executing')return false;
+    const measurement=measureGeneralImageCandidate(child.source,pixels,child.preparation?.effectiveMask??null),before=decodeGeneralImagePixels(child.source),after=decodeGeneralImagePixels(pixels);
+    if(!measurement||!before||!after||!measurement.changedPixels||child.preparation&&measurement.maxOutsideMaskDelta!==0||(child.preparation||child.session.manifest.method.definition.artifact.kind==='image-service')&&before.some((value,index)=>index%4===3&&value!==after[index]))return false;
+    let visible=false;for(let i=0;i<before.length;i+=4)for(let c=0;c<3;c++)if((before[i+c]! * before[i+3]!)!==(after[i+c]! * after[i+3]!))visible=true;if(!visible)return false;
+    const [digest,pngDigest]=await Promise.all([digestGeneralImagePixels(pixels),sha256Bytes(encodeRgba8Png({width:pixels.width,height:pixels.height,data:after}))]);if(!this.current(child))return false;
+    child.candidate=pixels;child.candidateDigest=digest;child.candidatePngDigest=pngDigest;child.executed=true;child.executing=false;child.state='reviewing';return true;
+  }
+  async criticRequest(child:CollectionChild,request:GeneralImageModelRequest):Promise<GeneralImageModelRequest|null>{
+    const manifest=child.session.manifest,source=child.source,candidate=child.candidate,prepared=child.preparation,binding=request.collectionBinding;
+    if(!this.current(child)||child.terminal||!source||!candidate||!child.candidateDigest||request.role!=='critic'||request.intentEpoch!==0||!binding||binding.candidatePixelDigest!==child.candidateDigest||!same({...binding,candidatePixelDigest:undefined},{...child.binding,candidatePixelDigest:undefined})||request.goal!==manifest.goal||!same(request.requirements,manifest.visualRequirements)||!request.shareEvidence||request.imageServicesAllowed||request.userDirections.length||request.feedback||request.journal.length||request.observations.length||request.previousProgram!==null||request.methods?.length||request.loadedMethod||request.methodLearning!==undefined||request.regionCapabilities?.length||request.browserRegionMeasurement||request.browserCompositionEvidence||request.step!==1||request.routingPolicyId!==manifest.routingPolicy.policyId||request.assets.length!==1||request.assets[0]?.id!=='source'||request.assets[0]?.name!=='Source')return null;
+    const reference=prepared?(()=>{const{alpha8Base64:_alpha,...metadata}=prepared.region;return{...metadata,overlayPreviewId:prepared.region.id};})():null;
+    if(request.regions?.length&&(!reference||request.regions.length!==1||!same(request.regions[0],reference)))return null;
+    const overlay=prepared?methodRegionPreparationOverlay(source,prepared.effectiveMask):null;
+    if(prepared&&!overlay)return null;
+    const validPreview=(preview:GeneralImageModelRequest['previews'][number])=>preview.role==='source'&&preview.assetId==='source'||preview.role==='candidate'||preview.role==='region'&&reference&&overlay&&preview.assetId===reference.id&&request.regions?.length===1;
+    if(request.previews.some(preview=>!validPreview(preview)))return null;
+    if(child.isCanary&&(request.routing.route!=='expert-critic'||request.routing.reason!=='collection-canary'))return null;
+    if(request.routing.route==='expert-critic'){if(!child.isCanary&&(!child.uncertain||request.routing.reason!=='uncertain-review')||child.expertCalls>=2||child.expertCalls===1&&(!child.expertFollowupAllowed||request.remainingInspections!==0))return null;child.expertCalls++;child.expertFollowupAllowed=false;}else if(request.routing.route!=='critic'||child.uncertain)return null;
+    const previews=[];let sawSource=false,sawCandidate=false,sawRegion=false;
+    for(const preview of request.previews){if(preview.role==='source')sawSource=true;else if(preview.role==='candidate')sawCandidate=true;else sawRegion=true;const pixels=preview.role==='source'?source:preview.role==='region'?overlay!:candidate;previews.push(preview.crop?await createGeneralImagePreviewCrop(pixels,preview.assetId,preview.role,preview.crop):await createGeneralImagePreview(pixels,preview.assetId,preview.role));if(!this.current(child)||child.terminal)return null;}
+    if(!sawSource||!sawCandidate)return null;
+    const browserMeasurement=measureGeneralImageCandidate(source,candidate,prepared?.effectiveMask??null);if(!browserMeasurement||!browserMeasurement.changedPixels)return null;
+    if(!prepared)return{...request,previews,browserMeasurement};
+    const browserRegionMeasurement=await measureGeneralImageRegion({source,candidate,region:prepared.region,protectionMask:null,taskId:child.taskId,intentEpoch:0});
+    if(!browserRegionMeasurement||!reference||!overlay||await digestGeneralImagePixels(prepared.effectiveMask)!==prepared.receipt.effectiveMaskSha256||!this.current(child)||child.terminal)return null;
+    if(!sawRegion)previews.push(await createGeneralImagePreview(overlay,reference.id,'region'));
+    return this.current(child)&&!child.terminal?{...request,previews,browserMeasurement,regions:[reference],browserRegionMeasurement}:null;
+  }
+  async reviewed(child:CollectionChild,result:GeneralImageModelTurnResult):Promise<void>{
+    if(!this.current(child)||child.terminal)return;
+    if(result.proposal.kind==='inspect'){if(child.expertCalls===1)child.expertFollowupAllowed=true;else if(child.expertCalls>=2)this.finish(child);return;}
+    if(result.proposal.kind!=='critique'){this.finish(child);return;}
+    if(result.proposal.verdict==='uncertain'&&child.expertCalls===0){child.uncertain=true;return;}
+    const summary=child.preparation?summarizeGeneralImageMethodRegionPreparation(child.preparation.receipt):undefined;
+    const reviewReceiptId=await digestGeneralImageCollectionReviewReceipt(result,{sourcePixelDigest:child.member.source.sourcePixelDigest,candidatePixelDigest:child.candidateDigest!,visualRequirementsDigest:child.session.criteriaDigest,...(summary?{preparation:summary}:{})});
+    if(!this.current(child)||child.terminal)return;
+    child.reviewReceiptId=reviewReceiptId;child.conclusive=result.proposal.verdict!=='uncertain';
+    child.accepted=result.proposal.verdict==='accept'&&(!child.isCanary||result.receipt.route==='expert-critic')&&result.proposal.metRequirementIds?.length===child.session.manifest.visualRequirements.length&&new Set(result.proposal.metRequirementIds).size===result.proposal.metRequirementIds.length&&child.session.manifest.visualRequirements.every(item=>result.proposal.kind==='critique'&&result.proposal.metRequirementIds?.includes(item.id))&&!(result.proposal.unmetRequirementIds?.length);
+    this.finish(child);
+  }
+  finish(child:CollectionChild):void{child.terminal=true;child.executing=false;child.state='terminal';}
+  block(child:CollectionChild):void{child.session.blocked=true;this.finish(child);}
+  async reserve(child:CollectionChild,category:'model'|'image',amountMicros:number,signal:AbortSignal):Promise<CollectionReservation|null>{
+    return await this.exclusive(async()=>{live(signal);if(!this.current(child)||child.terminal||!Number.isSafeInteger(amountMicros)||amountMicros<1)return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!,limit=category==='model'?attempt.admission.heldModelMicros:attempt.admission.heldImageMicros;if(attempt[category]+amountMicros>limit)return null;await this.record({eventId:unique(),kind:'charge',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,reservationId:unique(),category,amountMicros});return this.current(child)&&!signal.aborted?{child,category,amountMicros}:null;});
+  }
+  async settle(reservation:CollectionReservation,actualMicros:number):Promise<void>{
+    if(!Number.isSafeInteger(actualMicros)||actualMicros<=reservation.amountMicros)return;
+    await this.exclusive(async()=>{const child=reservation.child,ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;if(attempt.terminal)return;
+      this.finish(child);child.conclusive=false;child.session.blocked=true;
+      const delta=actualMicros-reservation.amountMicros;
+      await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:'unresolved',retainedModelMicros:Math.max(attempt.model+(reservation.category==='model'?delta:0),attempt.admission.heldModelMicros),retainedImageMicros:Math.max(attempt.image+(reservation.category==='image'?delta:0),attempt.admission.heldImageMicros),conclusive:false,candidatePixelDigest:null,reviewReceiptId:null});
+      child.settled={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:'unresolved',dispatch:'unknown',retained:this.retained(ledger),conclusive:false,result:null};this.settledReceipts.set(child.taskId,structuredClone(child.settled));
+    });
+  }
+  private identity(child:CollectionChild):GeneralImageCollectionResultIdentity|null{
+    if(!child.accepted||!child.candidateDigest||!child.candidatePngDigest||!child.reviewReceiptId)return null;
+    const prepared=child.preparation;
+    return{collectionId:child.binding.collectionId,memberId:child.member.memberId,attemptId:child.binding.attemptId,executionEpoch:child.binding.executionEpoch,manifestDigest:child.session.digest,sourceOriginalSha256:child.member.source.originalSha256,sourcePixelDigest:child.member.source.sourcePixelDigest,methodContentDigest:child.session.manifest.method.contentDigest,invocationDigest:child.member.invocationDigest,...(child.session.manifest.serviceContextDigest?{serviceContextDigest:child.session.manifest.serviceContextDigest}:{}),...(prepared?{resolvedInvocationDigest:prepared.receipt.resolvedInvocationDigest,preparation:summarizeGeneralImageMethodRegionPreparation(prepared.receipt)}:{}),candidatePixelDigest:child.candidateDigest,candidatePngDigest:child.candidatePngDigest,visualRequirementsDigest:child.session.criteriaDigest,reviewReceiptId:child.reviewReceiptId};
+  }
+  async settleItem(request:GeneralImageCollectionItemResultRequest,signal:AbortSignal):Promise<GeneralImageCollectionItemResultReceipt|null>{
+    const old=this.settledReceipts.get(request.taskId);if(old)return same(old.collectionBinding,request.collectionBinding)&&old.outcome===request.outcome&&same(old.result,request.result)?structuredClone(old):null;
+    const child=this.children.get(request.taskId);if(!child||!same(child.binding,request.collectionBinding)||!child.terminal)return null;
+    if(child.settled)return child.settled.outcome===request.outcome&&same(child.settled.result,request.result)?child.settled:null;
+    const result=this.identity(child),ready=request.outcome==='ready';
+    if(ready&&(!this.current(child)||!child.conclusive||!result||!same(request.result,result))||!ready&&request.result!==null)return null;
+    return await this.exclusive(async()=>{live(signal);if(child.settled||ready&&!this.current(child))return null;const ledger=this.ledgers.get(child.binding.collectionId)!,attempt=ledger.attempts.get(child.member.memberId)!;
+      const conclusive=child.conclusive&&child.reviewReceiptId!==null&&this.current(child);
+      const retainedModelMicros=conclusive?attempt.model:Math.max(attempt.model,attempt.admission.heldModelMicros),retainedImageMicros=conclusive?attempt.image:Math.max(attempt.image,attempt.admission.heldImageMicros);
+      await this.record({eventId:unique(),kind:'terminal',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,outcome:request.outcome,retainedModelMicros,retainedImageMicros,conclusive,candidatePixelDigest:ready?child.candidateDigest:null,reviewReceiptId:conclusive?child.reviewReceiptId:null});
+      const receipt:GeneralImageCollectionItemResultReceipt={collectionBinding:child.binding,ledgerId:ledger.admission.ledgerId,ledgerRevision:ledger.revision,taskId:child.taskId,outcome:request.outcome,dispatch:conclusive?'dispatched':'unknown',retained:this.retained(ledger),conclusive,result:ready?result:null};child.settled=receipt;this.settledReceipts.set(child.taskId,structuredClone(receipt));return receipt;
+    });
+  }
+  async continue(request:GeneralImageCollectionContinue,signal:AbortSignal):Promise<GeneralImageCollectionReceipt|null>{return await this.exclusive(async()=>{live(signal);const session=this.parent(request),ledger=this.ledgers.get(request.collectionId);if(!session||session.blocked||!ledger||ledger.continued||request.canaryMemberId!==ledger.admission.canaryMemberId)return null;const canary=ledger.attempts.get(request.canaryMemberId);if(!canary||canary.admission.attemptId!==request.canaryAttemptId||canary.terminal?.outcome!=='ready'||canary.terminal.candidatePixelDigest!==request.candidatePixelDigest||canary.terminal.reviewReceiptId!==request.reviewReceiptId)return null;await this.record({eventId:unique(),kind:'continue',collectionId:request.collectionId,canaryAttemptId:request.canaryAttemptId,candidatePixelDigest:request.candidatePixelDigest,reviewReceiptId:request.reviewReceiptId});return this.parent(request)===session?this.receipt(session):null;});}
+  async stop(request:GeneralImageCollectionParentRequest,onRevoke:(ids:readonly string[])=>void=()=>{}):Promise<GeneralImageCollectionReceipt|null>{
+    const session=this.parent(request);if(!session)return null;session.revoked=true;const ids=[...this.children.values()].filter(child=>child.session===session).map(child=>child.taskId);for(const id of ids)this.finish(this.children.get(id)!);onRevoke(ids);
+    return await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'stop',collectionId:request.collectionId,executionEpoch:session.epoch});return this.receipt(session);});
+  }
+  async retire(request:GeneralImageCollectionRetireRequest,signal:AbortSignal):Promise<GeneralImageCollectionRetireReceipt|null>{
+    const old=this.retired.get(request.taskId);if(old)return same(old.collectionBinding,request.collectionBinding)?old:null;
+    const child=this.children.get(request.taskId);if(!child||!same(child.binding,request.collectionBinding)||!child.terminal)return null;
+    if(!child.settled){const settled=await this.settleItem({version:'general-image-v13',collectionBinding:child.binding,taskId:child.taskId,outcome:'unresolved',result:null,reason:null},signal);if(!settled)return null;}
+    return await this.exclusive(async()=>{live(signal);if(this.children.get(child.taskId)!==child)return null;await this.record({eventId:unique(),kind:'retire',collectionId:child.binding.collectionId,attemptId:child.binding.attemptId,taskId:child.taskId});child.source=null;child.candidate=null;child.preparation=null;child.releaseCapacity();this.children.delete(child.taskId);const receipt:GeneralImageCollectionRetireReceipt={collectionBinding:child.binding,taskId:child.taskId,retired:true,ledgerRevision:this.ledgers.get(child.binding.collectionId)!.revision};this.retired.set(child.taskId,receipt);return receipt;});
+  }
+  revokeAll():void{for(const session of this.sessions.values())session.revoked=true;for(const child of this.children.values())this.finish(child);}
+  async close():Promise<void>{for(const session of this.sessions.values()){session.revoked=true;const ledger=this.ledgers.get(session.manifest.collectionId)!;if(!ledger.stopped)await this.record({eventId:unique(),kind:'stop',collectionId:session.manifest.collectionId,executionEpoch:session.epoch});}for(const child of this.children.values()){this.finish(child);await this.retire({version:'general-image-v13',collectionBinding:child.binding,taskId:child.taskId},new AbortController().signal);}}
+}
