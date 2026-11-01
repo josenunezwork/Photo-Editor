@@ -27,7 +27,10 @@ A failed capture after successful opening leaves the new document visible and
 reports opened-without-capture. No task starts. Release staging resources after
 settlement; keep the parked collection's original File registry until the host
 closes or its project/draft changes. Project deletion, Forget/Erase, changed
-registry or source, Stop/abort and stale publication invalidate the handoff.
+registry or source, abort during opening and stale publication invalidate the
+handoff. Ordinary task Stop revokes its task through the existing controller;
+the neutral retained capture carries no task authority and remains subject to
+source/project currentness and a new explicit Start.
 
 ## Ordinary learning and return
 
