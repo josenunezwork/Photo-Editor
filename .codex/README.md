@@ -66,6 +66,7 @@ organize related records and do not determine implementation status.
 | [`gia-sam-quality.md`](gia-sam-quality.md) | SAM-aware bounded repair, planning phases and independent composition evidence |
 | [`gia-model-routing.md`](gia-model-routing.md) | Stage-specific model routing, disclosed model allowance and independent request concurrency |
 | [`gia-model-skills.md`](gia-model-skills.md) | Model-created image methods, tested reuse, project library and expert routing |
+| [`gia-method-proof.md`](gia-method-proof.md) | Separate visual acceptance from host-observed method testing and reuse |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
 | [`north-star-ux-agent-improvements.md`](north-star-ux-agent-improvements.md) | North star — the UX and agent improvement sweep (2026-08-24) |

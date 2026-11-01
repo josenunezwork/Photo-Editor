@@ -1,3 +1,6 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { saveProject } from '@/lib/library/libraryDb';
+import { listProjectMethods, saveProjectMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageProposal, type GeneralImageWorkerPort, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -10,11 +13,12 @@ const source: GeneralImageAsset = { id: 'source', name: 'Source', role: 'source'
 const pixels = { width: 1, height: 1, rgbaBase64: btoa(String.fromCharCode(40, 20, 30, 255)) };
 const input = { goal: 'Warm the photo', assets: [source], binding: { documentId: 'document', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 10000 };
 function response(request: GeneralImageModelRequest, proposal: GeneralImageProposal) { return { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: 1, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } }; }
-function fixture(proposals: GeneralImageProposal[]) {
+function fixture(proposals: GeneralImageProposal[], clock?: () => number) {
+  if (proposals[0]?.kind === 'method-create' || proposals[0]?.kind === 'method-use') proposals = [{ kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm and test.' }, ...proposals];
   const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'test', model: 'terra', providerReady: true, modelRouting: policy, imageService: null }), propose: vi.fn(async request => response(request, proposals.shift()!)), experiment: vi.fn().mockResolvedValue({ kind: 'candidate', pixels, report: { summary: 'Changed', measurements: {} } }), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
-  let id = 0; const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => `id-${++id}`, createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
-  return { worker, controller };
+  let id = 0; const controller = createGeneralImageTaskController(worker, canvas, { createTaskId: () => `id-${++id}`, ...(clock ? { now: clock } : {}), createPreview: async (image, assetId, role) => ({ assetId, role, width: image.width, height: image.height, dataUrl: 'data:image/png;base64,AA==' }) });
+  return { worker, controller, canvas };
 }
 const create: GeneralImageProposal = { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: ['req-1'] };
 const accept: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Warmer', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
@@ -27,15 +31,121 @@ describe('method controller integration', () => {
     const view = first.controller.getSnapshot().methods![0]!;
     const saved = await first.controller.exportMethod!(view.methodId, view.contentDigest);
     expect(saved).not.toBeNull();
-    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'critic']);
+    expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic']);
     expect(vi.mocked(first.worker.experiment).mock.calls[0]![0].method).toMatchObject({ contentDigest: view.contentDigest, definition });
     const second = fixture([{ kind: 'method-use', methodId: view.methodId, contentDigest: view.contentDigest, invocation, requirementIds: ['req-1'] }, accept]);
     await second.controller.start({ ...input, selectedMethods: [saved!] });
     expect(second.controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'tested-here', origin: 'reused' }] });
-    expect(vi.mocked(second.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'critic']);
+    expect(vi.mocked(second.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'routine', 'critic']);
     expect(vi.mocked(second.worker.experiment).mock.calls[0]![0].method?.contentDigest).toBe(view.contentDigest);
-    const critic = vi.mocked(second.worker.propose).mock.calls[1]![0];
+    const critic = vi.mocked(second.worker.propose).mock.calls[2]![0];
     expect(critic.methods).toBeUndefined(); expect(critic.loadedMethod).toBeUndefined(); expect(critic.previousProgram).toBeNull();
+  });
+  it('separates visual acceptance from host method proof and permits partial method save', async () => {
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo', 'Add a border'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm, test, then border.' };
+    const partial: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Warmer.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] };
+    const { controller, worker } = fixture([plan, create, partial]);
+    await controller.start({ ...input, requireInitialPlan: true });
+    expect(controller.getSnapshot().requirements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'req-1', status: 'met', basis: 'model' }),
+      expect.objectContaining({ id: 'req-2', status: 'open' }),
+      expect.objectContaining({ id: 'method-req-1', status: 'met', basis: 'host' }),
+    ]));
+    const method = controller.getSnapshot().methods![0]!;
+    expect(await controller.exportMethod!(method.methodId, method.contentDigest)).not.toBeNull();
+    expect(controller.methodEvidence!(method.methodId, method.contentDigest)?.sourceDigest).toMatch(/^[a-f0-9]{64}$/);
+    const critic = vi.mocked(worker.propose).mock.calls[2]![0];
+    expect(critic.requirements.map(item => item.id)).toEqual(['req-1', 'req-2']);
+    expect(critic.requirements.every(item => item.proof === undefined)).toBe(true);
+    expect(vi.mocked(worker.propose).mock.calls[0]![0].planRequired).toBe(true);
+  });
+  it.each(['reject', 'accept'] as const)('keeps a prior %s method trial unchanged when a later task reuses its candidate id', async verdict => {
+    const previous: GeneralImageProposal = verdict === 'accept' ? accept : { kind: 'critique', verdict: 'reject', summary: 'Rejected.', issues: ['Needs work.'], unmetRequirementIds: ['req-1'] };
+    const later: GeneralImageProposal = verdict === 'accept' ? { kind: 'critique', verdict: 'reject', summary: 'New candidate rejected.', issues: [], unmetRequirementIds: ['req-1'] } : accept;
+    const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Finished.', unmet: [] };
+    const oneOff: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): pass', explanation: 'One-off edit.', requirementIds: ['req-1'] };
+    const proposals: GeneralImageProposal[] = verdict === 'accept' ? [create, previous, oneOff, later, finish] : [create, previous, finish, oneOff, later];
+    const { controller, canvas } = fixture(proposals);
+    vi.mocked(canvas.capture).mockResolvedValue({ binding: input.binding, asset: source, sourceKey: null });
+    await controller.start(input);
+    expect(controller.getSnapshot().methods?.[0]?.status).toBe(verdict === 'accept' ? 'tested-here' : 'failed-here');
+    controller.stop(); await controller.continueAssignment(null);
+    expect(controller.getSnapshot().methods?.[0]?.status).toBe(verdict === 'accept' ? 'tested-here' : 'failed-here');
+    expect(controller.getSnapshot().candidates[0]?.id).toBe('candidate-1');
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).not.toBe('met');
+  });
+
+  it('does not revive host proof when selecting a candidate after Stop', async () => {
+    const { controller } = fixture([create, accept]);
+    await controller.start(input);
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('met');
+    controller.stop();
+    controller.selectCandidate('candidate-1');
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+  });
+
+  it('does not revive host proof when selecting a candidate after expiry', async () => {
+    let clock = 1;
+    const { controller } = fixture([create, accept], () => clock);
+    await controller.start(input);
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('met');
+    clock += 600001;
+    await controller.correct('Change the tone.');
+    expect(controller.getSnapshot().phase).toBe('expired');
+    controller.selectCandidate('candidate-1');
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+  });
+
+  it('does not turn human approval of a one-off edit into method proof', async () => {
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm and test.' };
+    const experiment: GeneralImageProposal = { kind: 'experiment', program: 'def edit(images, context): pass', explanation: 'Warm.', requirementIds: ['req-1'] };
+    const { controller, canvas } = fixture([plan, experiment]);
+    vi.mocked(canvas.publish).mockResolvedValue({ status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'replacement', binding: input.binding, sourceKey: null });
+    await controller.start({ ...input, requireInitialPlan: true, sharePreviews: false });
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+    expect(await controller.keep('human')).toMatchObject({ status: 'published' });
+    expect(controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+  });
+
+  it('requires a separately verified different source for reuse proof', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    try {
+      await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+      const first = fixture([create, accept]); await first.controller.start(input);
+      const created = first.controller.getSnapshot().methods![0]!;
+      const version = (await first.controller.exportMethod!(created.methodId, created.contentDigest))!;
+      const evidence = first.controller.methodEvidence!(created.methodId, created.contentDigest)!;
+      const initial = await listProjectMethods('project'); if (initial.status !== 'ready') throw new Error('Missing project');
+      expect(await saveProjectMethod('project', initial.fence, version, () => true, evidence)).toEqual({ status: 'saved' });
+      const library = await listProjectMethods('project'); if (library.status !== 'ready') throw new Error('Missing method');
+      const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-reused', visualRequirementIndexes: [0] }], summary: 'Reuse the method.' };
+      const use: GeneralImageProposal = { kind: 'method-use', methodId: version.methodId, contentDigest: version.contentDigest, invocation, requirementIds: ['req-1'] };
+      const same = fixture([plan, use, accept]);
+      await same.controller.start({ ...input, selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence, requireInitialPlan: true });
+      expect(same.controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')?.status).toBe('open');
+      const different = fixture([plan, use, accept]);
+      const otherSource = { ...source, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+      await different.controller.start({ ...input, assets: [otherSource], selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence, requireInitialPlan: true });
+      expect(different.controller.getSnapshot().requirements.find(item => item.id === 'method-req-1')).toMatchObject({ status: 'met', basis: 'host' });
+      const forged = fixture([plan]);
+      await forged.controller.start({ ...input, selectedMethods: [version], selectedMethodEvidence: library.selectedEvidence.map(item => ({ ...item })) });
+      expect(forged.controller.getSnapshot().phase).toBe('failed');
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it('rejects a critic claiming host-only proof', async () => {
+    const bad: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summary: 'Looks good.', issues: [], metRequirementIds: ['method-req-1'] };
+    const { controller } = fixture([create, bad]);
+    await controller.start(input);
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'failed' });
+    const method = controller.getSnapshot().methods![0]!;
+    expect(await controller.exportMethod!(method.methodId, method.contentDigest)).toBeNull();
+  });
+  it('forces a typed plan after an unplanned method proposal before executing it', async () => {
+    const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Plan.' };
+    const { controller, worker } = fixture([ { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] }, create, plan, create, accept ]);
+    await controller.start(input);
+    expect(worker.experiment).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(worker.propose).mock.calls[2]![0].planRequired).toBe(true);
   });
   it('exposes only source, mask and declared references to a method trial', async () => {
     const reference = (id: string): GeneralImageAsset => ({ ...source, id, name: id, role: 'reference' });
@@ -93,7 +203,7 @@ describe('method controller integration', () => {
     const finish: GeneralImageProposal = { kind: 'finish', outcome: 'partial', summary: 'Could not finish.', unmet: ['Subject'] };
     const { controller, worker } = fixture([create, reject, finish]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'critic', 'repair']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic', 'repair']);
     expect(controller.getSnapshot().methods?.[0]).toMatchObject({ status: 'failed-here' });
   });
   it('marks a no-change method trial failed without visual sharing', async () => {
@@ -117,14 +227,14 @@ describe('method controller integration', () => {
     const method = controller.getSnapshot().methods?.[0];
     expect(method?.status).toBe('unreviewed');
     expect(await controller.exportMethod!(method!.methodId, method!.contentDigest)).toBeNull();
-    expect(worker.propose).toHaveBeenCalledTimes(1);
+    expect(worker.propose).toHaveBeenCalledTimes(2);
   });
 
   it('escalates ambiguous review once, while retaining a negative verdict as repair evidence', async () => {
     const uncertain: GeneralImageProposal = { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'Unclear', issues: [] };
     const { controller, worker } = fixture([create, uncertain, uncertain]);
     await controller.start(input);
-    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'critic', 'expert-critic']);
+    expect(vi.mocked(worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'critic', 'expert-critic']);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'unreviewed' }] });
     const view = controller.getSnapshot().methods![0]!;
     expect(await controller.exportMethod!(view.methodId, view.contentDigest)).toBeNull();

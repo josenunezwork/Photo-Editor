@@ -169,3 +169,28 @@ A negative critic verdict never triggers reviewer shopping. Independent model
 requests may run in parallel; dependent task turns and shared compute remain
 ordered. Existing sharing, exact source/protection, Stop, spend, deadline, native
 Keep and history authority remain mandatory.
+
+
+## Visual and method proof amendment — 2026-10-31
+
+The owner-authorized method feature's real-image trial exposed a mixed-evidence
+requirement: a blind visual critic cannot verify method creation or execution.
+The [proof contract](../../.codex/gia-method-proof.md) uses general-image-v8 to
+separate visible outcome requirements from the closed host obligations
+method-tested and method-reused, each referencing visual criteria. Every method
+requires an admitted typed plan. Project-method mode plans before candidates;
+ordinary one-off work retains its fast path without method proof.
+
+The critic receives visual criteria and the full goal under visual-evaluation
+scope, never code, trial history or host proof claims. Host obligations derive
+only from digest-bound current successful trials after claimed visual coverage.
+Saving a tested method is independent of completing unrelated requirements.
+Whole-task completion requires all current visual and host conditions.
+
+Explicit local project retention may additionally store a tested source digest
+in the host evidence summary. It carries no source pixels, handles, paths or
+credentials and is never forwarded to the model. Different-source reuse requires
+the same artifact plus fresh accepted evidence; same-source replay and
+self-authored claims cannot establish it. Existing sharing, budgets, source and
+protection checks, Stop, native Keep, history, project deletion and Forget fences
+remain unchanged. Earlier peer versions require update and re-pairing.

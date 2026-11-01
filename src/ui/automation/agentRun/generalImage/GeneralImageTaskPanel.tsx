@@ -307,6 +307,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
     try {
       let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
       let methodsForTask: readonly GeneralImageMethodVersion[] = selectionMode === 'manual' ? selectedMethods : [];
+      let selectedMethodEvidence: readonly Readonly<{ methodId: string; contentDigest: string; sourceDigest: string }>[] = [];
       if (projectId) {
         try {
           const store = await import('@/lib/automation/generalImage/methodLibrary');
@@ -317,6 +318,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
             if (selectionMode === 'manual' && selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
               setError(METHODS_COPY.selectionChanged); return;
             }
+            selectedMethodEvidence = (result.selectedEvidence ?? []).filter(item => methodsForTask.some(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest));
           } else if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; }
         } catch { if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
       }
@@ -329,7 +331,7 @@ export function GeneralImageTaskPanel({ initialGoal, projectId: initialProjectId
       setAssignmentFence(fence);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}) });
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}) });
     } catch {
       if (mounted.current) setError(COPY.unavailable);
     } finally {

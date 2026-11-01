@@ -213,7 +213,7 @@ its task deadline. Answering a question or correcting a candidate does not reset
 The local generated program is limited to 32,768 characters and receives only the approved image
 bytes through the worker protocol. One malformed or incomplete model response may be repaired per
 logical turn within the same call and time limits. Transport uncertainty and image-service failures
-are never automatically retried. Browser and worker must both use `general-image-v7`; a V1, V2, V3, V4, V5 or V6 worker
+are never automatically retried. Browser and worker must both use `general-image-v8`; a V1, V2, V3, V4, V5, V6 or V7 worker
 requires an update and rebuild before pairing.
 
 To inspect the frozen qualification plan without starting a container or contacting a provider:
@@ -243,6 +243,16 @@ actual provider cost, or success on every visual task.
 ---
 
 ### Methods Created by the Agent
+
+For project methods, the first plan separates visible image requirements from
+local method-test and reuse obligations. The critic judges the image against
+the full request and visible criteria; it does not receive method code or
+execution history. The editor derives method proof from actual checked trials.
+A method for one part of the task can be saved while other requirements remain
+open. Distinct-input reuse needs the same artifact, prior verified source
+evidence and a fresh accepted result. Replaying the same source does not prove
+that a method transferred to a different input.
+
 
 The agent can turn a repeatable technique into a bounded method, test its exact
 version, and apply it again with fresh parameters and image bindings. Methods

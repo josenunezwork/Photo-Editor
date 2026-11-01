@@ -16,9 +16,9 @@ describe('assignment method trials', () => {
     expect(trial).not.toBeNull();
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
     await methods.attach(trial!.invocationId, 'candidate-1', { ...asset, rgbaBase64: btoa(String.fromCharCode(30, 20, 30, 255)) }, ['req-1']);
-    methods.review('candidate-1', 1, 'model', true, ['req-1']);
+    methods.review('task-1', 'candidate-1', 1, 'model', true, ['req-1']);
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
-    methods.review('candidate-1', 0, 'model', true, ['req-1']);
+    methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1']);
     expect(methods.export(method!.methodId, method!.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toEqual(method);
     const second = new GeneralImageMethods(() => `id-${++id}`);
     expect(await second.addSelected([method!])).toBe(true);
@@ -30,6 +30,25 @@ describe('assignment method trials', () => {
     expect(second.views()[0]).toMatchObject({ origin: 'reused', status: 'testing', trials: 1 });
     second.finish(reuse!.invocationId, 'failed-here');
     expect(second.export(method!.methodId, method!.contentDigest, 'task-2', 0, new Set(['candidate-1']))).toBeNull();
+  });
+
+  it('binds candidate review to its task even when candidate identifiers repeat', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `id-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const first = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    await methods.attach(first.invocationId, 'candidate-1', asset, ['req-1']);
+    methods.review('task-1', 'candidate-1', 0, 'model', false, []);
+    methods.review('task-2', 'candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.views()[0]?.status).toBe('failed-here');
+    expect(methods.reusable(method.methodId, method.contentDigest)).toBeNull();
+    const different = { ...asset, rgbaBase64: btoa(String.fromCharCode(11, 20, 30, 255)) };
+    const second = (await methods.begin(method, invocation, [different], 'task-3', 0, null))!;
+    await methods.attach(second.invocationId, 'candidate-1', different, ['req-1']);
+    methods.review('task-3', 'candidate-1', 0, 'model', true, ['req-1']);
+    expect(methods.proves('candidate-1', 'task-3', 0, ['req-1'], 'method-reused')).toBe(false);
+    methods.review('task-2', 'candidate-1', 0, 'model', false, []);
+    expect(methods.views()[0]?.status).toBe('tested-here');
+    expect(methods.export(method.methodId, method.contentDigest, 'task-3', 0, new Set(['candidate-1']))).not.toBeNull();
   });
 
   it('admits host-generated UUIDs beginning with digits', async () => {
@@ -44,7 +63,7 @@ describe('assignment method trials', () => {
     expect(await methods.begin(method, { ...invocation, parameters: [{ name: 'amount', value: 2 }] }, [asset], 'task-1', 0, null)).toBeNull();
     const trial = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
     await methods.attach(trial.invocationId, 'candidate-1', asset, ['req-1', 'req-2']);
-    methods.review('candidate-1', 0, 'model', true, ['req-1']);
+    methods.review('task-1', 'candidate-1', 0, 'model', true, ['req-1']);
     expect(methods.export(method.methodId, method.contentDigest, 'task-1', 0, new Set(['candidate-1']))).toBeNull();
     expect(methods.views()[0]).toMatchObject({ status: 'failed-here' });
   });

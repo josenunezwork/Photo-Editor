@@ -15,7 +15,7 @@ const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, c
   provenance: { model: 'test', route: 'repair' } };
 const summary: GeneralImageMethodView = { methodId: version.methodId, version: 1, contentDigest: version.contentDigest, name: version.definition.name, status: 'tested-here', trials: 1, origin: 'created', latestTrial: { outcome: 'tested-here', requirementIds: ['req-1'], summary: 'Checked current result.' } };
 const projects = [{ id: 'project-1', name: 'Campaign' }];
-const evidence = { basis: 'model', requirementCount: 1 } as const;
+const evidence = { basis: 'model', requirementCount: 1, sourceDigest: 'c'.repeat(64) } as const;
 const controller = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }), exportMethod: vi.fn(async () => version), methodEvidence: vi.fn(() => evidence), inspectMethod: vi.fn(() => version) } as unknown as GeneralImageTaskController;
 
 beforeEach(() => { vi.clearAllMocks(); store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], fence }); store.saveProjectMethod.mockResolvedValue({ status: 'saved' }); store.deleteProjectMethod.mockResolvedValue({ status: 'deleted' }); });
@@ -86,6 +86,26 @@ describe('GeneralImageMethods', () => {
       inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => null,
     } as unknown as GeneralImageTaskController;
     render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={ineligible} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', COPY.saveUnavailable);
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+  });
+
+
+  it('saves a tested method while an unrelated requirement remains open', async () => {
+    const partial = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'partial', pendingDirection: null, methods: [summary], requirements: [{ id: 'other', status: 'open' }] }),
+      inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => evidence,
+    } as unknown as GeneralImageTaskController;
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={partial} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    await waitFor(() => expect(store.saveProjectMethod).toHaveBeenCalledWith('project-1', fence, version, expect.any(Function), evidence));
+  });
+
+  it('refuses to save new evidence with a missing or malformed source digest', async () => {
+    const invalid = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary] }),
+      inspectMethod: () => version, exportMethod: async () => version, methodEvidence: () => ({ basis: 'model', requirementCount: 1, sourceDigest: 'bad' }),
+    } as unknown as GeneralImageTaskController;
+    render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={invalid} methods={[summary]} selected={[]} onSelectedChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.save }));
     expect(await screen.findByRole('status')).toHaveProperty('textContent', COPY.saveUnavailable);
     expect(store.saveProjectMethod).not.toHaveBeenCalled();

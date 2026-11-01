@@ -73,6 +73,8 @@ test('created method is independently reviewed and reused with a fresh trial and
         response = request.step === 1 && request.routing.route === 'critic'
           ? { kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'The candidate needs another independent look.', issues: [], metRequirementIds: [], unmetRequirementIds: ['req-1'] }
           : { kind: 'critique', verdict: 'accept', summary: 'The candidate meets the requested treatment.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [] };
+      } else if (request.planAllowed) {
+        response = { kind: 'plan', requirements: ['Apply a visible color treatment while preserving image dimensions and alpha.'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }, { kind: 'method-reused', visualRequirementIndexes: [0] }], summary: 'Check the image independently and record method execution locally.' };
       } else if (request.step === 1) {
         response = { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: ['req-1'] };
       } else {
@@ -104,11 +106,12 @@ test('created method is independently reviewed and reused with a fresh trial and
   await expect(keep).toBeEnabled();
   await panel.getByRole('button', { name: METHODS_COPY.open, exact: true }).click();
   await expect(panel.getByText(METHODS_COPY.status['tested-here'], { exact: false })).toBeVisible();
-  expect(turns.slice(0, 3).map(turn => turn.routing.route)).toEqual(['repair', 'critic', 'expert-critic']);
+  expect(turns.slice(0, 4).map(turn => turn.routing.route)).toEqual(['repair', 'repair', 'critic', 'expert-critic']);
   expect(experiments).toHaveLength(1);
   expect(experiments[0]?.method?.contentDigest).toMatch(/^[a-f0-9]{64}$/);
   for (const critic of turns.filter(turn => turn.role === 'critic')) {
     expect(critic.previousProgram).toBeNull();
+    expect(critic.requirements.every(requirement => !requirement.id.startsWith('method-req-') && !Object.hasOwn(requirement, 'proof'))).toBe(true);
     expect(critic.journal).toEqual([]);
     expect(critic.observations).toEqual([]);
     expect(isRecord(critic) && Object.hasOwn(critic, 'methods')).toBe(false);

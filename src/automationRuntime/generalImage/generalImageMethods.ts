@@ -9,7 +9,7 @@ import {
   parseGeneralImageMethodVersion,
   validateGeneralImageMethodInvocation,
 } from '@/lib/automation/generalImage/methodProtocol';
-import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodTrial, type GeneralImageMethodVersion, type GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodTrial, type GeneralImageMethodVersion, type GeneralImageMethodView, type GeneralImageSelectedMethodEvidence } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageAsset, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 function freezeValue<T>(value: T): T {
@@ -19,6 +19,8 @@ function freezeValue<T>(value: T): T {
   }
   return value;
 }
+
+const candidateKey = (taskId: string, candidateId: string) => JSON.stringify([taskId, candidateId]);
 
 type Entry = { version: GeneralImageMethodVersion; trials: GeneralImageMethodTrial[]; retired: boolean; selected: boolean };
 
@@ -33,9 +35,11 @@ export class GeneralImageMethods {
   private readonly entries: Entry[] = [];
   private readonly candidateTrials = new Map<string, { entry: Entry; index: number; requirementIds: readonly string[] }>();
   private loaded: GeneralImageMethodVersion | null = null;
+  private invocationSequence = 0;
+  private priorSources: readonly GeneralImageSelectedMethodEvidence[] = [];
   constructor(private readonly id: () => string) {}
 
-  async addSelected(values: readonly GeneralImageMethodVersion[]): Promise<boolean> {
+  async addSelected(values: readonly GeneralImageMethodVersion[], evidence: readonly GeneralImageSelectedMethodEvidence[] = []): Promise<boolean> {
     if (values.length > GENERAL_IMAGE_METHOD_LIMITS.methods) return false;
     const entries: Entry[] = [];
     for (const value of values) {
@@ -43,6 +47,8 @@ export class GeneralImageMethods {
       if (!parsed || await digestGeneralImageMethodDefinition(parsed.definition) !== parsed.contentDigest || entries.some(entry => entry.version.methodId === parsed.methodId && entry.version.contentDigest === parsed.contentDigest)) return false;
       entries.push({ version: freezeValue(parsed), trials: [], retired: false, selected: true });
     }
+    if (evidence.length > values.length || evidence.some(item => !/^[a-f0-9]{64}$/.test(item.sourceDigest) || !entries.some(entry => entry.version.methodId === item.methodId && entry.version.contentDigest === item.contentDigest)) || new Set(evidence.map(item => `${item.methodId}:${item.contentDigest}`)).size !== evidence.length) return false;
+    this.priorSources = evidence.map(item => ({ ...item }));
     this.entries.push(...entries);
     return true;
   }
@@ -90,10 +96,19 @@ export class GeneralImageMethods {
     return entry?.trials.some(trial => trial.outcome === 'tested-here' && trial.taskId === taskId && trial.intentEpoch === intentEpoch && trial.candidateId !== null && eligible.has(trial.candidateId)) ? entry.version : null;
   }
 
-  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number }> | null {
+  evidence(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest: string }> | null {
     const entry = this.entries.find(item => item.version.methodId === methodId && item.version.contentDigest === digest);
     const trial = entry ? [...entry.trials].reverse().find(item => item.outcome === 'tested-here' && item.taskId === taskId && item.intentEpoch === intentEpoch && item.candidateId !== null && eligible.has(item.candidateId)) : undefined;
-    return trial?.review ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length } : null;
+    return trial?.review ? { basis: trial.review.basis, requirementCount: trial.review.requirementIds.length, sourceDigest: trial.sourceDigest } : null;
+  }
+
+  proves(candidateId: string, taskId: string, intentEpoch: number, required: readonly string[], kind: 'method-tested' | 'method-reused'): boolean {
+    const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
+    const trial = binding?.entry.trials[binding.index];
+    if (!binding || !trial || trial.outcome !== 'tested-here' || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || !trial.review || required.length === 0 || required.some(id => !binding.requirementIds.includes(id) || !trial.review!.requirementIds.includes(id))) return false;
+    if (kind === 'method-tested') return true;
+    return binding.entry.trials.some(other => other !== trial && other.outcome === 'tested-here' && other.methodDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest)
+      || this.priorSources.some(other => other.methodId === binding.entry.version.methodId && other.contentDigest === trial.methodDigest && other.sourceDigest !== trial.sourceDigest);
   }
 
   async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
@@ -109,7 +124,7 @@ export class GeneralImageMethods {
       digestGeneralImageMethodInvocation(invocation), pixelsDigest(source), protection ? pixelsDigest(protection) : Promise.resolve(null),
       Promise.all(invocation.referenceBindings.map(async binding => ({ name: binding.name, digest: await pixelsDigest(assets.find(asset => asset.id === binding.assetId)!) }))),
     ]);
-    const invocationId = this.id();
+    const invocationId = `${this.id()}-${++this.invocationSequence}`;
     const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
     entry.trials.push(trial);
     return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest }, invocationId };
@@ -122,7 +137,7 @@ export class GeneralImageMethods {
     const trial = entry.trials[index];
     if (!trial || trial.outcome !== 'testing') return;
     entry.trials[index] = { ...trial, candidateId, candidateDigest };
-    this.candidateTrials.set(candidateId, { entry, index, requirementIds });
+    this.candidateTrials.set(candidateKey(trial.taskId, candidateId), { entry, index, requirementIds });
   }
   finish(invocationId: string, outcome: 'failed-here' | 'unreviewed'): void {
     const entry = this.entries.find(item => item.trials.some(trial => trial.invocationId === invocationId));
@@ -131,10 +146,10 @@ export class GeneralImageMethods {
     const trial = entry.trials[index];
     if (trial?.outcome === 'testing') entry.trials[index] = { ...trial, outcome };
   }
-  review(candidateId: string, intentEpoch: number, basis: 'model' | 'human', accepted: boolean, met: readonly string[]): void {
-    const binding = this.candidateTrials.get(candidateId);
+  review(taskId: string, candidateId: string, intentEpoch: number, basis: 'model' | 'human', accepted: boolean, met: readonly string[]): void {
+    const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
     const trial = binding?.entry.trials[binding.index];
-    if (!binding || !trial || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || trial.candidateDigest === null) return;
+    if (!binding || !trial || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || trial.candidateDigest === null) return;
     const satisfies = accepted && binding.requirementIds.length > 0 && binding.requirementIds.every(id => met.includes(id));
     binding.entry.trials[binding.index] = { ...trial, outcome: satisfies ? 'tested-here' : 'failed-here', review: { basis, requirementIds: [...met] } };
   }

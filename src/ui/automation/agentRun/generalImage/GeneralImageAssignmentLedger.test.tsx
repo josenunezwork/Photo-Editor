@@ -11,6 +11,22 @@ const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: { width: 1
 const requirements: readonly GeneralImageRequirement[] = [{ id: 'replace', text: 'Replace the old sign.', status: 'met', step: null, basis: 'model' }, { id: 'keep', text: 'Keep the stone texture.', status: 'open', step: null, basis: null }, { id: 'done', text: 'Retain the result.', status: 'kept', step: 1, basis: 'human' }];
 describe('GeneralImageAssignmentLedger', () => {
   it('shows fresh candidate claims, active work, and immutable kept receipts', () => { render(<GeneralImageAssignmentLedger requirements={requirements} activeRequirementIds={['keep']} candidates={[candidate]} selectedCandidate={candidate} incumbentCandidateId={candidate.id} steps={[{ step: 1, taskId: 'task-1', candidateId: candidate.id, candidateDigest: 'digest', requirementIds: ['replace'], basis: 'human', form: 'overlay', historyEntryId: 'history-1', layerId: 'layer-1', binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, changedPixels: 3, previewDataUrl: 'data:image/png;base64,AAAA' }]} intentRevision={3} pendingDirection={null} />); expect(screen.getByText(COPY.met)).toBeTruthy(); expect(screen.getByText(COPY.attempting)).toBeTruthy(); expect(screen.getByText(COPY.workingResult)).toBeTruthy(); expect(screen.getByRole('img', { name: COPY.stepPreview(1) }).getAttribute('src')).toContain('data:image/png'); expect(screen.getByText(COPY.showStepDetails(1))).toBeTruthy(); expect(screen.getByRole('region', { name: COPY.keptSteps }).textContent).toContain(COPY.changedPixels(3)); });
+  it('distinguishes locally verified method proof from model visual review', () => {
+    const visual: GeneralImageRequirement = { id: 'replace', text: 'Change the background.', status: 'met', step: null, basis: 'model', proof: { kind: 'visual' } };
+    const method: GeneralImageRequirement = { id: 'method', text: 'Test a reusable method.', status: 'met', step: null, basis: 'host', proof: { kind: 'method-tested', visualRequirementIds: ['replace'] } };
+    render(<GeneralImageAssignmentLedger requirements={[visual, method]} activeRequirementIds={[]} candidates={[candidate]} selectedCandidate={candidate} incumbentCandidateId={candidate.id} steps={[]} intentRevision={3} pendingDirection={null} />);
+    expect(screen.getByText(COPY.modelBasis)).toBeTruthy();
+    expect(screen.getByText(COPY.localMethodProof)).toBeTruthy();
+    expect(screen.getByText(COPY.localProofMet)).toBeTruthy();
+  });
+
+  it('does not show old local method proof as current for a stale candidate', () => {
+    const method: GeneralImageRequirement = { id: 'method', text: 'Test a reusable method.', status: 'met', step: null, basis: 'host', proof: { kind: 'method-tested', visualRequirementIds: ['replace'] } };
+    render(<GeneralImageAssignmentLedger requirements={[method]} activeRequirementIds={[]} candidates={[candidate]} selectedCandidate={candidate} incumbentCandidateId={candidate.id} steps={[]} intentRevision={4} pendingDirection={null} />);
+    expect(screen.queryByText(COPY.localProofMet)).toBeNull();
+    expect(screen.getByText(COPY.metNeedsReview)).toBeTruthy();
+  });
+
   it('keeps an unreviewed candidate distinct from an outdated model review', () => {
     const unreviewed: GeneralImageCandidate = { ...candidate, review: 'unreviewed', reviewRevision: null, metRequirementIds: [] };
     render(<GeneralImageAssignmentLedger requirements={requirements.map(requirement => ({ ...requirement, status: 'open', basis: null, step: null }))} activeRequirementIds={[]} candidates={[unreviewed]} selectedCandidate={unreviewed} incumbentCandidateId={null} steps={[]} intentRevision={0} pendingDirection={null} />);

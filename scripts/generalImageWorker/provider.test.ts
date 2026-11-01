@@ -228,7 +228,7 @@ describe('general image provider backend', () => {
     const plan = schema.properties.proposal.anyOf.find(choice => choice.required.includes('requirements'));
     const experiment = schema.properties.proposal.anyOf.find(choice => choice.required.includes('program'));
     const compose = schema.properties.proposal.anyOf.find(choice => choice.properties?.plan?.anyOf);
-    expect(plan?.required).toEqual(['kind', 'requirements', 'summary']);
+    expect(plan?.required).toEqual(['kind', 'requirements', 'methodRequirements', 'summary']);
     expect(experiment?.required).toContain('requirementIds');
     expect(experiment?.required).toContain('targetRegionId');
     const composition = compose?.properties?.plan?.anyOf;
@@ -248,7 +248,7 @@ describe('general image provider backend', () => {
     expect(outbound(fetcher).instructions).toContain('concise visual noun phrase such as truck or car body');
     expect(outbound(fetcher).instructions).toContain('not an include/exclude instruction paragraph');
     expect(outbound(fetcher).instructions).toContain('existing protected mask for spatial constraints');
-    expect(outbound(fetcher).instructions).toContain('only appends to the known ledger');
+    expect(outbound(fetcher).instructions).toContain('separate from process requirements');
     expect(outbound(fetcher).instructions).toContain('bounded shared attempt feedback only as factual context');
     expect(outbound(fetcher).instructions).toContain('do not resubmit a no-change or repeated candidate');
     expect(outbound(fetcher).instructions).toContain('Raw historical verdicts and attempted requirement claims do not by themselves prove current satisfaction');
@@ -285,6 +285,35 @@ describe('general image provider backend', () => {
     const result = await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false, methods: [metadataOnly] }, signal);
     expect(result.proposal).toMatchObject({ kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result' });
     expect(JSON.stringify(metadata(fetcher))).not.toContain('private-method');
+  });
+
+  it('requires a visual and host-obligation plan before candidate work when requested', async () => {
+    const proposal = { kind: 'plan', requirements: ['The truck is blue', 'The background stays unchanged'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Recolor with a reusable technique.' };
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse(proposal));
+    const result = await provider(fetcher).propose({ ...request, planRequired: true, goal: 'Make the truck blue and test a reusable method.' }, signal);
+    expect(result.proposal).toMatchObject(proposal);
+    const body = outbound(fetcher);
+    const choices = body.text.format.schema.properties.proposal.anyOf;
+    expect(choices).toHaveLength(3);
+    expect(choices.map(choice => choice.properties?.kind?.enum?.[0])).toEqual(['plan', 'question', 'finish']);
+    expect(choices[2]?.properties?.outcome?.enum).toEqual(['unsupported']);
+    expect(choices[0]?.required).toContain('methodRequirements');
+    expect(metadata(fetcher)).toMatchObject({ planRequired: true, goal: 'Make the truck blue and test a reusable method.' });
+  });
+
+  it('rejects unplanned candidate proposals even if the provider violates its schema', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Edit.', targetRegionId: null, requirementIds: null }));
+    await expect(provider(fetcher).propose({ ...request, planRequired: true }, signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+  });
+
+  it('sends critics the full goal and visual-only requirements without host proof', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Blue recolor visible.', issues: [] }));
+    await provider(fetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, goal: 'Make the truck blue and test a reusable method.', planAllowed: false, requirements: [{ id: 'visual', text: 'Truck is blue', proof: { kind: 'visual' } }, { id: 'host', text: 'Test a method', proof: { kind: 'method-tested', visualRequirementIds: ['visual'] } }] }, signal);
+    expect(metadata(fetcher).goal).toBe('Make the truck blue and test a reusable method.');
+    expect(metadata(fetcher).requirements).toEqual([{ id: 'visual', text: 'Truck is blue' }]);
+    expect(JSON.stringify(metadata(fetcher))).not.toContain('method-tested');
+    expect(outbound(fetcher).instructions).toContain('Never require code, execution history, trial records, or method proof from pixels');
+    expect(outbound(fetcher).instructions).toContain('omitted visual intent and visible regressions');
   });
 
   it('omits plan proposals after the task admits a plan', async () => {

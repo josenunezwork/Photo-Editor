@@ -23,7 +23,7 @@ const source: GeneralImageAsset = { id: 'source', name: 'Fixture', role: 'source
 const reference: GeneralImageAsset = { ...source, id: 'reference', role: 'reference', rgbaBase64: Buffer.alloc(bytes.length, 128).toString('base64') };
 const candidateProgram = (body: string) => `def edit(images, context):\n${body.split('\n').map(line => `    ${line}`).join('\n')}\n    return {"pixels": out, "summary": "qualified fixture", "measurements": {}}`;
 async function outcome(name: string, program: string, assets: GeneralImageAsset[] = [source]): Promise<GeneralImageExperimentOutcome> {
-  return runner.experiment({ version: 'general-image-v7', taskId: name, intentEpoch: 0, assets, program }, new AbortController().signal);
+  return runner.experiment({ version: 'general-image-v8', taskId: name, intentEpoch: 0, assets, program }, new AbortController().signal);
 }
 async function experiment(name: string, body: string, assets: GeneralImageAsset[] = [source]) {
   const result = await outcome(name, candidateProgram(body), assets);
@@ -66,7 +66,7 @@ out = images["source"].copy()`);
   const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Recolor sample', purpose: 'Apply a controlled channel value', appliesWhen: 'The input has an admitted reference', excludes: '', guidance: '', parameters: [{ name: 'green', type: 'number', min: 0, max: 255, default: 200 }], referenceSlots: [{ name: 'sample', required: true }], artifact: { kind: 'python', program: methodProgram } };
   const invocation: GeneralImageMethodInvocation = { parameters: [{ name: 'green', value: 200 }], referenceBindings: [{ name: 'sample', assetId: 'reference' }] };
   const method = { definition, invocation, contentDigest: await digestGeneralImageMethodDefinition(definition), invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
-  const methodResult = await runner.experiment({ version: 'general-image-v7', taskId: 'method-data', intentEpoch: 0, assets: [source, reference], program: methodProgram, method }, new AbortController().signal);
+  const methodResult = await runner.experiment({ version: 'general-image-v8', taskId: 'method-data', intentEpoch: 0, assets: [source, reference], program: methodProgram, method }, new AbortController().signal);
   assert.equal(methodResult.kind, 'candidate');
   const expectedMethod = Buffer.from(expectedRecolor); expectedMethod[0] = 128;
   assert.deepEqual(Buffer.from(methodResult.pixels.rgbaBase64, 'base64'), expectedMethod);
@@ -85,7 +85,7 @@ out = images["source"].copy()`);
   assert.deepEqual(nullCandidatePixels, { kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: 'ValueError', programLine: null } });
   assert.equal(JSON.stringify([compileRefusal, executeRefusal, resultRefusal, omittedPixels, nullCandidatePixels]).includes(secret), false);
   const abort = new AbortController();
-  const pending = runner.experiment({ version: 'general-image-v7', taskId: 'stop-proof', intentEpoch: 0, assets: [source], program: 'def edit(images, context):\n    while True: pass' }, abort.signal).then(() => false, () => true);
+  const pending = runner.experiment({ version: 'general-image-v8', taskId: 'stop-proof', intentEpoch: 0, assets: [source], program: 'def edit(images, context):\n    while True: pass' }, abort.signal).then(() => false, () => true);
   const deadline = Date.now() + 10_000;
   let running = '';
   while (!running && Date.now() < deadline) running = await docker(['ps', '--quiet', '--filter', 'label=gimpshop.general-image-worker=1']);

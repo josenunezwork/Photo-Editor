@@ -274,7 +274,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       const value = await readBody(request, isControl ? 256 : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal);
       if (!beforeDeadline()) throw new Error('cancelled');
-      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
+      if (isExactDataRecord(value) && (value.version === 'general-image-v1' || value.version === 'general-image-v2' || value.version === 'general-image-v3' || value.version === 'general-image-v4' || value.version === 'general-image-v5' || value.version === 'general-image-v6' || value.version === 'general-image-v7')) { send(response, 426, { code: 'worker-update-required' }, origin); return; }
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -319,7 +319,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
-          if (!proposal || !receipt || (proposal.kind === 'method-create' && parsed.routing.route !== 'repair')) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
+          if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && parsed.routing.route !== 'repair')) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           grant.modelCost -= ceiling - receipt.reservedMicros;
           send(response, 200, { proposal, receipt }, origin);
         } catch (error) {

@@ -31,6 +31,8 @@ single edits can use existing operations without creating a skill.
 
 ## Contract
 
+The current peer contract is general-image-v8; [visual and host method proof](gia-method-proof.md) amends the original v7 design below after the retained real trial.
+
 1. V7 is a strict peer boundary. Add a separate `methodTypes` and `methodProtocol`
    family alongside existing General Image contracts. Never parse Markdown as
    execution authority or load host paths, packages, tools or shell commands.

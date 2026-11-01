@@ -70,7 +70,9 @@ describe('GeneralImageTaskPanel', () => {
     const methods = Array.from({ length: 10 }, (_, index) => ({ ...version, methodId: `method-${String(index).padStart(2, '0')}` }));
     const newest = { ...version, version: 2, contentDigest: 'b'.repeat(64) };
     methods.unshift(newest);
-    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods, fence: { incarnation: 'incarnation', epoch: 'epoch' } });
+    const issuedEvidence = Object.freeze({ methodId: newest.methodId, contentDigest: newest.contentDigest, sourceDigest: 'c'.repeat(64) });
+    const unselectedEvidence = Object.freeze({ methodId: 'method-09', contentDigest: version.contentDigest, sourceDigest: 'd'.repeat(64) });
+    methodStore.listProjectMethods.mockReset().mockResolvedValue({ status: 'ready', methods, selectedEvidence: [issuedEvidence, unselectedEvidence], fence: { incarnation: 'incarnation', epoch: 'epoch' } });
     render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" projects={[{ id: 'project-1', name: 'Campaign' }]} onClose={vi.fn()} pairWorker={vi.fn(async () => ({ controller: task, status: worker }))}
       readAsset={vi.fn(async () => source)} captureCurrentPhoto={vi.fn(async () => ({ binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, asset: source }))} /></TooltipProvider>);
     fireEvent.click(screen.getByRole('button', { name: METHODS_COPY.open }));
@@ -86,6 +88,8 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(task.start).toHaveBeenCalledTimes(1));
     const admitted = vi.mocked(task.start).mock.calls[0]![0].selectedMethods!;
     expect(admitted).toHaveLength(8);
+    expect(vi.mocked(task.start).mock.calls[0]![0]).toEqual(expect.objectContaining({ requireInitialPlan: true, selectedMethodEvidence: [issuedEvidence] }));
+    expect(vi.mocked(task.start).mock.calls[0]![0].selectedMethodEvidence![0]).toBe(issuedEvidence);
     expect(admitted[0]).toEqual(newest);
     expect(admitted.map(method => method.methodId)).toEqual(Array.from({ length: 8 }, (_, index) => `method-${String(index).padStart(2, '0')}`));
     methods.push({ ...version, methodId: 'method-late' });
@@ -202,6 +206,7 @@ describe('GeneralImageTaskPanel', () => {
     await waitFor(() => expect(pairWorker).toHaveBeenCalledWith('pair', expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole('button', { name: COPY.start }));
     await waitFor(() => expect(task.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Replace the sign', assets: [source], binding: { documentId: 'doc', revision: 2, generation: 4 }, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 })));
+    expect(vi.mocked(task.start).mock.calls[0]![0]).not.toHaveProperty('requireInitialPlan');
   });
 
   it('submits an edited model allowance separately from the image-service allowance', async () => {

@@ -58,12 +58,12 @@ export function GeneralImageMethods({ projectId, projects, onProjectChange, star
     if (!projectId || !canSave || !assignmentFence || busy || !controller?.exportMethod || !controller.methodEvidence) return;
     const project = projectId;
     const captured = controller.getSnapshot();
-    let evidence: Readonly<{ basis: 'model' | 'human'; requirementCount: number }> | null = null;
+    let evidence: Readonly<{ basis: 'model' | 'human'; requirementCount: number; sourceDigest?: string }> | null = null;
     const stillAuthorized = () => {
       if (!mounted.current || currentProject.current !== project || currentController.current !== controller) return false;
       const current = controller.getSnapshot();
       const currentEvidence = evidence ? controller.methodEvidence?.(method.methodId, method.contentDigest) : null;
-      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount)
+      return (!evidence || !!currentEvidence && currentEvidence.basis === evidence.basis && currentEvidence.requirementCount === evidence.requirementCount && currentEvidence.sourceDigest === evidence.sourceDigest)
         && captured.taskId !== null && current.taskId === captured.taskId && current.intentRevision === captured.intentRevision
         && !current.pendingDirection && !['stopped', 'expired', 'failed'].includes(current.phase)
         && !!current.methods?.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest && item.status === 'tested-here' && !item.retired);
@@ -74,7 +74,7 @@ export function GeneralImageMethods({ projectId, projects, onProjectChange, star
       const version = await controller.exportMethod(method.methodId, method.contentDigest);
       if (!version || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       evidence = controller.methodEvidence(method.methodId, method.contentDigest);
-      if (!evidence || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
+      if (!evidence || typeof evidence.sourceDigest !== 'string' || !/^[a-f0-9]{64}$/.test(evidence.sourceDigest) || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
       const store = await import('@/lib/automation/generalImage/methodLibrary');
       if (!stillAuthorized()) return;
       const result = await store.saveProjectMethod(project, assignmentFence, version, stillAuthorized, evidence);

@@ -83,3 +83,15 @@ export interface GeneralImageMethodView {
   readonly origin?: 'created' | 'reused';
   readonly latestTrial?: Readonly<{ outcome: GeneralImageMethodTrialOutcome; requirementIds: readonly string[]; summary: string | null }> | null;
 }
+
+/** Local source proof is never included in a model request. */
+export interface GeneralImageSelectedMethodEvidence {
+  readonly methodId: string;
+  readonly contentDigest: string;
+  readonly sourceDigest: string;
+}
+export interface GeneralImageMethodEvidence {
+  readonly basis: 'model' | 'human';
+  readonly requirementCount: number;
+  readonly sourceDigest?: string;
+}
