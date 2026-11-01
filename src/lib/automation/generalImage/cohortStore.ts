@@ -15,7 +15,7 @@ import { readProjectIncarnationV1, runImageCohortTransaction } from '@/lib/libra
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements, parseGeneralImageCohortManifest,
   parseGeneralImageCohortResultIdentity, verifyGeneralImageCohortAdmission } from './cohortProtocol';
-import type { GeneralImageCohortBudgets, GeneralImageCohortResultIdentity } from './cohortTypes';
+import { GENERAL_IMAGE_COHORT_LIMITS, type GeneralImageCohortBudgets, type GeneralImageCohortResultIdentity } from './cohortTypes';
 import type { GeneralImageMethodFence } from './methodLibrary';
 import { parseGeneralImageMethodVersion } from './methodProtocol';
 import { digestGeneralImagePixelBytes } from './pixelDigest';
@@ -23,7 +23,7 @@ import { cohortForgetKey, cohortProjectIdFromKey, cohortQuotaUsage, cohortStored
   GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortFence, GeneralImageCohortItemCommit, GeneralImageCohortItemWrite,
   GeneralImageCohortLease, GeneralImageCohortProjectTicket, GeneralImageCohortReadyResult, GeneralImageCohortReservation, GeneralImageCohortSnapshot,
-  GeneralImageCohortStoredItem, GeneralImageCohortStorePort } from './cohortStoreTypes';
+  GeneralImageCohortStoredItem, GeneralImageCohortStorePort, GeneralImageCohortSubsetRequest, CheckedGeneralImageCohortOriginals } from './cohortStoreTypes';
 
 export type * from './cohortStoreTypes';
 export { GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES } from '@/lib/library/imageCohortSchema';
@@ -219,10 +219,13 @@ async function captureProjectTicket(projectId: string, methodFence: GeneralImage
   return ticket;
 }
 async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
+  const checkedOriginals = input.checkedOriginals;
   const manifest = parseGeneralImageCohortManifest(input.manifest);
   if (!id(input.projectId) || !manifest || !digest(input.manifestDigest) || !Array.isArray(input.sources)
     || input.sources.length !== manifest.items.length) refuse('invalid');
   const projectId = input.projectId; const manifestDigest = input.manifestDigest;
+  if (checkedOriginals && (!issuedSubsetOriginals.has(checkedOriginals) || checkedOriginals.fence.projectId !== projectId
+    || checkedOriginals.fence.cohortId === manifest.cohortId || checkedOriginals.sources.length !== manifest.items.length)) refuse('stale');
   assertLease(lease, manifest.cohortId);
   const lifecycle = input.projectTicket && projectTickets.get(input.projectTicket);
   if (!lifecycle || lifecycle.projectId !== projectId) refuse('stale');
@@ -238,6 +241,12 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
     if (!source || typeof source.name !== 'string' || source.name.length > 240) refuse('invalid');
     const sourcePng = source.sourcePng; const thumbnail = source.thumbnail; const name = source.name;
     const checked = await checkedPng(sourcePng, member.width, member.height, member.sourcePixelDigest);
+    if (checkedOriginals) {
+      const original = checkedOriginals.sources[items.length];
+      if (!original || checkedOriginals.sources.some(source => source.itemId === member.itemId) || original.sourcePngDigest !== checked.pngDigest
+        || original.sourcePixelDigest !== member.sourcePixelDigest || original.width !== member.width || original.height !== member.height
+        || original.name !== name) refuse('invalid');
+    }
     items.push({ itemId: member.itemId, revision: 1, state: 'queued', sourcePixelDigest: member.sourcePixelDigest, sourcePngDigest: checked.pngDigest,
       width: member.width, height: member.height, name, sourcePng, thumbnail: await checkedThumbnail(thumbnail), resultPng: null, resultThumbnail: null,
       identity: null, reviewReceiptId: null, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET }, dispatched: false, opened: false, reason: null, leaseEpoch: null });
@@ -247,6 +256,7 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
   return runImageCohortTransaction(projectId, 'readwrite', (identity, rows, store, methods) => {
     assertLease(lease, manifest.cohortId);
     if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
+    if (checkedOriginals) requireSubsetOriginals(checkedOriginals, identity, rows);
     const saved = methods.find(value => isRecord(value) && value.id === JSON.stringify(['image-method', projectId, manifest.method.methodId, manifest.method.contentDigest]));
     const envelope = readExactDataRecord(saved, { required: ['id', 'projectId', 'version', 'evidence'], optional: ['evidenceDigest'] });
     if (!envelope || envelope.projectId !== projectId || JSON.stringify(parseGeneralImageMethodVersion(envelope.version)) !== JSON.stringify(manifest.method)) refuse('stale');
@@ -288,6 +298,58 @@ async function readSource(fence: GeneralImageCohortFence, itemId: string): Promi
   return item.sourcePng;
 }
 const issuedRepairSources = new WeakSet<object>();
+const issuedSubsetOriginals = new WeakSet<object>();
+function subsetItems(row: StoredCohort, request: GeneralImageCohortSubsetRequest): StoredItem[] {
+  if (row.manifestDigest !== request.manifestDigest || request.items.length < 1
+    || request.items.length > GENERAL_IMAGE_COHORT_LIMITS.maxItems) refuse('stale');
+  let previousIndex = -1;
+  return request.items.map(member => {
+    const index = row.items.findIndex(item => item.itemId === member.itemId);
+    if (index <= previousIndex) refuse('stale');
+    previousIndex = index;
+    const item = row.items[index]!;
+    if (item.revision !== member.expectedRevision || item.sourcePixelDigest !== member.sourcePixelDigest
+      || item.sourcePngDigest !== member.sourcePngDigest) refuse('stale');
+    return item;
+  });
+}
+function requireSubsetOriginals(originals: CheckedGeneralImageCohortOriginals, incarnation: string | null, rows: readonly unknown[]): void {
+  if (!issuedSubsetOriginals.has(originals)) refuse('stale');
+  subsetItems(requireRow(originals.fence, incarnation, rows), originals);
+}
+async function isSubsetOriginalsCurrent(originals: CheckedGeneralImageCohortOriginals): Promise<boolean> {
+  try {
+    if (!issuedSubsetOriginals.has(originals)) return false;
+    return await runImageCohortTransaction(originals.fence.projectId, 'readonly', (incarnation, rows) => {
+      requireSubsetOriginals(originals, incarnation, rows); return true;
+    });
+  } catch { return false; }
+}
+async function readSubsetOriginals(input: GeneralImageCohortSubsetRequest): Promise<CheckedGeneralImageCohortOriginals | null> {
+  if (!parseFence(input.fence) || !digest(input.manifestDigest) || !Array.isArray(input.items)
+    || input.items.length < 1 || input.items.length > GENERAL_IMAGE_COHORT_LIMITS.maxItems
+    || input.items.some(item => !id(item.itemId) || !whole(item.expectedRevision) || item.expectedRevision < 1
+      || !digest(item.sourcePixelDigest) || !digest(item.sourcePngDigest))) return null;
+  const request = { fence: Object.freeze({ ...input.fence }), manifestDigest: input.manifestDigest,
+    items: Object.freeze(input.items.map(item => Object.freeze({ ...item }))) };
+  const row = await readStored(request.fence.projectId, request.fence.cohortId);
+  if (!row || !sameFence(row.fence, request.fence)) return null;
+  let items: StoredItem[];
+  try { items = subsetItems(row, request); } catch { return null; }
+  await verifyManifest(row);
+  const sources = [];
+  for (const item of items) {
+    if ((await checkedPng(item.sourcePng, item.width, item.height, item.sourcePixelDigest)).pngDigest !== item.sourcePngDigest) refuse('corrupt');
+    const member = row.manifest.items.find(member => member.itemId === item.itemId)!;
+    sources.push(Object.freeze({ itemId: item.itemId, name: item.name, width: item.width, height: item.height,
+      png: item.sourcePng, sourcePixelDigest: item.sourcePixelDigest, sourcePngDigest: item.sourcePngDigest,
+      invocation: Object.freeze({ parameters: Object.freeze(member.invocation.parameters.map(parameter => Object.freeze({ ...parameter }))),
+        referenceBindings: Object.freeze(member.invocation.referenceBindings.map(binding => Object.freeze({ ...binding }))) }) }));
+  }
+  const originals = Object.freeze({ ...request, goal: row.manifest.goal, sources: Object.freeze(sources) }) as CheckedGeneralImageCohortOriginals;
+  issuedSubsetOriginals.add(originals);
+  return await isSubsetOriginalsCurrent(originals) ? originals : null;
+}
 function repairItem(row: StoredCohort, request: RepairSourceRequest): StoredItem {
   const item = currentItem(row, request);
   return item.state === 'needs-repair' || item.state === 'unresolved' ? item : refuse('stale');
@@ -438,5 +500,5 @@ async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageC
   });
 }
 
-export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readRepairSource, isRepairSourceCurrent,
+export const generalImageCohortStore: GeneralImageCohortStorePort = Object.freeze({ captureProjectTicket, withLease, create, read, list, readSource, readSubsetOriginals, isSubsetOriginalsCurrent, readRepairSource, isRepairSourceCurrent,
   reserveItem, markDispatched, commitItem, stop, quarantineInflight, readReadyResult, isReadyResultCurrent, markOpened, delete: deleteCohort });

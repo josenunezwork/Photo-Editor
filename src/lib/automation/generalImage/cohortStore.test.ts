@@ -8,7 +8,7 @@ import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { generalImageCohortStore as store, minimumGeneralImageCohortOutputBytes } from './cohortStore';
 import { cohortRecordKey, cohortQuotaUsage, cohortStoredUsage, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_STORE } from '@/lib/library/imageCohortSchema';
-import type { GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot } from './cohortStoreTypes';
+import type { CheckedGeneralImageCohortOriginals, GeneralImageCohortCreateInput, GeneralImageCohortItemCommit, GeneralImageCohortLease, GeneralImageCohortSnapshot } from './cohortStoreTypes';
 import type { GeneralImageCohortManifest, GeneralImageCohortResultIdentity } from './cohortTypes';
 import { digestGeneralImageCohortManifest, digestGeneralImageCohortVisualRequirements } from './cohortProtocol';
 import { listProjectMethods, saveProjectMethod } from './methodLibrary';
@@ -82,6 +82,143 @@ async function accepted(row: GeneralImageCohortSnapshot): Promise<GeneralImageCo
   return { fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision, state: 'ready', resultPng, identity, reviewReceiptId: 'c'.repeat(64) };
 }
 const usage = () => runImageCohortTransaction('project', 'readonly', (_incarnation, rows) => cohortQuotaUsage(rows));
+const subsetRequest = (row: GeneralImageCohortSnapshot) => ({ fence: row.fence, manifestDigest: row.manifestDigest,
+  items: row.items.map(item => ({ itemId: item.itemId, expectedRevision: item.revision,
+    sourcePixelDigest: item.sourcePixelDigest, sourcePngDigest: item.sourcePngDigest })) });
+async function subsetInput(originals: CheckedGeneralImageCohortOriginals, cohortId = 'cohort-fresh'): Promise<GeneralImageCohortCreateInput> {
+  const fresh = await fixture(cohortId, originals.fence.projectId, originals.sources.length);
+  const manifest = { ...fresh.manifest, items: fresh.manifest.items.map((member, index) => ({ ...member, itemId: `fresh-item-${index + 1}`,
+    sourcePixelDigest: originals.sources[index]!.sourcePixelDigest, width: originals.sources[index]!.width, height: originals.sources[index]!.height })) };
+  return { ...fresh, checkedOriginals: originals, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest),
+    sources: originals.sources.map((source, index) => ({ itemId: manifest.items[index]!.itemId, name: source.name, sourcePng: source.png, thumbnail: null })) };
+}
+
+describe('checked retained-original subsets', () => {
+  it('creates a fresh queued set without carrying outcomes, acceptance or spent allowance', async () => {
+    await store.withLease('cohort-1', async lease => {
+      let row = await working(await fixture(), lease);
+      row = await store.commitItem(await accepted(row), lease);
+      const originals = await store.readSubsetOriginals(subsetRequest(row));
+      expect(originals).not.toBeNull();
+      expect(await store.isSubsetOriginalsCurrent(originals!)).toBe(true);
+      expect(await store.isSubsetOriginalsCurrent({ ...originals! })).toBe(false);
+      expect(Object.isFrozen(originals!.sources[0])).toBe(true);
+      expect((await decodeRgba8Png(new Uint8Array(await originals!.sources[0]!.png.arrayBuffer()))).data).toEqual(sourceBytes);
+      const input = await subsetInput(originals!);
+      await store.withLease('cohort-fresh', async freshLease => {
+        const fresh = await store.create(input, freshLease);
+        expect(fresh.items[0]).toMatchObject({ itemId: 'fresh-item-1', revision: 1, state: 'queued', identity: null,
+          reviewReceiptId: null, dispatched: false, opened: false, reservedBudget: { modelMicros: 0, imageMicros: 0, totalMicros: 0 } });
+        expect(fresh.items[0]?.sourcePixelDigest).toBe(row.items[0]?.sourcePixelDigest);
+      });
+      expect(await store.read('project', 'cohort-1')).toEqual(row);
+    });
+  });
+
+  it('refuses stale revisions, reordered or duplicate members, missing members and source mismatches', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture('cohort-1', 'project', 2), lease);
+      const request = subsetRequest(row);
+      for (const items of [
+        [...request.items].reverse(), [request.items[0]!, request.items[0]!],
+        [{ ...request.items[0]!, itemId: 'missing' }], [{ ...request.items[0]!, expectedRevision: 2 }],
+        [{ ...request.items[0]!, sourcePixelDigest: 'f'.repeat(64) }], [{ ...request.items[0]!, sourcePngDigest: 'f'.repeat(64) }],
+      ]) expect(await store.readSubsetOriginals({ ...request, items })).toBeNull();
+      expect(await store.readSubsetOriginals({ ...request, manifestDigest: 'f'.repeat(64) })).toBeNull();
+      const originals = await store.readSubsetOriginals(request);
+      await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
+      expect(await store.isSubsetOriginalsCurrent(originals!)).toBe(false);
+    });
+  });
+
+  it.each(['delete', 'forget', 'erase', 'project-delete'] as const)('revokes retained originals after %s', async action => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture(), lease);
+      const originals = await store.readSubsetOriginals(subsetRequest(row));
+      if (action === 'delete') await store.delete(row.fence, lease);
+      if (action === 'forget') await forgetProjectContextV1({ projectId: 'project', expectedProjectRevision: 1 });
+      if (action === 'erase') await clearCreativeExampleDataV1();
+      if (action === 'project-delete') { await deleteProject('project'); await saveProject(project('project', 2)); }
+      expect(await store.isSubsetOriginalsCurrent(originals!)).toBe(false);
+      expect(await store.readSubsetOriginals(subsetRequest(row))).toBeNull();
+    });
+  });
+
+  it('rejects a deleted source set in the atomic create after asynchronous PNG admission', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture(), lease);
+      const originals = await store.readSubsetOriginals(subsetRequest(row));
+      const input = await subsetInput(originals!);
+      const entered = deferred<void>(); const gate = deferred<void>();
+      const original = Blob.prototype.arrayBuffer;
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+        if (this === input.sources[0]!.sourcePng) { entered.resolve(); await gate.promise; }
+        return original.call(this);
+      });
+      await store.withLease('cohort-fresh', async freshLease => {
+        const pending = store.create(input, freshLease); await entered.promise;
+        await store.delete(row.fence, lease); gate.resolve();
+        await expect(pending).rejects.toMatchObject({ reason: 'stale' });
+      });
+      expect(await store.list('project')).toEqual([]);
+    });
+  });
+
+  it('does not issue originals deleted while retained PNG bytes are being checked', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture(), lease);
+      const entered = deferred<void>(); const gate = deferred<void>(); let gated = false;
+      const original = Blob.prototype.arrayBuffer;
+      vi.spyOn(Blob.prototype, 'arrayBuffer').mockImplementation(async function (this: Blob) {
+        if (!gated && this.type === 'image/png') { gated = true; entered.resolve(); await gate.promise; }
+        return original.call(this);
+      });
+      const pending = store.readSubsetOriginals(subsetRequest(row)); await entered.promise;
+      await store.delete(row.fence, lease); gate.resolve();
+      expect(await pending).toBeNull();
+    });
+  });
+
+  it('refuses forged issued objects and reordered or changed fresh sources', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture('cohort-1', 'project', 2), lease);
+      const originals = await store.readSubsetOriginals(subsetRequest(row));
+      const input = await subsetInput(originals!);
+      await store.withLease('cohort-fresh', async freshLease => {
+        await expect(store.create({ ...input, checkedOriginals: { ...originals! } }, freshLease)).rejects.toMatchObject({ reason: 'stale' });
+        const reversed = { ...input.manifest, items: [...input.manifest.items].reverse() };
+        await expect(store.create({ ...input, manifest: reversed, manifestDigest: await digestGeneralImageCohortManifest(reversed) }, freshLease)).rejects.toMatchObject({ reason: 'invalid' });
+        const changedDigest = await digestGeneralImagePixelBytes(resultBytes);
+        const changed = { ...input.manifest, items: input.manifest.items.map((item, index) => index ? item : { ...item, sourcePixelDigest: changedDigest }) };
+        const changedSources = input.sources.map((source, index) => index ? source : { ...source, sourcePng: png(resultBytes) });
+        await expect(store.create({ ...input, sources: changedSources, manifest: changed, manifestDigest: await digestGeneralImageCohortManifest(changed) }, freshLease)).rejects.toMatchObject({ reason: 'invalid' });
+      });
+      expect(await store.read('project', 'cohort-1')).toEqual(row);
+    });
+  });
+
+  it('preserves the two-set cap and device quota without deleting retained sets', async () => {
+    await store.withLease('cohort-1', async lease => {
+      const row = await store.create(await fixture(), lease);
+      const originals = await store.readSubsetOriginals(subsetRequest(row));
+      const input = await subsetInput(originals!);
+      await store.withLease('cohort-2', async secondLease => {
+        const second = await store.create(await fixture('cohort-2'), secondLease);
+        await store.withLease('cohort-fresh', async freshLease => expect(store.create(input, freshLease)).rejects.toMatchObject({ reason: 'quota' }));
+        await store.delete(second.fence, secondLease);
+      });
+      await store.withLease('cohort-other', async otherLease => {
+        const other = await store.create(await fixture('cohort-other', 'other'), otherLease);
+        const before = await usage();
+        await store.reserveItem({ fence: other.fence, itemId: 'item-1', expectedRevision: 1,
+          reservedBytes: GENERAL_IMAGE_COHORT_QUOTA_BYTES - before.committedBytes - 512, budget }, otherLease);
+        await store.withLease('cohort-fresh', async freshLease => expect(store.create(input, freshLease)).rejects.toMatchObject({ reason: 'quota' }));
+      });
+      expect(await store.read('project', 'cohort-1')).toEqual(row);
+      expect(await store.list('project')).toHaveLength(1); expect(await store.list('other')).toHaveLength(1);
+    });
+  });
+});
 
 describe('device-local cohort storage', () => {
   it('reads only a current settled repair source and revokes it on lifecycle change', async () => {
