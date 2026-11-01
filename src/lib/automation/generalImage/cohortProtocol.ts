@@ -1,3 +1,4 @@
+import { digestGeneralImageCohortSelectionSheet } from './cohortSelectionProtocol';
 import { parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -35,6 +36,7 @@ export async function verifyGeneralImageCohortAdmission(admission: GeneralImageC
   const parsed = parseGeneralImageCohortAdmission(admission);
   const manifest = parsed?.manifest;
   if (!parsed || !manifest || await digestGeneralImageCohortManifest(manifest) !== parsed.manifestDigest || await digestGeneralImageMethodDefinition(manifest.method.definition) !== manifest.method.contentDigest) return false;
+  if (manifest.canarySelectionPolicy?.kind === 'representative' && await digestGeneralImageCohortSelectionSheet(manifest.canarySelectionPolicy.sheet) !== manifest.canarySelectionPolicy.sheetDigest) return false;
   if (manifest.imageService && await digestGeneralImageImageServiceContext(manifest.imageService) !== manifest.serviceContextDigest) return false;
   return (await Promise.all(manifest.items.map(async item => await digestGeneralImageMethodInvocation(item.invocation) === item.invocationDigest))).every(Boolean);
 }

@@ -1,3 +1,4 @@
+import { parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
 import { parseGeneralImageMethodRegionPreparationResult } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageCohortReceipt, parseGeneralImageCohortItemReceipt } from './cohortProtocol';
@@ -104,6 +105,7 @@ export function createGeneralImageCohortWorkerClient(pairingUri: string): Genera
     imageEdit: task.imageEdit,
     cancel: task.cancel,
     prepareMethodRegion: task.prepareMethodRegion,
+    async selectRepresentative(input, signal) { const result = admitted(parseGeneralImageCohortSelectionResult(await request('cohort/select-representative', input, signal))); const receipt = result.status === 'selected' ? result.receipt : result.reservation; if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.selectionPolicyDigest !== input.selectionPolicyDigest || receipt.sheetDigest !== input.sheetDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async admitCohort(input, signal) { const receipt = admitted(parseGeneralImageCohortReceipt(await request('cohort/admit', input, signal))); if (receipt.cohortId !== input.manifest.cohortId || receipt.manifestDigest !== input.manifestDigest) throw new Error('The image worker returned an invalid response.'); return receipt; },
     async admitItem(input, signal) { const receipt = admitted(parseGeneralImageCohortItemReceipt(await request('cohort/item', input, signal))); if (receipt.cohortId !== input.cohortId || receipt.manifestDigest !== input.manifestDigest || receipt.admissionId !== input.admissionId || receipt.itemId !== input.itemId || receipt.taskId !== input.taskId) throw new Error('The image worker returned an invalid response.'); return receipt; },
     async continueCohort(input, signal) { const response = readExactDataRecord(await request('cohort/continue', input, signal), { required: ['ok'] }); if (response?.ok !== true) throw new Error('The image worker returned an invalid response.'); },

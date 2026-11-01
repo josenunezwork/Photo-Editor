@@ -1,3 +1,4 @@
+import type { GeneralImageCohortCanarySelectionPolicy, GeneralImageCohortSelectionRequest, GeneralImageCohortSelectionResult } from './cohortSelectionTypes';
 import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationCohortBinding, GeneralImageMethodRegionPreparationResult, GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import type { GeneralImageMethodInvocation, GeneralImageMethodVersion } from './methodTypes';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageImageServiceDescriptor, GeneralImageModelRequest, GeneralImageModelRoutingPolicy, GeneralImageModelTurnResult, GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from './types';
@@ -9,6 +10,7 @@ export interface GeneralImageCohortBudgets { readonly modelMicros: number; reado
 export interface GeneralImageCohortManifestItem { readonly itemId: string; readonly sourcePixelDigest: string; readonly width: number; readonly height: number; readonly invocation: GeneralImageMethodInvocation; readonly invocationDigest: string }
 export interface GeneralImageCohortManifest {
   readonly cohortId: string;
+  readonly canarySelectionPolicy?: GeneralImageCohortCanarySelectionPolicy;
   readonly items: readonly GeneralImageCohortManifestItem[];
   readonly method: GeneralImageMethodVersion;
   readonly goal: string;
@@ -39,6 +41,7 @@ export type GeneralImageCohortItemPreparationRequest = GeneralImageMethodRegionP
 /** Only these operations can reach the paired cohort worker; no generic path is exposed. */
 export interface GeneralImageCohortWorkerPort {
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  selectRepresentative?(input: GeneralImageCohortSelectionRequest, signal: AbortSignal): Promise<GeneralImageCohortSelectionResult>;
   admitCohort(input: GeneralImageCohortAdmission, signal: AbortSignal): Promise<GeneralImageCohortReceipt>;
   admitItem(input: GeneralImageCohortItemAdmission, signal: AbortSignal): Promise<GeneralImageCohortItemReceipt>;
   continueCohort(input: GeneralImageCohortContinue, signal: AbortSignal): Promise<void>;

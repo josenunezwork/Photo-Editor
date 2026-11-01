@@ -1,3 +1,4 @@
+import { parseGeneralImageCohortSelectionCapability } from './cohortSelectionProtocol';
 import { parseGeneralImageMethodRegionPreparationCapability } from './methodRegionPreparationProtocol';
 import { parseGeneralImageMethodLearningProjection } from './methodLearning';
 import { parseGeneralImageMethodDefinition, parseGeneralImageMethodInvocation, parseGeneralImageMethodMetadata, parseGeneralImageMethodVersion, parseGeneralImageMethodExecution, validateGeneralImageMethodInvocation, renderGeneralImageMethodPrompt } from './methodProtocol';
@@ -373,7 +374,7 @@ export function parseGeneralImageServiceResult(value: unknown): GeneralImageServ
   return { ...result, chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(method ? { method: { contentDigest: method.contentDigest as string, invocationDigest: method.invocationDigest as string, serviceContextDigest: method.serviceContextDigest as string } } : {}) };
 }
 export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorkerStatus | null {
-  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['regionCapabilities', 'cohortCapabilities', 'methodRegionPreparation'] });
+  const v = readExactDataRecord(value, { required: ['version', 'workerId', 'runtime', 'provider', 'model', 'providerReady', 'modelRouting', 'imageService'], optional: ['regionCapabilities', 'cohortCapabilities', 'methodRegionPreparation', 'cohortSelection'] });
   if (!v || v.version !== VERSION || !id(v.workerId) || (v.runtime !== 'ready' && v.runtime !== 'unavailable') || !text(v.provider, 100) || !text(v.model, 100) || typeof v.providerReady !== 'boolean') return null;
   const modelRouting = parseGeneralImageModelRoutingPolicy(v.modelRouting);
   if (!modelRouting || v.provider !== modelRouting.plannerProvider || v.model !== modelRouting.routine.model) return null;
@@ -383,6 +384,8 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
   if (v.cohortCapabilities !== undefined && (!cohort || cohort.version !== 'general-image-cohort-v1' || typeof cohort.ready !== 'boolean')) return null;
   const methodRegionPreparation = v.methodRegionPreparation === undefined ? null : parseGeneralImageMethodRegionPreparationCapability(v.methodRegionPreparation);
   if (v.methodRegionPreparation !== undefined && !methodRegionPreparation) return null;
+  const cohortSelection = v.cohortSelection === undefined ? null : parseGeneralImageCohortSelectionCapability(v.cohortSelection);
+  if (v.cohortSelection !== undefined && !cohortSelection) return null;
   const rawCapabilities = v.regionCapabilities === undefined ? [] : readDenseDataArray(v.regionCapabilities, 4);
   if (!rawCapabilities) return null;
   const regionCapabilities = rawCapabilities.map((raw) => {
@@ -391,7 +394,7 @@ export function parseGeneralImageWorkerStatus(value: unknown): GeneralImageWorke
     return capability && typeof capability.modelId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(capability.modelId) && typeof capability.checkpointSha256 === 'string' && /^[a-f0-9]{64}$/.test(capability.checkpointSha256) && scoreModes && scoreModes.length > 0 && scoreModes.every(mode => mode !== null) && new Set(scoreModes.map(mode => mode?.promptKind)).size === scoreModes.length ? { modelId: capability.modelId, checkpointSha256: capability.checkpointSha256, scoreModes: scoreModes as NonNullable<typeof scoreModes[number]>[] } : null;
   });
   if (regionCapabilities.some(capability => capability === null) || new Set(regionCapabilities.map(capability => capability?.modelId)).size !== regionCapabilities.length) return null;
-  return { version: VERSION, workerId: v.workerId, runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, modelRouting, imageService, ...(methodRegionPreparation ? { methodRegionPreparation } : {}), ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1' as const, ready: cohort.ready as boolean } } : {}), ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
+  return { version: VERSION, workerId: v.workerId, runtime: v.runtime, provider: v.provider, model: v.model, providerReady: v.providerReady, modelRouting, imageService, ...(cohortSelection ? { cohortSelection } : {}), ...(methodRegionPreparation ? { methodRegionPreparation } : {}), ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1' as const, ready: cohort.ready as boolean } } : {}), ...(regionCapabilities.length ? { regionCapabilities: regionCapabilities as NonNullable<typeof regionCapabilities[number]>[] } : {}) };
 }
 
 export function parseGeneralImageModelTurnResult(value: unknown): import('./types').GeneralImageModelTurnResult | null {

@@ -34,7 +34,7 @@ export type GeneralImageStoredCohortManifestRead =
 export function parseGeneralImageStoredCohortManifest(value: unknown): GeneralImageStoredCohortManifestRead | null {
   if (parseCohortManifestShape(value, parseGeneralImageModelRoutingPolicy)) return { kind: 'current', manifest: value as GeneralImageCohortManifest };
   const historical = parseCohortManifestShape(value, parseHistoricalPolicy);
-  if (historical && historical.method.definition.schema !== 'general-image-method-v3') return { kind: 'historical-openai', manifest: value as GeneralImageHistoricalCohortManifest };
+  if (historical && historical.method.definition.schema !== 'general-image-method-v3' && historical.canarySelectionPolicy === undefined) return { kind: 'historical-openai', manifest: value as GeneralImageHistoricalCohortManifest };
   return null;
 }
 

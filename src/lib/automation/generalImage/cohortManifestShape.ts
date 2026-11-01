@@ -1,3 +1,4 @@
+import { parseGeneralImageCohortCanarySelectionPolicy, matchesGeneralImageCohortSelectionPolicy } from './cohortSelectionProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from './methodProtocol';
@@ -17,7 +18,7 @@ export function parseGeneralImageCohortBudgets(value: unknown): GeneralImageCoho
 }
 export function parseCohortManifestShape<Policy extends GeneralImageStoredCohortManifest['routingPolicy']>(value: unknown, parsePolicy: (value: unknown) => Policy | null): (Omit<GeneralImageCohortManifest, 'routingPolicy'> & Readonly<{ routingPolicy: Policy }>) | null {
   try { canonicalStableJson(value, budget); } catch { return null; }
-  const v = readExactDataRecord(value, { required: ['cohortId', 'items', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets'] });
+  const v = readExactDataRecord(value, { required: ['cohortId', 'items', 'method', 'goal', 'visualRequirements', 'sharePreviews', 'shareImageService', 'imageService', 'serviceContextDigest', 'routingPolicy', 'budgets'], optional: ['canarySelectionPolicy'] });
   const method = v ? parseGeneralImageMethodVersion(v.method) : null;
   const routingPolicy = v ? parsePolicy(v.routingPolicy) : null;
   const budgets = v ? parseGeneralImageCohortBudgets(v.budgets) : null;
@@ -36,5 +37,7 @@ export function parseCohortManifestShape<Policy extends GeneralImageStoredCohort
   if (parsedItems.some(item => !item) || parsedRequirements.some(item => !item)) return null;
   const validItems = parsedItems as GeneralImageCohortManifestItem[]; const validRequirements = parsedRequirements as NonNullable<typeof parsedRequirements[number]>[];
   if (new Set(validItems.map(item => item.itemId)).size !== validItems.length || new Set(validItems.map(item => item.sourcePixelDigest)).size !== validItems.length || validItems.reduce((sum, item) => sum + item.width * item.height, 0) > LIMIT.maxTotalPixels || new Set(validRequirements.map(item => item.id)).size !== validRequirements.length) return null;
-  return { cohortId: v.cohortId, items: validItems, method, goal: v.goal, visualRequirements: validRequirements, sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets };
+  const canarySelectionPolicy = v.canarySelectionPolicy === undefined ? null : parseGeneralImageCohortCanarySelectionPolicy(v.canarySelectionPolicy);
+  if (v.canarySelectionPolicy !== undefined && (!canarySelectionPolicy || !matchesGeneralImageCohortSelectionPolicy(canarySelectionPolicy, validItems, routingPolicy, budgets))) return null;
+  return { cohortId: v.cohortId, ...(canarySelectionPolicy ? { canarySelectionPolicy } : {}), items: validItems, method, goal: v.goal, visualRequirements: validRequirements, sharePreviews: true, shareImageService: v.shareImageService, imageService, serviceContextDigest: v.serviceContextDigest as string | null, routingPolicy, budgets };
 }
