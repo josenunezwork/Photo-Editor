@@ -17,6 +17,13 @@ export function collectionSelectionForParentReceipt(state: CollectionStoreState,
   if (!local || !worker || nextEpoch && local.status !== 'selected') throw new Error('Interrupted sample selection cannot resume.');
   if (previous?.state === 'selected' && (worker.state !== 'selected' || !same(previous.settlement, worker.settlement))) throw new Error('The chosen collection trial is immutable.');
   if (previous?.state === 'blocked' && (worker.state !== 'blocked' || previous.reservation.selectionId !== worker.reservation.selectionId)) throw new Error('Blocked sample selection cannot restart.');
+  if (previous?.state === 'blocked' && worker.state === 'blocked') {
+    const prior = previous.reservation; const next = worker.reservation;
+    const strongerDispatch = prior.dispatch === 'unknown' && next.dispatch === 'dispatched';
+    if (prior.dispatch !== next.dispatch && !strongerDispatch || next.retainedMicros < prior.retainedMicros
+      || prior.observedCostMicros !== undefined && (next.observedCostMicros === undefined || next.observedCostMicros < prior.observedCostMicros)
+      || prior.modelReceipt !== null && (next.modelReceipt === null || (next.modelReceipt.usage?.estimatedCostMicros ?? 0) < (prior.modelReceipt.usage?.estimatedCostMicros ?? 0))) throw new Error('Worker selection charges and dispatch evidence cannot decrease.');
+  }
   if (local.status === 'selected') {
     if (worker.state !== 'selected' || worker.settlement.selectionId !== local.selectionId) throw new Error('Selected collection trial is missing.');
     return local;

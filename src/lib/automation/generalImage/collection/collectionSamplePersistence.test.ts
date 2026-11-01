@@ -128,6 +128,30 @@ describe('one-shot collection sample persistence', () => {
     expect(stopped.parentReceipt!.stopped).toBe(false); await expect(f.reserve()).rejects.toThrow();
   });
 
+  it('never rewrites worker-issued blocked uncertainty as never-dispatched or reduces prior retention', async () => {
+    const f = await harness(); await f.reserve();
+    await f.record(issueGeneralImageCollectionSelectionResult(f.blocked())!);
+    const unsent = issueGeneralImageCollectionReceipt({ ...f.blocked(0, true), ledgerRevision: 5 })!;
+    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: unsent }, f.lease)).rejects.toThrow();
+    expect(f.holder.state.header.retainedBudget.modelMicros).toBe(f.policy.modelCeilingMicros);
+    const over = issueGeneralImageCollectionReceipt({ ...f.blocked(f.policy.modelCeilingMicros + 9), ledgerRevision: 5 })!;
+    await f.execution.recordParentReceipt({ ...f.write(), receipt: over }, f.lease);
+    const lower = issueGeneralImageCollectionReceipt({ ...f.blocked(), ledgerRevision: 6 })!;
+    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: lower }, f.lease)).rejects.toThrow();
+    expect(f.holder.state.header.retainedBudget.modelMicros).toBe(f.policy.modelCeilingMicros + 9);
+  });
+
+  it('preserves previously observed and model receipt costs on later stopped acknowledgements', async () => {
+    const f = await harness(); await f.reserve(); const amount = f.policy.modelCeilingMicros + 9;
+    const base = f.blocked(amount); if (base.selection?.state !== 'blocked') throw new Error('blocked');
+    const receipt = { ...f.settlement.modelReceipt, usage: { ...f.settlement.modelReceipt.usage!, estimatedCostMicros: amount } };
+    const known = issueGeneralImageCollectionSelectionResult({ ...base, selection: { ...base.selection, reservation: { ...base.selection.reservation, dispatch: 'dispatched', observedCostMicros: amount, modelReceipt: receipt } } })!;
+    await f.record(known);
+    const lost = issueGeneralImageCollectionReceipt({ ...base, ledgerRevision: 5 })!;
+    await expect(f.execution.recordParentReceipt({ ...f.write(), receipt: lost }, f.lease)).rejects.toThrow();
+    expect(f.holder.state.header.retainedBudget.modelMicros).toBe(amount);
+  });
+
   it('keeps an interrupted routine hold across Stop and refuses Resume before a conclusive locally selected trial', async () => {
     const f = await harness(); await f.reserve(); await f.execution.stop(f.holder.state.header.fence, f.lease);
     expect(f.holder.state.header.selection).toMatchObject({ status: 'blocked', reason: 'interrupted' });
