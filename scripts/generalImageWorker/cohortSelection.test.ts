@@ -1,3 +1,4 @@
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { Buffer } from 'node:buffer';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -13,7 +14,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { GeneralImageCohortBroker, type CohortJournalEvent } from './cohortBroker';
 import { boundCohortSelectionModelResult } from './cohortSelection';
 
-async function fixture() {
+async function fixture(ceiling=10) {
   const events:CohortJournalEvent[]=[];
   const journal={status:'ready' as const,events:()=>events,record:async(event:CohortJournalEvent)=>{events.push(event);},close:async()=>{}};
   const broker=new GeneralImageCohortBroker(journal),signal=new AbortController().signal;
@@ -24,8 +25,8 @@ async function fixture() {
   const items=await Promise.all(sources.map(async(source,index)=>({itemId:`item-${index}`,sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,invocation,invocationDigest})));
   const png=encodeRgba8Png({width:1152,height:320,data:new Uint8Array(1152*320*4)}),sheetPngBase64=Buffer.from(png).toString('base64');
   const sheet:GeneralImageCohortSelectionSheet={version:'general-image-cohort-contact-sheet-v1',width:1152,height:320,pngSha256:await sha256Bytes(png),cells:items.map((item,index)=>({index,sourcePixelDigest:item.sourcePixelDigest,sourceWidth:1,sourceHeight:1,x:index*384,y:0,width:384,height:320}))};
-  const policy={policyId:'a'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:10},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
-  const canarySelectionPolicy={kind:'representative' as const,version:'general-image-cohort-selection-v1' as const,sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:'routine',modelCeilingMicros:10};
+  const policy={policyId:'a'.repeat(64),plannerProvider:'openai' as const,plannerAdapterRevision:'openai-responses-v1' as const,routine:{model:'routine',maxCostMicrosPerCall:ceiling},repair:{model:'repair',maxCostMicrosPerCall:20},critic:{model:'critic',maxCostMicrosPerCall:10},'expert-critic':{model:'expert',maxCostMicrosPerCall:20},maxRepairCallsPerTask:8,maxConcurrentModelCalls:4,maxInputTokens:64000,maxOutputTokens:8192};
+  const canarySelectionPolicy={kind:'representative' as const,version:'general-image-cohort-selection-v1' as const,sheet,sheetDigest:await digestGeneralImageCohortSelectionSheet(sheet),routingPolicyId:policy.policyId,model:'routine',modelCeilingMicros:ceiling};
   const manifest={cohortId:'cohort-1',items,method,goal:'Tint the chair',visualRequirements:[{id:'req-1',text:'Tint chair'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:100,imageMicros:0,totalMicros:100},canarySelectionPolicy};
   const status:GeneralImageWorkerStatus={version:GENERAL_IMAGE_PROTOCOL,workerId:'worker',runtime:'ready',provider:'openai',model:'routine',providerReady:true,modelRouting:policy,imageService:null,cohortSelection:{version:'general-image-cohort-selection-v1',ready:true}};
   const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCohortManifest(manifest)};
@@ -64,6 +65,19 @@ describe('issued representative selection',()=>{
     const f=await fixture(),backend=f.backend(),handle=f.broker.beginSelection(f.request)!;
     expect(await f.broker.selectRepresentative(handle,f.request,backend,f.signal,async()=>false)).toMatchObject({status:'blocked',reason:'policy-changed',dispatch:'not-dispatched',reservation:{reservedMicros:0,retainedMicros:0}});
     expect(backend.selectRepresentative).not.toHaveBeenCalled();expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();
+  });
+  it('retains known overage from a returned receipt or a typed provider failure',async()=>{
+    for(const mode of ['returned','error'] as const) {
+      const f=await fixture(50),backend=f.backend(),handle=f.broker.beginSelection(f.request)!;
+      backend.selectRepresentative.mockImplementation(async input=>{
+        const receipt={taskId:input.selectionId,intentEpoch:0,policyId:f.policy.policyId,route:'routine' as const,model:'routine',reservedMicros:50,usage:{inputTokens:10,outputTokens:1,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:75}};
+        if(mode==='error') throw new GeneralImageModelTurnError('invalid-json',receipt);
+        return{decision:{kind:'chosen',chosenIndex:1,reason:'Angle'},receipt};
+      });
+      expect(await f.broker.selectRepresentative(handle,f.request,backend,f.signal,async()=>true)).toMatchObject({status:'blocked',reason:'accounting-uncertain',reservation:{reservedMicros:50,retainedMicros:75}});
+      expect(handle.parent.modelUsed).toBe(75);expect(f.events.filter(event=>event.kind==='settle')).toEqual([expect.objectContaining({actualMicros:75})]);
+      expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(await f.broker.admitItem(f.item(1),f.signal)).toBeNull();
+    }
   });
   it('permits a labelled first-photo fallback only after valid settled accounting',async()=>{
     for(const decision of [null,{kind:'unsupported' as const,chosenIndex:null,reason:'Cannot judge'},{kind:'uncertain' as const,chosenIndex:null,reason:'Ambiguous preview'}]) {

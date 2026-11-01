@@ -1,4 +1,6 @@
-import { boundCohortSelectionModelResult, verifyCohortSelectionSheet } from './cohortSelection';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { isRecord } from '@/lib/guards';
+import { boundCohortSelectionModelResult, observedCohortSelectionCost, verifyCohortSelectionSheet } from './cohortSelection';
 import { digestGeneralImageCohortSelectionDecision, digestGeneralImageCohortSelectionInput, digestGeneralImageCohortSelectionPolicy, projectGeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionProtocol';
 import { GENERAL_IMAGE_COHORT_SELECTION_SCHEMA, type GeneralImageCohortSelectionBackend, type GeneralImageCohortSelectionReceipt, type GeneralImageCohortSelectionRequest, type GeneralImageCohortSelectionReservation, type GeneralImageCohortSelectionResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -105,6 +107,12 @@ export class GeneralImageCohortBroker {
     const callSignal=AbortSignal.any([signal,handle.signal,AbortSignal.timeout(Math.max(1,p.expires-Date.now()))]);
     let reservation:GeneralImageCohortSelectionReservation={cohortId:manifest.cohortId,manifestDigest:p.manifestDigest,admissionId:p.admissionId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model,reservedMicros:0,retainedMicros:0};
     const active=()=>this.selectionHandles.has(handle) && selection.state==='selecting' && !p.revoked && !p.blocked && !callSignal.aborted && Date.now()<p.expires;
+    const retainObserved=(value:unknown):boolean=>{
+      if(!dispatched) return false;
+      const cost=observedCohortSelectionCost(value,manifest,selectionId);
+      if(cost===null || cost<=reservation.retainedMicros) return false;
+      p.modelUsed+=cost-reservation.retainedMicros;reservation={...reservation,retainedMicros:cost};return cost>policy.modelCeilingMicros;
+    };
     const block=async(reason:Extract<GeneralImageCohortSelectionResult,{status:'blocked'}>['reason']):Promise<GeneralImageCohortSelectionResult>=>{
       selection.state='blocked';p.blocked=true;
       if(!reservationId && !p.revoked && this.healthy) await this.exclusive(async()=>{
@@ -112,7 +120,7 @@ export class GeneralImageCohortBroker {
         await this.record({eventId:unique(),kind:'reserve',cohortId:manifest.cohortId,taskId:selectionId,reservationId,category:'model',amountMicros:0});
         await this.record({eventId:unique(),kind:'selection-start',cohortId:manifest.cohortId,selectionId,reservationId,selectionPolicyDigest:selection.selectionPolicyDigest,sheetDigest:policy.sheetDigest,inputDigest:selection.inputDigest,routingPolicyId:policy.routingPolicyId,model:policy.model});started=true;
       });
-      if(reservationId && !settled) {await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'settle',cohortId:manifest.cohortId,reservationId:reservationId!,actualMicros:dispatched ? policy.modelCeilingMicros : 0});});settled=true;}
+      if(reservationId && !settled) {await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'settle',cohortId:manifest.cohortId,reservationId:reservationId!,actualMicros:dispatched ? reservation.retainedMicros : 0});});settled=true;}
       if(started && reservationId && !outcomeRecorded) await this.exclusive(async()=>{await this.record({eventId:unique(),kind:'selection-outcome',cohortId:manifest.cohortId,selectionId,reservationId:reservationId!,status:'blocked',chosenIndex:null,chosenItemId:null,selectionKind:null,reason,retainedMicros:reservation.retainedMicros});outcomeRecorded=true;});
       return {status:'blocked',reason,dispatch:dispatched ? 'unknown' : 'not-dispatched',reservation};
     };
@@ -138,7 +146,9 @@ export class GeneralImageCohortBroker {
       if(!reserved) return await block(active()?'budget-exhausted':'stopped');
       if(!active()) return await block('stopped');
       const raw=await backend.selectRepresentative(projected,callSignal);
+      const overage=retainObserved(isRecord(raw)?raw.receipt:null);
       if(!active()) return await block('stopped');
+      if(overage) return await block('accounting-uncertain');
       const result=boundCohortSelectionModelResult(raw,manifest,selectionId);
       if(!result) return await block('accounting-uncertain');
       if(!await currentPolicy() || !active()) return await block(active()?'policy-changed':'stopped');
@@ -160,9 +170,10 @@ export class GeneralImageCohortBroker {
       });
       if(!issued) return await block('stopped');
       return {status:'selected',receipt,decision};
-    } catch {
+    } catch(error) {
+      const overage=error instanceof GeneralImageModelTurnError && error.receipt!==null ? retainObserved(error.receipt) : false;
       if(!this.healthy) {selection.state='blocked';p.blocked=true;throw new Error('Cohort selection journal unavailable.');}
-      return await block(active()?'transport-uncertain':'stopped');
+      return await block(active()?overage?'accounting-uncertain':'transport-uncertain':'stopped');
     } finally {this.selectionHandles.delete(handle);this.selectingHandles.delete(handle);}
   }
   async admitItem(request:GeneralImageCohortItemAdmission,signal:AbortSignal):Promise<Readonly<{receipt:GeneralImageCohortItemReceipt;child:CohortChild}>|null> {
