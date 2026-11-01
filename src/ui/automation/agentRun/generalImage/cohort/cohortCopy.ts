@@ -18,6 +18,8 @@ export const COHORT_COPY = Object.freeze({
   test: 'Test First Photo', continue: 'Continue With This Method', stop: 'Stop',
   canary: 'First Photo Review', canaryMeaning: 'Compare this result before continuing with the rest of the set.', original: 'Original', result: 'Result', enlargeOriginal: 'Enlarge Original', enlargeResult: 'Enlarge Result', nativeSize: 'Shown at full pixel size; scroll to inspect details.',
   queue: 'Set Results', states: { queued: 'Queued', working: 'Working', ready: 'Ready', 'needs-repair': 'Needs repair', unresolved: 'Unresolved' },
+  details: 'Details', freshStart: 'To edit a photo individually, open it in the editor, then choose “Back to Single Photo” and “Use Current Photo” to set up a new task. You can also choose “Start Another Set”.',
+  itemReason: (reason: string) => reason === 'stopped' ? 'Work on this photo stopped.' : reason === 'owner-released' ? 'Work on this photo was interrupted.' : reason,
   open: (name: string) => `Open Result for “${name}”`, opened: 'Opened as a new document.', openFailed: 'The result could not be opened. It may have changed or been removed.', openedUnrecorded: 'The result opened, but its opening could not be recorded in this set.',
   deleteSet: 'Delete Set', confirmDelete: 'Delete this set and its local results?', confirm: 'Delete Set', cancel: 'Cancel', deleted: 'The set was deleted.',
   prepareFailed: 'The selected photos or method could not be prepared. Check the file types, size, settings, and project.',

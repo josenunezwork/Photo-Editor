@@ -101,8 +101,11 @@ The worker checks the current model catalog once per session and refuses an
 unreviewed model or price. It never changes image providers after a failed call.
 Billing, authentication and unavailable-model failures block further image calls
 for that task; correct the setup and start a new task to retry. Dispatched failures
-retain their reservation. Live V11 qualification is pending;
-a Gemini request encountered HTTP 402.
+retain their reservation. A Gemini image request remains blocked after HTTP 402.
+Two watercolor V11 edits were independently judged usable. A separate four-photo
+set run produced two ready results, one needing repair and one unresolved after
+Stop. Independent blind review judged both ready results usable. This limited
+evidence does not establish reliable quality across a set.
 
 The initial Gemini adapter supports unscaled images that fit a documented 1K
 canonical canvas. It rejects unsupported dimensions and unexpected image output.

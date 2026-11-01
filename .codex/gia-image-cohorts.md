@@ -146,3 +146,27 @@ holds max((I+1)C+E, IC+2E); the canary holds two expert ceilings. This covers
 both model-price orderings and the runner's one-expert-inspection continuation.
 Each attempted call still retains its full ceiling. Unused future capacity may
 settle only through the existing conclusive, current terminal commit.
+
+## Settled failure explanations
+
+The observed transparent-photo trial received a valid negative visual review,
+but the stored item retained only a generic acceptance failure. Preserve a
+normalized, bounded reviewer summary in the existing 240-character reason field
+for a valid revise, reject, or terminal uncertain verdict. Keep the generic
+local explanation for malformed reviews and contradictory or incomplete accept
+verdicts. This does not change acceptance, retained budgets, Stop, item states,
+source/result storage, the frozen method, or grants.
+
+Present retained reasons under neutral Details copy because this field also
+contains local failures. Translate existing stopped and owner-released markers
+into ordinary product copy. A settled failed item
+can explain that a different individual edit or a new set needs a fresh Start;
+this change does not open a source, launch repair, carry a grant, or resend work.
+A complete individual-repair handoff is deferred because the current intake has
+no checked source/method/private-feedback seed. No new endpoint, persistence
+field, controller intake, or authority is introduced for these explanations.
+
+Proof: valid negative findings survive bounded storage and escaped rendering;
+whitespace-only or malformed reviews and incomplete accept remain generic;
+local lifecycle markers receive readable copy; prior failed item states and
+ready-result opening semantics remain unchanged.

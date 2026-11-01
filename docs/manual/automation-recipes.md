@@ -364,12 +364,17 @@ output space. They are not Cloud backups. **Delete Set** removes its local data;
 project Delete or Forget and **Erase Local Data** also remove the corresponding
 set data. If capacity is exhausted, delete a set before starting another.
 
-Live V11 provider-quality qualification remains pending. Earlier method trials
-were mixed: an image-service result needed revision after edge artifacts, and two
-Python results accepted by routine review were judged visibly partial in independent
-expert inspection. A Gemini request also encountered HTTP 402. These observations
-and mock or local checks do not establish general reviewer accuracy, provider
-availability, actual billing or reliable batch outcomes.
+Live V11 evidence remains limited. Two watercolor method edits were independently
+judged usable. A four-photo set produced two ready results: the first passed expert
+review and visual inspection before Continue; independent blind inspection judged
+both ready results usable. A transparent image needed repair, and Stop left the fourth item
+unresolved. In that run, opening a ready result produced a new raster document
+without changing the original document or history; reload did not resend during a
+bounded 1.5-second observation. It made no planner or image-service calls. Earlier
+method trials were mixed, and a Gemini image request remains blocked after HTTP 402.
+These observations and mock or local checks do not establish general reviewer
+accuracy, transparent-result quality, provider availability, actual billing or
+reliable outcomes for every image in a set.
 
 ## Where automation lives
 

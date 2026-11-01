@@ -11,6 +11,11 @@ import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/err
 
 export const GENERAL_IMAGE_COHORT_MAX_EXPERT_CALLS = 2;
 
+function reviewFinding(summary: string): string {
+  const cleaned = summary.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned.slice(0, 240).replace(/[\ud800-\udbff]$/, '').trimEnd() || 'The result did not receive complete visual acceptance.';
+}
+
 /** Reservations are made durably before dispatch and retained unless a trusted result proves no dispatch. */
 export interface GeneralImageCohortCallBudget {
   reserve(kind: 'model' | 'image', micros: number): Promise<{ dispatched(): Promise<void>; releaseNotSent(): Promise<void> } | null>;
@@ -125,6 +130,7 @@ export async function runGeneralImageMethodItem(worker: GeneralImageCohortWorker
       const ids = manifest.visualRequirements.map(requirement => requirement.id);
       const met = proposal.metRequirementIds ?? [], unmet = proposal.unmetRequirementIds ?? [];
       if ([...met, ...unmet].some(id => !ids.includes(id)) || new Set([...met, ...unmet]).size !== met.length + unmet.length) return fail('The critic returned an invalid review.');
+      if (proposal.verdict === 'revise' || proposal.verdict === 'reject' || proposal.verdict === 'uncertain') return fail(reviewFinding(proposal.summary), false, true);
       if (proposal.verdict !== 'accept' || unmet.length || ids.some(id => !met.includes(id))) return fail('The result did not receive complete visual acceptance.', false, true);
       const reviewReceiptId = await sha256Text(JSON.stringify({ receipt: modelReceipt, sourceDigest, candidateDigest, requirementsDigest, review: proposal }), { domain: 'general-image-cohort-review-receipt-v1' });
       if (!alive()) return unresolved();

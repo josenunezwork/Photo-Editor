@@ -46,12 +46,12 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('CP12 schema-five rollback foundation', () => {
-  it('creates the complete v6 schema through public continuity cross-store access', async () => {
+  it('creates the complete v7 schema through public continuity cross-store access', async () => {
     await seed(context());
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 6,
-      stores: ['creativeContinuity', 'creativeExamples', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 7,
+      stores: ['creativeContinuity', 'creativeExamples', 'imageCohorts', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
@@ -75,12 +75,12 @@ describe('CP12 schema-five rollback foundation', () => {
     });
     expect(await loadProjectStrict(projectId)).toEqual(legacy);
     const db = await openCreativeExampleDatabaseV1();
-    expect(db.version).toBe(6);
+    expect(db.version).toBe(7);
     expect([...db.objectStoreNames]).toContain('creativeContinuity');
     db.close();
     expect(await runCreativeExampleTransactionV1('readonly', (_projects, rows, _store, continuity) => ({ rows, continuity })))
       .toEqual({ rows: [{ id: 'lifecycle', kind: 'lifecycle', epoch: 'legacy-epoch' }], continuity: [] });
-    for (const oldVersion of [4, 5]) await expect(new Promise((resolve, reject) => {
+    for (const oldVersion of [4, 5, 6]) await expect(new Promise((resolve, reject) => {
       const request = indexedDB.open('gimpshop-library', oldVersion);
       request.onerror = () => reject(request.error);
       request.onsuccess = () => { request.result.close(); resolve(null); };

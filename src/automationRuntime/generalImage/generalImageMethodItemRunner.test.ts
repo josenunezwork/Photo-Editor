@@ -112,6 +112,42 @@ describe('compute-only cohort item', () => {
     expect(routes.filter(route => route === 'expert-critic')).toHaveLength(routineInspections === 3 ? 2 : 1);
     expect(routes).toHaveLength(6);
   });
+  it.each(['reject', 'revise', 'uncertain'] as const)('retains a normalized terminal %s finding', async verdict => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict, ...(verdict === 'uncertain' ? { uncertainReason: 'insufficient-evidence' as const } : {}), summary: '  The edge\n\t is uneven.\u202e  Check the label.  ', issues: [], metRequirementIds: [], unmetRequirementIds: ['req-1'] }));
+    const result = await runGeneralImageMethodItem(worker, input);
+    expect(result).toMatchObject({ status: 'needs-repair', reason: 'The edge is uneven. Check the label.', settlementEligible: true });
+  });
+  it.each(['', ' \n\t\u0000 '])('uses a generic reason for an empty review finding', async summary => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'reject', summary, issues: [], unmetRequirementIds: ['req-1'] }));
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'needs-repair', reason: 'The result did not receive complete visual acceptance.' });
+  });
+  it('bounds long findings without splitting a Unicode surrogate pair', async () => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'reject', summary: `${'A'.repeat(239)}😀 and more`, issues: [], unmetRequirementIds: ['req-1'] }));
+    const result = await runGeneralImageMethodItem(worker, input);
+    expect(result.status).toBe('needs-repair');
+    if (result.status === 'ready') throw new Error('Unexpected acceptance.');
+    expect(result.reason).toBe('A'.repeat(239));
+    expect(result.reason.length).toBeLessThanOrEqual(240);
+  });
+  it.each([
+    { metRequirementIds: [], unmetRequirementIds: [] },
+    { metRequirementIds: [], unmetRequirementIds: ['req-1'] },
+  ])('keeps a generic reason for an incomplete or contradictory accept', async attribution => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'A specific but unsupported claim.', issues: [], ...attribution }));
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'needs-repair', reason: 'The result did not receive complete visual acceptance.' });
+  });
+  it.each([
+    { metRequirementIds: [], unmetRequirementIds: ['unknown'] },
+    { metRequirementIds: ['req-1'], unmetRequirementIds: ['req-1'] },
+  ])('rejects malformed requirement attribution without exposing its summary', async attribution => {
+    const { worker, input } = await fixture();
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'critique', verdict: 'reject', summary: 'Untrusted misleading detail.', issues: [], ...attribution }));
+    expect(await runGeneralImageMethodItem(worker, input)).toMatchObject({ status: 'needs-repair', reason: 'The critic returned an invalid review.' });
+  });
   it('ignores a candidate arriving after Stop', async () => {
     const { worker, input, controller } = await fixture();
     vi.mocked(worker.experiment).mockImplementation(async () => { controller.abort(); return { kind: 'candidate', pixels: input.source, report: { summary: '', measurements: {} } }; });

@@ -129,6 +129,22 @@ describe('CohortTask', () => {
     expect(mocks.read).not.toHaveBeenCalled();
   });
 
+  it.each(['stopped', 'owner-released', '<img src=x onerror=alert(1)>'])('shows settled item details and a fresh-start explanation for %s', async reason => {
+    await readySetup();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByRole('button', { name: COPY.test }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalledTimes(1));
+    const failed = { ...set, items: [{ ...set.items[0], state: 'needs-repair', reason }, { ...set.items[0], itemId: 'item-2', name: 'Second.png', state: 'unresolved', reason: null }] };
+    await act(async () => { mocks.setView({ phase: 'running', snapshot: failed, error: null }); });
+    expect(screen.queryByText(COPY.freshStart)).toBeNull();
+    await act(async () => { mocks.setView({ phase: 'complete', snapshot: failed, error: null }); });
+    expect(screen.getByText(`${COPY.details}: ${COPY.itemReason(reason)}`)).toBeTruthy();
+    expect(screen.getAllByText(COPY.freshStart)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: COPY.open('First.png') })).toBeNull();
+    expect(mocks.controller.start).toHaveBeenCalledTimes(1);
+    expect(mocks.controller.continue).not.toHaveBeenCalled();
+  });
+
   it('keeps another live owner’s set read-only without quarantining it', async () => {
     const live = { ...set, items: [{ ...set.items[0], state: 'working' }] };
     mocks.list.mockResolvedValue([live]); mocks.read.mockResolvedValue(live); mocks.withLease.mockResolvedValue(null);
