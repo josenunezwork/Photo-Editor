@@ -7,6 +7,7 @@
 import { sha256Blob } from '@/lib/automation/core/digest';
 import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { checkCollectionPreviewPng, checkCollectionResultPng, checkCollectionSourcePng } from './collectionPixelCodec';
+import { parseGeneralImageCollectionRepairTrace } from './collectionRepairProtocol';
 import { parseGeneralImageCollectionItemResultReceipt, parseGeneralImageCollectionManifest,
   verifyGeneralImageCollectionResultIdentity } from './collectionProtocol';
 import { readCollectionSpool, sameCollectionFence } from './collectionStoredRecords';
@@ -43,6 +44,17 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
     || terminal.ledgerRevision > state.header.ledgerRevision || !spool.resultPng)) return null;
   if (kind !== 'source' && result?.preparation && (result.preparation.sourceSha256 !== member.source.sourcePixelDigest
     || result.preparation.protectionDigest !== null)) return null;
+  const repair = item.repair === undefined ? undefined : parseGeneralImageCollectionRepairTrace(item.repair);
+  if (kind !== 'source' && (result?.repair !== undefined || item.repair !== undefined)) {
+    const admission = item.admission;
+    if (!result?.repair || repair?.phase !== 'repair-executed' || !terminal || terminal.repair !== undefined
+      || JSON.stringify(repair.variant) !== JSON.stringify(result.repair)
+      || result.candidatePixelDigest === result.repair.negative.candidatePixelDigest
+      || result.repair.proposalReceipt.taskId !== item.taskId || result.repair.deadlineAt !== item.deadlineAt
+      || !admission || admission.deadlineAt !== item.deadlineAt || admission.taskId !== item.taskId
+      || admission.attemptId !== result.attemptId || admission.executionEpoch !== result.executionEpoch
+      || admission.admissionId !== terminal.collectionBinding.admissionId || admission.ledgerId !== terminal.ledgerId) return null;
+  }
   if (kind === 'source' && (!spool.sourcePng || !item.sourcePngDigest)) return null;
   if (kind === 'canary' && (state.header.parentReceipt?.canaryMemberId !== member.memberId || !spool.sourcePng || !item.sourcePngDigest)) return null;
   const preparation = item.preparation === undefined ? undefined : parseGeneralImageMethodRegionPreparationSummary(item.preparation);
@@ -53,7 +65,8 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
   // not invalidate an immutable accepted result from an earlier execution epoch.
   const metadata = JSON.stringify({ fence: state.header.fence, manifestDigest: state.header.manifestDigest, member,
     revision: item.revision, ...(kind !== 'source' ? { terminal, state: item.executionState, taskId: item.taskId, attemptId: item.attemptId,
-      hasResult: !!spool.resultPng } : {}), ...(kind !== 'result' ? { sourcePngDigest: item.sourcePngDigest, hasSource: !!spool.sourcePng } : {}),
+      hasResult: !!spool.resultPng, ...(result?.repair ? { repair, deadlineAt: item.deadlineAt, admission: item.admission } : {}) } : {}),
+    ...(kind !== 'result' ? { sourcePngDigest: item.sourcePngDigest, hasSource: !!spool.sourcePng } : {}),
     ...(kind === 'canary' ? { canaryMemberId: state.header.parentReceipt?.canaryMemberId, preparation,
       overlayPngDigest: item.overlayPngDigest, hasOverlay: !!spool.overlayPng } : {}) });
   return { manifest, member, result, preparation, spool, metadata, sourcePngDigest: item.sourcePngDigest, overlayPngDigest: item.overlayPngDigest };

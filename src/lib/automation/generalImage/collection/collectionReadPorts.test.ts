@@ -7,6 +7,8 @@ import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionVisualRequirements } from './collectionProtocol';
+import { digestGeneralImageCollectionRepairNegative } from './collectionRepairProtocol';
+import type { GeneralImageCollectionRepairProof } from './collectionRepairTypes';
 import { createCollectionReadPorts } from './collectionReadPorts';
 import type { CollectionStoreInternals, CollectionStoreState } from './collectionStoreInternals';
 import type { GeneralImageCollectionManifest, GeneralImageCollectionResultIdentity } from './collectionTypes';
@@ -69,6 +71,44 @@ async function fixture(prepared = false) {
     input: { fence, memberId: 'member', expectedRevision: item.revision } };
 }
 
+async function repairFixture() {
+  const fixtureData = await fixture(); const { holder, item, header } = fixtureData;
+  const original = header.manifest.members[0]!;
+  if (original.kind !== 'image') throw new Error('An image member is required.');
+  const baseDefinition = header.manifest.method.definition;
+  if (baseDefinition.schema === 'general-image-method-v3') throw new Error('Repair requires a V1/V2 method.');
+  const definition: GeneralImageMethodDefinition = { ...baseDefinition, schema: 'general-image-method-v1',
+    parameters: [{ name: 'tint', type: 'number', min: 0, max: 10, default: 1 }] };
+  const invocation = { parameters: [{ name: 'tint', value: 1 }], referenceBindings: [] };
+  const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const member = { ...original, index: 1, invocation, invocationDigest };
+  const manifest: GeneralImageCollectionManifest = { ...header.manifest,
+    members: [{ ...member, memberId: 'canary', index: 0 }, member],
+    method: { ...header.manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) },
+    numericRepair: { version: 'general-image-collection-numeric-repair-v1', numericParameters: ['tint'] } };
+  const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+  const negative = { candidatePixelDigest: hash(80), reviewReceiptId: hash(81), verdict: 'revise' as const,
+    summary: 'The tint is too weak', issues: ['Increase the tint'], metRequirementIds: [], unmetRequirementIds: ['req'] };
+  const repair: GeneralImageCollectionRepairProof = { schema: 'general-image-collection-numeric-repair-v1', variantId: 'variant',
+    sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: manifest.method.contentDigest,
+    originalInvocationDigest: invocationDigest, variantInvocationDigest: await digestGeneralImageMethodInvocation({ ...invocation, parameters: [{ name: 'tint', value: 2 }] }),
+    negative, negativeDigest: await digestGeneralImageCollectionRepairNegative(negative), changes: [{ name: 'tint', value: 2 }], deadlineAt: item.deadlineAt!,
+    proposalReceipt: { taskId: item.taskId!, intentEpoch: 0, policyId: manifest.routingPolicy.policyId, route: 'routine',
+      model: manifest.routingPolicy.routine.model, reservedMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall,
+      usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } };
+  const trace = { phase: 'repair-executed' as const, variant: repair };
+  const terminal = { ...item.terminal!, collectionBinding: { ...item.terminal!.collectionBinding, manifestDigest },
+    result: { ...item.terminal!.result!, manifestDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest, repair } };
+  const repairedItem: StoredCollectionItem = { ...item, index: 1, repair: trace, terminal,
+    admission: { ...terminal.collectionBinding, ledgerId: terminal.ledgerId, ledgerRevision: 1, taskId: item.taskId!, sourceIdentity: member.source,
+      methodContentDigest: manifest.method.contentDigest, invocationDigest, visualRequirementsDigest: terminal.result.visualRequirementsDigest,
+      budgets: item.budget, deadlineAt: item.deadlineAt!, isCanary: false } };
+  const repairedHeader: StoredCollectionHeader = { ...header, manifest, manifestDigest,
+    parentReceipt: { ...header.parentReceipt!, manifestDigest, canaryMemberId: 'canary', authorizedMemberIds: ['canary', 'member'], continued: true } };
+  holder.value = { ...holder.value, header: repairedHeader, items: [repairedItem] };
+  return { ...fixtureData, item: repairedItem, header: repairedHeader, repair };
+}
+
 describe('checked collection history readers', () => {
   it('issues immutable canonical low-alpha source/result tokens and rejects copied or substituted objects', async () => {
     const { reads, input, sourceBytes, resultBytes } = await fixture();
@@ -129,5 +169,80 @@ describe('checked collection history readers', () => {
     expect(await reads.readCanary(input)).toBeNull();
     holder.value = { ...holder.value, rows: { ...holder.value.rows, spool: [spool] }, items: [{ ...item, overlayPngDigest: hash(99) }] };
     expect(await reads.readCanary(input)).toBeNull();
+  });
+});
+
+describe('checked numeric-repair collection results', () => {
+  it('retains the original invocation and full inert proof, without failed-candidate pixels or V3 resolution fields', async () => {
+    const { reads, input, holder, repair, resultBytes } = await repairFixture();
+    const result = (await reads.readResult(input))!;
+    expect(result.identity.invocationDigest).toBe(repair.originalInvocationDigest);
+    expect(result.identity.repair).toEqual(repair); expect(result.identity.resolvedInvocationDigest).toBeUndefined();
+    expect(Object.isFrozen(result.identity.repair?.changes)).toBe(true);
+    expect(new Uint8Array(await result.png.arrayBuffer())).toEqual(resultBytes);
+    expect(Object.keys(result).sort()).toEqual(['fence', 'identity', 'memberId', 'png', 'revision']);
+    expect(await reads.isResultCurrent(result)).toBe(true);
+    holder.value = { ...holder.value, header: { ...holder.value.header, stopped: true } };
+    expect(await reads.isResultCurrent(result)).toBe(true);
+    expect(reads.isIssuedResult({ ...result })).toBe(false);
+  });
+
+  it('refuses disabled policy, out-of-range changes and altered negative/proposal/source/method identities', async () => {
+    for (const change of ['policy', 'range', 'negative', 'proposal', 'source', 'method', 'variant', 'old-proof'] as const) {
+      const { reads, input, holder, header, item, repair } = await repairFixture();
+      if (change === 'policy') {
+        const { numericRepair: omitted, ...manifest } = header.manifest; void omitted;
+        const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
+        holder.value = { ...holder.value, header: { ...header, manifest, manifestDigest }, items: [{ ...item, terminal: { ...item.terminal!,
+          collectionBinding: { ...item.terminal!.collectionBinding, manifestDigest }, result: { ...item.terminal!.result!, manifestDigest } } }] };
+      } else {
+        const changed: GeneralImageCollectionRepairProof = { ...repair,
+          ...(change === 'range' ? { changes: [{ name: 'tint', value: 11 }] } : {}),
+          ...(change === 'negative' ? { negative: { ...repair.negative, unmetRequirementIds: ['another-requirement'] } } : {}),
+          ...(change === 'proposal' ? { proposalReceipt: { ...repair.proposalReceipt, model: 'another-model' } } : {}),
+          ...(change === 'source' ? { sourcePixelDigest: hash(99) } : {}),
+          ...(change === 'method' ? { methodContentDigest: hash(99) } : {}),
+          ...(change === 'variant' ? { variantInvocationDigest: hash(99) } : {}),
+          ...(change === 'old-proof' ? { schema: 'old-proof' as GeneralImageCollectionRepairProof['schema'] } : {}) };
+        const trace = { phase: 'repair-executed' as const, variant: changed };
+        holder.value = { ...holder.value, items: [{ ...item, repair: trace, terminal: { ...item.terminal!,
+          result: { ...item.terminal!.result!, repair: changed } } }] };
+      }
+      expect(await reads.readResult(input)).toBeNull();
+    }
+  });
+
+  it('requires the exact stored task, attempt, deadline and executed trace, including currentness after issuance', async () => {
+    for (const change of ['task', 'attempt', 'deadline', 'trace', 'phase', 'duplicate-ready-proof'] as const) {
+      const { reads, input, holder, item, repair } = await repairFixture();
+      const result = (await reads.readResult(input))!;
+      const changed: StoredCollectionItem = { ...item, ...(change === 'task' ? { taskId: 'substitute' } : {}),
+        ...(change === 'attempt' ? { attemptId: 'substitute' } : {}), ...(change === 'deadline' ? { deadlineAt: item.deadlineAt! + 1 } : {}),
+        ...(change === 'trace' ? { repair: { phase: 'repair-executed', variant: { ...repair, variantId: 'substitute' } } } : {}),
+        ...(change === 'phase' ? { repair: { phase: 'variant-issued', variant: repair } } : {}),
+        ...(change === 'duplicate-ready-proof' ? { terminal: { ...item.terminal!, repair: { phase: 'repair-executed', variant: repair } } } : {}) };
+      holder.value = { ...holder.value, items: [changed] };
+      expect(await reads.isResultCurrent(result)).toBe(false); expect(await reads.readResult(input)).toBeNull();
+    }
+  });
+
+  it('rejects unchanged failed-candidate pixels even when the retained PNG itself is valid', async () => {
+    const { reads, input, holder, item, repair } = await repairFixture();
+    const negative = { ...repair.negative, candidatePixelDigest: item.terminal!.result!.candidatePixelDigest };
+    const changed = { ...repair, negative, negativeDigest: await digestGeneralImageCollectionRepairNegative(negative) };
+    const trace = { phase: 'repair-executed' as const, variant: changed };
+    holder.value = { ...holder.value, items: [{ ...item, repair: trace, terminal: { ...item.terminal!,
+      result: { ...item.terminal!.result!, repair: changed } } }] };
+    expect(await reads.readResult(input)).toBeNull();
+  });
+
+  it('rechecks the repair deadline after awaiting retained result bytes', async () => {
+    const { reads, input, holder, item, spool } = await repairFixture(); const entered = deferred(); const gate = deferred();
+    class PendingBlob extends Blob { override async arrayBuffer(): Promise<ArrayBuffer> { entered.resolve(); await gate.promise; return super.arrayBuffer(); } }
+    holder.value = { ...holder.value, rows: { ...holder.value.rows, spool: [{ ...spool,
+      resultPng: new PendingBlob([await spool.resultPng.arrayBuffer()], { type: 'image/png' }) }] } };
+    const pending = reads.readResult(input); await entered.promise;
+    holder.value = { ...holder.value, items: [{ ...item, deadlineAt: item.deadlineAt! + 1 }] };
+    gate.resolve(); expect(await pending).toBeNull();
   });
 });
