@@ -134,3 +134,21 @@ its own checks. The choice is immutable across epochs, including numeric-repair
 canary exclusion. Uncertain selection remains stopped with full retained charges.
 This creates no semantic clustering, group execution, repeated sampling or claim
 that unseen images are represented by the sample.
+
+
+## One fixed shared reference amendment — implementation pending
+
+The [shared reference scope](../../.codex/gia-collection-shared-reference.md) admits
+one explicitly selected immutable PNG for a saved Python V1 collection method.
+Existing named slots may bind to that same asset. A closed, epoch-bound registration
+verifies reference bytes before item execution; it grants no file paths or generic
+asset discovery. Each isolated item receives its source and the exact reference.
+Independent critique includes a worker-derived reference preview under the initial
+sharing disclosure, and result identity binds the reference set.
+
+The reference is stored once within existing quotas and invalidated by the same
+project/job lifecycle. Resume revalidates the exact reference; it cannot substitute
+content, reset allowance or reselect a trial. Source-only bytes remain unchanged.
+An explicit capability distinguishes this unreleased peer extension. Image-service
+methods, V3 preparation, multiple references and automatic numeric repair remain
+excluded for this new form. No visual-quality or large-batch success is implied.

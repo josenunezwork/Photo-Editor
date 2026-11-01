@@ -81,6 +81,7 @@ organize related records and do not determine implementation status.
 | [`gia-collection-parameter-repair.md`](gia-collection-parameter-repair.md) | One optional numeric variant within a live collection attempt and its original aggregate allowance |
 | [`gia-collection-sample-trial.md`](gia-collection-sample-trial.md) | One bounded sampled trial choice before child admission under the same collection allowance |
 | [`gia-native-color-balance.md`](gia-native-color-balance.md) | Closed editable masked Color Balance using the existing native adjustment |
+| [`gia-collection-shared-reference.md`](gia-collection-shared-reference.md) | One fixed quota-counted PNG reference for saved Python collection methods |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |
