@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { GeneralImageMethodEvidence, GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
-import { parseGeneralImageMethodQualification, sameGeneralImageMethodQualification, type GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
+import { parseGeneralImageMethodQualification, parseStoredGeneralImageMethodQualification, sameGeneralImageMethodQualification, type GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
+import { matchesGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodRetrievalContext } from '@/lib/automation/generalImage/methodRetrieval';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
@@ -95,6 +96,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     try {
       const version = await controller.exportMethod(method.methodId, method.contentDigest);
       if (!version || !stillAuthorized()) { if (mounted.current && currentProject.current === project) setMessage(COPY.saveUnavailable); return; }
+      if (version.definition.schema === 'general-image-method-v4' && !matchesGeneralImageMethodPreparedReferenceCapability(version.definition, capability)) { setMessage(COPY.preparedSaveUnavailable); return; }
       const currentEvidence = controller.methodEvidence(method.methodId, method.contentDigest);
       checkedQualification = parseGeneralImageMethodQualification(currentEvidence?.qualification, capability);
       evidence = currentEvidence && checkedQualification ? { ...currentEvidence } : null;
@@ -182,6 +184,10 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
     {methods.map(method => {
       const definition = controller?.inspectMethod?.(method.methodId, method.contentDigest) ?? null;
       const key = keyOf(method);
+      const recordedQualification = parseStoredGeneralImageMethodQualification(method.qualification);
+      const preparedSaveSupported = definition?.definition.schema === 'general-image-method-v4'
+        ? matchesGeneralImageMethodPreparedReferenceCapability(definition.definition, retrievalContext?.methodPreparedReference)
+        : recordedQualification?.preparation?.proofRevision !== 'sam-source-reference-v1';
       const retained = libraryLearning.find(item => keyOf(item) === key);
       const snapshot = controller?.getSnapshot();
       const learningDisabled = busy || starting || !canSave || !!snapshot?.transitionPending || !!snapshot?.pendingDirection || !snapshot?.taskId || ['stopped', 'expired', 'failed', 'publishing'].includes(snapshot.phase);
@@ -201,7 +207,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
         {retained ? <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={retained.observations} disabled={busy || starting} onRemove={index => void removeObservation(retained, index)} /> : null}
         {retained?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || starting} onClick={() => void removeObservation(retained, null)}>{LEARNING_COPY.clear}</button></> : null}
         {definition ? <MethodInspector version={definition} context={retrievalContext} /> : null}
-        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !method.qualification} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
+        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy || !recordedQualification || !preparedSaveSupported} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
         {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
       </article>;
     })}
@@ -235,6 +241,8 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
 
 function qualificationLabel(qualification: GeneralImageMethodEvidence['qualification'] | null | undefined, capability?: GeneralImageMethodRetrievalContext['methodPreparedReference']): string {
   const checked = parseGeneralImageMethodQualification(qualification, capability);
+  const recorded = checked ?? parseStoredGeneralImageMethodQualification(qualification);
+  if (!checked && recorded?.preparation?.proofRevision === 'sam-source-reference-v1') return COPY.recordedReviewWithoutSupport(recorded.basis);
   return checked?.basis === 'expert' ? COPY.expertExample : checked?.basis === 'human' ? COPY.humanExample : COPY.unqualifiedExample;
 }
 

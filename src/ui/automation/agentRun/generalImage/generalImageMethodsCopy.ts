@@ -6,6 +6,8 @@ export const GENERAL_IMAGE_METHODS_COPY = Object.freeze({
   introduction: 'Methods describe a reusable approach. Each use produces a new result and receives its own review.',
   expertExample: 'Qualified on an example by expert review. Each new result still needs review.',
   humanExample: 'Reviewed on an example by you. Each new result still needs review.',
+  recordedReviewWithoutSupport: (basis: 'expert' | 'human') => `${basis === 'expert' ? 'An expert review is recorded for this example.' : 'Your review is recorded for this example.'} Current worker support for source localization with a fixed reference is unavailable. Saving is disabled.`,
+  preparedSaveUnavailable: 'Matching current worker support is needed before saving this prepared-reference method.',
   unqualifiedExample: 'Not expert qualified. A new example needs expert review or your explicit review.',
   none: 'No methods have been used in this task.',
   project: 'Project Methods',

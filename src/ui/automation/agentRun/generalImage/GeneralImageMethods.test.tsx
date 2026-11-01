@@ -188,7 +188,21 @@ describe('GeneralImageMethods', () => {
     expect(stillAuthorized()).toBe(true);
     rendered.rerender(<GeneralImageMethods {...props} retrievalContext={{ ...props.retrievalContext, methodPreparedReference: { ...capability, ready: false } }} />);
     expect(stillAuthorized()).toBe(false);
+    expect(screen.getByText(COPY.recordedReviewWithoutSupport('human'))).toBeTruthy();
+    expect(screen.queryByText(COPY.unqualifiedExample)).toBeNull();
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    store.saveProjectMethod.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+    rendered.rerender(<GeneralImageMethods {...props} retrievalContext={{ ...props.retrievalContext, methodPreparedReference: { ...capability, models: [{ ...model, checkpointSha256: '9'.repeat(64) }] } }} />);
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(COPY.recordedReviewWithoutSupport('human'))).toBeTruthy();
+    rendered.rerender(<GeneralImageMethods {...props} />);
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(false);
+    rendered.rerender(<GeneralImageMethods {...props} methods={[{ ...preparedSummary, qualification: { ...qualification, scopeDigest: 'invalid' } }]} />);
     expect(screen.getByText(COPY.unqualifiedExample)).toBeTruthy();
+    expect(screen.queryByText(COPY.recordedReviewWithoutSupport('human'))).toBeNull();
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('saves only a tested method using the fence captured for the assignment', async () => {
