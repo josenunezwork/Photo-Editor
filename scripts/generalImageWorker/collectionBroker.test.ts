@@ -200,6 +200,7 @@ describe('one durable parent collection sample trial',()=>{
     }},f.signal,async()=>true);
     expect(parseGeneralImageCollectionSelectionResult(result)).toEqual(result);expect(await verifyGeneralImageCollectionSelectionResult(f.selectionRequest,f.manifest,result)).toBe(true);
     expect(result.selection?.state==='blocked'&&result.selection.reservation.dispatch).toBe(kind==='uncertain'?'dispatched':'unknown');
+    if(kind==='uncertain'){expect(result.selection?.state==='blocked'&&result.selection.reason).toBe('decision-uncertain');expect(f.events.find(event=>event.kind==='selection-settlement')).toMatchObject({conclusive:false,reason:'decision-uncertain',decisionDigest:expect.any(String),modelReceipt:expect.objectContaining({taskId:handle.selectionId})});}
     expect(result.selection?.state).toBe('blocked');expect(result.canaryMemberId).toBeNull();expect(result.authorizedMemberIds).toEqual([]);expect(result.retained.modelMicros).toBe(kind==='overage'?75:10);expect(f.broker.beginTrial(f.selectionRequest)).toBeNull();expect(await f.broker.admitItem(f.item(0),f.signal)).toBeNull();expect(f.events.some(event=>event.kind==='selection-choice')).toBe(false);
   });
   it('drains an aborted selection outside the journal gate and preserves a stopped parent hold',async()=>{
@@ -232,7 +233,8 @@ it('requires selection plus the complete canary hold before any sample parent is
  expect(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest:exact,manifestDigest:await digestGeneralImageCollectionManifest(exact)},f.status,f.signal)).not.toBeNull();
  expect(supportsGeneralImageCollectionSampleTrialBudget(exact,{modelMicros:1,imageMicros:0,totalMicros:1})).toBe(false);
  const {numericRepair:_numericRepair,...plain}=f.manifest;
- const definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Apply a tint'}]}};
+ const {regionPreparation:_preparation,...unpreparedDefinition}=f.manifest.method.definition;
+ const definition:GeneralImageMethodDefinition={...unpreparedDefinition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Apply a tint'}]}};
  const imageService={provider:'gemini',model:'image-model',executionRevision:'gemini-png-v1',maxCostMicrosPerCall:30};
  const imageBase={...plain,method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService)};
  for(const [index,budgets] of [{modelMicros:49,imageMicros:30,totalMicros:80},{modelMicros:50,imageMicros:29,totalMicros:80},{modelMicros:50,imageMicros:30,totalMicros:79},{modelMicros:50,imageMicros:30,totalMicros:80}].entries()){
@@ -337,7 +339,7 @@ describe('compact original collection Python derivation',()=>{
 });
 
 it('keeps image-service methods outside compact original Python derivation',async()=>{
- const f=await fixture(),definition:GeneralImageMethodDefinition={...f.manifest.method.definition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Apply a tint'}]}};
+ const f=await fixture();const{regionPreparation:_preparation,...unpreparedDefinition}=f.manifest.method.definition;const definition:GeneralImageMethodDefinition={...unpreparedDefinition,schema:'general-image-method-v2',artifact:{kind:'image-service',target:'task-allowed-area',promptParts:[{kind:'literal',text:'Apply a tint'}]}};
  const imageService={provider:'gemini',model:'image-model',executionRevision:'gemini-png-v1',maxCostMicrosPerCall:30},manifest={...f.manifest,collectionId:'image-compact-refused',method:{...f.manifest.method,definition,contentDigest:await digestGeneralImageMethodDefinition(definition)},shareImageService:true,imageService,serviceContextDigest:await digestGeneralImageImageServiceContext(imageService),budgets:{modelMicros:100000,imageMicros:30,totalMicros:100030}};
  const receipt=(await f.broker.admit({version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)},{...f.status,imageService},f.signal))!,parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
  const{child}=(await f.broker.admitItem({...f.item(0,parent),taskId:'image-task',attemptId:'image-attempt'},f.signal))!;expect(f.broker.deriveExperiment({version:GENERAL_IMAGE_PROTOCOL,taskId:child.taskId,collectionBinding:child.binding})).toBeNull();expect(child.state).toBe('admitted');

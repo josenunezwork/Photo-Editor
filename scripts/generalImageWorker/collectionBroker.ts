@@ -211,7 +211,9 @@ export class GeneralImageCollectionBroker {
       if(!result||observed>policy.modelCeilingMicros)return await block('accounting-uncertain');
       modelReceipt=result.receipt;const decision=result.decision;
       decisionDigest=decision?await digestGeneralImageCohortSelectionDecision(decision):null;
-      if(decision?.kind==='uncertain')return await block('decision-uncertain');
+      const choice:Pick<SelectionChoiceEvent,'selectionKind'|'fallbackReason'>|null=decision===null?{selectionKind:'first-eligible-fallback',fallbackReason:'schema-invalid'}:decision.kind==='chosen'?{selectionKind:'model-choice',fallbackReason:null}:decision.kind==='unsupported'?{selectionKind:'first-eligible-fallback',fallbackReason:'unsupported'}:null;
+      if(!choice)return await block('decision-uncertain');
+      const{selectionKind,fallbackReason}=choice;
       if(!await currentPolicy()||!active())return await block(active()?'policy-changed':'stopped');
       const chosenIndex=decision?.kind==='chosen'?decision.chosenIndex:0,chosenMemberId=policy.memberIds[chosenIndex];
       if(!chosenMemberId||!manifest.members.some(member=>member.kind==='image'&&member.memberId===chosenMemberId))return await block('accounting-uncertain');
@@ -220,7 +222,7 @@ export class GeneralImageCollectionBroker {
         if(!active())return false;
         await this.record({eventId:unique(),kind:'selection-settlement',collectionId:manifest.collectionId,selectionId,retainedMicros:observed,conclusive:true,reason:null,modelReceipt,decisionDigest});
         if(!active())return false;
-        await this.record({eventId:unique(),kind:'selection-choice',collectionId:manifest.collectionId,selectionId,chosenMemberId,chosenIndex,selectionKind:decision?.kind==='chosen'?'model-choice':'first-eligible-fallback',fallbackReason:decision===null?'schema-invalid':decision.kind==='chosen'?null:decision.kind,reason});
+        await this.record({eventId:unique(),kind:'selection-choice',collectionId:manifest.collectionId,selectionId,chosenMemberId,chosenIndex,selectionKind,fallbackReason,reason});
         selection.state='selected';session.authorized=new Set(manifest.members.filter(member=>member.kind==='image').map(member=>member.memberId));return !session.revoked&&!callSignal.aborted&&Date.now()<handle.expires;
       });
       if(!issued)return await block('stopped');
