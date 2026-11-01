@@ -13,7 +13,7 @@ describe('collection row refresh keyboard continuity', () => {
     const readPage = vi.fn().mockResolvedValueOnce([item]).mockImplementationOnce(() => new Promise(() => {}));
     const store = { readPage } as unknown as GeneralImageCollectionStorePort;
     const inspect = vi.fn();
-    const props = { store, busy: false, onInspect: inspect, onDownload: vi.fn(), onRetry: vi.fn() };
+    const props = { store, busy: false, onInspect: inspect, onDownload: vi.fn(), onRetry: vi.fn(), onReconcile: vi.fn() };
     const { rerender } = render(<CollectionStoredPage {...props} snapshot={snapshot} />);
     const button = await screen.findByRole('button', { name: COPY.inspect(item.name) });
     button.focus();
