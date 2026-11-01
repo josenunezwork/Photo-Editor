@@ -188,6 +188,6 @@ export interface GeneralImageCollectionWorkerPort {
   propose(input: GeneralImageModelRequest, signal: AbortSignal): Promise<GeneralImageModelTurnResult>;
   experiment(input: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   imageEdit(input: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
-  prepareMethodRegion?(input: GeneralImageMethodRegionPreparationRequest & Readonly<{ collectionBinding: GeneralImageCollectionExecutionBinding }>, signal: AbortSignal): Promise<GeneralImageMethodRegionPreparationResult>;
+  prepareMethodRegion?(input: GeneralImageMethodRegionPreparationRequest & Readonly<{ collectionBinding: GeneralImageCollectionExecutionBinding }>, signal: AbortSignal, preparedReferenceCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
   cancel(taskId: string): Promise<void>;
 }

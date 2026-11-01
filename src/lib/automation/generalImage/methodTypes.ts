@@ -5,6 +5,7 @@ import type { GeneralImageCompositionPlan } from './compositionTypes';
 
 export const GENERAL_IMAGE_METHOD_SCHEMA = 'general-image-method-v1' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V2 = 'general-image-method-v2' as const;
+export const GENERAL_IMAGE_METHOD_SCHEMA_V4 = 'general-image-method-v4' as const;
 export const GENERAL_IMAGE_METHOD_SCHEMA_V3 = 'general-image-method-v3' as const;
 export const GENERAL_IMAGE_METHOD_LIMITS = Object.freeze({ methods: 8, createdVersions: 8, catalogMethods: 16, trials: 16, parameters: 8, referenceSlots: 4, guidance: 1200, program: 32768, projectMethods: 20, projectVersions: 3 });
 export type GeneralImageMethodScalar = number | boolean | string;
@@ -32,6 +33,7 @@ interface GeneralImageMethodDefinitionBase {
 export type GeneralImageMethodDefinition = GeneralImageMethodDefinitionBase & (
   | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA | typeof GENERAL_IMAGE_METHOD_SCHEMA_V2; regionPreparation?: never }>
   | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V3; regionPreparation: GeneralImageMethodRegionPreparation; referenceSlots: readonly []; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> | (Extract<GeneralImageMethodArtifact, { kind: 'image-service' }> & Readonly<{ target: 'region-required' }>) }>
+  | Readonly<{ schema: typeof GENERAL_IMAGE_METHOD_SCHEMA_V4; regionPreparation: GeneralImageMethodRegionPreparation; referenceSlots: readonly [Readonly<{ name: string; required: true }>]; artifact: Extract<GeneralImageMethodArtifact, { kind: 'python' }> }>
 );
 export interface GeneralImageMethodInvocation {
   readonly parameters: readonly Readonly<{ name: string; value: GeneralImageMethodScalar }>[];
@@ -47,6 +49,7 @@ export interface GeneralImageMethodVersion {
   readonly provenance: Readonly<{ model: string; route: 'routine' | 'repair' }>;
 }
 export interface GeneralImageMethodMetadata {
+  readonly schema?: typeof GENERAL_IMAGE_METHOD_SCHEMA_V4;
   readonly methodId: string;
   readonly version: number;
   readonly contentDigest: string;

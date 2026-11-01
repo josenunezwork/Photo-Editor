@@ -1,5 +1,5 @@
 import { parseGeneralImageCohortSelectionResult } from './cohortSelectionProtocol';
-import { parseGeneralImageMethodRegionPreparationResult } from './methodRegionPreparationProtocol';
+import { parseGeneralImageMethodRegionPreparationResult, parseGeneralImageMethodRegionPreparationRequest } from './methodRegionPreparationProtocol';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageCohortReceipt, parseGeneralImageCohortItemReceipt } from './cohortProtocol';
 import type { GeneralImageCohortWorkerPort } from './cohortTypes';
@@ -82,13 +82,13 @@ export function createGeneralImageWorkerClient(pairingUri: string): GeneralImage
       let wire: unknown;
       try { wire = await request('turn', input, signal); }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
-      const result = parseGeneralImageModelTurnResult(wire);
+      const result = parseGeneralImageModelTurnResult(wire, input.methodPreparedReference);
       if (!result) throw new GeneralImageModelTurnError('invalid-model-receipt');
       return result;
     },
     async experiment(input, signal) { return admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); },
     async imageEdit(input, signal) { return admitted(parseGeneralImageServiceResult(await request('image-edit', input, signal))); },
-    async prepareMethodRegion(input, signal) { const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal))); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
+    async prepareMethodRegion(input, signal, preparedReferenceCapability) { if (input.method.definition.schema === 'general-image-method-v4') admitted(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
     async region(input, signal) { return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async cancel(taskId) { await request('cancel', { taskId }, AbortSignal.timeout(5000)); },
   };

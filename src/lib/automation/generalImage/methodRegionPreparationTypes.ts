@@ -1,8 +1,19 @@
+import type { GeneralImageMethodReferenceWitness } from './methodReferenceWitnessTypes';
 import type { GeneralImageCollectionExecutionBinding } from './collection/collectionTypes';
 import type { GeneralImageMethodInvocation, GeneralImageMethodPromptPart, GeneralImageMethodVersion } from './methodTypes';
 import type { GeneralImageAsset } from './types';
 import type { GeneralImageRegionResource } from './regionTypes';
 
+export const GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA = 'general-image-method-prepared-reference-v1' as const;
+export const GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION = 'sam-source-reference-preparation-v1' as const;
+export const GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_RECEIPT_SCHEMA = 'general-image-method-region-preparation-v3' as const;
+export const GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION = 'sam-source-reference-v1' as const;
+export interface GeneralImageMethodPreparedReferenceCapability {
+  readonly version: typeof GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA;
+  readonly executionRevision: typeof GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION;
+  readonly ready: boolean;
+  readonly models: readonly GeneralImageMethodRegionPreparationModel[];
+}
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_HISTORICAL_SCHEMA = 'general-image-method-region-preparation-v1' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA = 'general-image-method-region-preparation-v2' as const;
 export const GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION = 'sam-support-reuse-v1' as const;
@@ -45,6 +56,7 @@ export interface GeneralImageMethodRegionPreparationRequest {
   readonly invocationDigest: string;
   readonly collectionBinding?: GeneralImageCollectionExecutionBinding;
   readonly cohortBinding?: GeneralImageMethodRegionPreparationCohortBinding;
+  readonly referencePreparation?: Readonly<{ kind: 'task-reference'; reference: GeneralImageAsset }> | Readonly<{ kind: 'collection-reference'; referenceSetDigest: string }>;
 }
 /** Compact proof data has no reusable handle and never grants execution authority. */
 interface GeneralImageMethodRegionPreparationSummaryBase {
@@ -63,6 +75,8 @@ interface GeneralImageMethodRegionPreparationSummaryBase {
   readonly completedOperations: number;
 }
 export interface GeneralImageMethodRegionPreparationHistoricalSummary extends GeneralImageMethodRegionPreparationSummaryBase {
+  readonly referenceWitness?: never;
+  readonly referenceWitnessDigest?: never;
   readonly proofRevision?: never;
   readonly logicalOperations?: never;
   readonly supportOrigin?: never;
@@ -70,14 +84,25 @@ export interface GeneralImageMethodRegionPreparationHistoricalSummary extends Ge
   readonly supportKey?: never;
 }
 export interface GeneralImageMethodRegionPreparationLiveSummary extends GeneralImageMethodRegionPreparationSummaryBase {
+  readonly referenceWitness?: never;
+  readonly referenceWitnessDigest?: never;
   readonly proofRevision: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_PROOF_REVISION;
   readonly logicalOperations: number;
   readonly supportOrigin: 'computed' | 'same-task-reuse';
   readonly originPreparationId: string;
   readonly supportKey: string;
 }
-export type GeneralImageMethodRegionPreparationSummary = GeneralImageMethodRegionPreparationHistoricalSummary | GeneralImageMethodRegionPreparationLiveSummary;
-export interface GeneralImageMethodRegionPreparationReceipt extends GeneralImageMethodRegionPreparationLiveSummary {
+export interface GeneralImageMethodPreparedReferenceSummary extends GeneralImageMethodRegionPreparationSummaryBase {
+  readonly proofRevision: typeof GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION;
+  readonly logicalOperations: number;
+  readonly supportOrigin: 'computed';
+  readonly originPreparationId: string;
+  readonly supportKey: string;
+  readonly referenceWitness: GeneralImageMethodReferenceWitness;
+  readonly referenceWitnessDigest: string;
+}
+export type GeneralImageMethodRegionPreparationSummary = GeneralImageMethodRegionPreparationHistoricalSummary | GeneralImageMethodRegionPreparationLiveSummary | GeneralImageMethodPreparedReferenceSummary;
+export interface GeneralImageMethodSourceRegionPreparationReceipt extends GeneralImageMethodRegionPreparationLiveSummary {
   readonly schema: typeof GENERAL_IMAGE_METHOD_REGION_PREPARATION_SCHEMA;
   readonly preparationId: string;
   readonly taskId: string;
@@ -86,6 +111,15 @@ export interface GeneralImageMethodRegionPreparationReceipt extends GeneralImage
   /** Opaque registry identity binds lineage but carries no region capability. */
   readonly registryId: string;
 }
+export interface GeneralImageMethodPreparedReferenceReceipt extends GeneralImageMethodPreparedReferenceSummary {
+  readonly schema: typeof GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_RECEIPT_SCHEMA;
+  readonly preparationId: string;
+  readonly taskId: string;
+  readonly intentEpoch: number;
+  readonly targetRegionId: string;
+  readonly registryId: string;
+}
+export type GeneralImageMethodRegionPreparationReceipt = GeneralImageMethodSourceRegionPreparationReceipt | GeneralImageMethodPreparedReferenceReceipt;
 export interface GeneralImageMethodRegionPreparationResult {
   readonly receipt: GeneralImageMethodRegionPreparationReceipt;
   readonly invocation: GeneralImageMethodInvocation;

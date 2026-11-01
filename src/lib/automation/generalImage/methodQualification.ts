@@ -1,4 +1,4 @@
-import { parseGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
+import { parseGeneralImageMethodRegionPreparationSummary, parseStoredGeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationProtocol';
 import type { GeneralImageMethodRegionPreparationSummary } from './methodRegionPreparationTypes';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -34,29 +34,33 @@ export function digestGeneralImageMethodQualificationScope(value: GeneralImageMe
   if (!scope) throw new Error('Invalid method qualification scope.');
   return sha256Text(canonicalStableJson(scope, scopeBudget), { domain: 'general-image-method-qualification-scope-v1' });
 }
-export function parseGeneralImageMethodQualification(value: unknown): GeneralImageMethodQualification | null {
+export function parseStoredGeneralImageMethodQualification(value: unknown): GeneralImageMethodQualification | null {
   const v = readExactDataRecord(value, { required: ['schema', 'methodContentDigest', 'serviceContextDigest', 'scopeDigest', 'sourceDigest', 'candidateDigest', 'basis', 'expertReceipt'], optional: ['preparation'] });
   if (!v || v.schema !== GENERAL_IMAGE_QUALIFICATION_SCHEMA || !hash(v.methodContentDigest) || !(v.serviceContextDigest === null || hash(v.serviceContextDigest)) || !hash(v.scopeDigest) || !hash(v.sourceDigest) || !hash(v.candidateDigest)) return null;
-  const preparation = v.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationSummary(v.preparation);
+  const preparation = v.preparation === undefined ? null : parseStoredGeneralImageMethodRegionPreparationSummary(v.preparation);
   if (v.preparation !== undefined && (!preparation || preparation.methodContentDigest !== v.methodContentDigest || preparation.sourceDigest !== v.sourceDigest)) return null;
   const base = { schema: GENERAL_IMAGE_QUALIFICATION_SCHEMA, methodContentDigest: v.methodContentDigest, serviceContextDigest: v.serviceContextDigest, scopeDigest: v.scopeDigest, sourceDigest: v.sourceDigest, candidateDigest: v.candidateDigest, ...(preparation ? { preparation } : {}) };
   if (v.basis === 'human' && v.expertReceipt === null) return { ...base, basis: 'human', expertReceipt: null };
   const expertReceipt = parseGeneralImageModelReceipt(v.expertReceipt);
   return v.basis === 'expert' && expertReceipt?.route === 'expert-critic' ? { ...base, basis: 'expert', expertReceipt } : null;
 }
-export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary }>): boolean {
-  const parsed = parseGeneralImageMethodQualification(value);
-  return parsed !== null && parsed.methodContentDigest === expected.methodContentDigest && parsed.serviceContextDigest === expected.serviceContextDigest && parsed.scopeDigest === expected.scopeDigest && (expected.preparation === undefined || canonicalStableJson(parsed.preparation ?? null, budget) === canonicalStableJson(expected.preparation, budget));
+export function parseGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodQualification | null {
+  const parsed = parseStoredGeneralImageMethodQualification(value);
+  return parsed && (!parsed.preparation || parseGeneralImageMethodRegionPreparationSummary(parsed.preparation, preparedReferenceCapability)) ? parsed : null;
 }
-export function sameGeneralImageMethodQualification(left: unknown, right: unknown): boolean {
-  const a = parseGeneralImageMethodQualification(left); const b = parseGeneralImageMethodQualification(right);
+export function matchesGeneralImageMethodQualification(value: unknown, expected: Readonly<{ methodContentDigest: string; serviceContextDigest: string | null; scopeDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; referenceWitnessDigest?: string }>, preparedReferenceCapability?: unknown): boolean {
+  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability);
+  return parsed !== null && (parsed.preparation?.proofRevision !== 'sam-source-reference-v1' || expected.referenceWitnessDigest === parsed.preparation.referenceWitnessDigest) && parsed.methodContentDigest === expected.methodContentDigest && parsed.serviceContextDigest === expected.serviceContextDigest && parsed.scopeDigest === expected.scopeDigest && (expected.preparation === undefined || canonicalStableJson(parsed.preparation ?? null, budget) === canonicalStableJson(expected.preparation, budget));
+}
+export function sameGeneralImageMethodQualification(left: unknown, right: unknown, preparedReferenceCapability?: unknown): boolean {
+  const a = parseGeneralImageMethodQualification(left, preparedReferenceCapability); const b = parseGeneralImageMethodQualification(right, preparedReferenceCapability);
   return a !== null && b !== null && canonicalStableJson(a, budget) === canonicalStableJson(b, budget);
 }
 
 const issuedQualifications = new WeakMap<object, string>();
 /** The caller owns review authority; this identity preserves its checked evidence across handoff. */
-export function issueGeneralImageMethodQualification(value: unknown): GeneralImageMethodQualification | null {
-  const parsed = parseGeneralImageMethodQualification(value);
+export function issueGeneralImageMethodQualification(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodQualification | null {
+  const parsed = parseGeneralImageMethodQualification(value, preparedReferenceCapability);
   if (!parsed) return null;
   if (parsed.basis === 'expert') {
     if (parsed.expertReceipt.usage) Object.freeze(parsed.expertReceipt.usage);
@@ -69,6 +73,6 @@ export function issueGeneralImageMethodQualification(value: unknown): GeneralIma
 export function isIssuedGeneralImageMethodQualification(value: unknown): value is GeneralImageMethodQualification {
   if (!value || typeof value !== 'object') return false;
   const snapshot = issuedQualifications.get(value);
-  if (!snapshot || !parseGeneralImageMethodQualification(value)) return false;
+  if (!snapshot || !parseStoredGeneralImageMethodQualification(value)) return false;
   try { return canonicalStableJson(value, budget) === snapshot; } catch { return false; }
 }

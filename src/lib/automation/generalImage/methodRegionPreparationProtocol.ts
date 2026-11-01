@@ -1,3 +1,6 @@
+import { parseGeneralImageMethodReferenceWitness, digestGeneralImageMethodReferenceWitness, verifyGeneralImageMethodReferenceWitness } from './methodReferenceWitness';
+import type { GeneralImageMethodReferenceWitness } from './methodReferenceWitnessTypes';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA as REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION as REFERENCE_REVISION, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_RECEIPT_SCHEMA as REFERENCE_RECEIPT_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION as REFERENCE_PROOF_REVISION, type GeneralImageMethodPreparedReferenceCapability, type GeneralImageMethodPreparedReferenceSummary } from './methodRegionPreparationTypes';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { parseGeneralImageCollectionExecutionBinding } from './collection/collectionReceiptProtocol';
 import { digestGeneralImagePixels } from './pixelDigest';
@@ -43,40 +46,62 @@ export function parseGeneralImageMethodRegionPreparationCapability(value: unknow
   if (!v || v.version !== SCHEMA || typeof v.ready !== 'boolean' || v.executionRevision !== REVISION || !models || models.some(model => !model) || (v.ready && models.length === 0) || new Set(models.map(model => model?.modelId)).size !== models.length) return null;
   return Object.freeze({ version: SCHEMA, ready: v.ready, executionRevision: REVISION, models: Object.freeze(models as GeneralImageMethodRegionPreparationModel[]) });
 }
-export function matchesGeneralImageMethodRegionPreparationCapability(method: Readonly<{ regionPreparation?: GeneralImageMethodRegionPreparation }>, value: unknown): boolean {
+export function matchesGeneralImageMethodRegionPreparationCapability(method: Readonly<{ schema?: string; regionPreparation?: GeneralImageMethodRegionPreparation }>, value: unknown): boolean {
   const capability = parseGeneralImageMethodRegionPreparationCapability(value);
   const model = method.regionPreparation?.model;
+  return method.schema !== 'general-image-method-v4' && !!model && capability?.ready === true && capability.models.some(entry => entry.modelId === model.modelId && entry.checkpointSha256 === model.checkpointSha256 && entry.executionRevision === model.executionRevision);
+}
+
+export function parseGeneralImageMethodPreparedReferenceCapability(value: unknown): GeneralImageMethodPreparedReferenceCapability | null {
+  const v = readExactDataRecord(value, { required: ['version', 'ready', 'executionRevision', 'models'] });
+  const entries = v ? readDenseDataArray(v.models, 4) : null;
+  const models = entries?.map(parseGeneralImageMethodRegionPreparationModel);
+  if (!v || v.version !== REFERENCE_SCHEMA || typeof v.ready !== 'boolean' || v.executionRevision !== REFERENCE_REVISION || !models || models.some(model => !model) || (v.ready && models.length === 0) || new Set(models.map(model => model?.modelId)).size !== models.length) return null;
+  return Object.freeze({ version: REFERENCE_SCHEMA, ready: v.ready, executionRevision: REFERENCE_REVISION, models: Object.freeze(models as GeneralImageMethodRegionPreparationModel[]) });
+}
+export function matchesGeneralImageMethodPreparedReferenceCapability(method: Readonly<{ schema?: string; regionPreparation?: Readonly<{ model: GeneralImageMethodRegionPreparationModel }> }>, value: unknown): boolean {
+  const capability = parseGeneralImageMethodPreparedReferenceCapability(value), model = method.regionPreparation?.model;
   return !!model && capability?.ready === true && capability.models.some(entry => entry.modelId === model.modelId && entry.checkpointSha256 === model.checkpointSha256 && entry.executionRevision === model.executionRevision);
 }
-export function parseGeneralImageMethodRegionPreparationSummary(value: unknown): GeneralImageMethodRegionPreparationSummary | null {
-  const v = readExactDataRecord(value, { required: summaryKeys, optional: accountingKeys });
+export function parseStoredGeneralImageMethodRegionPreparationSummary(value: unknown): GeneralImageMethodRegionPreparationSummary | null {
+  const v = readExactDataRecord(value, { required: summaryKeys, optional: [...accountingKeys, 'referenceWitness', 'referenceWitnessDigest'] });
   const model = v ? parseGeneralImageMethodRegionPreparationModel(v.model) : null;
   if (!v || !model || !hash(v.methodContentDigest) || !hash(v.originalInvocationDigest) || !hash(v.resolvedInvocationDigest) || !hash(v.sourceDigest) || !hash(v.sourceSha256) || !(v.protectionDigest === null || hash(v.protectionDigest)) || !hash(v.effectiveMaskSha256) || !count(v.completedOperations, LIMIT.operations)) return null;
   const base = { methodContentDigest: v.methodContentDigest, originalInvocationDigest: v.originalInvocationDigest, resolvedInvocationDigest: v.resolvedInvocationDigest,
     sourceDigest: v.sourceDigest, sourceSha256: v.sourceSha256, protectionDigest: v.protectionDigest, effectiveMaskSha256: v.effectiveMaskSha256, model, completedOperations: v.completedOperations };
+  if (v.proofRevision !== REFERENCE_PROOF_REVISION && (v.referenceWitness !== undefined || v.referenceWitnessDigest !== undefined)) return null;
+  if (v.proofRevision === REFERENCE_PROOF_REVISION) {
+    const referenceWitness = parseGeneralImageMethodReferenceWitness(v.referenceWitness);
+    return referenceWitness && hash(v.referenceWitnessDigest) && count(v.logicalOperations, LIMIT.operations) && v.logicalOperations > 0 && v.completedOperations === v.logicalOperations && v.supportOrigin === 'computed' && id(v.originPreparationId) && hash(v.supportKey) ? Object.freeze({ ...base, proofRevision: REFERENCE_PROOF_REVISION, logicalOperations: v.logicalOperations, supportOrigin: 'computed', originPreparationId: v.originPreparationId, supportKey: v.supportKey, referenceWitness, referenceWitnessDigest: v.referenceWitnessDigest }) : null;
+  }
   if (v.proofRevision === undefined) return v.completedOperations > 0 && accountingKeys.every(key => !Object.hasOwn(v, key)) ? Object.freeze(base) : null;
   if (v.proofRevision !== PROOF_REVISION || !count(v.logicalOperations, LIMIT.operations) || v.logicalOperations < 1 || !id(v.originPreparationId) || !hash(v.supportKey)
     || (v.supportOrigin === 'computed' ? v.completedOperations !== v.logicalOperations : v.supportOrigin !== 'same-task-reuse' || v.completedOperations !== 0)) return null;
   return Object.freeze({ ...base, proofRevision: PROOF_REVISION, logicalOperations: v.logicalOperations, supportOrigin: v.supportOrigin as 'computed' | 'same-task-reuse', originPreparationId: v.originPreparationId, supportKey: v.supportKey });
 }
-export function parseGeneralImageMethodRegionPreparationReceipt(value: unknown): GeneralImageMethodRegionPreparationReceipt | null {
-  const v = readExactDataRecord(value, { required: [...summaryKeys, ...accountingKeys, 'schema', 'preparationId', 'taskId', 'intentEpoch', 'targetRegionId', 'registryId'] });
-  if (!v || v.schema !== SCHEMA || !id(v.preparationId) || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !id(v.targetRegionId) || !id(v.registryId)) return null;
-  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, v[key]])));
-  if (!summary?.proofRevision || (summary.supportOrigin === 'computed' ? summary.originPreparationId !== v.preparationId : summary.originPreparationId === v.preparationId)) return null;
-  return Object.freeze({ ...summary, schema: SCHEMA, preparationId: v.preparationId, taskId: v.taskId, intentEpoch: v.intentEpoch, targetRegionId: v.targetRegionId, registryId: v.registryId });
+export function parseGeneralImageMethodRegionPreparationSummary(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationSummary | null {
+  const summary = parseStoredGeneralImageMethodRegionPreparationSummary(value);
+  return summary && (summary.proofRevision !== REFERENCE_PROOF_REVISION || matchesGeneralImageMethodPreparedReferenceCapability({ regionPreparation: { model: summary.model } }, preparedReferenceCapability)) ? summary : null;
 }
-export function summarizeGeneralImageMethodRegionPreparation(receipt: GeneralImageMethodRegionPreparationReceipt): GeneralImageMethodRegionPreparationLiveSummary {
-  const parsed = parseGeneralImageMethodRegionPreparationReceipt(receipt);
+export function parseGeneralImageMethodRegionPreparationReceipt(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationReceipt | null {
+  const v = readExactDataRecord(value, { required: [...summaryKeys, ...accountingKeys, 'schema', 'preparationId', 'taskId', 'intentEpoch', 'targetRegionId', 'registryId'], optional: ['referenceWitness', 'referenceWitnessDigest'] });
+  if (!v || (v.schema !== SCHEMA && v.schema !== REFERENCE_RECEIPT_SCHEMA) || !id(v.preparationId) || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !id(v.targetRegionId) || !id(v.registryId)) return null;
+  const summary = parseGeneralImageMethodRegionPreparationSummary({ ...Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, v[key]])), ...(v.referenceWitness === undefined ? {} : { referenceWitness: v.referenceWitness, referenceWitnessDigest: v.referenceWitnessDigest }) }, preparedReferenceCapability);
+  if ((v.schema === REFERENCE_RECEIPT_SCHEMA) !== (summary?.proofRevision === REFERENCE_PROOF_REVISION)) return null;
+  if (!summary?.proofRevision || (summary.supportOrigin === 'computed' ? summary.originPreparationId !== v.preparationId : summary.originPreparationId === v.preparationId)) return null;
+  return Object.freeze({ ...summary, schema: v.schema, preparationId: v.preparationId, taskId: v.taskId, intentEpoch: v.intentEpoch, targetRegionId: v.targetRegionId, registryId: v.registryId }) as GeneralImageMethodRegionPreparationReceipt;
+}
+export function summarizeGeneralImageMethodRegionPreparation(receipt: GeneralImageMethodRegionPreparationReceipt, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationLiveSummary | GeneralImageMethodPreparedReferenceSummary {
+  const parsed = parseGeneralImageMethodRegionPreparationReceipt(receipt, preparedReferenceCapability);
   if (!parsed) throw new Error('Invalid method region preparation receipt.');
-  const summary = parseGeneralImageMethodRegionPreparationSummary(Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, parsed[key]])));
+  const summary = parseGeneralImageMethodRegionPreparationSummary({ ...Object.fromEntries([...summaryKeys, ...accountingKeys].map(key => [key, parsed[key]])), ...(parsed.referenceWitness === undefined ? {} : { referenceWitness: parsed.referenceWitness, referenceWitnessDigest: parsed.referenceWitnessDigest }) }, preparedReferenceCapability);
   if (!summary?.proofRevision) throw new Error('Invalid method region preparation summary.');
   return summary;
 }
 const issued = new WeakMap<object, string>();
 /** The host issues this identity only after its independent preparation checks; parsing JSON never issues it. */
-export function issueGeneralImageMethodRegionPreparationSummary(value: unknown): GeneralImageMethodRegionPreparationSummary | null {
-  const parsed = parseGeneralImageMethodRegionPreparationSummary(value);
+export function issueGeneralImageMethodRegionPreparationSummary(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationSummary | null {
+  const parsed = parseGeneralImageMethodRegionPreparationSummary(value, preparedReferenceCapability);
   if (!parsed?.proofRevision) return null;
   issued.set(parsed, canonicalStableJson(parsed, budget));
   return parsed;
@@ -86,51 +111,63 @@ export function isIssuedGeneralImageMethodRegionPreparationSummary(value: unknow
   const snapshot = issued.get(value);
   try { return snapshot !== undefined && canonicalStableJson(value, budget) === snapshot; } catch { return false; }
 }
-export function parseGeneralImageMethodRegionPreparationRequest(value: unknown): GeneralImageMethodRegionPreparationRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['cohortBinding', 'collectionBinding'] });
+export function parseGeneralImageMethodRegionPreparationRequest(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationRequest | null {
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'source', 'protectionMask', 'method', 'invocation', 'invocationDigest'], optional: ['cohortBinding', 'collectionBinding', 'referencePreparation'] });
   const source = v ? parseGeneralImageAsset(v.source) : null;
   const protectionMask = v?.protectionMask === null ? null : parseGeneralImageAsset(v?.protectionMask);
-  const method = v ? parseGeneralImageMethodVersion(v.method) : null;
+  const method = v ? parseGeneralImageMethodVersion(v.method, preparedReferenceCapability) : null;
   const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
   const cohort = v?.cohortBinding === undefined ? null : readExactDataRecord(v.cohortBinding, { required: ['cohortId', 'itemId', 'manifestDigest', 'admissionId'] });
   const collectionBinding = v?.collectionBinding === undefined ? null : parseGeneralImageCollectionExecutionBinding(v.collectionBinding);
+  const referenceRaw = v?.referencePreparation === undefined ? null : readExactDataRecord(v.referencePreparation, { required: ['kind'], optional: ['reference', 'referenceSetDigest'] });
+  const reference = referenceRaw?.kind === 'task-reference' ? parseGeneralImageAsset(referenceRaw.reference) : null;
+  const v4 = method?.definition.schema === 'general-image-method-v4';
+  const referencePreparation = v4 && referenceRaw ? referenceRaw.kind === 'task-reference' && reference && reference.role === 'reference' && reference.width * reference.height <= 2_000_000 && referenceRaw.referenceSetDigest === undefined && v?.collectionBinding === undefined && v?.cohortBinding === undefined
+    ? { kind: 'task-reference' as const, reference } : referenceRaw.kind === 'collection-reference' && hash(referenceRaw.referenceSetDigest) && referenceRaw.reference === undefined && collectionBinding?.referenceSetDigest === referenceRaw.referenceSetDigest && v?.cohortBinding === undefined ? { kind: 'collection-reference' as const, referenceSetDigest: referenceRaw.referenceSetDigest } : null : null;
+  if (v4 ? !referencePreparation || invocation?.referenceBindings.length !== 1 || reference && invocation.referenceBindings[0]?.assetId !== reference.id || referencePreparation?.kind === 'collection-reference' && invocation?.referenceBindings[0]?.assetId !== 'collection-reference' : v?.referencePreparation !== undefined || collectionBinding?.referenceSetDigest !== undefined) return null;
+  if (v4 && reference && source && (reference.id === source.id || source.width * source.height + reference.width * reference.height + (protectionMask ? protectionMask.width * protectionMask.height : 0) > 8_388_608)) return null;
+  const referenceAssets = reference ? [reference] : v4 && invocation ? invocation.referenceBindings.map(binding => ({ id: binding.assetId, name: 'Reference', role: 'reference' as const, width: 1, height: 1 })) : [];
   if (v?.collectionBinding !== undefined && (!collectionBinding || v.cohortBinding !== undefined || protectionMask !== null || v.intentEpoch !== 0 || source?.id !== 'source' || source.name !== 'Source')) return null;
-  if (!v || v.version !== 'general-image-v13' || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !source || source.role !== 'source' || !method || !invocation || !hash(v.invocationDigest) || !validateGeneralImageMethodPreparationInvocation(method.definition, invocation)
+  if (!v || v.version !== 'general-image-v13' || !id(v.taskId) || !count(v.intentEpoch, Number.MAX_SAFE_INTEGER) || !source || source.role !== 'source' || !method || !invocation || !hash(v.invocationDigest) || !validateGeneralImageMethodPreparationInvocation(method.definition, invocation, referenceAssets)
     || (v.protectionMask !== null && (!protectionMask || protectionMask.role !== 'mask' || protectionMask.width !== source.width || protectionMask.height !== source.height))
     || (v.cohortBinding !== undefined && (!cohort || !id(cohort.cohortId) || !id(cohort.itemId) || !hash(cohort.manifestDigest) || !id(cohort.admissionId) || source.id !== 'source' || protectionMask !== null || v.intentEpoch !== 0))) return null;
-  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest, ...(collectionBinding ? { collectionBinding } : {}),
+  return { version: 'general-image-v13', taskId: v.taskId, intentEpoch: v.intentEpoch, source, protectionMask, method, invocation, invocationDigest: v.invocationDigest, ...(referencePreparation ? { referencePreparation } : {}), ...(collectionBinding ? { collectionBinding } : {}),
     ...(cohort ? { cohortBinding: { cohortId: cohort.cohortId as string, itemId: cohort.itemId as string, manifestDigest: cohort.manifestDigest as string, admissionId: cohort.admissionId as string } } : {}) };
 }
-export async function verifyGeneralImageMethodRegionPreparationRequest(value: GeneralImageMethodRegionPreparationRequest): Promise<boolean> {
-  const parsed = parseGeneralImageMethodRegionPreparationRequest(value);
+export async function verifyGeneralImageMethodRegionPreparationRequest(value: GeneralImageMethodRegionPreparationRequest, preparedReferenceCapability?: unknown): Promise<boolean> {
+  const parsed = parseGeneralImageMethodRegionPreparationRequest(value, preparedReferenceCapability);
   return parsed !== null && await digestGeneralImageMethodDefinition(parsed.method.definition) === parsed.method.contentDigest && await digestGeneralImageMethodInvocation(parsed.invocation) === parsed.invocationDigest;
 }
-export function parseGeneralImageMethodRegionPreparationResult(value: unknown): GeneralImageMethodRegionPreparationResult | null {
+export function parseGeneralImageMethodRegionPreparationResult(value: unknown, preparedReferenceCapability?: unknown): GeneralImageMethodRegionPreparationResult | null {
   const v = readExactDataRecord(value, { required: ['receipt', 'invocation', 'region', 'effectiveMask'] });
-  const receipt = v ? parseGeneralImageMethodRegionPreparationReceipt(v.receipt) : null;
+  const receipt = v ? parseGeneralImageMethodRegionPreparationReceipt(v.receipt, preparedReferenceCapability) : null;
   const invocation = v ? parseGeneralImageMethodInvocation(v.invocation) : null;
   const region = v ? parseGeneralImageRegionResource(v.region) : null;
   const effectiveMask = v ? parseGeneralImageAsset(v.effectiveMask) : null;
-  if (!receipt || !invocation || !region || !effectiveMask || effectiveMask.id !== 'mask' || effectiveMask.role !== 'mask' || effectiveMask.width !== region.width || effectiveMask.height !== region.height || invocation.referenceBindings.length !== 0 || invocation.targetRegionId !== receipt.targetRegionId
+  if (!receipt || !invocation || !region || !effectiveMask || effectiveMask.id !== 'mask' || effectiveMask.role !== 'mask' || effectiveMask.width !== region.width || effectiveMask.height !== region.height || (receipt.proofRevision === REFERENCE_PROOF_REVISION ? invocation.referenceBindings.length !== 1 || invocation.referenceBindings[0]?.name !== receipt.referenceWitness.slotName : invocation.referenceBindings.length !== 0) || invocation.targetRegionId !== receipt.targetRegionId
     || region.id !== receipt.targetRegionId || region.taskId !== receipt.taskId || region.intentEpoch !== receipt.intentEpoch || region.sourceSha256 !== receipt.sourceSha256) return null;
   return { receipt, invocation, region, effectiveMask };
 }
 
 /** Hash agreement is necessary data validation; only the host and worker issuers supply authority. */
-export async function verifyGeneralImageMethodRegionPreparationResult(request: GeneralImageMethodRegionPreparationRequest, value: GeneralImageMethodRegionPreparationResult): Promise<boolean> {
-  const parsed = parseGeneralImageMethodRegionPreparationResult(value);
-  if (!parsed || !await verifyGeneralImageMethodRegionPreparationRequest(request)) return false;
+export async function verifyGeneralImageMethodRegionPreparationResult(request: GeneralImageMethodRegionPreparationRequest, value: GeneralImageMethodRegionPreparationResult, options: Readonly<{ capability?: unknown; reference?: import('./types').GeneralImageAsset }> = {}): Promise<boolean> {
+  const parsed = parseGeneralImageMethodRegionPreparationResult(value, options.capability);
+  if (!parsed || !await verifyGeneralImageMethodRegionPreparationRequest(request, options.capability)) return false;
   const receipt = parsed.receipt;
   if (receipt.supportOrigin === 'same-task-reuse' && (request.cohortBinding !== undefined || request.collectionBinding !== undefined)) return false;
   if (receipt.taskId !== request.taskId || receipt.intentEpoch !== request.intentEpoch || receipt.methodContentDigest !== request.method.contentDigest || receipt.originalInvocationDigest !== request.invocationDigest
-    || parsed.region.sourceAssetId !== request.source.id || parsed.region.width !== request.source.width || parsed.region.height !== request.source.height || request.method.definition.schema !== 'general-image-method-v3'
+    || parsed.region.sourceAssetId !== request.source.id || parsed.region.width !== request.source.width || parsed.region.height !== request.source.height || (request.method.definition.schema !== 'general-image-method-v3' && request.method.definition.schema !== 'general-image-method-v4')
     || canonicalStableJson(receipt.model, budget) !== canonicalStableJson(request.method.definition.regionPreparation.model, budget)) return false;
+  const v4 = request.method.definition.schema === 'general-image-method-v4';
+  if (v4 !== (receipt.proofRevision === REFERENCE_PROOF_REVISION)) return false;
+  const reference = request.referencePreparation?.kind === 'task-reference' ? request.referencePreparation.reference : options.reference;
+  if (v4 && (!receipt.referenceWitness || !reference || reference.id !== request.invocation.referenceBindings[0]?.assetId || receipt.referenceWitness.slotName !== request.method.definition.referenceSlots[0]?.name || !await verifyGeneralImageMethodReferenceWitness(receipt.referenceWitness, reference) || await digestGeneralImageMethodReferenceWitness(receipt.referenceWitness) !== receipt.referenceWitnessDigest)) return false;
   const original = { parameters: parsed.invocation.parameters, referenceBindings: parsed.invocation.referenceBindings };
   const [originalDigest, resolvedDigest, sourceDigest, protectionDigest, effectiveMaskDigest] = await Promise.all([
     digestGeneralImageMethodInvocation(original), digestGeneralImageMethodInvocation(parsed.invocation), digestGeneralImagePixels(request.source),
     request.protectionMask ? digestGeneralImagePixels(request.protectionMask) : Promise.resolve(null), digestGeneralImagePixels(parsed.effectiveMask),
   ]);
-  return receipt.supportKey === await digestGeneralImageMethodRegionPreparationSupportKey(request, receipt.registryId) && originalDigest === receipt.originalInvocationDigest && resolvedDigest === receipt.resolvedInvocationDigest && sourceDigest === receipt.sourceDigest && sourceDigest === receipt.sourceSha256
+  return receipt.supportKey === (receipt.proofRevision === REFERENCE_PROOF_REVISION ? await digestGeneralImagePreparedReferenceSupportKey(request, receipt.registryId, receipt.referenceWitness, options.capability) : await digestGeneralImageMethodRegionPreparationSupportKey(request, receipt.registryId)) && originalDigest === receipt.originalInvocationDigest && resolvedDigest === receipt.resolvedInvocationDigest && sourceDigest === receipt.sourceDigest && sourceDigest === receipt.sourceSha256
     && protectionDigest === receipt.protectionDigest && effectiveMaskDigest === receipt.effectiveMaskSha256;
 }
 
@@ -144,4 +181,15 @@ export async function digestGeneralImageMethodRegionPreparationSupportKey(reques
   return sha256Text(canonicalStableJson({ registryId, taskId: parsed.taskId, intentEpoch: parsed.intentEpoch,
     source: { assetId: parsed.source.id, width: parsed.source.width, height: parsed.source.height, sourceSha256 }, protectionDigest, methodContentDigest: parsed.method.contentDigest,
     model: recipe.model, query, matches: recipe.matches, target: recipe.target, ...(parsed.cohortBinding ? { cohortBinding: parsed.cohortBinding } : {}), ...(parsed.collectionBinding ? { collectionBinding: parsed.collectionBinding } : {}) }, budget), { domain: 'general-image-method-support-key-v1' });
+}
+
+export async function digestGeneralImagePreparedReferenceSupportKey(request: GeneralImageMethodRegionPreparationRequest, registryId: string, referenceWitness: GeneralImageMethodReferenceWitness, capability: unknown): Promise<string> {
+  const parsed = parseGeneralImageMethodRegionPreparationRequest(request, capability), witness = parseGeneralImageMethodReferenceWitness(referenceWitness);
+  if (!parsed || !id(registryId) || !witness || parsed.method.definition.schema !== 'general-image-method-v4' || witness.slotName !== parsed.method.definition.referenceSlots[0]?.name || !await verifyGeneralImageMethodRegionPreparationRequest(parsed, capability)) throw new Error('Invalid prepared reference support identity.');
+  const recipe = parsed.method.definition.regionPreparation;
+  const referenceAssets = parsed.invocation.referenceBindings.map(binding => ({ id: binding.assetId, name: 'Reference', role: 'reference' as const, width: witness.width, height: witness.height }));
+  return sha256Text(canonicalStableJson({ registryId, taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, methodContentDigest: parsed.method.contentDigest, originalInvocationDigest: parsed.invocationDigest,
+    source: { assetId: parsed.source.id, width: parsed.source.width, height: parsed.source.height, sourceSha256: await digestGeneralImagePixels(parsed.source) }, protectionDigest: parsed.protectionMask ? await digestGeneralImagePixels(parsed.protectionMask) : null,
+    model: recipe.model, query: renderGeneralImageMethodRegionQuery(parsed.method.definition, parsed.invocation, referenceAssets), matches: recipe.matches, target: recipe.target, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(witness),
+    ...(parsed.collectionBinding ? { collectionBinding: parsed.collectionBinding } : {}) }, budget), { domain: 'general-image-method-prepared-reference-support-v1' });
 }
