@@ -69,6 +69,19 @@ describe('provider-neutral admitted model contract', () => {
     expect(planner.instructions).toContain('ordinary one-off edits retain their existing fast path');
   });
 
+  it('offers V3 authoring only for an advertised valid ready preparation capability', () => {
+    const capability = { version: 'general-image-method-region-preparation-v1' as const, ready: true, executionRevision: 'sam-text-region-preparation-v1' as const, models: [{ modelId: 'sam3', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam3-native-v1' }] };
+    const repair = { ...request, routing: { route: 'repair' as const, reason: 'execution-failure' as const } };
+    const schema = (changes: Partial<GeneralImageModelRequest>) => JSON.stringify(prepareGeneralImageModelContract({ ...repair, ...changes }).schema);
+    expect(schema({ methodRegionPreparation: capability })).toContain('general-image-method-v3');
+    for (const changes of [
+      {}, { methodRegionPreparation: { ...capability, ready: false } },
+      { methodRegionPreparation: { ...capability, models: [] } },
+      { methodRegionPreparation: capability, remainingRegionOperations: 0 },
+      { methodRegionPreparation: capability, role: 'critic' as const },
+    ]) expect(schema(changes)).not.toContain('general-image-method-v3');
+  });
+
   it('retains mask-completeness guidance independently of transport', () => {
     expect(prepareGeneralImageModelContract(request).instructions).toContain('Semantic-class membership does not establish edit support');
     expect(prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions).toContain('Exact outside-mask preservation also does not establish mask completeness');
