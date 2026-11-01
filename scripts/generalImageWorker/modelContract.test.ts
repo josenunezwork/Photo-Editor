@@ -160,3 +160,19 @@ describe('prepared-reference method provider admission', () => {
     expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodPreparedReference');
   });
 });
+
+
+describe('reference restoration correspondence guidance', () => {
+  it('distinguishes aligned structure from identical dimensions and input identity', () => {
+    const planner = prepareGeneralImageModelContract(request).instructions;
+    expect(planner).toContain('verify that the current source and reference object boundaries correspond');
+    expect(planner).toContain('equal dimensions and valid input identities alone do not establish spatial correspondence');
+    expect(planner).toContain('structure-preserving appearance adjustment on the current candidate');
+    expect(planner).toContain('Inspect boundary seams and preserved texture, trim and material details');
+  });
+  it('keeps exact protection distinct from semantic alignment and edge quality', () => {
+    const critic = prepareGeneralImageModelContract({ ...request, role: 'critic' }).instructions;
+    expect(critic).toContain('selected-byte reference equality do not establish semantic alignment or edge quality');
+    expect(critic).toContain('Inspect boundary seams and preserved material details');
+  });
+});
