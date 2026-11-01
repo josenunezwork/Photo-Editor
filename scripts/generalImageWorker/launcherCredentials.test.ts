@@ -32,10 +32,10 @@ describe('General Image launcher credential source', () => {
     ['gemini', 'gemini', 1500000, ['gemini']],
     ['openai', 'gemini', 1500000, ['openai', 'gemini']],
   ] as const)('requests only active recipients for %s/%s/%s', async (planner, image, cost, aliases) => {
-    const getSessionCredentials = vi.fn(async () => Object.fromEntries(aliases.map(alias => [alias, 'fixture-' + alias])));
+    const getCachedSessionCredentials = vi.fn(async () => Object.fromEntries(aliases.map(alias => [alias, 'fixture-' + alias])));
     const environment = { get OPENAI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GEMINI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GOOGLE_API_KEY(): never { throw new Error('Inherited key accessed.'); } };
-    const result = await generalImageLauncherCredentials('photo-editor-session', configuration(planner, image, cost), environment, async () => ({ getSessionCredentials }));
-    expect(getSessionCredentials).toHaveBeenCalledExactlyOnceWith({ profile: 'photo-editor', aliases });
+    const result = await generalImageLauncherCredentials('photo-editor-session', configuration(planner, image, cost), environment, async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials }));
+    expect(getCachedSessionCredentials).toHaveBeenCalledExactlyOnceWith({ profile: 'photo-editor', aliases });
     expect(result).toEqual(Object.fromEntries(aliases.map(alias => [alias === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY', 'fixture-' + alias])));
     expect(Object.isFrozen(result)).toBe(true);
   });
@@ -48,20 +48,28 @@ describe('General Image launcher credential source', () => {
 
   it('sanitizes cache and module failures without environment fallback', async () => {
     const inherited = { OPENAI_API_KEY: 'fixture-inherited' };
-    for (const load of [async () => { throw new Error('fixture-private-detail'); }, async () => ({}), async () => ({ getSessionCredentials: async () => { throw new Error('fixture-private-detail'); } })]) {
+    for (const load of [async () => { throw new Error('fixture-private-detail'); }, async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => { throw new Error('fixture-private-detail'); } })]) {
       await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), inherited, load)).rejects.toThrow(launcherCredentialErrors.unavailable);
     }
     expect(inherited).toEqual({ OPENAI_API_KEY: 'fixture-inherited' });
   });
 
   it.each([null, {}, { openai: '' }, { openai: ' padded ' }, { openai: 'line\nbreak' }, { openai: 'x'.repeat(16385) }, { openai: 'fixture', gemini: 'unexpected' }])('refuses malformed responses %j', async response => {
-    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ getSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
+  });
+
+  it('refuses a legacy or mismatched client without invoking either credential method', async () => {
+    const lookup = vi.fn(async () => ({ openai: 'fixture' }));
+    for (const client of [{ getSessionCredentials: lookup }, { SESSION_CACHE_ONLY_PROTOCOL: 'other', getCachedSessionCredentials: lookup }, {}]) {
+      await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => client)).rejects.toThrow(launcherCredentialErrors.protocol);
+    }
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it('does not invoke credential response accessors', async () => {
     const read = vi.fn(() => 'fixture');
     const response = Object.defineProperty({}, 'openai', { enumerable: true, get: read });
-    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ getSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
     expect(read).not.toHaveBeenCalled();
   });
 

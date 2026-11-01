@@ -13,6 +13,7 @@ type LauncherEnvironment = ProviderEnvironment & Readonly<{ NODE_DEBUG?: string;
 export const launcherCredentialErrors = {
   source: 'Invalid --credential-source value; select environment or photo-editor-session.',
   diagnostics: 'Photo Editor session credentials require NODE_DEBUG, NODE_DEBUG_NATIVE, and NODE_OPTIONS to be unset before starting the worker.',
+  protocol: 'Photo Editor session credentials require an installed ready-only-v1 cache client. This installation cannot guarantee cache-only access; no credential lookup or fallback was attempted.',
   unavailable: 'Photo Editor session credentials are unavailable or invalid. Configure the installed local login-session cache for the photo-editor profile before starting the worker; no environment or shared-profile fallback is used.',
 } as const;
 
@@ -54,10 +55,12 @@ export async function generalImageLauncherCredentials(
   if (environment.NODE_DEBUG !== undefined || environment.NODE_DEBUG_NATIVE !== undefined || environment.NODE_OPTIONS !== undefined) throw new Error(launcherCredentialErrors.diagnostics);
   const aliases: CredentialAlias[] = [configuration.plannerProvider];
   if (configuration.imageCost !== null && !aliases.includes(configuration.imageProvider)) aliases.push(configuration.imageProvider);
+  const protocolError = new Error(launcherCredentialErrors.protocol);
   try {
     const client = await loadClient();
-    if (!isRecord(client) || typeof client.getSessionCredentials !== 'function') throw new Error();
-    const values: unknown = await client.getSessionCredentials({ profile: 'photo-editor', aliases });
+    // The legacy get API can start Keychain access; a separate versioned method must refuse cold and pending entries atomically.
+    if (!isRecord(client) || client.SESSION_CACHE_ONLY_PROTOCOL !== 'ready-only-v1' || typeof client.getCachedSessionCredentials !== 'function') throw protocolError;
+    const values: unknown = await client.getCachedSessionCredentials({ profile: 'photo-editor', aliases });
     if (!isRecord(values) || Object.keys(values).length !== aliases.length) throw new Error();
     const result: { OPENAI_API_KEY?: string; GEMINI_API_KEY?: string } = {};
     for (const alias of aliases) {
@@ -68,7 +71,8 @@ export async function generalImageLauncherCredentials(
       else result.GEMINI_API_KEY = value;
     }
     return Object.freeze(result);
-  } catch {
+  } catch (error) {
+    if (error === protocolError) throw protocolError;
     throw new Error(launcherCredentialErrors.unavailable);
   }
 }
