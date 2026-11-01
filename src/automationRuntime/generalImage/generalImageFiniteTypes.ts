@@ -1,3 +1,4 @@
+import type { VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageImageServiceDescriptor, type GeneralImageMeasurement, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCollectionRepairNegative } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
@@ -31,6 +32,7 @@ export interface GeneralImageFiniteMethodInput {
   readonly requirementsDigest: string;
   readonly taskId: string;
   readonly source: GeneralImageAsset;
+  readonly reference?: VerifiedGeneralImageCollectionReference;
   readonly signal: AbortSignal;
   readonly budget: GeneralImageFiniteCallBudget;
   readonly isCanary: boolean;

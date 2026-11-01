@@ -1,4 +1,7 @@
 export const COLLECTION_RUNTIME_COPY = Object.freeze({
+  referenceRequired: 'Reattach the unchanged shared reference before continuing this collection.',
+  referenceChanged: 'The shared reference does not match this collection.',
+  referenceUnavailable: 'Shared reference registration is unavailable.',
   selectionBlocked: 'The sample trial could not be settled. No photos were started.',
   selectionInterrupted: 'The sample trial was interrupted. Start a new collection to choose a trial.',
   selectionUnavailable: 'Sample trial selection is unavailable.',

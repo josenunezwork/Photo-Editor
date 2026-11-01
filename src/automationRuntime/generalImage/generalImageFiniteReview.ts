@@ -1,3 +1,4 @@
+import { isVerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { issueGeneralImageCollectionRepairNegative, digestGeneralImageCollectionReviewReceipt } from '@/lib/automation/generalImage/collection/collectionProtocol';
@@ -29,6 +30,9 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
   const unresolved = (): GeneralImageFiniteMethodResult => ({ status: 'unresolved', taskId, ...preparedResult(), reason: 'The item could not be completed.' });
   const alive = () => !signal.aborted;
   try {
+    const reference = input.reference;
+    if (reference && (input.kind !== 'collection' || !isVerifiedGeneralImageCollectionReference(reference))) return unresolved();
+    const referenceSetDigest = reference?.referenceSetDigest;
     const sourceDigest = await digestGeneralImagePixels(source);
     if (!alive()) return unresolved();
     const sourceBytes = decodeGeneralImagePixels(source), candidateBytes = decodeGeneralImagePixels(pixels);
@@ -45,7 +49,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
     if (input.rejectedCandidateDigest === candidateDigest) return fail(COLLECTION_RUNTIME_COPY.repeatRepair);
     const makePreview = input.preview ?? createGeneralImagePreview;
     const makeCrop = input.previewCrop ?? createGeneralImagePreviewCrop;
-    const previews = await Promise.all([makePreview(source, source.id, 'source'), makePreview(pixels, 'candidate', 'candidate')]);
+    const previews = await Promise.all([makePreview(source, source.id, 'source'), makePreview(pixels, 'candidate', 'candidate'), ...(reference ? [makePreview(reference.asset, reference.asset.id, 'reference')] : [])]);
     if (!alive()) return unresolved();
     const canary = input.isCanary;
     let expert = canary, expertInspected = false, expertCalls = 0, criticCalls = 0;
@@ -56,7 +60,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       const route = expert ? 'expert-critic' : 'critic';
       const ceiling = task.routingPolicy[route].maxCostMicrosPerCall;
       const supportReference = preparation && crops.some(crop => crop.role === 'region') ? (() => { const { alpha8Base64: _alpha, ...reference } = preparation.result.region; return { ...reference, overlayPreviewId: reference.id }; })() : null;
-      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: task.routingPolicy.policyId, routing: expert ? { route, reason: canary ? input.kind === 'cohort' ? 'cohort-canary' : 'collection-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: Math.min(task.budgets.modelMicros, 100_000_000), planAllowed: false, goal: task.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - counters.inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: Math.min(task.budgets.imageMicros, 100_000_000), requirements: task.visualRequirements, step: 1, browserMeasurement: measurement, ...(supportReference ? { regions: [supportReference] } : {}) };
+      const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, role: 'critic', routingPolicyId: task.routingPolicy.policyId, routing: expert ? { route, reason: canary ? input.kind === 'cohort' ? 'cohort-canary' : 'collection-canary' : 'uncertain-review' } : { route, reason: 'critic' }, maxModelCostMicros: Math.min(task.budgets.modelMicros, 100_000_000), planAllowed: false, goal: task.goal, assets: [{ id: source.id, name: source.name, role: source.role, width: source.width, height: source.height }, ...(reference ? [{ id: reference.asset.id, name: reference.asset.name, role: reference.asset.role, width: reference.asset.width, height: reference.asset.height }] : [])], journal: [], previews: [...previews, ...crops], feedback: '', previousProgram: null, shareEvidence: true, remainingInspections: expert && expertInspected ? 0 : GENERAL_IMAGE_LIMITS.maxInspections - counters.inspections, observations: [], userDirections: [], remainingExperiments: 0, imageServicesAllowed: false, maxImageCostMicros: Math.min(task.budgets.imageMicros, 100_000_000), requirements: task.visualRequirements, step: 1, browserMeasurement: measurement, ...(supportReference ? { regions: [supportReference] } : {}) };
       if (counters.modelCalls >= maximumCalls) return unresolved();
       const reservation = await budget.reserve('model', ceiling);
       if (!reservation || !alive()) return unresolved();
@@ -73,11 +77,11 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
         counters.inspections += 1;
         if (expert) expertInspected = true;
         crops = await Promise.all(proposal.views.map(({ assetId, rect }) => {
-          if (!alive() || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height) || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512 || rect.x + rect.width > source.width || rect.y + rect.height > source.height) throw new Error('Invalid inspection crop.');
-          if (assetId === source.id) return makeCrop(source, source.id, 'source', rect);
-          if (assetId === 'candidate') return makeCrop(pixels, 'candidate', 'candidate', rect);
-          if (preparation && preparationOverlayPixels && assetId === preparation.result.region.id) return makeCrop(preparationOverlayPixels, assetId, 'region', rect);
-          throw new Error('Invalid inspection target.');
+          const target = assetId === source.id ? source : assetId === 'candidate' ? pixels : reference && assetId === reference.asset.id ? reference.asset : preparation && preparationOverlayPixels && assetId === preparation.result.region.id ? preparationOverlayPixels : null;
+          if (!target) throw new Error('Invalid inspection target.');
+          if (!alive() || !Number.isInteger(rect.x) || !Number.isInteger(rect.y) || !Number.isInteger(rect.width) || !Number.isInteger(rect.height) || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.width > 512 || rect.height > 512 || rect.x + rect.width > target.width || rect.y + rect.height > target.height) throw new Error('Invalid inspection crop.');
+          const role = assetId === source.id ? 'source' : assetId === 'candidate' ? 'candidate' : reference && assetId === reference.asset.id ? 'reference' : 'region';
+          return makeCrop(target, assetId, role, rect);
         }));
         if (!alive()) return unresolved();
         continue;
@@ -90,7 +94,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       if (proposal.verdict === 'revise' || proposal.verdict === 'reject' || proposal.verdict === 'uncertain') {
         const rejected = fail(reviewFinding(proposal.summary), false, true);
         if (input.kind === 'collection' && input.collectNegative && proposal.verdict !== 'uncertain') {
-          const reviewDigest = await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest });
+          const reviewDigest = await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest, ...(referenceSetDigest ? { referenceSetDigest } : {}) });
           if (!alive()) return unresolved();
           const rawNegative = deriveGeneralImageCollectionRepairNegative(turnResult, candidateDigest, reviewDigest, task.visualRequirements);
           const negative = rawNegative ? issueGeneralImageCollectionRepairNegative(rawNegative) : null;
@@ -101,7 +105,7 @@ export async function reviewGeneralImageFiniteCandidate(worker: GeneralImageFini
       if (proposal.verdict !== 'accept' || unmet.length || ids.some(id => !met.includes(id))) return fail('The result did not receive complete visual acceptance.', false, true);
       const reviewReceiptId = input.kind === 'cohort'
         ? await sha256Text(JSON.stringify({ receipt: modelReceipt, sourceDigest, candidateDigest, requirementsDigest, ...(preparation ? { preparation: preparation.summary } : {}), review: proposal }), { domain: 'general-image-cohort-review-receipt-v1' })
-        : await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest, ...(preparation ? { preparation: preparation.summary } : {}) });
+        : await digestGeneralImageCollectionReviewReceipt(turnResult, { sourcePixelDigest: sourceDigest, candidatePixelDigest: candidateDigest, visualRequirementsDigest: requirementsDigest, ...(preparation ? { preparation: preparation.summary } : {}), ...(referenceSetDigest ? { referenceSetDigest } : {}) });
       if (!alive()) return unresolved();
       return { status: 'ready', taskId, ...preparedResult(), pixels, candidateDigest, measurement, summary: proposal.summary, reviewReceiptId };
     }

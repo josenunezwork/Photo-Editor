@@ -1,3 +1,5 @@
+import { isVerifiedGeneralImageCollectionReference, type VerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
+import { matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { runGeneralImageCollectionNumericRepair, type GeneralImageCollectionRepairActivity } from './generalImageCollectionNumericRepair';
 import type { GeneralImageCollectionRepairProof, GeneralImageCollectionRepairTrace } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { collectionAttemptBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
@@ -26,6 +28,7 @@ export interface GeneralImageCollectionItemInput {
   readonly attemptId: string;
   readonly taskId: string;
   readonly source: GeneralImageAsset;
+  readonly reference?: VerifiedGeneralImageCollectionReference;
   readonly deadlineAt: number;
   readonly signal: AbortSignal;
   readonly budget: GeneralImageFiniteCallBudget;
@@ -57,6 +60,8 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
   const current = () => !signal.aborted && (input.now ?? Date.now)() < deadlineAt;
   try {
     if (!manifest || member?.kind !== 'image' || !sameCollectionData(member, parseGeneralImageCollectionMember(memberValue)) || !isIssuedGeneralImageCollectionReceipt(parent) || !parent.canaryMemberId || manifest.canaryPolicy.kind === 'sample-trial' && parent.selection?.state !== 'selected' || parent.stopped || parent.collectionId !== manifest.collectionId || parent.manifestDigest !== expectedManifestDigest || !parent.authorizedMemberIds.includes(member.memberId) || member.memberId !== parent.canaryMemberId && !parent.continued || source.id !== 'source' || source.role !== 'source') return failed(COLLECTION_RUNTIME_COPY.notAdmitted);
+    if (manifest.sharedReference ? !isVerifiedGeneralImageCollectionReference(input.reference, parent, manifest.sharedReference) || !matchesGeneralImageCollectionReferenceInvocation(manifest.sharedReference, manifest.method.definition, member.invocation) : input.reference !== undefined) return failed(COLLECTION_RUNTIME_COPY.referenceChanged);
+    const referenceSetDigest = input.reference?.referenceSetDigest;
     const freeze = (value: unknown): void => { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.values(value).forEach(freeze); Object.freeze(value); } };
     freeze(manifest);
     const [manifestDigest, sourcePixelDigest, invocationDigest, requirementsDigest, checkedMethod] = await Promise.all([digestGeneralImageCollectionManifest(manifest), digestGeneralImagePixels(source), digestGeneralImageMethodInvocation(member.invocation), digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), verifyGeneralImageMethodVersion(manifest.method)]);
@@ -70,17 +75,17 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
     const receipt = issueGeneralImageCollectionItemReceipt(raw);
     const expectedHold = collectionAttemptBudget(manifest, member.memberId === parent.canaryMemberId);
-    if (!receipt || receipt.collectionId !== parent.collectionId || receipt.manifestDigest !== parent.manifestDigest || receipt.admissionId !== parent.admissionId || receipt.executionEpoch !== parent.executionEpoch || receipt.ledgerId !== parent.ledgerId || receipt.memberId !== member.memberId || receipt.attemptId !== attemptId || receipt.taskId !== taskId || receipt.methodContentDigest !== manifest.method.contentDigest || receipt.invocationDigest !== invocationDigest || receipt.visualRequirementsDigest !== requirementsDigest || !sameCollectionData(receipt.sourceIdentity, member.source) || receipt.deadlineAt !== deadlineAt || receipt.isCanary !== (member.memberId === parent.canaryMemberId) || !sameCollectionData(receipt.budgets, expectedHold) || receipt.budgets.modelMicros > manifest.budgets.modelMicros || receipt.budgets.imageMicros > manifest.budgets.imageMicros || receipt.budgets.totalMicros > manifest.budgets.totalMicros) return failed(COLLECTION_RUNTIME_COPY.invalidAttempt);
+    if (!receipt || receipt.collectionId !== parent.collectionId || receipt.manifestDigest !== parent.manifestDigest || receipt.admissionId !== parent.admissionId || receipt.executionEpoch !== parent.executionEpoch || receipt.ledgerId !== parent.ledgerId || receipt.memberId !== member.memberId || receipt.attemptId !== attemptId || receipt.taskId !== taskId || receipt.methodContentDigest !== manifest.method.contentDigest || receipt.invocationDigest !== invocationDigest || receipt.visualRequirementsDigest !== requirementsDigest || !sameCollectionData(receipt.sourceIdentity, member.source) || receipt.referenceSetDigest !== referenceSetDigest || receipt.deadlineAt !== deadlineAt || receipt.isCanary !== (member.memberId === parent.canaryMemberId) || !sameCollectionData(receipt.budgets, expectedHold) || receipt.budgets.modelMicros > manifest.budgets.modelMicros || receipt.budgets.imageMicros > manifest.budgets.imageMicros || receipt.budgets.totalMicros > manifest.budgets.totalMicros) return failed(COLLECTION_RUNTIME_COPY.invalidAttempt);
     itemReceipt = receipt;
     await input.onAdmitted(receipt);
     if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
-    const binding = { collectionId: receipt.collectionId, manifestDigest: receipt.manifestDigest, admissionId: receipt.admissionId, executionEpoch: receipt.executionEpoch, memberId: receipt.memberId, attemptId: receipt.attemptId };
+    const binding = { collectionId: receipt.collectionId, manifestDigest: receipt.manifestDigest, admissionId: receipt.admissionId, executionEpoch: receipt.executionEpoch, memberId: receipt.memberId, attemptId: receipt.attemptId, ...(referenceSetDigest ? { referenceSetDigest } : {}) };
     const counters: GeneralImageFiniteReviewCounters = { modelCalls: 0, inspections: 0, experiments: 0 };
     let repairProof: GeneralImageCollectionRepairProof | undefined;
     let repairTrace: GeneralImageCollectionRepairTrace | undefined;
     const finiteWorker: GeneralImageFiniteMethodWorker = { experiment: (request, requestSignal) => worker.experiment({ ...request, collectionBinding: binding }, requestSignal), imageEdit: (request, requestSignal) => worker.imageEdit({ ...request, collectionBinding: binding }, requestSignal), propose: (request, requestSignal, candidatePixelDigest) => worker.propose({ ...request, collectionBinding: { ...binding, candidatePixelDigest } }, requestSignal) };
     const finiteInput: GeneralImageFiniteMethodInput = {
-      kind: 'collection', task: { ...manifest, budgets: receipt.budgets }, invocation: member.invocation, invocationDigest, requirementsDigest, source, taskId, signal, budget: input.budget, isCanary: receipt.isCanary, ...(repairEnabled ? { collectNegative: true, reviewCounters: counters } : {}),
+      kind: 'collection', task: { ...manifest, budgets: receipt.budgets }, invocation: member.invocation, invocationDigest, requirementsDigest, source, ...(input.reference ? { reference: input.reference } : {}), taskId, signal, budget: input.budget, isCanary: receipt.isCanary, ...(repairEnabled ? { collectNegative: true, reviewCounters: counters } : {}),
       prepare: async () => { const status = await worker.status(signal); if (!current()) return null; return prepareGeneralImageMethodRegion({ prepareMethodRegion: worker.prepareMethodRegion ? (request, requestSignal) => worker.prepareMethodRegion!({ ...request, collectionBinding: binding }, requestSignal) : undefined }, { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, source, protectionMask: null, method: manifest.method, invocation: member.invocation, invocationDigest, collectionBinding: binding }, status.methodRegionPreparation, signal, current); },
     };
     finite = await runGeneralImageFiniteMethod(finiteWorker, finiteInput);
@@ -97,7 +102,7 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
       const encoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
       const candidatePngDigest = await sha256Bytes(encoded);
       if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
-      result = issueGeneralImageCollectionResultIdentity({ collectionId: parent.collectionId, memberId: member.memberId, attemptId, executionEpoch: parent.executionEpoch, manifestDigest: parent.manifestDigest, sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest, ...(manifest.serviceContextDigest ? { serviceContextDigest: manifest.serviceContextDigest } : {}), ...(repairProof ? { repair: repairProof } : {}), ...(finite.preparation ? { preparation: finite.preparation, resolvedInvocationDigest: finite.preparation.resolvedInvocationDigest } : {}), candidatePixelDigest: finite.candidateDigest, candidatePngDigest, visualRequirementsDigest: requirementsDigest, reviewReceiptId: finite.reviewReceiptId });
+      result = issueGeneralImageCollectionResultIdentity({ collectionId: parent.collectionId, memberId: member.memberId, attemptId, executionEpoch: parent.executionEpoch, manifestDigest: parent.manifestDigest, sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest, ...(referenceSetDigest ? { referenceSetDigest } : {}), ...(manifest.serviceContextDigest ? { serviceContextDigest: manifest.serviceContextDigest } : {}), ...(repairProof ? { repair: repairProof } : {}), ...(finite.preparation ? { preparation: finite.preparation, resolvedInvocationDigest: finite.preparation.resolvedInvocationDigest } : {}), candidatePixelDigest: finite.candidateDigest, candidatePngDigest, visualRequirementsDigest: requirementsDigest, reviewReceiptId: finite.reviewReceiptId });
       if (!result || !await verifyGeneralImageCollectionResultIdentity(result, manifest, parent) || !current()) return failed(COLLECTION_RUNTIME_COPY.invalidProof);
       png = new Blob([new Uint8Array(encoded)], { type: 'image/png' });
     }

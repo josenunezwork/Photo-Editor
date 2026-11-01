@@ -1,3 +1,6 @@
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from '@/lib/automation/generalImage/collection/collectionReferenceStorage';
+import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, type GeneralImageCollectionReferenceIdentity, type GeneralImageCollectionReferencePolicy } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
 import { generalImageCollectionSelectionBase64, isVerifiedGeneralImageCollectionSelection, verifyGeneralImageCollectionSelection } from './generalImageCollectionSelection';
 import { isIssuedGeneralImageCollectionSelectionResult } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA } from '@/lib/automation/generalImage/cohortSelectionTypes';
@@ -21,13 +24,18 @@ import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunne
 vi.mock('@/lib/image/pngDecoder', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/image/pngDecoder')>(); return { ...actual, decodeRgba8Png: vi.fn(actual.decodeRgba8Png) }; });
 vi.mock('./generalImageCollectionItemRunner', () => ({ runGeneralImageCollectionItem: vi.fn() }));
 
-async function fixture(count = 500, sample = false) {
+async function fixture(count = 500, sample = false, referenceForm = false) {
   const bytes = new Uint8Array([10, 20, 30, 255]);
   const png = new Blob([new Uint8Array(encodeRgba8Png({ width: 1, height: 1, data: bytes }))], { type: 'image/png' });
-  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
-  const invocation = { parameters: [], referenceBindings: [] };
+  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: referenceForm ? [{ name: 'logo', required: true }] : [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  const invocation = { parameters: [], referenceBindings: referenceForm ? [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] : [] };
   const members: GeneralImageCollectionImageMember[] = await Promise.all(Array.from({ length: count }, async (_value, index) => ({ kind: 'image', memberId: `member-${index}`, index, source: { originalSha256: index.toString(16).padStart(64, '0'), sourcePixelDigest: await sha256Bytes(sample ? new Uint8Array([10 + index, 20, 30, 255]) : bytes), width: 1, height: 1, encodedBytes: 4, decodeRevision: 'general-image-raster-decode-v1' }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), ...(index && !sample ? { duplicateOfMemberId: 'member-0' } : {}) })));
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members, method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'planner', route: 'repair' } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint visible' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
+  const referencePng = new Uint8Array(await png.arrayBuffer());
+  const referenceIdentity: GeneralImageCollectionReferenceIdentity = { assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID, source: { originalSha256: await sha256Bytes(referencePng), sourcePixelDigest: await sha256Bytes(bytes), width: 1, height: 1, encodedBytes: referencePng.length, decodeRevision: 'general-image-raster-decode-v1' as const }, canonicalPngDigest: await sha256Bytes(referencePng), canonicalPngBytes: referencePng.length };
+  const referencePolicy: GeneralImageCollectionReferencePolicy | undefined = referenceForm ? { ...referenceIdentity, version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, bindings: [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] } : undefined;
+  if (referencePolicy) Object.assign(manifest, { sharedReference: referencePolicy });
+  const referenceSetDigest = referencePolicy ? await digestGeneralImageCollectionReferenceSet(referencePolicy) : undefined;
   const sheetPng = sample ? new Uint8Array(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })) : null;
   if (sheetPng) {
     const sheet = { version: GENERAL_IMAGE_COHORT_SELECTION_SHEET_SCHEMA, width: 1152, height: 320, pngSha256: await sha256Bytes(sheetPng), cells: members.map((member, index) => ({ index, sourcePixelDigest: member.source.sourcePixelDigest, sourceWidth: 1, sourceHeight: 1, x: index * 384, y: 0, width: 384, height: 320 })) };
@@ -36,23 +44,24 @@ async function fixture(count = 500, sample = false) {
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
   const parent: GeneralImageCollectionReceipt = { collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: sample ? [] : members.map(member => member.memberId), canaryMemberId: sample ? null : 'member-0', ...(sample ? { selection: { state: 'pending' as const } } : {}), continued: false, stopped: false };
   const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', forgetEpoch: null, eraseEpoch: null, collectionEpoch: 'epoch', generation: 1 };
-  let snapshot: GeneralImageCollectionSnapshot = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, counts: { total: count, images: count, unsupported: 0, duplicates: count - 1, unattempted: count, active: 0, ready: 0, needsRepair: 0, unresolved: 0, awaitingDelivery: 0, written: 0, deliveryUncertain: 0, handoffRequested: 0, sourceRequired: count }, parentReceipt: null, ledgerRevision: 1, retainedBudget: parent.retained, heldBudget: parent.retained, remainingBudget: manifest.budgets, committedBytes: 0, reservedBytes: 0, metadataBytes: 100, ...(sample ? { selection: { status: 'pending' as const } } : {}) };
+  let snapshot: GeneralImageCollectionSnapshot = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, counts: { total: count, images: count, unsupported: 0, duplicates: count - 1, unattempted: count, active: 0, ready: 0, needsRepair: 0, unresolved: 0, awaitingDelivery: 0, written: 0, deliveryUncertain: 0, handoffRequested: 0, sourceRequired: count }, parentReceipt: null, ledgerRevision: 1, retainedBudget: parent.retained, heldBudget: parent.retained, remainingBudget: manifest.budgets, committedBytes: 0, reservedBytes: 0, metadataBytes: 100, ...(sample ? { selection: { status: 'pending' as const } } : {}), ...(referenceSetDigest ? { reference: { storageTag: GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG, revision: 1, state: 'ready' as const, referenceSetDigest, reservedBytes: 0, thumbnailPngDigest: referenceIdentity.canonicalPngDigest, lastRegistration: null } } : {}) };
   const rows: GeneralImageCollectionItemSnapshot[] = members.map(member => ({ member, memberId: member.memberId, name: 'Photo', revision: 1, executionState: 'unattempted', deliveryState: 'not-ready', sourceRequired: true, attemptId: null, taskId: null, deadlineAt: null, result: null, reason: null, deliveryIntent: null }));
   const order: string[] = [];
   const change = (memberId: string, patch: Partial<GeneralImageCollectionItemSnapshot> = {}) => { const index = rows.findIndex(row => row.memberId === memberId); rows[index] = { ...rows[index]!, ...patch, revision: rows[index]!.revision + 1 }; return rows[index]!; };
   const store: GeneralImageCollectionStorePort = {
     captureProjectTicket: vi.fn(), withLease: async (_id, work) => work({} as never), create: vi.fn(async () => snapshot), read: vi.fn(async () => snapshot), list: vi.fn(), readPage: vi.fn(async ({ offset, limit }) => rows.slice(offset, offset + limit)),
     recordParentReceipt: vi.fn(async ({ receipt }) => { snapshot = { ...snapshot, revision: snapshot.revision + 1, parentReceipt: receipt, retainedBudget: receipt.retained }; return snapshot; }),
+    readReference: vi.fn(async () => referenceSetDigest ? { fence: snapshot.fence, revision: snapshot.reference!.revision, referenceSetDigest, identity: referenceIdentity, png, thumbnail: png } : null), isReferenceCurrent: vi.fn(async () => true), reattachReference: vi.fn(), recordReferenceRegistration: vi.fn(async ({ receipt }) => { order.push('reference-recorded'); snapshot = { ...snapshot, revision: snapshot.revision + 1, reference: { ...snapshot.reference!, lastRegistration: receipt } }; return snapshot; }),
     reserveSampleSelection: vi.fn(async () => { order.push('selection-reserved'); snapshot = { ...snapshot, revision: snapshot.revision + 1, selection: { status: 'reserved', reservation: {} as never } }; return snapshot; }),
     recordSampleSelection: vi.fn(async ({ result }) => { order.push('selection-recorded'); snapshot = { ...snapshot, revision: snapshot.revision + 1, parentReceipt: result, retainedBudget: result.retained, selection: result.selection?.state === 'selected' ? { status: 'selected', selectionId: result.selection.settlement.selectionId } : { status: 'blocked', reason: 'worker-blocked', reservation: null } }; return snapshot; }),
     reserveStage: vi.fn(async ({ memberId }) => { order.push('reserve-stage'); return change(memberId); }), stageItem: vi.fn(async ({ memberId }) => change(memberId)), reserveAttempt: vi.fn(async ({ memberId, attemptId, taskId, deadlineAt }) => change(memberId, { executionState: 'admitted', attemptId, taskId, deadlineAt })), recordRepairTrace: vi.fn(), recordItemReceipt: vi.fn(async ({ memberId }) => change(memberId)), markDispatched: vi.fn(async ({ memberId }) => change(memberId)), commitAttempt: vi.fn(), releaseStagedSource: vi.fn(), noteSourceIssue: vi.fn(async ({ memberId, reason }) => change(memberId, { reason, sourceRequired: true })),
     stop: vi.fn(async () => { snapshot = { ...snapshot, stopped: true }; return snapshot; }), quarantineInflight: vi.fn(async () => snapshot), readSource: vi.fn(), isSourceCurrent: vi.fn(), readResult: vi.fn(), isResultCurrent: vi.fn(), readCanary: vi.fn(), isCanaryCurrent: vi.fn(), saveSourceHandle: vi.fn(), readSourceHandle: vi.fn(), saveDestination: vi.fn(), readDestination: vi.fn(), issueDeliveryPermit: vi.fn(), beginWriteIntent: vi.fn(), isWriteIntentCurrent: vi.fn(), readWriteIntent: vi.fn(), verifyWritten: vi.fn(), markDeliveryUncertain: vi.fn(), recordHandoff: vi.fn(), delete: vi.fn(),
   };
-  const worker: GeneralImageCollectionWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, collection: { version: 'general-image-collection-v1', ready: true }, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: true } }), admitCollection: vi.fn().mockResolvedValue(parent), selectTrial: vi.fn(), resumeCollection: vi.fn(), admitItem: vi.fn(), continueCollection: vi.fn(), stopCollection: vi.fn().mockResolvedValue({ ...parent, stopped: true }), settleItem: vi.fn(), retireItem: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
+  const worker: GeneralImageCollectionWorkerPort = { status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null, collection: { version: 'general-image-collection-v1', ready: true }, collectionSelection: { version: GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA, ready: true }, collectionReference: { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, ready: true } }), admitCollection: vi.fn().mockResolvedValue(parent), selectTrial: vi.fn(), registerReference: vi.fn(async request => { order.push('reference-registered'); return { version: request.version, collectionId: request.collectionId, manifestDigest: request.manifestDigest, ledgerId: request.ledgerId, admissionId: request.admissionId, executionEpoch: request.executionEpoch, schema: GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA, referenceSetDigest: request.referenceSetDigest, registrationId: 'registration' }; }), resumeCollection: vi.fn(), admitItem: vi.fn(), continueCollection: vi.fn(), stopCollection: vi.fn().mockResolvedValue({ ...parent, stopped: true }), settleItem: vi.fn(), retireItem: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined) };
   const registry = { has: vi.fn((_memberId: string) => true), remove: vi.fn(), stage: vi.fn(async (_memberId: string, descriptor: { memberId: string; ordinal: number; sourceIdentity: GeneralImageCollectionImageMember['source'] }) => { order.push('stage'); return { descriptor, pngBlob: png, release: vi.fn() }; }) };
   let sequence = 0; const controller = createGeneralImageCollectionController(worker, store, registry, undefined, { createId: () => `id-${++sequence}` });
   const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, names: members.map(member => ({ memberId: member.memberId, name: 'Photo' })), ...(sheetPng ? { selectionSheetPng: sheetPng } : {}) };
-  return { controller, worker, store, registry, input, sheetPng, order, rows, png, parent, advanceHeaderRevision: () => { snapshot = { ...snapshot, revision: snapshot.revision + 1 }; }, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
+  return { controller, worker, store, registry, input, sheetPng, referencePolicy, referenceIdentity, referenceSetDigest, order, rows, png, parent, advanceHeaderRevision: () => { snapshot = { ...snapshot, revision: snapshot.revision + 1 }; }, updateCounts: (patch: Partial<GeneralImageCollectionSnapshot['counts']>) => { snapshot = { ...snapshot, counts: { ...snapshot.counts, ...patch } }; } };
 }
 
 async function sampleSelection(f: Awaited<ReturnType<typeof fixture>>, chosenIndex = 1): Promise<GeneralImageCollectionReceipt> {
@@ -69,6 +78,70 @@ async function sampleSelection(f: Awaited<ReturnType<typeof fixture>>, chosenInd
 
 describe('bounded collection runtime', () => {
   beforeEach(() => { vi.mocked(runGeneralImageCollectionItem).mockReset(); vi.mocked(decodeRgba8Png).mockClear(); });
+  it('re-registers the exact stored reference for the resumed epoch and records it before a child', async () => {
+    const f = await fixture(2, false, true);
+    const history = { ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent };
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue(history);
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...f.parent, executionEpoch: 2, ledgerRevision: 2 });
+    vi.mocked(runGeneralImageCollectionItem).mockResolvedValue({ outcome: 'unresolved', reason: 'Fixture stops after admission', itemReceipt: null, settlement: null, result: null, png: null, finite: null });
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(runGeneralImageCollectionItem).toHaveBeenCalledOnce());
+    expect(f.worker.registerReference).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.worker.registerReference!).mock.calls[0]![0]).toMatchObject({ executionEpoch: 2, referencePolicy: f.referencePolicy, referenceSetDigest: f.referenceSetDigest });
+    expect(f.order.indexOf('reference-recorded')).toBeLessThan(f.order.indexOf('reserve-stage'));
+    expect(vi.mocked(runGeneralImageCollectionItem).mock.calls[0]![1].reference?.referenceSetDigest).toBe(f.referenceSetDigest);
+    expect(f.worker.selectTrial).not.toHaveBeenCalled(); await f.controller.stop();
+  });
+  it('pauses missing reference recovery without admitting a child or automatically retrying registration', async () => {
+    const f = await fixture(2, false, true);
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue({ ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent });
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...f.parent, executionEpoch: 2, ledgerRevision: 2 });
+    vi.mocked(f.store.readReference).mockResolvedValueOnce(null);
+    vi.mocked(runGeneralImageCollectionItem).mockResolvedValue({ outcome: 'unresolved', reason: 'Fixture stops after admission', itemReceipt: null, settlement: null, result: null, png: null, finite: null });
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'paused', pauseReason: 'reference', requiresResume: false });
+    expect(f.worker.registerReference).not.toHaveBeenCalled(); expect(f.registry.stage).not.toHaveBeenCalled();
+    expect(await f.controller.reattachReference({} as never)).toBe(false); expect(f.store.reattachReference).not.toHaveBeenCalled();
+    expect(await f.controller.resumePending()).toBe(true);
+    await vi.waitFor(() => expect(f.worker.registerReference).toHaveBeenCalledOnce());
+    expect(f.worker.resumeCollection).toHaveBeenCalledOnce(); await f.controller.stop();
+  });
+  it('revokes immediately and drains a late reference Blob read before any decode or registration', async () => {
+    const f = await fixture(2, false, true); const pngBytes = await f.png.arrayBuffer();
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue({ ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent });
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...f.parent, executionEpoch: 2, ledgerRevision: 2 });
+    let finish!: (bytes: ArrayBuffer) => void;
+    const read = vi.spyOn(f.png, 'arrayBuffer').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const starting = f.controller.resume({ projectId: 'project', collectionId: 'collection' });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    let drained = false; const stopped = f.controller.stop().then(() => { drained = true; });
+    await vi.waitFor(() => expect(f.store.stop).toHaveBeenCalledOnce()); expect(drained).toBe(false);
+    finish(pngBytes); await stopped; expect(await starting).toBe(false);
+    expect(decodeRgba8Png).not.toHaveBeenCalled(); expect(f.worker.registerReference).not.toHaveBeenCalled(); expect(f.registry.stage).not.toHaveBeenCalled();
+  });
+  it('drains late reference registration without recording it or executing a child after Stop', async () => {
+    const f = await fixture(2, false, true);
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue({ ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent });
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...f.parent, executionEpoch: 2, ledgerRevision: 2 });
+    let finish!: () => void; const register = vi.mocked(f.worker.registerReference!).getMockImplementation()!;
+    vi.mocked(f.worker.registerReference!).mockImplementation(async (request, signal) => { await new Promise<void>(resolve => { finish = resolve; }); return register(request, signal); });
+    const starting = f.controller.resume({ projectId: 'project', collectionId: 'collection' });
+    await vi.waitFor(() => expect(f.worker.registerReference).toHaveBeenCalledOnce());
+    let drained = false; const stopped = f.controller.stop().then(() => { drained = true; });
+    await vi.waitFor(() => expect(f.store.stop).toHaveBeenCalledOnce()); expect(drained).toBe(false);
+    finish(); await stopped; expect(await starting).toBe(false);
+    expect(f.store.recordReferenceRegistration).not.toHaveBeenCalled(); expect(f.store.reserveAttempt).not.toHaveBeenCalled(); expect(runGeneralImageCollectionItem).not.toHaveBeenCalled();
+  });
+  it('refuses a reference form without its private prepared token and stops on registration persistence failure', async () => {
+    const f = await fixture(2, false, true);
+    expect(await f.controller.start(f.input)).toBe(false); expect(f.store.create).not.toHaveBeenCalled();
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue({ ...(await f.store.read('project', 'collection'))!, parentReceipt: f.parent });
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...f.parent, executionEpoch: 2, ledgerRevision: 2 });
+    vi.mocked(f.store.recordReferenceRegistration).mockRejectedValue(new Error('stale reference'));
+    expect(await f.controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(false);
+    expect(f.worker.registerReference).toHaveBeenCalledOnce(); expect(f.registry.stage).not.toHaveBeenCalled(); expect(f.store.stop).toHaveBeenCalledOnce();
+  });
+
   it('durably holds and records one selected parent before staging the chosen expert canary', async () => {
     const f = await fixture(2, true); const selected = await sampleSelection(f);
     let finish!: (receipt: GeneralImageCollectionReceipt) => void;

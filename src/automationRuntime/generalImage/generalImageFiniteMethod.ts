@@ -1,3 +1,5 @@
+import { isVerifiedGeneralImageCollectionReference } from './generalImageCollectionReference';
+import { matchesGeneralImageCollectionReferenceInvocation } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS } from '@/lib/automation/generalImage/collection/collectionRepairTypes';
 import { reviewGeneralImageFiniteCandidate } from './generalImageFiniteReview';
 import type { GeneralImageFiniteMethodWorker, GeneralImageFiniteMethodInput, GeneralImageFiniteMethodResult } from './generalImageFiniteTypes';
@@ -24,6 +26,8 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     const actualInvocationDigest = await digestGeneralImageMethodInvocation(invocation);
     if (!alive() || actualInvocationDigest !== invocationDigest) return unresolved();
     const artifact = version.definition.artifact;
+    const reference = input.reference;
+    if (reference && (input.kind !== 'collection' || version.definition.schema !== 'general-image-method-v1' || artifact.kind !== 'python' || !isVerifiedGeneralImageCollectionReference(reference) || !matchesGeneralImageCollectionReferenceInvocation(reference.policy, version.definition, invocation))) return unresolved();
     if (artifact.kind === 'composition') return fail('This method needs unsupported inputs.');
     if (version.definition.regionPreparation) {
       const prepared = input.prepare ? await input.prepare() : null;
@@ -40,7 +44,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     if (artifact.kind === 'python') {
       if (input.reviewCounters && input.reviewCounters.experiments >= GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.experiments) return unresolved();
       if (input.reviewCounters) input.reviewCounters.experiments += 1;
-      const result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program: artifact.program, assets: [source], ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId } : {}), method: execution }, signal);
+      const result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program: artifact.program, assets: reference ? [source, reference.asset] : [source], ...(resolvedInvocation.targetRegionId ? { targetRegionId: resolvedInvocation.targetRegionId } : {}), method: execution }, signal);
       if (!alive()) return unresolved();
       if (result.kind !== 'candidate') return fail('The method did not produce an image.');
       pixels = result.pixels;
