@@ -55,6 +55,7 @@ async function launch(page: Page) {
 test('saved method runs a reviewed canary and fresh per-photo reviews; an exception stays separate (mock worker)', async ({ page }, testInfo) => {
   const turns: GeneralImageModelRequest[] = [];
   const experiments: GeneralImageExperimentRequest[] = [];
+  const methodBindings: Readonly<{ taskId: string; requirementIds: readonly string[] }>[] = [];
   const items: GeneralImageCohortItemAdmission[] = [];
   let admission: GeneralImageCohortAdmission | null = null;
   let continues = 0;
@@ -83,11 +84,12 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
       const request = route.request().postDataJSON() as GeneralImageModelRequest;
       turns.push(request);
       const exception = request.cohortBinding && admission?.manifest.items[2]?.itemId === request.cohortBinding.itemId;
+      if (request.role !== 'critic' && !request.planAllowed) methodBindings.push({ taskId: request.taskId, requirementIds: request.requirements.map(value => value.id) });
       const proposal = request.role === 'critic'
         ? { kind: 'critique', verdict: exception ? 'reject' : 'accept', summary: exception ? 'This photo needs repair.' : 'The treatment is acceptable.', issues: [], metRequirementIds: exception ? [] : request.requirements.map(value => value.id), unmetRequirementIds: exception ? request.requirements.map(value => value.id) : [] }
         : request.planAllowed
           ? { kind: 'plan', requirements: ['Apply a visible color treatment.'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Create and independently review the treatment.' }
-          : { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: ['req-1'] };
+          : { kind: 'method-create', definition, invocation, parentDigest: null, requirementIds: request.requirements.map(value => value.id) };
       response = { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: request.routing.route, model: policy[request.routing.route].model, reservedMicros: policy[request.routing.route].maxCostMicrosPerCall, usage: null } };
     }
     await route.fulfill({ json: response, headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -219,6 +221,9 @@ test('saved method runs a reviewed canary and fresh per-photo reviews; an except
   const repairCritic = repairTurns.find(turn => turn.role === 'critic');
   expect(repairCritic).toBeDefined();
   expect(repairCritic!.requirements.map(({ id, text }) => ({ id, text }))).toEqual(admitted!.manifest.visualRequirements);
+  const repairBindings = methodBindings.filter(binding => binding.taskId === repairCritic!.taskId);
+  expect(repairBindings.length).toBeGreaterThan(0);
+  expect(repairBindings.every(binding => JSON.stringify(binding.requirementIds) === JSON.stringify(admitted!.manifest.visualRequirements.map(value => value.id)))).toBe(true);
   expect(repairTurns.every(turn => !turn.cohortBinding && !items.some(item => item.taskId === turn.taskId))).toBe(true);
   expect(new Set(repairTurns.map(turn => turn.taskId)).size).toBe(1);
   expect(experiments.length).toBeGreaterThan(beforeExperiments);
