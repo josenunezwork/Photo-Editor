@@ -358,3 +358,31 @@ The same controller owner fixes Resume for a retained uncontinued trial when no
 unattempted members remain. The UI must not require source reattachment merely to
 return to that trial review. No fresh work, budget or automatic Continue follows.
 All execution and qualification remain deferred.
+
+
+## External collection harness checkpoint
+
+A further uninstalled derivative now exists at
+`/private/tmp/photo-editor-gemini-collection-harness-20261101`, against the frozen
+product source 485c28c20. It adds explicit collection mode, the separate fixed
+CollectionJournal and producer-first shutdown, plus a distinct typed collection
+sample-selection scope through the original shared provider budget authority.
+Source review reported no confirmed findings; no runtime, ledger, credential or
+provider execution has occurred. The flag exposes existing closed worker APIs;
+it does not submit a collection or mint browser consent/canary/delivery grants.
+
+The incremental patch SHA256 is
+`7d8ecdff9078c224e46f2528ae8624f87ef68adaecd9ba5e4b0cdd1ec2d36b49`;
+the source manifest SHA256 is
+`8ee669ce78602fc6ef8d51257893a96bb4b48e745fb99b7a7801243326ccfc35`.
+The staged cache-only helper, admitted original Gemini shared ledger, exact remaining
+caps and matching product qualification remain prerequisites. Later product changes
+require an exact reviewed pin update. Existing installed helpers and campaign
+ledgers remain untouched. Prior user authorization for the overall work and caps
+persists; artifact wording does not create a new approval requirement.
+
+Compact execution source review found no material mismatch in client/runtime or
+broker/service dispatch. Shared-reference UI/runtime and storage review found no
+reference-boundary mismatch. The latter identified the uncontinued sole-canary
+Resume gap recorded above; it remains assigned for implementation, not declared
+closed by review. No source review establishes execution or visual quality.
