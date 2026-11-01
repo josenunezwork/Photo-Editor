@@ -1,4 +1,5 @@
 export const COLLECTION_RUNTIME_COPY = Object.freeze({
+  workerLedger: 'The worker ledger does not confirm that some members are unattempted.',
   remainingSources: 'Reattach the remaining originals and explicitly resume this collection.',
   canaryAttention: 'The trial photo needs attention before the collection can continue.',
   paused: 'The collection paused without retrying an uncertain attempt.',

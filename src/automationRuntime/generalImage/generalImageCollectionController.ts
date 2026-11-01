@@ -49,7 +49,7 @@ function thumbnail(pixels: Readonly<{ width: number; height: number; rgbaBase64:
 }
 
 /** One durable collection parent streams bounded sources; no reload starts execution. */
-export function createGeneralImageCollectionController(worker: GeneralImageCollectionWorkerPort, store: GeneralImageCollectionStorePort, registry: Pick<CollectionSourceRegistry, 'has' | 'stage'>, delivery?: CollectionDeliveryActions, options: Readonly<{ createId?: () => string; now?: () => number }> = {}): GeneralImageCollectionController {
+export function createGeneralImageCollectionController(worker: GeneralImageCollectionWorkerPort, store: GeneralImageCollectionStorePort, registry: Pick<CollectionSourceRegistry, 'has' | 'stage' | 'remove'>, delivery?: CollectionDeliveryActions, options: Readonly<{ createId?: () => string; now?: () => number }> = {}): GeneralImageCollectionController {
   let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, requiresResume: false, error: null };
   const listeners = new Set<() => void>();
   const enqueueDelivery = createGeneralImageDeliveryQueue();
@@ -113,6 +113,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     let child: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let settled = false;
+    let sourcePhase = false;
     let releaseSlot: (() => void) | null = null;
     try {
       row = await readItem(snapshot, member.memberId);
@@ -122,15 +123,19 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       row = await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, stillAuthorized: current }, owned);
       const predecessor = staging; let releaseStaging!: () => void;
       staging = new Promise<void>(resolve => { releaseStaging = resolve; });
-      try { await predecessor; if (!current()) return 'exception'; staged = await registry.stage(member.memberId, { memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, { signal, isCurrent: current }); }
+      try { await predecessor; sourcePhase = true; if (!current()) return 'exception'; staged = await registry.stage(member.memberId, { memberId: member.memberId, ordinal: member.index, sourceIdentity: member.source }, { signal, isCurrent: current }); }
       finally { releaseStaging(); }
       if (!current() || !staged) return 'exception';
       row = await store.stageItem({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, sourceIdentity: member.source, sourcePng: staged.pngBlob, stillAuthorized: current }, owned);
       if (!current()) return 'exception';
-      const decoded = await decodeRgba8Png(new Uint8Array(await staged.pngBlob.arrayBuffer()));
+      const sourcePngBytes = new Uint8Array(await staged.pngBlob.arrayBuffer());
+      if (!current()) { sourcePngBytes.fill(0); return 'exception'; }
+      const decoded = await decodeRgba8Png(sourcePngBytes);
+      sourcePngBytes.fill(0);
       if (!current()) return 'exception';
       const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
       if (!pixels) throw new Error('Source pixels are unavailable.');
+      sourcePhase = false;
       const source = { ...pixels, id: 'source', name: 'Source', role: 'source' as const };
       const held = generalImageFiniteItemBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
       if (admitted.continued && !retainForDownload && !await hasDestination(snapshot)) return 'destination';
@@ -170,6 +175,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       const reason = error instanceof Error ? Reflect.get(error, 'reason') : null;
       if (reason === 'quota' || error instanceof Error && error.name === 'QuotaExceededError') return 'storage';
       if (row?.executionState === 'unattempted') {
+        if (sourcePhase) registry.remove(member.memberId);
         try { row = await store.noteSourceIssue({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, reason: COLLECTION_RUNTIME_COPY.sourceChanged, stillAuthorized: current }, owned); await refresh(run); } catch { /* A stale member cannot receive a replacement source claim. */ }
         return 'source';
       }
@@ -198,7 +204,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (canaryMember?.kind !== 'image') throw new Error('The collection canary is unavailable.');
     if (!parent.continued) {
       let row = await readItem(view.snapshot, canaryMember.memberId);
-      if (row.executionState === 'unattempted') { set({ phase: 'canary' }); await runMember(canaryMember, run, signal); if (signal.aborted) return; await refresh(run); row = await readItem(view.snapshot!, canaryMember.memberId); }
+      if (row.executionState === 'unattempted') { set({ phase: 'canary' }); const outcome = await runMember(canaryMember, run, signal); if (signal.aborted) return; await refresh(run); row = await readItem(view.snapshot!, canaryMember.memberId); if (row.executionState === 'unattempted' && (outcome === 'source' || outcome === 'storage')) { set({ phase: 'paused', pauseReason: outcome, requiresResume: true }); return; } }
       if (row.executionState !== 'ready') { set({ phase: 'paused', pauseReason: 'exception', error: COLLECTION_RUNTIME_COPY.canaryAttention }); return; }
       const token = await store.readCanary({ fence: view.snapshot!.fence, memberId: canaryMember.memberId, expectedRevision: row.revision });
       if (!token || !await store.isCanaryCurrent(token) || view.snapshot!.manifest.method.definition.regionPreparation && !token.overlay) throw new Error('The trial proof is unavailable.');
@@ -219,15 +225,21 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       }
       if (deliveryBlocked) { await pause(deliveryBlocked, signal); continue; }
       const queue: GeneralImageCollectionImageMember[] = [];
+      let outsideAuthorization = false, ledgerUncertain = false;
       for (const member of view.snapshot.manifest.members) {
         if (signal.aborted || run !== generation) return;
-        if (member.kind !== 'image' || !parent?.authorizedMemberIds.includes(member.memberId)) continue;
+        if (member.kind !== 'image') continue;
         const row = await readItem(view.snapshot, member.memberId);
-        if (row.executionState === 'unattempted') queue.push(member);
+        if (row.executionState !== 'unattempted') continue;
+        if (row.reason === 'worker-ledger-not-authorized') { ledgerUncertain = true; continue; }
+        if (!parent?.authorizedMemberIds.includes(member.memberId)) { outsideAuthorization = true; continue; }
+        queue.push(member);
       }
       if (!queue.length) {
         const latest = await refresh(run);
-        if (latest && latest.counts.unattempted > 0) { set({ phase: 'paused', pauseReason: 'source', requiresResume: true, error: COLLECTION_RUNTIME_COPY.remainingSources }); return; }
+        if (outsideAuthorization) { set({ phase: 'paused', pauseReason: 'source', requiresResume: true, error: COLLECTION_RUNTIME_COPY.remainingSources }); return; }
+        if (ledgerUncertain) { set({ phase: 'paused', pauseReason: 'exception', requiresResume: false, error: COLLECTION_RUNTIME_COPY.workerLedger }); return; }
+        if (latest && latest.counts.unattempted > 0) { set({ phase: 'paused', pauseReason: 'exception', requiresResume: false, error: COLLECTION_RUNTIME_COPY.paused }); return; }
         set({ phase: 'complete', pauseReason: null, requiresResume: false }); return;
       }
       set({ phase: 'running', pauseReason: null, error: null });
@@ -263,13 +275,15 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) throw new Error('Collection worker unavailable.');
         const previous = snapshot.parentReceipt;
         let raw: GeneralImageCollectionReceipt;
+        let requestedMembers: readonly string[] = [];
         if (request.kind === 'start') raw = await worker.admitCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest }, signal);
         else {
           if (!previous) throw new Error('The prior admission needs reconciliation.');
           if (snapshot.counts.unattempted === 0) { set({ phase: 'complete', pauseReason: null }); resolveStart(true); return; }
           const memberIds: string[] = [];
-          for (const member of snapshot.manifest.members) { if (!current()) throw new Error('Stopped.'); if (member.kind !== 'image' || !registry.has(member.memberId)) continue; const row = await readItem(snapshot, member.memberId); if (row.executionState === 'unattempted') memberIds.push(member.memberId); }
+          for (const member of snapshot.manifest.members) { if (!current()) throw new Error('Stopped.'); if (member.kind !== 'image' || !registry.has(member.memberId)) continue; const row = await readItem(snapshot, member.memberId); if (row.executionState === 'unattempted' && row.reason !== 'worker-ledger-not-authorized') memberIds.push(member.memberId); }
           if (!memberIds.length && snapshot.counts.unattempted > 0) throw new Error('Reattach the unchanged originals before resuming.');
+          requestedMembers = memberIds;
           raw = await worker.resumeCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, ledgerId: previous.ledgerId, expectedExecutionEpoch: previous.executionEpoch, expectedLedgerRevision: snapshot.ledgerRevision, memberIds }, signal);
         }
         if (!current()) throw new Error('Stopped.');
@@ -278,7 +292,14 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         parent = receipt;
         snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt, stillAuthorized: current }, owned);
         if (!current()) throw new Error('Stopped.');
-        set({ snapshot }); resolveStart(true);
+        set({ snapshot });
+        for (const memberId of requestedMembers.filter(memberId => !receipt.authorizedMemberIds.includes(memberId))) {
+          if (!current()) throw new Error('Stopped.');
+          const row = await readItem(snapshot, memberId);
+          if (row.executionState === 'unattempted') await store.noteSourceIssue({ fence: snapshot.fence, memberId, expectedRevision: row.revision, reason: 'worker-ledger-not-authorized', stillAuthorized: current }, owned);
+        }
+        if (!current()) throw new Error('Stopped.');
+        await refresh(run); resolveStart(true);
         await execute(run, signal);
       } catch {
         resolveStart(false);
