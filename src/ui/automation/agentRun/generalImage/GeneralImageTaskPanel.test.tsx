@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCo
 import { GENERAL_IMAGE_COPY as COPY, GENERAL_IMAGE_STATUS_COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GENERAL_IMAGE_METHODS_COPY as METHODS_COPY } from './generalImageMethodsCopy';
+import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { COHORT_COPY } from './cohort/cohortCopy';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 
@@ -58,6 +59,52 @@ function liveStatus(): HTMLElement {
 }
 
 describe('GeneralImageTaskPanel', () => {
+  it('fills the submitted request as an answer draft without answering or changing task authority', async () => {
+    const view = { ...idle, taskId: 'task', phase: 'needs-input' as const, goal: 'Keep the blue lettering', question: { text: 'Which lettering should stay?', options: [] }, summary: 'Waiting for direction', unmet: ['Lettering is unclear'] };
+    const task = controller(view);
+    await pairTask(task, 'An unrelated intake draft');
+    expect(screen.getByText(view.goal)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: RECOVERY_COPY.useOriginal }));
+    expect((screen.getByLabelText(COPY.answer) as HTMLInputElement).value).toBe(view.goal);
+    expect(task.answer).not.toHaveBeenCalled();
+    expect(task.start).not.toHaveBeenCalled();
+    expect(task.steer).not.toHaveBeenCalled();
+    expect(task.proceed).not.toHaveBeenCalled();
+    fireEvent.compositionStart(screen.getByLabelText(COPY.answer));
+    expect((screen.getByRole('button', { name: COPY.answer }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.compositionEnd(screen.getByLabelText(COPY.answer));
+    fireEvent.click(screen.getByRole('button', { name: COPY.answer }));
+    expect(task.answer).toHaveBeenCalledWith(view.goal);
+  });
+
+  it('separates task blockers and critiques and selects only a current retained working result', async () => {
+    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 2, summary: 'Retained incumbent' };
+    const rejected = { ...candidate, id: 'candidate-2', review: 'revise' as const, reviewSummary: 'The replacement lettering is warped' };
+    const view = { ...idle, taskId: 'task', phase: 'partial' as const, intentRevision: 2, source, candidates: [accepted, rejected], selectedCandidateId: rejected.id, incumbentCandidateId: accepted.id, summary: 'The latest attempt stopped', unmet: ['Match the lighting'], error: 'Current worker error' };
+    const live = liveController(view);
+    await pairTask(live.controller);
+    expect(screen.getByText(view.summary)).toBeTruthy();
+    expect(screen.getByText(view.error)).toBeTruthy();
+    expect(screen.getAllByText(rejected.reviewSummary).length).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: RECOVERY_COPY.viewWorking }));
+    expect(live.controller.selectCandidate).toHaveBeenCalledWith(accepted.id);
+    expect(live.controller.proceed).not.toHaveBeenCalled();
+    expect(live.controller.continueAssignment).not.toHaveBeenCalled();
+    act(() => live.setView({ ...view, intentRevision: 3 }));
+    expect(screen.queryByRole('button', { name: RECOVERY_COPY.viewWorking })).toBeNull();
+    expect(screen.getAllByText(COPY.reviewNeedsUpdate).length).toBeGreaterThan(0);
+  });
+
+  it('fences original-request draft filling while a task transition is pending', async () => {
+    const task = controller({ ...idle, taskId: 'task', phase: 'needs-input', goal: 'Retain detail', transitionPending: true, question: { text: 'Which detail?', options: [] } });
+    await pairTask(task);
+    const fill = screen.getByRole('button', { name: RECOVERY_COPY.useOriginal }) as HTMLButtonElement;
+    expect(fill.disabled).toBe(true);
+    fireEvent.click(fill);
+    expect((screen.getByLabelText(COPY.answer) as HTMLInputElement).value).toBe('');
+    expect(task.answer).not.toHaveBeenCalled();
+  });
+
   it('refuses a repair capture that becomes stale during project library preparation', async () => {
     const task = controller();
     let finish!: (value: unknown) => void;

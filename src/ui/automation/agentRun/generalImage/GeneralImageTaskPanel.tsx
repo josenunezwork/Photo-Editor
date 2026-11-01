@@ -8,6 +8,9 @@ import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalI
 import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
+import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
+import { isCurrentGeneralImageReview } from './generalImageRecovery';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -508,7 +511,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
             {methodsOpen ? <Suspense fallback={<p className="text-[12px] text-secondary">{METHODS_COPY.loading}</p>}><GeneralImageMethods retrievalContext={methodRetrievalContext} projectId={projectId} projects={projects} onProjectChange={setProjectId} starting={starting} selectionMode={selectionMode} onSelectionModeChange={setSelectionMode} admitted={admittedMethods} assignmentProjectId={assignmentProjectId} assignmentFence={assignmentFence} started={!!view?.taskId} controller={state.controller} methods={view?.methods ?? []} selected={selectedMethods} onSelectedChange={(methods, fence) => { setSelectedMethods(methods); setSelectedFence(fence); }} /></Suspense> : null}
           </section>) : null}
-          {taskError ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
+          {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{taskError}</p> : null}
           {view?.notice ? (
             <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
               <p className="text-[12px] leading-5 text-primary">{view.notice.text}</p>
@@ -524,7 +527,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                   <h4 id={`${questionId}-heading`} className="text-[12px] font-medium text-primary">{COPY.question}</h4>
+                  <GeneralImageRequestContext view={view} />
                   <p id={questionId} className="break-words text-[13px] leading-5 text-primary">{question.text}</p>
+                  <p className="text-[12px] leading-5 text-secondary">{RECOVERY_COPY.draftMeaning}</p>
+                  <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={view.transitionPending || starting || pairing || loadingAsset || !view.goal.trim()} onClick={() => {
+                    const current = state.controller?.getSnapshot();
+                    if (current?.taskId === view.taskId && current.phase === 'needs-input' && !current.transitionPending
+                      && current.intentRevision === view.intentRevision && current.question?.text === question.text) setDirection(current.goal);
+                  }}>{RECOVERY_COPY.useOriginal}</button>
                   <div className="flex flex-wrap gap-2">
                     {question.options.map(option => <button key={option} type="button"
                       className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
@@ -536,6 +546,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={selected.pixels}
                   candidateId={selected.id} mask={mask} size="preview" fit /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null}
+              <GeneralImageRecovery view={view} selected={selected} error={taskError} onSelect={candidateId => {
+                const current = state.controller?.getSnapshot();
+                const candidate = current?.candidates.find(item => item.id === candidateId);
+                if (current?.taskId === view.taskId && !current.transitionPending && candidate
+                  && candidate.id === current.incumbentCandidateId && isCurrentGeneralImageReview(candidate, current)) state.controller?.selectCandidate(candidateId);
+              }} />
               <Outcome view={view} selected={selected} review={review} />
           <section className="grid gap-1 border-t border-border py-2">
             <button type="button" aria-expanded={methodsOpen} className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} onClick={() => setMethodsOpen(value => !value)}>{methodsOpen ? METHODS_COPY.close : METHODS_COPY.open}</button>
@@ -639,7 +655,7 @@ function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTask
     && candidate.reviewRevision === view.intentRevision && view.pendingDirection === null;
   if (current && candidate.id === view.incumbentCandidateId) return LEDGER_COPY.workingResult;
   if (current && candidate.id === selected?.id) return LEDGER_COPY.selectedAlternate;
-  return candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
+  return candidate.review === 'accepted' && !current ? COPY.reviewNeedsUpdate : generalImageReviewGlyphLabel(candidate.review);
 }
 
 function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskView; selected: GeneralImageCandidate | null; review: string | null }>) {
@@ -647,8 +663,7 @@ function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskVi
     ? selected.metRequirementIds.length : 0;
   const kept = view.steps.length;
   const open = view.requirements.filter(requirement => requirement.status === 'open' || requirement.status === 'declined').length;
-  const summary = selected?.reviewSummary ?? '';
-  const parts = [review, summary && summary !== review ? summary : null, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
+  const parts = [review, current ? COPY.currentRequirements(current) : null, kept ? COPY.historicalKeeps(kept) : null, open ? COPY.openRequirements(open) : null].filter(Boolean);
   if (parts.length === 0) return null;
   return <section aria-label={COPY.outcome} className="grid gap-1">
     <h4 className="sr-only">{COPY.outcome}</h4>
@@ -658,7 +673,7 @@ function Outcome({ view, selected, review }: Readonly<{ view: GeneralImageTaskVi
 
 function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
   if (candidate.review === 'pending') return COPY.notYetModelReviewed;
-  if (candidate.review === 'accepted' && candidate.reviewRevision !== view.intentRevision) return COPY.reviewOutdated;
+  if (candidate.review === 'accepted' && !isCurrentGeneralImageReview(candidate, view)) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;
   if (candidate.review === 'unreviewed') return sharePreviews ? COPY.reviewUnconfirmed : COPY.notReviewed;
   return COPY.modelRequestedChanges;
