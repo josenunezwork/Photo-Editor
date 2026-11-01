@@ -182,6 +182,11 @@ describe('general image provider backend', () => {
     expect(metadata(fetcher).experimentContract).toEqual({ context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 });
     const guidance = outbound(fetcher).instructions;
     expect(guidance).toContain('images["mask"][..., 3] / 255.0');
+    expect(guidance).toContain('context is a dictionary');
+    expect(guidance).toContain('context["parameters"]');
+    expect(guidance).toContain('context["referenceBindings"]');
+    expect(guidance).toContain('images[context["sourceAssetId"]]');
+    expect(guidance).not.toMatch(/context\.(?:parameters|referenceBindings|sourceAssetId)/);
     expect(guidance).toContain('first derive the inverse of the subject region');
     expect(guidance).toContain('Pillow GaussianBlur does not support F-mode float images');
   });
@@ -195,6 +200,8 @@ describe('general image provider backend', () => {
     }, signal);
     const ids = ['source', 'previous-candidate', 'old-overlay'];
     expect(metadata(fetcher).inspectionAssetIds).toEqual(ids);
+    expect(outbound(fetcher).instructions).toContain('inspect its admitted overlay alongside the source at matching coordinates');
+    expect(outbound(fetcher).instructions).toContain('Avoid repeating substantially identical unchanged-source crops unless answering a new measurement question');
     const inspect = outbound(fetcher).text.format.schema.properties.proposal.anyOf.find(choice => choice.properties?.kind?.enum?.includes('inspect'));
     expect(inspect?.properties?.views?.items?.properties?.assetId?.enum).toEqual(ids);
   });

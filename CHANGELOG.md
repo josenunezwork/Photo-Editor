@@ -24,6 +24,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
 ### Fixed
+- Gemini image edits omit an unsupported output-delivery option while retaining validated inline image responses and region protection.
+- Image-task Python instructions use dictionary access for task context, avoiding invalid generated attribute access and unnecessary method repair. New mask uncertainty prompts a matching overlay inspection.
 - PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
 
 ### Changed
