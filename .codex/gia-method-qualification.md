@@ -3,11 +3,11 @@
 ## Scope and evidence
 
 Owner authorization is the current eight-hour implementation campaign, ending
-2026-11-01 14:44 UTC with feature freeze by13:10. API ceilings remain $100
-OpenAI and $50 Gemini. Baseline210907d99 contains reviewed image sets and
-independent remote-image concurrency. Main is unchanged atd210cf394.
+2026-11-01 14:44 UTC with feature freeze by 13:10. API ceilings remain $100
+OpenAI and $50 Gemini. Baseline `210907d99` contains reviewed image sets and
+independent remote-image concurrency. Main is unchanged at `d210cf394`.
 
-Real trial1793523613814-73108 created a material prompt recipe, received a valid
+Real trial `1793523613814-73108` created a material prompt recipe, received a valid
 image-service output, and revised it after Luna identified edge artifacts. A
 subsequent Python method and its fresh-source reuse received confident Luna
 acceptance. Independent blind Sol inspection found both visibly partial. Exact
@@ -18,7 +18,7 @@ reuse; no keyword-based risk classifier or duplicate Luna+Sol first review.
 ## Host-owned minimum review
 
 For a method candidate lacking current qualification, use the existing expert
-critic directly, with truthful reasonmethod-qualification. A model cannot waive
+critic directly, with truthful reason `method-qualification`. A model cannot waive
 this minimum. Qualification is on an example, bound to exact immutable method
 digest, optional image-service context, and a canonical digest of the current
 goal plus visual requirement contract. Retain source/candidate digests and the
@@ -44,12 +44,12 @@ Version changes, retirement or steering do not renew the task cap. Identical
 candidate digests cannot buy repeated judgments; preserve legitimate inspection
 follow-ups within one bounded review session. On rejection/exhaustion retain the
 best partial result and block promotion; never shop for a Luna acceptance. All
-existing24-call, spend, source/revision, cancellation and publication fences stay.
+existing 24-call, spend, source/revision, cancellation and publication fences stay.
 
 ## Set canary and compatibility
 
 The first member of every new image set gets decisive Sol review with truthful
-reasoncohort-canary, even for a previously qualified method. The broker derives
+reason `cohort-canary`, even for a previously qualified method. The broker derives
 that member from frozen membership and rejects a cheap-review bypass before
 charging. Continue requires actual accepted expert evidence for the exact canary
 candidate. Other members use fresh Luna review and the existing explicit
@@ -57,7 +57,7 @@ uncertainty escalation. Keep the bounded one-inspection plus terminal expert
 session, aggregate journal and retained-call accounting. Do not add statistical
 audits or automatic repair/promotion in this slice.
 
-Use strict peerV11 for the changed routing contract; older peers request update.
+Use strict peer V11 for the changed routing contract; older peers request update.
 Preserve V1/V2 artifact digests and legacy evidence hash domains when the new
 qualification field is absent. New qualification data is closed, host-issued,
 checked and included in the new evidence digest. Project/incarnation/Forget/Erase
@@ -77,7 +77,9 @@ and must copy dependency mirrors only for checks, not hand them off as owned.
 
 Meaningful gates: Luna accept cannot qualify a new method; expert rejection and
 exhaustion cannot fall back to a cheaper pass; unchanged qualified reuse remains
-cheap; changed scope/context or candidate/source cannot borrow qualification;
+cheap; changed scope/context needs fresh qualification; no verdict can be rebound to
+a different source/candidate (a reused qualification still identifies its
+original example and does not replace the new result’s independent review);
 manual acceptance is distinct; legacy records survive; stale Save/Stop/Forget
 cannot refresh evidence; broker refuses Luna canary and Continue without expert;
 expert inspect follow-up stays bound; cost counters retain every attempted call.
