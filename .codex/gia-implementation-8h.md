@@ -66,3 +66,14 @@ gate and relevant new browser/provider checks, inspect real outputs only within
 remaining caps, boot actual main after qualification, and report unresolved limits.
 The prior external harness lineage branch is implemented but lacks a fresh live
 repaired-candidate Keep/Undo/Redo proof; do not silently call that gap closed.
+
+
+## Accepted compatibility follow-up
+
+Mandatory planner identity would otherwise reject old persisted cohort policies.
+Add a storage-only discriminated legacy reader, preserve original manifest/digest
+bytes and labels, and prohibit old policy use in any live admission. Historical
+originals/results and fresh subset intake stay readable. Bump peer protocol V11 to
+V12 so old peers use the existing update-required path; storage version and digest
+domain remain unchanged. No retrospective adapter revision or Gemini recipient is
+invented. This follow-up is part of the provider package, not optional cleanup.

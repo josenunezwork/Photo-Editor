@@ -193,6 +193,35 @@ provider dispatch; arbitrary resampling and implicit attachment sharing are not
 admitted. Generated output remains a candidate requiring independent review and
 browser-owned Keep. Generative pixels do not become a reusable method artifact.
 
+## Fixed planner recipient amendment — implementation pending
+
+The owner-authorized implementation-first phase in
+[the eight-hour scope](../../.codex/gia-implementation-8h.md) adds an explicit
+worker-start choice of OpenAI or Gemini for every planner and critic stage.
+OpenAI remains the default. Image-provider selection remains independent; an
+unsupported combination is refused explicitly. Each paired worker has exactly
+one planner recipient, included with its reviewed adapter revision in immutable
+routing-policy identity. A changed recipient requires a fresh pairing and task
+admission; no fallback or cross-recipient stage routing is authorized.
+
+The shared admitted proposal contract and critic privacy projection apply to both
+adapters. Existing source/preview sharing, schema validation, bounded request and
+response sizes, Stop, task budgets, measured protection and browser-owned Keep
+remain unchanged. Gemini model readiness requires a catalog-resolved model with
+reviewed pricing and usage semantics; unknown or expired pricing refuses readiness.
+Provider-wide trial ledgers share the existing total budget across Gemini images
+and model calls, retain uncertain reservations, and never create a second allowance.
+
+The new required policy identity is a breaking peer change and advances the wire
+protocol to V12. Persisted legacy OpenAI cohort history remains inspectable through
+an explicit storage-only reader, preserving original manifest bytes, digests,
+charges and result identities. That history cannot authorize new execution. A
+fresh set may read checked historical originals but uses the current worker policy,
+new disclosure and a new canary. No generic execution or recipient authority is
+added beyond ADR 0092's explicitly disclosed task grant. Qualification is deferred
+under the owner's cadence; this amendment does not claim a live Gemini planner
+or migration pass before that checkpoint.
+
 ## Reusable recipes and planning efficiency amendment
 
 The owner-authorized eight-hour implementation follows the bounded
