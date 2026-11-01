@@ -1024,7 +1024,7 @@ describe('paired worker HTTP boundary', () => {
  });
  it.each(['input','output'] as const)('halts an ordinary grant after identity-bound %s-token cost overage',async limit=>{
   const {call,backend}=await fixture();
-  backend.propose=vi.fn(async request=>{throw new GeneralImageModelTurnError('provider-refused',{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:limit==='input'?64001:10,outputTokens:limit==='output'?8193:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:50000}});});
+  backend.propose=vi.fn<GeneralImageWorkerBackend['propose']>(async request=>{throw new GeneralImageModelTurnError('provider-refused',{taskId:request.taskId,intentEpoch:request.intentEpoch,policyId:policy.policyId,route:request.routing.route,model:policy[request.routing.route].model,reservedMicros:policy[request.routing.route].maxCostMicrosPerCall,usage:{inputTokens:limit==='input'?64001:10,outputTokens:limit==='output'?8193:10,cachedInputTokens:0,cacheWriteTokens:0,estimatedCostMicros:50000}});});
   expect((await call('turn',payload)).status).toBe(502);expect((await call('turn',payload)).status).toBe(409);expect(backend.propose).toHaveBeenCalledTimes(1);
  });
  it('does not turn an ordinary task grant or serialized variant into collection repair authority',async()=>{

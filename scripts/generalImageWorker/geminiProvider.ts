@@ -43,6 +43,8 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
   const fetcher = options.fetcher ?? fetch;
   const unavailable = createGeminiRoutingPolicy(options, false);
   let admitted: GeneralImageModelRoutingPolicy | null = null;
+  // Concurrent catalog requests can admit a policy while routing awaits its own response.
+  const currentPolicy=():GeneralImageModelRoutingPolicy|null=>admitted;
   const routing = async (signal: AbortSignal) => {
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     if (!geminiPlannerPricingReady()) throw new GeneralImageModelTurnError('model-provider-unavailable');
@@ -50,7 +52,8 @@ export function createGeminiGeneralImageProviderBackend(options: GeminiGeneralIm
     // Independent catalog requests avoid allowing one task's cancellation to cancel another task.
     const value = await resolveGeminiRoutingPolicy(fetcher, key, signal, options);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-    if (admitted && admitted.policyId !== value.policyId) throw new GeneralImageModelTurnError('routing-policy-changed');
+    const current=currentPolicy();
+    if (current && current.policyId !== value.policyId) throw new GeneralImageModelTurnError('routing-policy-changed');
     admitted = value;
     return value;
   };
