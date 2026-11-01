@@ -164,3 +164,11 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
     return fail('The critic could not complete its review.');
   } catch { return unresolved(); }
 }
+
+/** Per-attempt holds cover only the finite route sequence within the original parent allowance. */
+export function generalImageFiniteItemBudget(task: Pick<GeneralImageFiniteMethodTask, 'routingPolicy' | 'method' | 'imageService'>, isCanary: boolean) {
+  const critic = task.routingPolicy.critic.maxCostMicrosPerCall, expert = task.routingPolicy['expert-critic'].maxCostMicrosPerCall;
+  const modelMicros = isCanary ? GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert : Math.max((GENERAL_IMAGE_LIMITS.maxInspections + 1) * critic + expert, GENERAL_IMAGE_LIMITS.maxInspections * critic + GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert);
+  const imageMicros = task.method.definition.artifact.kind === 'image-service' ? task.imageService?.maxCostMicrosPerCall ?? 0 : 0;
+  return Object.freeze({ modelMicros, imageMicros, totalMicros: modelMicros + imageMicros });
+}

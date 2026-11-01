@@ -1,9 +1,10 @@
+import { createGeneralImageDeliveryQueue } from './generalImageDeliveryQueue';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { COLLECTION_JSON_BUDGET } from '@/lib/automation/generalImage/collection/collectionGuards';
 import { acquireGeneralImageActiveItemSlot } from './generalImageActiveItemSlots';
 import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunner';
-import { GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS, type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
+import { generalImageFiniteItemBudget, type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
 import type { CollectionSourceRegistry, CollectionStagedSource } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
 import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCreateInput, GeneralImageCollectionItemSnapshot, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
@@ -21,6 +22,7 @@ export interface GeneralImageCollectionView {
   readonly phase: 'idle' | 'starting' | 'canary' | 'held' | 'running' | 'paused' | 'complete' | 'stopped' | 'failed';
   readonly snapshot: GeneralImageCollectionSnapshot | null;
   readonly pauseReason: GeneralImageCollectionPauseReason | null;
+  readonly requiresResume: boolean;
   readonly error: string | null;
 }
 export interface GeneralImageCollectionController {
@@ -48,8 +50,9 @@ function thumbnail(pixels: Readonly<{ width: number; height: number; rgbaBase64:
 
 /** One durable collection parent streams bounded sources; no reload starts execution. */
 export function createGeneralImageCollectionController(worker: GeneralImageCollectionWorkerPort, store: GeneralImageCollectionStorePort, registry: Pick<CollectionSourceRegistry, 'has' | 'stage'>, delivery?: CollectionDeliveryActions, options: Readonly<{ createId?: () => string; now?: () => number }> = {}): GeneralImageCollectionController {
-  let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, error: null };
+  let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, requiresResume: false, error: null };
   const listeners = new Set<() => void>();
+  const enqueueDelivery = createGeneralImageDeliveryQueue();
   const id = options.createId ?? (() => crypto.randomUUID());
   const now = options.now ?? Date.now;
   let control: AbortController | null = null;
@@ -98,10 +101,12 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (signal.aborted) return;
     await new Promise<void>(resolve => { gate = resolve; set({ phase: 'paused', pauseReason: reason }); if (signal.aborted) { gate = null; resolve(); } });
   };
-  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal): Promise<'done' | 'storage' | 'source' | 'exception'> => {
+  const runMember = async (member: GeneralImageCollectionImageMember, run: number, signal: AbortSignal): Promise<'done' | 'destination' | 'storage' | 'source' | 'exception'> => {
     const snapshot = view.snapshot, owned = lease, admitted = parent;
     if (!snapshot || !owned || !admitted || signal.aborted || run !== generation) return 'exception';
     const current = () => !signal.aborted && run === generation;
+    if (admitted.continued && !retainForDownload && !await hasDestination(snapshot)) return 'destination';
+    if (!current()) return 'exception';
     let row: GeneralImageCollectionItemSnapshot | null = null;
     let staged: CollectionStagedSource | null = null;
     let taskId: string | null = null;
@@ -127,10 +132,9 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       const pixels = encodeGeneralImagePixels(decoded.width, decoded.height, decoded.data);
       if (!pixels) throw new Error('Source pixels are unavailable.');
       const source = { ...pixels, id: 'source', name: 'Source', role: 'source' as const };
-      const critic = snapshot.manifest.routingPolicy.critic.maxCostMicrosPerCall, expert = snapshot.manifest.routingPolicy['expert-critic'].maxCostMicrosPerCall;
-      const modelMicros = member.memberId === admitted.canaryMemberId ? GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert : Math.max((GENERAL_IMAGE_LIMITS.maxInspections + 1) * critic + expert, GENERAL_IMAGE_LIMITS.maxInspections * critic + GENERAL_IMAGE_FINITE_MAX_EXPERT_CALLS * expert);
-      const imageMicros = snapshot.manifest.method.definition.artifact.kind === 'image-service' ? snapshot.manifest.imageService?.maxCostMicrosPerCall ?? 0 : 0;
-      const held = { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };
+      const held = generalImageFiniteItemBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
+      if (admitted.continued && !retainForDownload && !await hasDestination(snapshot)) return 'destination';
+      if (!current()) return 'exception';
       const attemptId = id(); taskId = id(); const deadlineAt = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
       row = await store.reserveAttempt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, attemptId, taskId, deadlineAt, budget: held, stillAuthorized: current }, owned);
       if (!current()) return 'exception';
@@ -155,10 +159,9 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       if (!current()) return 'exception';
       if (!result.settlement.conclusive || view.snapshot?.stopped || result.settlement.retained.modelMicros > snapshot.manifest.budgets.modelMicros || result.settlement.retained.imageMicros > snapshot.manifest.budgets.imageMicros || result.settlement.retained.totalMicros > snapshot.manifest.budgets.totalMicros) { await stop(); return 'exception'; }
       try { const binding = { collectionId: admitted.collectionId, manifestDigest: admitted.manifestDigest, admissionId: admitted.admissionId, executionEpoch: admitted.executionEpoch, memberId: member.memberId, attemptId }; const retired = parseGeneralImageCollectionRetireReceipt(await worker.retireItem({ version: GENERAL_IMAGE_PROTOCOL, taskId, collectionBinding: binding }, new AbortController().signal)); if (!retired || retired.taskId !== taskId || !sameCollectionData(retired.collectionBinding, binding) || retired.ledgerRevision < result.settlement.ledgerRevision) throw new Error('Retirement is uncertain.'); } catch { await stop(); return 'exception'; }
-      if (!retainForDownload && ready && member.memberId !== admitted.canaryMemberId && view.snapshot && delivery && await hasDestination(view.snapshot)) {
-        const delivered = await delivery.deliverRetained(view.snapshot, { memberId: member.memberId, expectedRevision: row.revision }, { signal, isCurrent: current });
-        await refresh(run);
-        if (delivered.status !== 'written') return 'storage';
+      if (!retainForDownload && ready && member.memberId !== admitted.canaryMemberId && view.snapshot) {
+        if (!await hasDestination(view.snapshot)) return 'destination';
+        if (!await deliverReady(member.memberId, run, signal)) return view.snapshot && !await hasDestination(view.snapshot) ? 'destination' : 'storage';
       }
       if (result.finite && result.finite.status !== 'ready' && result.finite.providerBlocked) { await stop(); return 'exception'; }
       return 'done';
@@ -179,18 +182,16 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       releaseSlot?.();
     }
   };
-  const deliverReady = async (memberId: string, run: number, signal: AbortSignal): Promise<boolean> => {
+  const deliverReady = (memberId: string, run: number, signal: AbortSignal): Promise<boolean> => enqueueDelivery(async () => {
     const snapshot = await refresh(run);
     if (!snapshot || signal.aborted || run !== generation || !delivery || !await hasDestination(snapshot)) return false;
     const row = await readItem(snapshot, memberId);
     if (row.deliveryState === 'written') return true;
     if (row.executionState !== 'ready' || signal.aborted) return false;
-    try {
-      const result = await delivery.deliverRetained(snapshot, { memberId, expectedRevision: row.revision }, { signal, isCurrent: () => !signal.aborted && run === generation });
-      await refresh(run);
-      return !signal.aborted && result.status === 'written';
-    } catch { await refresh(run); return false; }
-  };
+    const result = await delivery.deliverRetained(snapshot, { memberId, expectedRevision: row.revision }, { signal, isCurrent: () => !signal.aborted && run === generation });
+    await refresh(run);
+    return result.status === 'written';
+  }, () => !signal.aborted && run === generation);
   const execute = async (run: number, signal: AbortSignal) => {
     if (!parent || !view.snapshot) return;
     const canaryMember = view.snapshot.manifest.members.find(member => member.memberId === parent!.canaryMemberId);
@@ -208,15 +209,15 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     }
     while (!signal.aborted && run === generation && view.snapshot) {
       if (!retainForDownload && !await hasDestination(view.snapshot)) { await pause('destination', signal); continue; }
-      let deliveryBlocked = false;
+      let deliveryBlocked: 'destination' | 'storage' | null = null;
       for (const member of retainForDownload ? [] : view.snapshot.manifest.members) {
         if (signal.aborted || run !== generation) return;
         if (member.kind !== 'image') continue;
         const row = await readItem(view.snapshot, member.memberId);
         if (row.executionState !== 'ready' || row.deliveryState === 'written') continue;
-        if (row.deliveryState === 'write-intent' || row.deliveryState === 'delivery-uncertain' || !await deliverReady(member.memberId, run, signal)) { deliveryBlocked = true; break; }
+        if (row.deliveryState === 'write-intent' || row.deliveryState === 'delivery-uncertain' || !await deliverReady(member.memberId, run, signal)) { deliveryBlocked = view.snapshot && !await hasDestination(view.snapshot) ? 'destination' : 'storage'; break; }
       }
-      if (deliveryBlocked) { await pause('storage', signal); continue; }
+      if (deliveryBlocked) { await pause(deliveryBlocked, signal); continue; }
       const queue: GeneralImageCollectionImageMember[] = [];
       for (const member of view.snapshot.manifest.members) {
         if (signal.aborted || run !== generation) return;
@@ -224,11 +225,15 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         const row = await readItem(view.snapshot, member.memberId);
         if (row.executionState === 'unattempted') queue.push(member);
       }
-      if (!queue.length) { await refresh(run); set({ phase: 'complete', pauseReason: null }); return; }
+      if (!queue.length) {
+        const latest = await refresh(run);
+        if (latest && latest.counts.unattempted > 0) { set({ phase: 'paused', pauseReason: 'source', requiresResume: true, error: COLLECTION_RUNTIME_COPY.remainingSources }); return; }
+        set({ phase: 'complete', pauseReason: null, requiresResume: false }); return;
+      }
       set({ phase: 'running', pauseReason: null, error: null });
       let next = 0; let reason: GeneralImageCollectionPauseReason | null = null;
       await Promise.all(Array.from({ length: Math.min(GENERAL_IMAGE_COLLECTION_LIMITS.activeItems, queue.length) }, async () => {
-        while (!signal.aborted && !reason) { const member = queue[next++]; if (!member) return; const outcome = await runMember(member, run, signal); if (outcome !== 'done') reason = outcome; }
+        while (!signal.aborted && !reason) { const member = queue[next++]; if (!member) return; const outcome = await runMember(member, run, signal); if (outcome !== 'done' && reason === null) reason = outcome; }
       }));
       if (signal.aborted) return;
       await refresh(run);
@@ -239,7 +244,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (busy || request.kind === 'start' && view.phase !== 'idle') return Promise.resolve(false);
     busy = true; stopping = null; canaryIdentity = null; parent = null; retainForDownload = false;
     const run = ++generation; control = new AbortController(); const signal = control.signal;
-    set({ phase: 'starting', pauseReason: null, error: null });
+    set({ phase: 'starting', pauseReason: null, requiresResume: false, error: null });
     let resolveStart!: (value: boolean) => void;
     const started = new Promise<boolean>(resolve => { resolveStart = resolve; });
     const collectionId = request.kind === 'start' ? request.input.manifest.collectionId : request.collectionId;
@@ -265,11 +270,11 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
           const memberIds: string[] = [];
           for (const member of snapshot.manifest.members) { if (!current()) throw new Error('Stopped.'); if (member.kind !== 'image' || !registry.has(member.memberId)) continue; const row = await readItem(snapshot, member.memberId); if (row.executionState === 'unattempted') memberIds.push(member.memberId); }
           if (!memberIds.length && snapshot.counts.unattempted > 0) throw new Error('Reattach the unchanged originals before resuming.');
-          raw = await worker.resumeCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, ledgerId: previous.ledgerId, expectedExecutionEpoch: previous.executionEpoch, expectedLedgerRevision: previous.ledgerRevision, memberIds }, signal);
+          raw = await worker.resumeCollection({ version: GENERAL_IMAGE_PROTOCOL, manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, ledgerId: previous.ledgerId, expectedExecutionEpoch: previous.executionEpoch, expectedLedgerRevision: snapshot.ledgerRevision, memberIds }, signal);
         }
         if (!current()) throw new Error('Stopped.');
         const receipt = issueGeneralImageCollectionReceipt(raw);
-        if (!receipt || !await verifyGeneralImageCollectionReceipt(receipt, snapshot.manifest) || !current() || receipt.stopped || receipt.retained.modelMicros < snapshot.retainedBudget.modelMicros || receipt.retained.imageMicros < snapshot.retainedBudget.imageMicros || receipt.retained.totalMicros < snapshot.retainedBudget.totalMicros || receipt.retained.modelMicros > snapshot.manifest.budgets.modelMicros || receipt.retained.imageMicros > snapshot.manifest.budgets.imageMicros || receipt.retained.totalMicros > snapshot.manifest.budgets.totalMicros || receipt.executionEpoch !== (previous ? previous.executionEpoch + 1 : 1) || previous && (receipt.ledgerId !== previous.ledgerId || receipt.ledgerRevision < previous.ledgerRevision || receipt.retained.modelMicros < previous.retained.modelMicros || receipt.retained.imageMicros < previous.retained.imageMicros || receipt.retained.totalMicros < previous.retained.totalMicros)) throw new Error('The collection receipt is invalid.');
+        if (!receipt || !await verifyGeneralImageCollectionReceipt(receipt, snapshot.manifest) || !current() || receipt.stopped || receipt.retained.modelMicros < snapshot.retainedBudget.modelMicros || receipt.retained.imageMicros < snapshot.retainedBudget.imageMicros || receipt.retained.totalMicros < snapshot.retainedBudget.totalMicros || receipt.retained.modelMicros > snapshot.manifest.budgets.modelMicros || receipt.retained.imageMicros > snapshot.manifest.budgets.imageMicros || receipt.retained.totalMicros > snapshot.manifest.budgets.totalMicros || receipt.executionEpoch !== (previous ? previous.executionEpoch + 1 : 1) || previous && (receipt.ledgerId !== previous.ledgerId || receipt.ledgerRevision < snapshot.ledgerRevision || receipt.retained.modelMicros < previous.retained.modelMicros || receipt.retained.imageMicros < previous.retained.imageMicros || receipt.retained.totalMicros < previous.retained.totalMicros)) throw new Error('The collection receipt is invalid.');
         parent = receipt;
         snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt, stillAuthorized: current }, owned);
         if (!current()) throw new Error('Stopped.');
@@ -309,7 +314,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     },
     async resumePending(options) {
       const snapshot = view.snapshot, signal = control?.signal, run = generation;
-      if (!snapshot || !signal || signal.aborted || view.phase !== 'paused' || view.pauseReason === 'exception' || !gate || !parent?.continued) return false;
+      if (!snapshot || !signal || signal.aborted || view.phase !== 'paused' || view.pauseReason === 'exception' || view.requiresResume || !gate || !parent?.continued) return false;
       if (options?.retainForDownload) {
         if (view.pauseReason !== 'destination' && view.pauseReason !== 'storage') return false;
         retainForDownload = true;

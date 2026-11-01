@@ -1,3 +1,4 @@
+import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -21,7 +22,7 @@ async function fixture(count = 500) {
   const manifestDigest = await digestGeneralImageCollectionManifest(manifest);
   const parent: GeneralImageCollectionReceipt = { collectionId: 'collection', manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: members.map(member => member.memberId), canaryMemberId: 'member-0', continued: false, stopped: false };
   const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', forgetEpoch: null, eraseEpoch: null, collectionEpoch: 'epoch', generation: 1 };
-  let snapshot: GeneralImageCollectionSnapshot = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, counts: { total: count, images: count, unsupported: 0, duplicates: count - 1, unattempted: count, active: 0, ready: 0, needsRepair: 0, unresolved: 0, awaitingDelivery: 0, written: 0, deliveryUncertain: 0, handoffRequested: 0, sourceRequired: count }, parentReceipt: null, retainedBudget: parent.retained, committedBytes: 0, reservedBytes: 0, metadataBytes: 100 };
+  let snapshot: GeneralImageCollectionSnapshot = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, counts: { total: count, images: count, unsupported: 0, duplicates: count - 1, unattempted: count, active: 0, ready: 0, needsRepair: 0, unresolved: 0, awaitingDelivery: 0, written: 0, deliveryUncertain: 0, handoffRequested: 0, sourceRequired: count }, parentReceipt: null, ledgerRevision: 1, retainedBudget: parent.retained, heldBudget: parent.retained, remainingBudget: manifest.budgets, committedBytes: 0, reservedBytes: 0, metadataBytes: 100 };
   const rows: GeneralImageCollectionItemSnapshot[] = members.map(member => ({ member, memberId: member.memberId, name: 'Photo', revision: 1, executionState: 'unattempted', deliveryState: 'not-ready', sourceRequired: true, attemptId: null, taskId: null, deadlineAt: null, result: null, reason: null, deliveryIntent: null }));
   const order: string[] = [];
   const change = (memberId: string, patch: Partial<GeneralImageCollectionItemSnapshot> = {}) => { const index = rows.findIndex(row => row.memberId === memberId); rows[index] = { ...rows[index]!, ...patch, revision: rows[index]!.revision + 1 }; return rows[index]!; };
@@ -35,7 +36,7 @@ async function fixture(count = 500) {
   const registry = { has: vi.fn(() => true), stage: vi.fn(async (_memberId: string, descriptor: { memberId: string; ordinal: number; sourceIdentity: GeneralImageCollectionImageMember['source'] }) => { order.push('stage'); return { descriptor, pngBlob: png, release: vi.fn() }; }) };
   let sequence = 0; const controller = createGeneralImageCollectionController(worker, store, registry, undefined, { createId: () => `id-${++sequence}` });
   const input = { projectId: 'project', projectTicket: {} as never, manifest, manifestDigest, names: members.map(member => ({ memberId: member.memberId, name: 'Photo' })) };
-  return { controller, worker, store, registry, input, order, rows, png };
+  return { controller, worker, store, registry, input, order, rows, png, parent };
 }
 
 describe('bounded collection runtime', () => {
@@ -54,6 +55,37 @@ describe('bounded collection runtime', () => {
     expect(f.store.reserveAttempt).toHaveBeenCalledOnce();
   });
 
+  it('pauses before another admission when the directory grant disappears', async () => {
+    const f = await fixture(2);
+    const previous = { ...f.parent, continued: true };
+    const history = { ...(await f.store.read('project', 'collection'))!, parentReceipt: previous };
+    f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue(history);
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: ['member-1'] });
+    const delivery: CollectionDeliveryActions = { chooseDestination: vi.fn(), renewDestination: vi.fn(), inspectDestination: vi.fn(), canDeliver: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false), deliverRetained: vi.fn(), reconcile: vi.fn(), requestDownload: vi.fn(), revoke: vi.fn() };
+    const controller = createGeneralImageCollectionController(f.worker, f.store, f.registry, delivery);
+    expect(await controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'paused', pauseReason: 'destination' }));
+    expect(f.store.reserveAttempt).not.toHaveBeenCalled(); expect(f.registry.stage).not.toHaveBeenCalled();
+    await controller.stop();
+  });
+
+  it('requires a fresh explicit epoch when untouched members remain outside current authorization', async () => {
+    const f = await fixture(2);
+    const previous = { ...f.parent, continued: true };
+    const history = { ...(await f.store.read('project', 'collection'))!, parentReceipt: previous };
+    f.rows[0] = { ...f.rows[0]!, executionState: 'ready', deliveryState: 'written' };
+    vi.mocked(f.store.quarantineInflight).mockResolvedValue(history);
+    vi.mocked(f.worker.resumeCollection).mockResolvedValue({ ...previous, executionEpoch: 2, ledgerRevision: 2, authorizedMemberIds: [] });
+    const controller = createGeneralImageCollectionController(f.worker, f.store, f.registry);
+    expect(await controller.resume({ projectId: 'project', collectionId: 'collection' })).toBe(true);
+    await vi.waitFor(() => expect(controller.getSnapshot().pauseReason).toBe('destination'));
+    expect(await controller.resumePending({ retainForDownload: true })).toBe(true);
+    await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({ phase: 'paused', pauseReason: 'source', requiresResume: true }));
+    expect(controller.getSnapshot().snapshot?.counts.unattempted).toBeGreaterThan(0);
+    expect(await controller.resumePending()).toBe(false); expect(runGeneralImageCollectionItem).not.toHaveBeenCalled();
+    await controller.stop();
+  });
   it('does not admit an attempt when Stop arrives during private source staging', async () => {
     const f = await fixture(2);
     let release!: () => void;
