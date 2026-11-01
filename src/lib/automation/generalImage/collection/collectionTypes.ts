@@ -1,3 +1,4 @@
+import type { GeneralImageCollectionReferencePolicy, GeneralImageCollectionReferenceRegistrationRequest, GeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceTypes';
 import type { GeneralImageCollectionSamplePolicy, GeneralImageCollectionSelectionState, GeneralImageCollectionSelectionRequest } from './collectionSelectionTypes';
 import type { GeneralImageCollectionRepairPolicy, GeneralImageCollectionRepairProof, GeneralImageCollectionRepairTrace, GeneralImageCollectionRepairProposeRequest, GeneralImageCollectionRepairProposeResult, GeneralImageCollectionRepairExecuteRequest, GeneralImageCollectionRepairExecutionResult } from './collectionRepairTypes';
 import type { GeneralImageAsset, GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageModelRequest, GeneralImageModelTurnResult, GeneralImageServiceRequest, GeneralImageServiceResult, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -37,11 +38,13 @@ export interface GeneralImageCollectionManifest {
   readonly serviceContextDigest: string | null;
   readonly routingPolicy: GeneralImageModelRoutingPolicy;
   readonly budgets: GeneralImageCollectionBudgets;
+  readonly sharedReference?: GeneralImageCollectionReferencePolicy;
   readonly numericRepair?: GeneralImageCollectionRepairPolicy;
   readonly canaryPolicy: Readonly<{ kind: 'first-eligible' }> | GeneralImageCollectionSamplePolicy;
 }
 export interface GeneralImageCollectionCapability { readonly version: typeof GENERAL_IMAGE_COLLECTION_SCHEMA; readonly ready: boolean }
 export interface GeneralImageCollectionExecutionBinding {
+  readonly referenceSetDigest?: string;
   readonly collectionId: string;
   readonly manifestDigest: string;
   readonly admissionId: string;
@@ -105,6 +108,7 @@ export interface GeneralImageCollectionItemReceipt extends GeneralImageCollectio
 export type GeneralImageCollectionExecutionState = 'unattempted' | 'admitted' | 'preparing' | 'executing' | 'reviewing' | 'ready' | 'needs-repair' | 'unresolved' | 'unsupported';
 export type GeneralImageCollectionDeliveryState = 'not-ready' | 'awaiting-destination' | 'write-intent' | 'written' | 'delivery-uncertain' | 'handoff-requested';
 export interface GeneralImageCollectionResultIdentity {
+  readonly referenceSetDigest?: string;
   readonly collectionId: string;
   readonly memberId: string;
   readonly attemptId: string;
@@ -167,6 +171,7 @@ export interface GeneralImageCollectionDeliveryIntent {
 }
 export interface GeneralImageCollectionDeliveryObservation { readonly intent: GeneralImageCollectionDeliveryIntent; readonly observedPngDigest: string; readonly observedBytes: number }
 export interface GeneralImageCollectionWorkerPort {
+  registerReference?(input: GeneralImageCollectionReferenceRegistrationRequest, signal: AbortSignal): Promise<GeneralImageCollectionReferenceRegistrationReceipt>;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
   selectTrial?(input: GeneralImageCollectionSelectionRequest, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   admitCollection(input: GeneralImageCollectionAdmission, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;

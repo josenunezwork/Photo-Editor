@@ -1,3 +1,4 @@
+import { parseGeneralImageCollectionReferenceRegistrationReceipt } from './collectionReferenceProtocol';
 import type { GeneralImageCollectionRepairContext, GeneralImageCollectionRepairTrace } from './collectionRepairTypes';
 import { parseGeneralImageCollectionRepairNegative, parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, parseGeneralImageCollectionRepairContext } from './collectionRepairProtocol';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
@@ -73,3 +74,7 @@ export function isIssuedGeneralImageCollectionRepairTrace(value: unknown, contex
 
 export const issueGeneralImageCollectionSelectionResult = parent.issue;
 export const isIssuedGeneralImageCollectionSelectionResult = parent.isIssued;
+
+const referenceRegistration = issuer(parseGeneralImageCollectionReferenceRegistrationReceipt);
+export const issueGeneralImageCollectionReferenceRegistrationReceipt = referenceRegistration.issue;
+export const isIssuedGeneralImageCollectionReferenceRegistrationReceipt = referenceRegistration.isIssued;

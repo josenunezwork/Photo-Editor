@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION } from './collectionReferenceTypes';
+import { createGeneralImageCollectionReferenceBindings, parseGeneralImageCollectionExecutionBinding, issueGeneralImageCollectionReferenceRegistrationReceipt, isIssuedGeneralImageCollectionReferenceRegistrationReceipt } from './collectionProtocol';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
@@ -96,5 +98,39 @@ describe('bounded collection contracts', () => {
     const preparation = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, source: { id: 'source', name: 'Source', role: 'source', width: 1, height: 1, rgbaBase64: 'ChQe/w==' }, protectionMask: null, method: { ...manifest.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), collectionBinding: binding };
     expect(parseGeneralImageMethodRegionPreparationRequest(preparation)?.collectionBinding).toEqual(binding);
     expect(parseGeneralImageMethodRegionPreparationRequest({ ...preparation, cohortBinding: { cohortId: 'fake', itemId: 'fake', manifestDigest: hash(1), admissionId: 'fake' } })).toBeNull();
+  });
+});
+
+
+describe('fixed reference collection integration', () => {
+  it('binds all declared slots and retains absent-policy legacy shape', async () => {
+    const legacy = await fixture(2);
+    expect(parseGeneralImageCollectionManifest(legacy)).toEqual(legacy);
+    expect(Object.hasOwn(parseGeneralImageCollectionManifest(legacy)!, 'sharedReference')).toBe(false);
+    const definition = { ...legacy.method.definition, referenceSlots: [{ name: 'logo', required: true }, { name: 'mark', required: false }] };
+    const bindings = createGeneralImageCollectionReferenceBindings(definition)!;
+    expect(bindings).toEqual([{ name: 'logo', assetId: 'collection-reference' }, { name: 'mark', assetId: 'collection-reference' }]);
+    const sharedReference = { version: GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, assetId: 'collection-reference', source: legacy.members[0]!.kind === 'image' ? legacy.members[0]!.source : null, canonicalPngDigest: hash(44), canonicalPngBytes: 80, bindings };
+    const members = await Promise.all(legacy.members.map(async member => {
+      if (member.kind !== 'image') return member;
+      const invocation = { ...member.invocation, referenceBindings: bindings };
+      return { ...member, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+    }));
+    const manifest = { ...legacy, sharedReference, members, method: { ...legacy.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) } };
+    expect(parseGeneralImageCollectionManifest(manifest)).not.toBeNull();
+    expect(parseGeneralImageCollectionManifest({ ...manifest, sharedReference: { ...sharedReference, bindings: bindings.slice(0, 1) } })).toBeNull();
+    expect(parseGeneralImageCollectionManifest({ ...manifest, members: legacy.members })).toBeNull();
+    expect(parseGeneralImageCollectionManifest({ ...manifest, numericRepair: { version: 'unsupported' } })).toBeNull();
+  });
+  it('keeps registration JSON inert and distinguishes reference-bound execution/result identities', () => {
+    const referenceSetDigest = hash(99);
+    expect(parseGeneralImageCollectionExecutionBinding({ ...binding, referenceSetDigest })).toEqual({ ...binding, referenceSetDigest });
+    expect(parseGeneralImageCollectionExecutionBinding({ ...binding, referenceSetDigest: 'wrong' })).toBeNull();
+    expect(parseGeneralImageCollectionResultIdentity({ ...identity(), referenceSetDigest })?.referenceSetDigest).toBe(referenceSetDigest);
+    const receipt = { version: GENERAL_IMAGE_PROTOCOL, collectionId: binding.collectionId, manifestDigest: binding.manifestDigest, ledgerId: 'ledger', admissionId: binding.admissionId, executionEpoch: 1, schema: 'general-image-collection-reference-registration-v1', referenceSetDigest, registrationId: 'registration' };
+    const issued = issueGeneralImageCollectionReferenceRegistrationReceipt(receipt)!;
+    expect(issued).not.toBeNull();
+    expect(isIssuedGeneralImageCollectionReferenceRegistrationReceipt(issued)).toBe(true);
+    expect(isIssuedGeneralImageCollectionReferenceRegistrationReceipt(JSON.parse(JSON.stringify(issued)))).toBe(false);
   });
 });

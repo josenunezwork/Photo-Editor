@@ -1,3 +1,4 @@
+import { digestGeneralImageCollectionReferenceSet } from './collectionReferenceProtocol';
 import { getGeneralImageCollectionCanaryMemberId, parseGeneralImageCollectionSelectionState, verifyGeneralImageCollectionSelectionState } from './collectionSelectionProtocol';
 import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
@@ -23,21 +24,18 @@ export function parseGeneralImageCollectionCapability(value: unknown): GeneralIm
   return v?.version === SCHEMA && typeof v.ready === 'boolean' ? { version: SCHEMA, ready: v.ready } : null;
 }
 export function parseGeneralImageCollectionExecutionBinding(value: unknown): GeneralImageCollectionExecutionBinding | null {
-  const v = readExactDataRecord(value, { required: bindingKeys });
-  return v && id(v.collectionId) && hash(v.manifestDigest) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0 && id(v.memberId) && id(v.attemptId)
-    ? { collectionId: v.collectionId, manifestDigest: v.manifestDigest, admissionId: v.admissionId, executionEpoch: v.executionEpoch, memberId: v.memberId, attemptId: v.attemptId } : null;
+  const v = readExactDataRecord(value, { required: bindingKeys, optional: ['referenceSetDigest'] });
+  return v && (v.referenceSetDigest === undefined || hash(v.referenceSetDigest)) && id(v.collectionId) && hash(v.manifestDigest) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0 && id(v.memberId) && id(v.attemptId)
+    ? { collectionId: v.collectionId, manifestDigest: v.manifestDigest, admissionId: v.admissionId, executionEpoch: v.executionEpoch, memberId: v.memberId, attemptId: v.attemptId, ...(v.referenceSetDigest === undefined ? {} : { referenceSetDigest: v.referenceSetDigest as string }) } : null;
 }
 export function parseGeneralImageCollectionComputeSourceBinding(value: unknown): GeneralImageCollectionComputeSourceBinding | null {
-  const v = readExactDataRecord(value, { required: [...bindingKeys, 'kind', 'source'] });
-  const binding = v ? parseGeneralImageCollectionExecutionBinding(pick(v, bindingKeys)) : null;
+  const v = readExactDataRecord(value, { required: [...bindingKeys, 'kind', 'source'], optional: ['referenceSetDigest'] });
+  const binding = v ? parseGeneralImageCollectionExecutionBinding({ ...pick(v, bindingKeys), ...(v.referenceSetDigest === undefined ? {} : { referenceSetDigest: v.referenceSetDigest }) }) : null;
   const source = v ? parseGeneralImageCollectionSourceIdentity(v.source) : null;
   return v?.kind === 'collection-asset' && binding && source ? { ...binding, kind: 'collection-asset', source } : null;
 }
-export function parseGeneralImageCollectionParentRequest(value: unknown): GeneralImageCollectionParentRequest | null {
-  const v = readExactDataRecord(value, { required: parentKeys });
-  return v?.version === 'general-image-v13' && id(v.collectionId) && hash(v.manifestDigest) && id(v.ledgerId) && id(v.admissionId) && count(v.executionEpoch) && v.executionEpoch > 0
-    ? { version: 'general-image-v13', collectionId: v.collectionId, manifestDigest: v.manifestDigest, ledgerId: v.ledgerId, admissionId: v.admissionId, executionEpoch: v.executionEpoch } : null;
-}
+export { parseGeneralImageCollectionParentRequest } from './collectionIdentityProtocol';
+import { parseGeneralImageCollectionParentRequest } from './collectionIdentityProtocol';
 export function parseGeneralImageCollectionReceipt(value: unknown): GeneralImageCollectionReceipt | null {
   const v = readExactDataRecord(value, { required: ['collectionId', 'manifestDigest', 'ledgerId', 'admissionId', 'executionEpoch', 'ledgerRevision', 'retained', 'authorizedMemberIds', 'canaryMemberId', 'continued', 'stopped'], optional: ['selection'] });
   const selection = v?.selection === undefined ? null : parseGeneralImageCollectionSelectionState(v.selection);
@@ -69,8 +67,8 @@ export function parseGeneralImageCollectionItemAdmission(value: unknown): Genera
     ? { ...parent, memberId: v.memberId, attemptId: v.attemptId, taskId: v.taskId, source, sourceIdentity, deadlineAt: v.deadlineAt } : null;
 }
 export function parseGeneralImageCollectionItemReceipt(value: unknown): GeneralImageCollectionItemReceipt | null {
-  const v = readExactDataRecord(value, { required: [...bindingKeys, 'ledgerId', 'ledgerRevision', 'taskId', 'sourceIdentity', 'methodContentDigest', 'invocationDigest', 'visualRequirementsDigest', 'budgets', 'deadlineAt', 'isCanary'] });
-  const binding = v ? parseGeneralImageCollectionExecutionBinding(pick(v, bindingKeys)) : null;
+  const v = readExactDataRecord(value, { required: [...bindingKeys, 'ledgerId', 'ledgerRevision', 'taskId', 'sourceIdentity', 'methodContentDigest', 'invocationDigest', 'visualRequirementsDigest', 'budgets', 'deadlineAt', 'isCanary'], optional: ['referenceSetDigest'] });
+  const binding = v ? parseGeneralImageCollectionExecutionBinding({ ...pick(v, bindingKeys), ...(v.referenceSetDigest === undefined ? {} : { referenceSetDigest: v.referenceSetDigest }) }) : null;
   const sourceIdentity = v ? parseGeneralImageCollectionSourceIdentity(v.sourceIdentity) : null;
   const budgets = v ? parseGeneralImageCollectionBudgets(v.budgets) : null;
   return v && binding && sourceIdentity && budgets && id(v.ledgerId) && count(v.ledgerRevision) && v.ledgerRevision > 0 && id(v.taskId) && hash(v.methodContentDigest) && hash(v.invocationDigest) && hash(v.visualRequirementsDigest) && count(v.deadlineAt) && v.deadlineAt > 0 && typeof v.isCanary === 'boolean'
@@ -82,7 +80,8 @@ export function parseGeneralImageCollectionContinue(value: unknown): GeneralImag
   return v && parent && id(v.canaryMemberId) && id(v.canaryAttemptId) && hash(v.candidatePixelDigest) && hash(v.reviewReceiptId) ? { ...parent, canaryMemberId: v.canaryMemberId, canaryAttemptId: v.canaryAttemptId, candidatePixelDigest: v.candidatePixelDigest, reviewReceiptId: v.reviewReceiptId } : null;
 }
 export function parseGeneralImageCollectionResultIdentity(value: unknown): GeneralImageCollectionResultIdentity | null {
-  const v = readExactDataRecord(value, { required: ['collectionId', 'memberId', 'attemptId', 'executionEpoch', 'manifestDigest', 'sourceOriginalSha256', 'sourcePixelDigest', 'methodContentDigest', 'invocationDigest', 'candidatePixelDigest', 'candidatePngDigest', 'visualRequirementsDigest', 'reviewReceiptId'], optional: ['resolvedInvocationDigest', 'serviceContextDigest', 'preparation', 'repair'] });
+  const v = readExactDataRecord(value, { required: ['collectionId', 'memberId', 'attemptId', 'executionEpoch', 'manifestDigest', 'sourceOriginalSha256', 'sourcePixelDigest', 'methodContentDigest', 'invocationDigest', 'candidatePixelDigest', 'candidatePngDigest', 'visualRequirementsDigest', 'reviewReceiptId'], optional: ['resolvedInvocationDigest', 'serviceContextDigest', 'preparation', 'repair', 'referenceSetDigest'] });
+  if (v?.referenceSetDigest !== undefined && (!hash(v.referenceSetDigest) || v.repair !== undefined || v.preparation !== undefined || v.serviceContextDigest !== undefined || v.resolvedInvocationDigest !== undefined)) return null;
   const repair = v?.repair === undefined ? null : parseGeneralImageCollectionRepairProof(v.repair);
   if (v?.repair !== undefined && (!repair || v.preparation !== undefined || v.resolvedInvocationDigest !== undefined || v.serviceContextDigest !== undefined || repair.sourcePixelDigest !== v.sourcePixelDigest || repair.methodContentDigest !== v.methodContentDigest || repair.originalInvocationDigest !== v.invocationDigest || repair.negative.candidatePixelDigest === v.candidatePixelDigest || repair.negative.reviewReceiptId === v.reviewReceiptId)) return null;
   const preparation = v?.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationSummary(v.preparation);
@@ -91,7 +90,7 @@ export function parseGeneralImageCollectionResultIdentity(value: unknown): Gener
     || (v.preparation === undefined ? v.resolvedInvocationDigest !== undefined : !preparation || preparation.methodContentDigest !== v.methodContentDigest || preparation.originalInvocationDigest !== v.invocationDigest || preparation.resolvedInvocationDigest !== v.resolvedInvocationDigest || preparation.sourceDigest !== v.sourcePixelDigest)) return null;
   return { collectionId: v.collectionId, memberId: v.memberId, attemptId: v.attemptId, executionEpoch: v.executionEpoch, manifestDigest: v.manifestDigest, sourceOriginalSha256: v.sourceOriginalSha256, sourcePixelDigest: v.sourcePixelDigest, methodContentDigest: v.methodContentDigest, invocationDigest: v.invocationDigest,
     candidatePixelDigest: v.candidatePixelDigest, candidatePngDigest: v.candidatePngDigest, visualRequirementsDigest: v.visualRequirementsDigest, reviewReceiptId: v.reviewReceiptId,
-    ...(repair ? { repair } : {}), ...(typeof v.resolvedInvocationDigest === 'string' ? { resolvedInvocationDigest: v.resolvedInvocationDigest } : {}), ...(typeof v.serviceContextDigest === 'string' ? { serviceContextDigest: v.serviceContextDigest } : {}), ...(preparation ? { preparation } : {}) } as GeneralImageCollectionResultIdentity;
+    ...(v.referenceSetDigest === undefined ? {} : { referenceSetDigest: v.referenceSetDigest as string }), ...(repair ? { repair } : {}), ...(typeof v.resolvedInvocationDigest === 'string' ? { resolvedInvocationDigest: v.resolvedInvocationDigest } : {}), ...(typeof v.serviceContextDigest === 'string' ? { serviceContextDigest: v.serviceContextDigest } : {}), ...(preparation ? { preparation } : {}) } as GeneralImageCollectionResultIdentity;
 }
 export function digestGeneralImageCollectionResultIdentity(value: GeneralImageCollectionResultIdentity): Promise<string> { return sha256Text(canonicalStableJson(value, BUDGET), { domain: 'general-image-collection-result-v1' }); }
 export function parseGeneralImageCollectionItemResultRequest(value: unknown): GeneralImageCollectionItemResultRequest | null {
@@ -100,7 +99,7 @@ export function parseGeneralImageCollectionItemResultRequest(value: unknown): Ge
   if (v?.repair !== undefined && !repair) return null;
   const binding = v ? parseGeneralImageCollectionExecutionBinding(v.collectionBinding) : null;
   const result = v?.result === null ? null : parseGeneralImageCollectionResultIdentity(v?.result);
-  if (!v || v.version !== 'general-image-v13' || !binding || !id(v.taskId) || !['ready', 'needs-repair', 'unresolved'].includes(v.outcome as string) || !(v.reason === null || text(v.reason, 240)) || (v.outcome === 'ready' ? !result : v.result !== null) || (result && (result.collectionId !== binding.collectionId || result.memberId !== binding.memberId || result.attemptId !== binding.attemptId || result.executionEpoch !== binding.executionEpoch || result.manifestDigest !== binding.manifestDigest))) return null;
+  if (!v || v.version !== 'general-image-v13' || !binding || !id(v.taskId) || !['ready', 'needs-repair', 'unresolved'].includes(v.outcome as string) || !(v.reason === null || text(v.reason, 240)) || (v.outcome === 'ready' ? !result : v.result !== null) || (result && (result.collectionId !== binding.collectionId || result.memberId !== binding.memberId || result.attemptId !== binding.attemptId || result.executionEpoch !== binding.executionEpoch || result.manifestDigest !== binding.manifestDigest || result.referenceSetDigest !== binding.referenceSetDigest))) return null;
   if (result !== null && repair !== null || result?.repair && result.repair.proposalReceipt.taskId !== v.taskId) return null;
   return { version: 'general-image-v13', collectionBinding: binding, taskId: v.taskId, outcome: v.outcome, result, reason: v.reason, ...(repair ? { repair } : {}) } as GeneralImageCollectionItemResultRequest;
 }
@@ -132,10 +131,11 @@ export function parseGeneralImageCollectionDeliveryObservation(value: unknown): 
   const intent = v ? parseGeneralImageCollectionDeliveryIntent(v.intent) : null;
   return v && intent && v.observedPngDigest === intent.candidatePngDigest && v.observedBytes === intent.pngBytes ? { intent, observedPngDigest: intent.candidatePngDigest, observedBytes: intent.pngBytes } : null;
 }
-export function digestGeneralImageCollectionReviewReceipt(turn: GeneralImageModelTurnResult, context: Readonly<{ sourcePixelDigest: string; candidatePixelDigest: string; visualRequirementsDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary }>): Promise<string> {
+export function digestGeneralImageCollectionReviewReceipt(turn: GeneralImageModelTurnResult, context: Readonly<{ sourcePixelDigest: string; candidatePixelDigest: string; visualRequirementsDigest: string; preparation?: GeneralImageMethodRegionPreparationSummary; referenceSetDigest?: string }>): Promise<string> {
   const parsed = parseGeneralImageModelTurnResult(turn);
+  if (context.referenceSetDigest !== undefined && !hash(context.referenceSetDigest)) throw new Error('Invalid collection reference evidence.');
   if (!parsed || parsed.proposal.kind !== 'critique' || !hash(context.sourcePixelDigest) || !hash(context.candidatePixelDigest) || !hash(context.visualRequirementsDigest)) throw new Error('Invalid collection review evidence.');
-  return sha256Text(canonicalStableJson({ receipt: parsed.receipt, proposal: parsed.proposal, sourcePixelDigest: context.sourcePixelDigest, candidatePixelDigest: context.candidatePixelDigest, visualRequirementsDigest: context.visualRequirementsDigest, ...(context.preparation ? { preparation: context.preparation } : {}) }, BUDGET), { domain: 'general-image-collection-review-v1' });
+  return sha256Text(canonicalStableJson({ receipt: parsed.receipt, proposal: parsed.proposal, sourcePixelDigest: context.sourcePixelDigest, candidatePixelDigest: context.candidatePixelDigest, visualRequirementsDigest: context.visualRequirementsDigest, ...(context.preparation ? { preparation: context.preparation } : {}), ...(context.referenceSetDigest === undefined ? {} : { referenceSetDigest: context.referenceSetDigest }) }, BUDGET), { domain: 'general-image-collection-review-v1' });
 }
 
 export async function verifyGeneralImageCollectionResultIdentity(value: GeneralImageCollectionResultIdentity, manifest: GeneralImageCollectionManifest, checkedParent?: GeneralImageCollectionReceipt): Promise<boolean> {
@@ -143,6 +143,7 @@ export async function verifyGeneralImageCollectionResultIdentity(value: GeneralI
   const member = manifest.members.find(member => member.memberId === parsed?.memberId);
   if (!parsed || member?.kind !== 'image' || parsed.collectionId !== manifest.collectionId || parsed.manifestDigest !== await digestGeneralImageCollectionManifest(manifest) || parsed.methodContentDigest !== manifest.method.contentDigest
     || parsed.sourceOriginalSha256 !== member.source.originalSha256 || parsed.sourcePixelDigest !== member.source.sourcePixelDigest || parsed.invocationDigest !== member.invocationDigest || (parsed.serviceContextDigest ?? null) !== manifest.serviceContextDigest) return false;
+  if (parsed.referenceSetDigest !== (manifest.sharedReference ? await digestGeneralImageCollectionReferenceSet(manifest.sharedReference) : undefined)) return false;
   const expectedRequirements = await sha256Text(canonicalStableJson(manifest.visualRequirements, BUDGET), { domain: 'general-image-collection-visual-requirements-v1' });
   if (parsed.visualRequirementsDigest !== expectedRequirements) return false;
   if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest) || parsed.executionEpoch > checkedParent.executionEpoch || getGeneralImageCollectionCanaryMemberId(manifest, checkedParent) === null)) return false;
@@ -157,6 +158,7 @@ export async function verifyGeneralImageCollectionItemReceipt(value: GeneralImag
   if (!parsed || member?.kind !== 'image' || parsed.collectionId !== request.collectionId || parsed.manifestDigest !== request.manifestDigest || parsed.admissionId !== request.admissionId || parsed.executionEpoch !== request.executionEpoch || parsed.memberId !== request.memberId || parsed.attemptId !== request.attemptId || parsed.taskId !== request.taskId || parsed.ledgerId !== request.ledgerId || parsed.deadlineAt !== request.deadlineAt
     || canonicalStableJson(parsed.sourceIdentity, BUDGET) !== canonicalStableJson(member.source, BUDGET) || canonicalStableJson(request.sourceIdentity, BUDGET) !== canonicalStableJson(member.source, BUDGET)
     || parsed.methodContentDigest !== manifest.method.contentDigest || parsed.invocationDigest !== member.invocationDigest || parsed.manifestDigest !== await digestGeneralImageCollectionManifest(manifest)) return false;
+  if (parsed.referenceSetDigest !== (manifest.sharedReference ? await digestGeneralImageCollectionReferenceSet(manifest.sharedReference) : undefined)) return false;
   if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest) || parsed.executionEpoch > checkedParent.executionEpoch || parsed.ledgerId !== checkedParent.ledgerId || parsed.executionEpoch === checkedParent.executionEpoch && parsed.admissionId !== checkedParent.admissionId)) return false;
   const canaryMemberId = getGeneralImageCollectionCanaryMemberId(manifest, checkedParent);
   return canaryMemberId !== null && parsed.isCanary === (canaryMemberId === member.memberId)

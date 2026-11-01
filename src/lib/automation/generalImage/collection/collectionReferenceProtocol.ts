@@ -6,8 +6,8 @@ import { parseGeneralImageMethodDefinition, parseGeneralImageMethodInvocation, v
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
-import { parseGeneralImageCollectionSourceIdentity } from './collectionManifestProtocol';
-import { parseGeneralImageCollectionParentRequest } from './collectionReceiptProtocol';
+import { parseGeneralImageCollectionSourceIdentity } from './collectionIdentityProtocol';
+import { parseGeneralImageCollectionParentRequest } from './collectionIdentityProtocol';
 import type { GeneralImageCollectionParentRequest } from './collectionTypes';
 import { collectionCount as count, collectionHash as hash, collectionId as id } from './collectionGuards';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA as SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION as REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_REGISTRATION_SCHEMA as REGISTRATION, GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID as ASSET_ID, GENERAL_IMAGE_COLLECTION_REFERENCE_NAME as NAME, GENERAL_IMAGE_COLLECTION_REFERENCE_LIMITS as LIMIT, type GeneralImageCollectionReferenceIdentity, type GeneralImageCollectionReferencePolicy, type GeneralImageCollectionReferenceCapability, type GeneralImageCollectionReferenceRegistrationRequest, type GeneralImageCollectionReferenceRegistrationReceipt, type CheckedGeneralImageCollectionReferenceRegistration } from './collectionReferenceTypes';
