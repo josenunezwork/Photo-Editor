@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { GeneralImageCohortSnapshot, GeneralImageCohortStorePort, GeneralImageCohortStoredItem } from '@/lib/automation/generalImage/cohortStoreTypes';
 import { readGeneralImageCohortPolicyIdentity } from '@/lib/automation/generalImage/cohortHistory';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { CohortRepresentativeSelection } from './CohortRepresentativeSelection';
 import { CohortPreparationDetails } from './CohortPreparationDetails';
 import { GeneralImageMethodLocalization } from '../GeneralImageMethodLocalization';
 import { needsCohortPreparationPreview, readCohortPreparationPreview, type CohortPreparationPreview } from './cohortPreparationPreview';
@@ -62,7 +63,7 @@ export function CohortInspection({ snapshot, item, store }: Readonly<{ snapshot:
   const current = loaded?.snapshot === snapshot && loaded.item === item ? loaded : null;
   const invocation = snapshot.manifest.items.find(entry => entry.itemId === item.itemId)?.invocation;
   return <section aria-label={COPY.comparison} className="grid gap-2 rounded border border-border p-2">
-    <h4 className="break-words">{item.name}</h4><CohortPolicyHistory snapshot={snapshot} /><p>{COPY.states[item.state]}</p>
+    <h4 className="break-words">{item.name}</h4><CohortRepresentativeSelection snapshot={snapshot} /><CohortPolicyHistory snapshot={snapshot} /><p>{COPY.states[item.state]}</p>
     <p>{COPY.methodIdentity(snapshot.manifest.method.definition.name, snapshot.manifest.method.version)}</p>
     <p className="break-all text-secondary">{snapshot.manifest.method.contentDigest}</p>
     <p>{snapshot.manifest.goal}</p>

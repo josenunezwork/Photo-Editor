@@ -40,6 +40,25 @@ async function readySetup() {
 }
 
 describe('CohortTask', () => {
+  it('waits for explicit representative submission and releases transient sheet bytes afterward', async () => {
+    mocks.status.mockResolvedValue({ ...status, cohortSelection: { version: 'general-image-cohort-selection-v1', ready: true }, modelRouting: { ...status.modelRouting, routine: { model: 'routine', maxCostMicrosPerCall: 100 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 1000 } } });
+    await readySetup();
+    fireEvent.click(screen.getByLabelText(COPY.visualSharing));
+    fireEvent.click(screen.getByLabelText(COPY.representative));
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.controller.start).not.toHaveBeenCalled();
+    expect(screen.getByText(COPY.representativeMeaning)).toBeTruthy();
+    const png = new Uint8Array([1, 2, 3]);
+    mocks.prepare.mockImplementationOnce(async (input: { onSelectionSheetPrepared: (png: Uint8Array) => void }) => {
+      input.onSelectionSheetPrepared(png);
+      return { projectId: 'project-1', manifest: {}, manifestDigest: 'c'.repeat(64), sources: [], selectionSheetPng: png };
+    });
+    fireEvent.click(screen.getByRole('button', { name: COPY.representativeTest }));
+    await waitFor(() => expect(mocks.controller.start).toHaveBeenCalled());
+    expect(mocks.prepare).toHaveBeenCalledWith(expect.objectContaining({ representative: true, visualSharing: true }));
+    await waitFor(() => expect([...png]).toEqual([0, 0, 0]));
+  });
+
   const regionalSet = { ...set, manifest: { ...set.manifest, method: { ...method, definition: { ...method.definition, schema: 'general-image-method-v3' } } } };
   const preparation = { itemId: 'item-1', expectedRevision: undefined, overlayThumbnail: image, overlayPngDigest: 'e'.repeat(64), preparation: { methodContentDigest: 'a'.repeat(64), originalInvocationDigest: 'b'.repeat(64), resolvedInvocationDigest: 'c'.repeat(64), sourceDigest: 'd'.repeat(64), sourceSha256: 'f'.repeat(64), protectionDigest: null, effectiveMaskSha256: '1'.repeat(64), completedOperations: 1, model: { modelId: 'sam', checkpointSha256: '2'.repeat(64), executionRevision: 'fixed' } } };
   it('blocks V3 continuation when support cannot be inspected without inventing an overlay', async () => {

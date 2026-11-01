@@ -11,9 +11,11 @@ import type { GeneralImageCohortWorkerPort } from '@/lib/automation/generalImage
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { createGeneralImageCohortController, type GeneralImageCohortController, type GeneralImageCohortView } from '@/automationRuntime/generalImage/generalImageCohortController';
+import { canChooseCohortRepresentative } from './cohortRepresentativePrepare';
 import { CohortIntakeError, preflightCohortFiles } from './cohortAssetIntake';
 import { createCohortOpenGate } from './cohortOpenResult';
 import { isCohortMethodEligible, prepareCohortInput } from './cohortPrepare';
+import { CohortRepresentativeSelection, cohortCanaryItem } from './CohortRepresentativeSelection';
 import { CohortReview, CohortBlobImage as BlobImage } from './CohortReview';
 import { readCohortSubsetDraft, prepareCohortSubsetInput, type CohortSubsetDraft } from './cohortSubsetPrepare';
 import { needsCohortPreparationPreview, readCohortPreparationPreview, sameCohortPreparationPreview, type CohortPreparationPreview } from './cohortPreparationPreview';
@@ -23,7 +25,7 @@ import { COHORT_COPY as COPY } from './cohortCopy';
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
 
 interface Props { readonly initialGoal: string; readonly initialStatus?: GeneralImageWorkerStatus; readonly initialProjectId: string | null; readonly projects: readonly Readonly<{ id: string; name: string }>[]; readonly pairingAddress: string; readonly actions: CanvasActions | null; readonly onClose: () => void; readonly onRepair?: (draft: Extract<OpenGeneralImageRepairSourceResult, { status: 'ready' }>, pairingAddress: string) => void }
-const ACTIVE = new Set<GeneralImageCohortView['phase']>(['starting', 'canary', 'held', 'running']);
+const ACTIVE = new Set<GeneralImageCohortView['phase']>(['starting', 'selecting', 'canary', 'held', 'running']);
 const toMicros = (value: string) => Math.min(1_000_000_000, Math.max(0, Math.round((Number(value) || 0) * 1_000_000)));
 
 /** A user gesture opens one frozen, compute-only set; original documents remain outside this surface. */
@@ -36,6 +38,9 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   const [subsetDraft, setSubsetDraft] = useState<CohortSubsetDraft | null>(null);
   const [files, setFiles] = useState<readonly File[]>([]);
   const [values, setValues] = useState<readonly Readonly<Record<string, GeneralImageMethodScalar>>[]>([]);
+  const [representative, setRepresentative] = useState(false);
+  const selectionSheet = useRef<Uint8Array | null>(null);
+  const releaseSelectionSheet = () => { selectionSheet.current?.fill(0); selectionSheet.current = null; };
   const [visualSharing, setVisualSharing] = useState(false);
   const [imageSharing, setImageSharing] = useState(false);
   const [modelMicros, setModelMicros] = useState(20_000_000);
@@ -68,7 +73,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   const active = view ? ACTIVE.has(view.phase) : false;
   const locked = busy || active || snapshot !== null;
 
-  useEffect(() => { const openGate = gate.current; mounted.current = true; return () => { mounted.current = false; request.current?.abort(); openGate.revoke(); }; }, []);
+  useEffect(() => { const openGate = gate.current; mounted.current = true; return () => { mounted.current = false; request.current?.abort(); selectionSheet.current?.fill(0); selectionSheet.current = null; openGate.revoke(); }; }, []);
   useEffect(() => () => { if (controller && ACTIVE.has(controller.getSnapshot().phase)) void controller.stop(); }, [controller]);
   useEffect(() => {
     if (!controller) return;
@@ -91,7 +96,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     let cancelled = false;
     setCanary(null);
     if (!snapshot || view?.phase !== 'held') { setExpandedPreview(null); return; }
-    const first = snapshot.items[0];
+    const first = cohortCanaryItem(snapshot);
     if (!first || first.state !== 'ready') return;
     void Promise.all([generalImageCohortStore.readSource(snapshot.fence, first.itemId), generalImageCohortStore.readReadyResult(snapshot.fence.projectId, snapshot.fence.cohortId, first.itemId)]).then(([source, result]) => {
       if (!result || result.revision !== first.revision) { if (!cancelled) setError(COPY.openFailed); return; }
@@ -118,12 +123,14 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     finally { if (request.current === pending && mounted.current) { request.current = null; setBusy(false); } }
   }
   function selectFiles(event: ChangeEvent<HTMLInputElement>) {
+    releaseSelectionSheet();
     const next = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = '';
     if (next.length > 12) { setSubsetDraft(null); setFiles([]); setValues([]); setError(COPY.intakeError('count', null)); return; }
     setSubsetDraft(null); setFiles(next); setValues([]); setError(null);
   }
   function selectMethod(key: string) {
+    releaseSelectionSheet();
     setMethodKey(key);
     if (!subsetDraft) { setValues([]); return; }
     const selectedMethod = methods.find(item => `${item.methodId}:${item.contentDigest}` === key);
@@ -136,6 +143,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     if (!draftPhotos.length) { setError(COPY.chooseFiles); return; }
     if (!goal.trim()) { setError(COPY.chooseGoal); return; }
     if (goal.length > 300) { setError(COPY.goalTooLong); return; }
+    if (representative && !canChooseCohortRepresentative(status, method, visualSharing, { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros })) { setError(COPY.representativeUnavailable); return; }
     if (!visualSharing) { setError(COPY.consentNeeded); return; }
     if (imageMethod && !imageSharing) { setError(COPY.imageConsentNeeded); return; }
     if (imageMethod && !status.imageService) { setError(COPY.imageUnavailable); return; }
@@ -153,7 +161,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       if (currentSets.length >= 2) { setPrevious(currentSets); setError(COPY.setLimit); return; }
       const sources = subsetDraft?.sources ?? await preflightCohortFiles(files, { signal: pending.signal });
       if (pending.signal.aborted || !mounted.current) return;
-      const prepareInput = { projectId, projectTicket, goal: goal.trim(), method: currentMethod, sources, values, status, visualSharing, imageSharing, budgets: { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros } };
+      const prepareInput = { representative, signal: pending.signal, isCurrent: () => mounted.current && request.current === pending && !pending.signal.aborted, onSelectionSheetPrepared: (png: Uint8Array) => { releaseSelectionSheet(); selectionSheet.current = png; }, projectId, projectTicket, goal: goal.trim(), method: currentMethod, sources, values, status, visualSharing, imageSharing, budgets: { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros } };
       const input = subsetDraft ? await prepareCohortSubsetInput({ ...prepareInput, draft: subsetDraft }) : await prepareCohortInput(prepareInput);
       if (!input || pending.signal.aborted || !mounted.current) { if (!pending.signal.aborted && mounted.current) setError(COPY.prepareFailed); return; }
       const next = createGeneralImageCohortController(worker.current, generalImageCohortStore);
@@ -162,10 +170,10 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       if (!started && mounted.current && !pending.signal.aborted) setError(next.getSnapshot().error ?? COPY.unavailable);
       if (started && mounted.current) { setFiles([]); setValues([]); setSubsetDraft(null); }
     } catch (error) { if (mounted.current && !pending.signal.aborted) setError(error instanceof CohortIntakeError ? COPY.intakeError(error.reason, error.fileName) : COPY.prepareFailed); }
-    finally { if (request.current === pending && mounted.current) { request.current = null; setBusy(false); } }
+    finally { releaseSelectionSheet(); if (request.current === pending && mounted.current) { request.current = null; setBusy(false); } }
   }
   async function proceed() {
-    const first = snapshot?.items[0];
+    const first = snapshot ? cohortCanaryItem(snapshot) : null;
     if (!controller || !snapshot || !first || !canary || view?.phase !== 'held') return;
     try {
       const result = await generalImageCohortStore.readReadyResult(snapshot.fence.projectId, snapshot.fence.cohortId, first.itemId);
@@ -180,7 +188,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
         || !await controller.continue(preparation)) setError(COPY.openFailed);
     } catch { if (mounted.current) setError(needsCohortPreparationPreview(snapshot) ? COPY.canarySupportUnavailable : COPY.openFailed); }
   }
-  async function stop() { gate.current.revoke(); request.current?.abort(); setBusy(true); try { await controller?.stop(); } finally { if (mounted.current) setBusy(false); } }
+  async function stop() { releaseSelectionSheet(); gate.current.revoke(); request.current?.abort(); setBusy(true); try { await controller?.stop(); } finally { if (mounted.current) setBusy(false); } }
   async function open(itemId: string, name: string) {
     if (!snapshot || !actions?.openFileByMode) return;
     const outcome = await gate.current.open({ projectId: snapshot.fence.projectId, cohortId: snapshot.fence.cohortId, itemId, name, store: generalImageCohortStore, openFile: actions.openFileByMode, markOpened: controller ? result => controller.markOpened(result) : undefined });
@@ -223,7 +231,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
       const draft = await readCohortSubsetDraft({ snapshot, selectedItemIds });
       if (!mounted.current) return;
       if (!draft) { setError(COPY.subsetFailed); return; }
-      gate.current.revoke(); setController(null); setView(null); setRecovered(null); setRecoveryReadOnly(false);
+      releaseSelectionSheet(); setRepresentative(false); gate.current.revoke(); setController(null); setView(null); setRecovered(null); setRecoveryReadOnly(false);
       setCanary(null); setExpandedPreview(null); setFiles([]); setSubsetDraft(draft); setGoal(draft.goal); setValues(draft.values);
       setMethodKey(''); setVisualSharing(false); setImageSharing(false); setStatus(null); worker.current = null;
       setMessage(COPY.subsetDraft);
@@ -233,7 +241,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
   }
   async function newSet() {
     if (busy || request.current) return;
-    setSubsetDraft(null); setFiles([]); setValues([]); gate.current.revoke(); setRecovered(null); setRecoveryReadOnly(false); setController(null); setView(null); setCanary(null); setMessage(null);
+    releaseSelectionSheet(); setRepresentative(false); setSubsetDraft(null); setFiles([]); setValues([]); gate.current.revoke(); setRecovered(null); setRecoveryReadOnly(false); setController(null); setView(null); setCanary(null); setMessage(null);
     try { if (projectId) setPrevious(await generalImageCohortStore.list(projectId)); } catch { if (mounted.current) setError(COPY.unavailable); }
   }
   async function removeSet() {
@@ -251,6 +259,7 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
     <header className="flex min-h-11 items-center justify-between gap-2 border-b border-border px-3"><h3 className="text-[13px] font-medium text-primary">{COPY.title}</h3><div className="flex flex-wrap gap-1">{active || (busy && request.current !== null) ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => void stop()}>{COPY.stop}</button> : null}<button className={`${ASK_CONTROL_CLASS} min-h-11`} type="button" disabled={active || busy} onClick={onClose}>{COPY.back}</button></div></header>
     <div className="min-h-0 flex-1 overflow-y-auto p-3"><div className="grid gap-3 text-[12px] leading-5 text-primary">
       <p className="text-secondary">{COPY.scope}</p>
+      {!snapshot && view?.phase === 'selecting' ? <p role="status">{COPY.phase.selecting}</p> : null}
       {error ? <p role="alert" className="rounded border border-danger bg-danger-surface p-2">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
       {!snapshot ? <>
         <label className="grid gap-1">{COPY.project}<select className="min-h-11 rounded border border-control bg-input px-2" value={projectId} disabled={locked} onChange={event => { setSubsetDraft(null); setFiles([]); setValues([]); setProjectId(event.target.value); }}><option value="">{COPY.noProject}</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
@@ -268,14 +277,18 @@ export function CohortTask({ initialGoal, initialStatus, initialProjectId, proje
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={visualSharing} disabled={locked} onChange={event => setVisualSharing(event.target.checked)} />{COPY.visualSharing}</label>
         {imageMethod ? <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={imageSharing} disabled={locked} onChange={event => setImageSharing(event.target.checked)} />{COPY.imageSharing}</label> : null}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3"><Budget label={COPY.modelBudget} value={modelMicros} disabled={locked} onChange={setModelMicros} /><Budget label={COPY.imageBudget} value={imageMicros} disabled={locked} onChange={setImageMicros} /><Budget label={COPY.totalBudget} value={totalMicros} disabled={locked} onChange={setTotalMicros} /></div><p className="text-secondary">{COPY.costMeaning}</p>
-        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void start()}>{busy ? COPY.loading : COPY.test}</button>
+        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={representative} disabled={locked || (!representative && !canChooseCohortRepresentative(status, method, visualSharing, { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros }))} onChange={event => setRepresentative(event.target.checked)} />{COPY.representative}</label>
+        <p className="text-secondary">{COPY.representativeMeaning}</p>
+        {!canChooseCohortRepresentative(status, method, visualSharing, { modelMicros, imageMicros: imageMethod ? imageMicros : 0, totalMicros }) ? <p className="text-secondary">{COPY.representativeUnavailable}</p> : null}
+        <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void start()}>{busy ? COPY.loading : representative ? COPY.representativeTest : COPY.test}</button>
         {previous.map(set => <button key={set.fence.cohortId} type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void recoverSet(set)}>{COPY.previousSet(set.manifest.goal)}</button>)}
       </> : <>
         {view ? <p role="status">{COPY.phase[view.phase]}</p> : null}
         <p className="text-secondary">{COPY.reserved(generalImageModelMoney(snapshot.reservedBudget.modelMicros), generalImageModelMoney(snapshot.reservedBudget.imageMicros), generalImageModelMoney(snapshot.reservedBudget.totalMicros))}</p>
+        <CohortRepresentativeSelection snapshot={snapshot} />
         {view?.error ? <p className="text-primary">{view.error}</p> : null}
         {recoveryReadOnly ? <p className="text-secondary">{COPY.activeElsewhere}</p> : null}
-        {view?.phase === 'held' ? <section aria-label={COPY.canary} className="grid gap-2"><h4>{COPY.canary}</h4><GeneralImageMethodLocalization method={snapshot.manifest.method} /><p className="text-secondary">{COPY.canaryMeaning}</p>{needsCohortPreparationPreview(snapshot) ? <p className="text-secondary">{COPY.localizationCanary}</p> : null}{canary ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><figure className="grid gap-1"><figcaption>{COPY.original}</figcaption><BlobImage blob={canary.source} alt={COPY.original} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('source')}>{COPY.enlargeOriginal}</button></figure>{canary.preparation?.overlayThumbnail ? <figure className="grid gap-1"><figcaption>{COPY.support}</figcaption><BlobImage blob={canary.preparation.overlayThumbnail} alt={COPY.support} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('support')}>{COPY.enlargeSupport}</button><CohortPreparationDetails preview={canary.preparation} /></figure> : null}<figure className="grid gap-1"><figcaption>{COPY.result}</figcaption><BlobImage blob={canary.result} alt={COPY.result} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('result')}>{COPY.enlargeResult}</button></figure></div> : <p>{COPY.loading}</p>}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={!canary} onClick={() => void proceed()}>{COPY.continue}</button></section> : null}
+        {view?.phase === 'held' ? <section aria-label={snapshot.manifest.canarySelectionPolicy?.kind === 'representative' ? COPY.representativeReview : COPY.canary} className="grid gap-2"><h4>{snapshot.manifest.canarySelectionPolicy?.kind === 'representative' ? COPY.representativeReview : COPY.canary}</h4><GeneralImageMethodLocalization method={snapshot.manifest.method} /><p className="text-secondary">{COPY.canaryMeaning}</p>{needsCohortPreparationPreview(snapshot) ? <p className="text-secondary">{COPY.localizationCanary}</p> : null}{canary ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><figure className="grid gap-1"><figcaption>{COPY.original}</figcaption><BlobImage blob={canary.source} alt={COPY.original} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('source')}>{COPY.enlargeOriginal}</button></figure>{canary.preparation?.overlayThumbnail ? <figure className="grid gap-1"><figcaption>{COPY.support}</figcaption><BlobImage blob={canary.preparation.overlayThumbnail} alt={COPY.support} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('support')}>{COPY.enlargeSupport}</button><CohortPreparationDetails preview={canary.preparation} /></figure> : null}<figure className="grid gap-1"><figcaption>{COPY.result}</figcaption><BlobImage blob={canary.result} alt={COPY.result} /><button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} onClick={() => setExpandedPreview('result')}>{COPY.enlargeResult}</button></figure></div> : <p>{COPY.loading}</p>}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={!canary} onClick={() => void proceed()}>{COPY.continue}</button></section> : null}
         <CohortReview snapshot={snapshot} store={generalImageCohortStore} active={active || recoveryReadOnly} busy={busy} canRepair={Boolean(actions?.openGeneralImageRepairSource && onRepair)} canOpen={Boolean(actions?.openFileByMode)} onRepair={item => void repair(item.itemId, item.revision)} onOpen={item => void open(item.itemId, item.name)} onSubset={ids => void createSubset(ids)} />
         {!active ? <>{!recoveryReadOnly ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => setConfirmDelete(true)}>{COPY.deleteSet}</button> : null}<button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`} disabled={busy} onClick={() => void newSet()}>{COPY.newSet}</button></> : null}
         <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title={COPY.deleteSet} description={COPY.confirmDelete} role="alertdialog" initialFocusRef={cancelDelete}><div className="flex gap-2"><button type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => void removeSet()}>{COPY.confirm}</button><button ref={cancelDelete} type="button" className={ASK_CONTROL_CLASS} disabled={busy} onClick={() => setConfirmDelete(false)}>{COPY.cancel}</button></div></Dialog>

@@ -6,6 +6,7 @@ import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageCohortBudgets, GeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortTypes';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortProjectTicket } from '@/lib/automation/generalImage/cohortStoreTypes';
+import { canChooseCohortRepresentative, prepareCohortRepresentativeSheet } from './cohortRepresentativePrepare';
 import type { CohortPreparedSource } from './cohortAssetIntake';
 
 export function isCohortMethodEligible(method: GeneralImageMethodVersion, status?: GeneralImageWorkerStatus | null): boolean {
@@ -21,6 +22,7 @@ export async function prepareCohortInput(input: Readonly<{
   projectId: string; projectTicket: GeneralImageCohortProjectTicket; goal: string; method: GeneralImageMethodVersion; sources: readonly CohortPreparedSource[];
   values: readonly Readonly<Record<string, GeneralImageMethodScalar>>[]; status: GeneralImageWorkerStatus;
   visualSharing: boolean; imageSharing: boolean; budgets: GeneralImageCohortBudgets;
+  representative?: boolean; signal?: AbortSignal; isCurrent?: () => boolean; onSelectionSheetPrepared?: (png: Uint8Array) => void;
 }>): Promise<GeneralImageCohortCreateInput | null> {
   const { method, status } = input;
   if (!isCohortMethodEligible(method, status) || !input.visualSharing || !status.cohortCapabilities?.ready || status.cohortCapabilities.version !== 'general-image-cohort-v1') return null;
@@ -36,12 +38,21 @@ export async function prepareCohortInput(input: Readonly<{
     return { itemId: source.itemId, sourcePixelDigest: source.sourcePixelDigest, width: source.width, height: source.height, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
   }));
   if (items.some(item => item === null)) return null;
-  const manifest: GeneralImageCohortManifest = {
-    cohortId: `cohort-${crypto.randomUUID()}`, items: items as NonNullable<typeof items[number]>[], method, goal: input.goal,
-    visualRequirements: [{ id: 'req-1', text: input.goal }], sharePreviews: true,
-    shareImageService: imageMethod, imageService, serviceContextDigest: imageService ? await digestGeneralImageImageServiceContext(imageService) : null,
-    routingPolicy: status.modelRouting, budgets: input.budgets,
-  };
-  if (!parseGeneralImageCohortManifest(manifest)) return null;
-  return { projectId: input.projectId, projectTicket: input.projectTicket, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), sources: input.sources.map(source => ({ itemId: source.itemId, name: source.name, sourcePng: source.sourcePng, thumbnail: source.thumbnail })) };
+  if (input.representative && !canChooseCohortRepresentative(status, method, input.visualSharing, input.budgets)) return null;
+  const sheet = input.representative ? await prepareCohortRepresentativeSheet(input.sources, input.signal, input.isCurrent ?? (() => !input.signal?.aborted)) : null;
+  let transferred = false;
+  try {
+    if (sheet) input.onSelectionSheetPrepared?.(sheet.png);
+    const manifest: GeneralImageCohortManifest = {
+      cohortId: `cohort-${crypto.randomUUID()}`, items: items as NonNullable<typeof items[number]>[], method, goal: input.goal,
+      visualRequirements: [{ id: 'req-1', text: input.goal }], sharePreviews: true,
+      shareImageService: imageMethod, imageService, serviceContextDigest: imageService ? await digestGeneralImageImageServiceContext(imageService) : null,
+      routingPolicy: status.modelRouting, budgets: input.budgets,
+      ...(sheet ? { canarySelectionPolicy: { kind: 'representative' as const, version: 'general-image-cohort-selection-v1' as const, sheet: sheet.identity, sheetDigest: sheet.sheetDigest, routingPolicyId: status.modelRouting.policyId, model: status.modelRouting.routine.model, modelCeilingMicros: status.modelRouting.routine.maxCostMicrosPerCall } } : {}),
+    };
+    if (!parseGeneralImageCohortManifest(manifest)) return null;
+    const prepared = { projectId: input.projectId, projectTicket: input.projectTicket, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), sources: input.sources.map(source => ({ itemId: source.itemId, name: source.name, sourcePng: source.sourcePng, thumbnail: source.thumbnail })), ...(sheet ? { selectionSheetPng: sheet.png } : {}) };
+    transferred = true;
+    return prepared;
+  } finally { if (!transferred) sheet?.png.fill(0); }
 }
