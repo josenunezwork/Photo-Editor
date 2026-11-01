@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, type GeneralImageCollectionReferenceCapability } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
+import { parseGeneralImageCollectionReferenceRegistrationRequest } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionSelectionTypes';
 import { parseGeneralImageCollectionSelectionRequest } from '@/lib/automation/generalImage/collection/collectionSelectionProtocol';
 import { observedGeneralImageModelCost as observedModelCost } from './modelObservedCost';
@@ -52,7 +54,7 @@ export interface GeneralImageWorkerServiceOptions { readonly backend: GeneralIma
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void> }
 const HOST = '127.0.0.1'; const PORT = 48732; const MAX_TASKS = 128; const MAX_PENDING = 8;
 interface TaskGrant { readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; regionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null }
-interface Operation { taskId: string | null; collectionSelectionKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
+interface Operation { taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 function allowedOrigin(origin: string): boolean {
   try { const u = new URL(origin); return u.origin === origin && !u.username && !u.password && (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === HOST)); }
   catch { return false; }
@@ -155,6 +157,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     const policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
     return!!collection&&collection.ready&&typeof options.backend.selectRepresentative==='function'&&status.providerReady&&!!policy&&status.provider===policy.plannerProvider&&status.model===policy.routine.model&&(fixedPolicy===null||fixedPolicy===JSON.stringify(policy))&&status.collectionSelection?.version===GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA&&status.collectionSelection.ready;
   };
+  const referenceCapability=():GeneralImageCollectionReferenceCapability=>({version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:!!collection&&collection.ready&&typeof collection.beginReferenceRegistration==='function'&&typeof collection.registerReference==='function'&&typeof collection.childAssets==='function'});
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true; grant.regions = null; grant.preparations.revoke(); };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
   const sweepExpired = (): void => { const now = Date.now(); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
@@ -297,9 +300,9 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
     request.once('aborted', disconnect); response.once('close', disconnect);
     try {
       const path = new URL(request.url ?? '/', `http://${HOST}`).pathname;
-      // Parent Stop shares the cancel controls so queued selection cannot exhaust its admission slots.
+      // Parent Stop shares the cancel controls so queued parent work cannot exhaust its admission slots.
       const isControl = (request.method === 'GET' && ['/v1/status', '/v1/sam/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
-      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
+      const isOperation = request.method === 'POST' && ['/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/cohort/admit', '/v1/cohort/select-representative', '/v1/cohort/item', '/v1/cohort/continue', '/v1/cohort/stop', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = path === '/v1/cancel'||path==='/v1/collection/stop' ? 'cancel' : 'status';
@@ -308,7 +311,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
       }
       else { if (pending >= MAX_PENDING) { send(response, 429, { code: 'busy' }, origin); return; } pending += 1; }
       let settle!: () => void;
-      operation = { taskId: null, collectionSelectionKey:null, controller, cleanup: null, computeStarted: false, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
+      operation = { taskId: null, collectionParentKey:null, collectionEpochKey:null, controller, cleanup: null, computeStarted: false, settled: new Promise<void>(resolve => { settle = resolve; }), settle: () => settle() };
       operations.add(operation);
       timer = setTimeout(() => { controller.abort(); if (operation) void cleanup(operation).catch(() => undefined); }, Math.max(1, requestDeadline - Date.now()));
       if (path === '/v1/status' || path === '/v1/sam/status') {
@@ -325,7 +328,7 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const samStatus = options.sam2 ? await options.sam2.status(controller.signal) : null;
           if (!beforeDeadline()) throw new Error('cancelled');
           const sam31Status = options.sam31 ? await options.sam31.status(controller.signal) : null;
-          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
+          if (beforeDeadline()) send(response, 200, { ...backendStatus, runtime: ready ? 'ready' : 'unavailable', ...(cohort ? { cohortCapabilities: { version: 'general-image-cohort-v1', ready: cohort.ready } } : {}), ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),regionCapabilities: [...sam2Capabilities(samStatus), ...sam31Capabilities(sam31Status)], methodRegionPreparation:preparationCapability(sam31Status),cohortSelection:{version:GENERAL_IMAGE_COHORT_SELECTION_SCHEMA,ready:!!cohort && cohort.ready && typeof options.backend.selectRepresentative==='function' && backendStatus.providerReady && backendStatus.cohortSelection?.ready===true} }, origin);
         } else {
           const status = options.sam2 ? await options.sam2.status(controller.signal) : { version: SAM2_VERSION, state: 'unavailable' as const, modelId: SAM2_MODEL_ID, checkpointSha256: SAM2_CHECKPOINT_SHA256, backend: null };
           if (beforeDeadline()) send(response, 200, status, origin);
@@ -350,16 +353,44 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(!beforeDeadline()||!policy||!pinPolicy(policy)){send(response,409,{code:'routing-policy-changed'},origin);return;}
           if(path==='/v1/collection/admit'&&admission.manifest.canaryPolicy.kind==='sample-trial'&&!sampleSelectionReady(status)){send(response,409,{code:'collection-selection-unavailable'},origin);return;}
           const native=options.sam31?await options.sam31.status(controller.signal):null;
-          const checked={...status,methodRegionPreparation:preparationCapability(native)};
+          if(admission.manifest.sharedReference&&!referenceCapability().ready){send(response,409,{code:'collection-reference-unavailable'},origin);return;}
+          const checked={...status,collectionReference:referenceCapability(),methodRegionPreparation:preparationCapability(native)};
           const receipt=path==='/v1/collection/admit'?await collection.admit(admission,checked,controller.signal):await collection.resume(parseGeneralImageCollectionResume(value)!,checked,controller.signal);
+          if(receipt&&path==='/v1/collection/resume'){
+            const resumed=parseGeneralImageCollectionResume(value)!;
+            const key=JSON.stringify([resumed.manifest.collectionId,resumed.manifestDigest,resumed.ledgerId,resumed.expectedExecutionEpoch]);
+            const previous=[...operations].filter(pending=>pending!==operation&&pending.collectionEpochKey===key);
+            for(const pending of previous)pending.controller.abort();
+            const drained=await Promise.allSettled(previous.map(settleOperation));
+            if(drained.some(result=>result.status==='rejected'))throw new Error('Collection epoch cleanup unavailable.');
+          }
           if(beforeDeadline())send(response,receipt?200:409,receipt??{code:'collection-unavailable'},origin);return;
+        }
+        if(path==='/v1/collection/register-reference'){
+          const registration=parseGeneralImageCollectionReferenceRegistrationRequest(value);
+          if(!registration){send(response,400,{code:'invalid-request'},origin);return;}
+          const handle=collection.beginReferenceRegistration(registration);
+          if(!handle){send(response,409,{code:'collection-reference-unavailable'},origin);return;}
+          operation.collectionParentKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.admissionId,registration.executionEpoch]);
+          operation.collectionEpochKey=JSON.stringify([registration.collectionId,registration.manifestDigest,registration.ledgerId,registration.executionEpoch]);
+          const signal=AbortSignal.any([controller.signal,handle.signal]);
+          try{
+            releaseSlot=await scheduler.acquireSandbox(signal);
+            if(signal.aborted)controller.abort();
+            if(!beforeDeadline())return;
+            const receipt=await collection.registerReference(handle,registration,signal);
+            if(signal.aborted)controller.abort();
+            if(beforeDeadline())send(response,receipt?200:409,receipt??{code:'collection-reference-unavailable'},origin);
+          }catch(error){if(signal.aborted)controller.abort();throw error;}
+          return;
         }
         if(path==='/v1/collection/select-trial'){
           const selection=parseGeneralImageCollectionSelectionRequest(value);
           if(!selection){send(response,400,{code:'invalid-request'},origin);return;}
           const handle=collection.beginTrial(selection);
           if(!handle){send(response,409,{code:'collection-selection-unavailable'},origin);return;}
-          operation.collectionSelectionKey=JSON.stringify([selection.collectionId,selection.manifestDigest,selection.ledgerId,selection.admissionId,selection.executionEpoch]);
+          operation.collectionParentKey=JSON.stringify([selection.collectionId,selection.manifestDigest,selection.ledgerId,selection.admissionId,selection.executionEpoch]);
+          operation.collectionEpochKey=JSON.stringify([selection.collectionId,selection.manifestDigest,selection.ledgerId,selection.executionEpoch]);
           const signal=AbortSignal.any([controller.signal,handle.signal,AbortSignal.timeout(Math.max(1,handle.expires-Date.now()))]);
           try{releaseSlot=await scheduler.acquireModel(signal);}catch{/* The broker settles the interrupted parent without dispatch. */}
           const result=await collection.selectTrial(handle,selection,releaseSlot?options.backend:{},signal,async()=>{
@@ -376,8 +407,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           if(!expected||!current||!beforeDeadline()||!isExactDataRecord(current.policy)||JSON.stringify(current.policy)!==JSON.stringify(expected)){send(response,409,{code:'routing-policy-changed'},origin);return;}
           const admitted=await collection.admitItem(item,controller.signal);
           if(!admitted||!beforeDeadline()||!collection.current(admitted.child)){if(admitted){collection.finish(admitted.child);await collection.retireTask(item.taskId,new AbortController().signal);}send(response,409,{code:'task-unavailable'},origin);return;}
-          const manifest=admitted.child.session.manifest,asset={id:'source',name:'Source',role:'source' as const,width:item.source.width,height:item.source.height};
-          grants.set(item.taskId,{expires:admitted.receipt.deadlineAt,maxCost:admitted.receipt.budgets.imageMicros,maxModelCost:admitted.receipt.budgets.modelMicros,modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:true,identity:JSON.stringify({goal:manifest.goal,assets:[asset]}),assets:[asset],images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null});
+          const manifest=admitted.child.session.manifest,inputs=collection.childAssets(admitted.child);
+          if(!inputs){collection.finish(admitted.child);await collection.retireTask(item.taskId,new AbortController().signal);send(response,409,{code:'collection-reference-unavailable'},origin);return;}
+          const assets=inputs.map(asset=>({id:asset.id,name:asset.name,role:asset.role,width:asset.width,height:asset.height}));
+          grants.set(item.taskId,{expires:admitted.receipt.deadlineAt,maxCost:admitted.receipt.budgets.imageMicros,maxModelCost:admitted.receipt.budgets.modelMicros,modelPolicy:JSON.stringify(manifest.routingPolicy),sharing:true,identity:JSON.stringify({goal:manifest.goal,assets}),assets,images:manifest.shareImageService,imageBlocked:false,imageService:manifest.imageService,calls:0,repairCalls:0,modelCost:0,experiments:0,imageCalls:0,regionCalls:0,cost:0,intentEpoch:0,revoked:false,preparations:new GeneralImageMethodRegionPreparations(item.taskId),regions:null});
           send(response,200,admitted.receipt,origin);return;
         }
         if(path==='/v1/collection/continue'){
@@ -391,10 +424,10 @@ export function createGeneralImageWorkerService(options: GeneralImageWorkerServi
           const results=await cancellation;if(results.some(result=>result.status==='rejected'))throw new Error('Collection cleanup unavailable.');
           if(stopped){
             const key=JSON.stringify([input.collectionId,input.manifestDigest,input.ledgerId,input.admissionId,input.executionEpoch]);
-            const selections=[...operations].filter(pending=>pending!==operation&&pending.collectionSelectionKey===key);
-            for(const selection of selections)selection.controller.abort();
-            const drained=await Promise.allSettled(selections.map(settleOperation));
-            if(drained.some(result=>result.status==='rejected'))throw new Error('Collection selection cleanup unavailable.');
+            const parentOperations=[...operations].filter(pending=>pending!==operation&&pending.collectionParentKey===key);
+            for(const pending of parentOperations)pending.controller.abort();
+            const drained=await Promise.allSettled(parentOperations.map(settleOperation));
+            if(drained.some(result=>result.status==='rejected'))throw new Error('Collection parent cleanup unavailable.');
           }
           const receipt=stopped?collection.snapshotReceipt(input):null;
           if(beforeDeadline())send(response,receipt?200:409,receipt??{code:'collection-unavailable'},origin);return;

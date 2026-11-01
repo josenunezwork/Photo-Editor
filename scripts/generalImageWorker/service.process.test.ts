@@ -1,3 +1,5 @@
+import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
+import { GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA, GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION, GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID } from '@/lib/automation/generalImage/collection/collectionReferenceTypes';
 import type { GeneralImageCohortSelectionModelResult } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -16,7 +18,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import type { CohortJournal, CohortJournalEvent } from './cohortJournal';
 import { digestGeneralImageCohortManifest } from '@/lib/automation/generalImage/cohortProtocol';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
-import { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
@@ -63,6 +65,22 @@ async function sampleServiceFixture(record?:(event:CollectionJournalEvent)=>Prom
  const selection={...parent,selectionPolicyDigest:await digestGeneralImageCollectionSelectionPolicy(samplePolicy),sheetDigest:samplePolicy.sheetDigest,sheetPngBase64:Buffer.from(png).toString('base64')};
  const item=(index:number)=>({...parent,memberId:members[index]!.memberId,attemptId:`sample-attempt-${index}`,taskId:`sample-task-${index}`,source:sources[index]!,sourceIdentity:members[index]!.source,deadlineAt:Date.now()+599000});
  return{...f,events,journal,manifest,admission,receipt,parent,selection,item};
+}
+async function referenceServiceFixture(record?:(event:CollectionJournalEvent)=>Promise<void>){
+ const events:CollectionJournalEvent[]=[],journal:CollectionJournal={status:'ready',events:()=>events,eventsSince:after=>events.slice(after),reserveCapacity:async()=>{},record:async event=>{await record?.(event);events.push(event);},close:async()=>{}};
+ const f=await fixture(undefined,journal),source={id:'source',name:'Source',role:'source' as const,width:1,height:1,rgbaBase64:'AQID/w=='},data=Uint8Array.from([80,90,100,128]),referencePixels=encodeGeneralImagePixels(1,1,data)!;
+ const referencePng=encodeRgba8Png({width:1,height:1,data}),pngDigest=await sha256Bytes(referencePng),bindings=[{name:'logo',assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID}];
+ const referencePolicy={version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,assetId:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,source:{originalSha256:pngDigest,sourcePixelDigest:await digestGeneralImagePixels(referencePixels),width:1,height:1,encodedBytes:referencePng.length,decodeRevision:'general-image-raster-decode-v1' as const},canonicalPngDigest:pngDigest,canonicalPngBytes:referencePng.length,bindings};
+ const referenceSetDigest=await digestGeneralImageCollectionReferenceSet(referencePolicy),invocation={parameters:[],referenceBindings:bindings};
+ const definition:GeneralImageMethodDefinition={schema:'general-image-method-v1',name:'Apply logo',purpose:'Use the fixed reference',appliesWhen:'Source is available',excludes:'',guidance:'',parameters:[],referenceSlots:[{name:'logo',required:true}],artifact:{kind:'python',program:'def edit(images, context): pass'}};
+ const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
+ const manifest:GeneralImageCollectionManifest={schema:'general-image-collection-v1',collectionId:'collection-reference',members:[{memberId:'reference-member',index:0,kind:'image',source:sourceIdentity,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)}],method:{methodId:'reference-method',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'fixture',route:'repair'}},goal:'Apply the logo',visualRequirements:[{id:'req-1',text:'Use the fixed reference'}],sharePreviews:true,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:{kind:'first-eligible'},sharedReference:referencePolicy};
+ const admission={version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)};
+ const admitted=await f.call('collection/admit',admission);expect(admitted.status).toBe(200);const receipt=parseGeneralImageCollectionReceipt(await admitted.json());if(!receipt)throw Error('Reference parent receipt unavailable.');
+ const parent:GeneralImageCollectionParentRequest={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
+ const registration={...parent,referencePolicy,referenceSetDigest,referencePngBase64:Buffer.from(referencePng).toString('base64')};
+ const item={...parent,memberId:'reference-member',attemptId:'reference-attempt',taskId:'reference-task',source,sourceIdentity,deadlineAt:Date.now()+599000};
+ return{...f,events,journal,source,referencePixels,referencePolicy,referenceSetDigest,invocation,manifest,admission,receipt,parent,registration,item};
 }
 afterEach(async () => { await service?.close(); service = null; vi.unstubAllGlobals(); });
 describe('paired worker HTTP boundary', () => {
@@ -129,6 +147,42 @@ describe('paired worker HTTP boundary', () => {
   const selecting=f.call('collection/select-trial',f.selection).catch(()=>null);await enteredProvider;const current=service!;service=null;let closed=false;const closing=current.close().then(()=>{closed=true;});
   try{await enteredWrite;await Promise.resolve();expect(closed).toBe(false);expect(f.events.some(event=>event.kind==='attempt')).toBe(false);}finally{release();await selecting;await closing;}
   expect(closed).toBe(true);expect(f.events.filter(event=>event.kind==='selection-settlement')).toEqual([expect.objectContaining({retainedMicros:21000,conclusive:false})]);
+ });
+ it('registers the fixed reference locally once and binds execution and critique to its exact neutral asset',async()=>{
+  const f=await referenceServiceFixture();expect(await(await f.call('status')).json()).toMatchObject({collectionReference:{version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:true}});expect((await f.call('collection/item',f.item)).status).toBe(409);
+  const statuses=vi.mocked(f.backend.status).mock.calls.length,acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox');
+  try{const registered=await f.call('collection/register-reference',f.registration);expect(registered.status).toBe(200);expect(await registered.json()).toMatchObject({referenceSetDigest:f.referenceSetDigest,executionEpoch:f.parent.executionEpoch});expect(acquire).toHaveBeenCalledTimes(1);}finally{acquire.mockRestore();}
+  expect(vi.mocked(f.backend.status).mock.calls).toHaveLength(statuses);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.backend.imageEdit).not.toHaveBeenCalled();expect(f.runner.experiment).not.toHaveBeenCalled();expect((await f.call('collection/register-reference',f.registration)).status).toBe(409);
+  const admitted=await f.call('collection/item',f.item);expect(admitted.status).toBe(200);const item=await admitted.json();expect(item.referenceSetDigest).toBe(f.referenceSetDigest);
+  const reference={id:GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID,name:'Reference',role:'reference' as const,...f.referencePixels},binding={collectionId:f.parent.collectionId,manifestDigest:f.parent.manifestDigest,admissionId:f.parent.admissionId,executionEpoch:f.parent.executionEpoch,memberId:f.item.memberId,attemptId:f.item.attemptId,referenceSetDigest:f.referenceSetDigest};
+  const method={definition:f.manifest.method.definition,contentDigest:f.manifest.method.contentDigest,invocation:f.invocation,invocationDigest:await digestGeneralImageMethodInvocation(f.invocation)};
+  const experiment={version:GENERAL_IMAGE_PROTOCOL,taskId:f.item.taskId,intentEpoch:0,program:f.manifest.method.definition.artifact.kind==='python'?f.manifest.method.definition.artifact.program:'',assets:[f.source,reference],collectionBinding:binding,method};
+  expect((await f.call('experiment',{...experiment,assets:[f.source,{...reference,rgbaBase64:'AAAA/w=='}]})).status).toBe(409);expect(f.runner.experiment).not.toHaveBeenCalled();
+  const candidate=encodeGeneralImagePixels(1,1,Uint8Array.from([8,2,3,255]))!;vi.mocked(f.runner.experiment).mockResolvedValue({kind:'candidate',pixels:candidate,report:{summary:'Reference applied',measurements:{}}});expect((await f.call('experiment',experiment)).status).toBe(200);
+  const assets=[f.source,reference].map(asset=>({id:asset.id,name:asset.name,role:asset.role,width:asset.width,height:asset.height})),previews=[await createGeneralImagePreview(f.source,'source','source'),await createGeneralImagePreview(candidate,'candidate','candidate')],referencePreview=await createGeneralImagePreview(reference,reference.id,'reference');
+  const critic:GeneralImageModelRequest={version:GENERAL_IMAGE_PROTOCOL,taskId:f.item.taskId,intentEpoch:0,role:'critic',routingPolicyId:policy.policyId,routing:{route:'expert-critic',reason:'collection-canary'},maxModelCostMicros:item.budgets.modelMicros,planAllowed:false,goal:f.manifest.goal,assets,journal:[],previews,feedback:'',previousProgram:null,shareEvidence:true,remainingExperiments:0,remainingInspections:0,observations:[],userDirections:[],imageServicesAllowed:false,maxImageCostMicros:0,requirements:f.manifest.visualRequirements,step:1,collectionBinding:{...binding,candidatePixelDigest:await digestGeneralImagePixels(candidate)}};
+  expect((await f.call('turn',critic)).status).toBe(400);expect(f.backend.propose).not.toHaveBeenCalled();
+  vi.mocked(f.backend.propose).mockImplementation(async request=>turnResult(request,{kind:'critique',verdict:'accept',summary:'Reference is visible',issues:[],metRequirementIds:['req-1'],unmetRequirementIds:[]}));expect((await f.call('turn',{...critic,previews:[...previews,referencePreview]})).status).toBe(200);expect(vi.mocked(f.backend.propose).mock.calls[0]![0].previews.find(preview=>preview.role==='reference')).toEqual(referencePreview);
+ });
+ it('revokes registration across Resume and requires the same bytes in the new epoch',async()=>{
+  const f=await referenceServiceFixture();const registered=await f.call('collection/register-reference',f.registration);expect(registered.status).toBe(200);const original=await registered.json();expect((await f.call('collection/stop',f.parent)).status).toBe(200);
+  const resumed=await f.call('collection/resume',{version:GENERAL_IMAGE_PROTOCOL,manifest:f.manifest,manifestDigest:f.parent.manifestDigest,ledgerId:f.parent.ledgerId,expectedExecutionEpoch:f.parent.executionEpoch,expectedLedgerRevision:f.receipt.ledgerRevision,memberIds:[f.item.memberId]});expect(resumed.status).toBe(200);const receipt=parseGeneralImageCollectionReceipt(await resumed.json());if(!receipt)throw Error('Resumed parent unavailable.');expect(receipt.executionEpoch).toBe(f.parent.executionEpoch+1);expect(receipt.retained).toEqual(f.receipt.retained);
+  const parent={...f.parent,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};expect((await f.call('collection/item',{...f.item,...parent})).status).toBe(409);expect((await f.call('collection/register-reference',f.registration)).status).toBe(409);expect((await f.call('collection/register-reference',original)).status).toBe(400);
+  const fresh=await f.call('collection/register-reference',{...f.registration,...parent});expect(fresh.status).toBe(200);expect((await fresh.json()).registrationId).not.toBe(original.registrationId);expect((await f.call('collection/item',{...f.item,...parent})).status).toBe(200);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it('does not trust a provider-advertised reference capability without the closed collection broker',async()=>{
+  const f=await fixture(),status=await f.backend.status(new AbortController().signal);vi.mocked(f.backend.status).mockResolvedValue({...status,collectionReference:{version:GENERAL_IMAGE_COLLECTION_REFERENCE_SCHEMA,executionRevision:GENERAL_IMAGE_COLLECTION_REFERENCE_REVISION,ready:true}});expect(await(await f.call('status')).json()).toMatchObject({collectionReference:{ready:false}});
+ });
+ it('aborts and drains reference registration queued for the local CPU slot before parent Stop returns',async()=>{
+  const f=await referenceServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();const stop=()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));};if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});}));
+  try{const registering=f.call('collection/register-reference',f.registration).catch(()=>null);await queued;let stopped=false;const stopping=f.call('collection/stop',f.parent).then(response=>{stopped=true;return response;});await cancelled;await Promise.resolve();expect(stopped).toBe(false);release();expect((await stopping).status).toBe(200);expect((await registering)?.status).toBe(409);expect((await f.call('collection/register-reference',f.registration)).status).toBe(409);expect((await f.call('collection/item',f.item)).status).toBe(409);expect(f.backend.propose).not.toHaveBeenCalled();}finally{release();acquire.mockRestore();}
+ });
+ it('close drains queued registration without a child grant or model/image reservation',async()=>{
+  const f=await referenceServiceFixture();let entered!:()=>void,aborted!:()=>void,release!:()=>void;const queued=new Promise<void>(resolve=>{entered=resolve;}),cancelled=new Promise<void>(resolve=>{aborted=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+  const acquire=vi.spyOn(GeneralImageServiceScheduler.prototype,'acquireSandbox').mockImplementation(async signal=>await new Promise<()=>void>((_resolve,reject)=>{entered();signal.addEventListener('abort',()=>{aborted();void gate.then(()=>reject(new DOMException('Cancelled.','AbortError')));},{once:true});}));
+  const registering=f.call('collection/register-reference',f.registration).catch(()=>null);await queued;const current=service!;service=null;let closed=false;const closing=current.close().then(()=>{closed=true;});
+  try{await cancelled;await Promise.resolve();expect(closed).toBe(false);}finally{release();acquire.mockRestore();await registering;await closing;}expect(closed).toBe(true);expect(f.events.some(event=>event.kind==='attempt'||event.kind==='charge')).toBe(false);expect(f.backend.propose).not.toHaveBeenCalled();expect(f.backend.imageEdit).not.toHaveBeenCalled();
  });
  it('drains terminal retirement journal writes before close resolves or rejects',async()=>{
   const events:CollectionJournalEvent[]=[];let entered!:()=>void,release!:()=>void;
