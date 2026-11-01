@@ -1,5 +1,8 @@
+import { Buffer } from 'node:buffer';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCohortSelectionModelRequest } from '@/lib/automation/generalImage/cohortSelectionTypes';
 import { createGeminiGeneralImageProviderBackend, geminiResponseSchema } from './geminiProvider';
 import { createGeminiRoutingPolicy } from './geminiProviderRouting';
 
@@ -88,5 +91,67 @@ describe('Gemini planner transport', () => {
   });
   it('retains JSON schema property names while removing unsupported string constraints', () => {
     expect(geminiResponseSchema({ properties: { pattern: { type: 'string', pattern: '^x$', maxLength: 2 }, maxLength: { type: 'number', minimum: 1 } }, required: ['pattern', 'maxLength'] })).toEqual({ properties: { pattern: { type: 'string' }, maxLength: { type: 'number', minimum: 1 } }, required: ['pattern', 'maxLength'] });
+  });
+});
+
+const selectionRequest: GeneralImageCohortSelectionModelRequest = {
+  selectionId: 'selection-1', routingPolicyId: policy.policyId, model: policy.routine.model, modelCeilingMicros: policy.routine.maxCostMicrosPerCall,
+  goal: 'Recolor the chair', visualRequirements: [{ id: 'chair', text: 'Keep the chair shape.' }],
+  method: { name: 'Chair recolor', purpose: 'Recolor the visible chair', appliesWhen: 'One visible chair', excludes: 'Hidden chairs', parameters: [] },
+  sheet: { dataUrl: 'data:image/png;base64,' + Buffer.from(encodeRgba8Png({ width: 1152, height: 320, data: new Uint8Array(1152 * 320 * 4) })).toString('base64'), width: 1152, height: 320, cells: [0, 1].map(index => ({ index, x: index * 384, y: 0, width: 384, height: 320 })) },
+};
+const selectionDecision = { kind: 'chosen', chosenIndex: 1, reason: 'The chair is visible.' };
+function selectionPayload(decision: unknown = selectionDecision) {
+  return payload({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: JSON.stringify(decision) }] } }] });
+}
+describe('closed Gemini representative selection', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-01T18:00:00Z')); });
+  afterEach(() => vi.useRealTimers());
+  it('uses one routine generation, one sheet, settled thinking usage and selection identity', async () => {
+    const { provider, fetcher } = backend(selectionPayload());
+    const result = await provider.selectRepresentative!(selectionRequest, signal);
+    expect(result).toMatchObject({ decision: selectionDecision, receipt: { taskId: 'selection-1', intentEpoch: 0, route: 'routine', model: policy.routine.model, reservedMicros: policy.routine.maxCostMicrosPerCall, usage: { outputTokens: 30 } } });
+    const calls = fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'));
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(String(calls[0]?.[1]?.body));
+    expect(body.contents[0].parts.filter((part: Record<string, unknown>) => part.inlineData)).toHaveLength(1);
+    expect(body.tools).toBeUndefined(); expect(body.cachedContent).toBeUndefined();
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW', includeThoughts: false });
+    expect(body.generationConfig.maxOutputTokens).toBe(policy.maxOutputTokens);
+    expect(calls[0]?.[1]?.redirect).toBe('error');
+    expect(await provider.status(signal)).toMatchObject({ cohortSelection: { ready: true } });
+  });
+  it('returns null only for conclusive invalid decisions with settled accounting', async () => {
+    for (const decision of [{ ...selectionDecision, chosenIndex: 42 }, { proposal: { kind: 'finish' } }, { ...selectionDecision, groups: [{ label: 'duplicate', indexes: [0, 0] }] }]) {
+      const { provider } = backend(selectionPayload(decision));
+      expect(await provider.selectRepresentative!(selectionRequest, signal)).toMatchObject({ decision: null, receipt: { usage: { outputTokens: 30 } } });
+    }
+  });
+  it('refuses uncertain accounting, wrong models, incomplete output and tool calls without synthetic fallback', async () => {
+    for (const response of [payload({ usageMetadata: {} }), payload({ modelVersion: 'other' }), payload({ candidates: [{ finishReason: 'MAX_TOKENS' }] }), payload({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ functionCall: { name: 'run' } }] } }] })]) {
+      const { provider, fetcher } = backend(response);
+      await expect(provider.selectRepresentative!(selectionRequest, signal)).rejects.toMatchObject({ receipt: { reservedMicros: policy.routine.maxCostMicrosPerCall } });
+      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(':generateContent'))).toHaveLength(1);
+    }
+  });
+  it('keeps the full hold for malformed envelopes and oversized responses, while settled invalid JSON is conclusive', async () => {
+    const malformedDecision = selectionPayload();
+    malformedDecision.candidates[0]!.content.parts[0]!.text = '{';
+    expect(await backend(malformedDecision).provider.selectRepresentative!(selectionRequest, signal)).toMatchObject({ decision: null, receipt: { usage: { outputTokens: 30 } } });
+    await expect(backend(payload({ oversized: 'x'.repeat(512 * 1024) })).provider.selectRepresentative!(selectionRequest, signal)).rejects.toMatchObject({ receipt: { reservedMicros: policy.routine.maxCostMicrosPerCall, usage: null } });
+  });
+  it('pins policy, routine model and exact ceiling before counting or generation', async () => {
+    for (const change of [{ routingPolicyId: 'stale' }, { model: policy.repair.model }, { modelCeilingMicros: policy.routine.maxCostMicrosPerCall + 1 }]) {
+      const { provider, fetcher } = backend(selectionPayload());
+      await expect(provider.selectRepresentative!({ ...selectionRequest, ...change }, signal)).rejects.toThrow();
+      expect(fetcher.mock.calls.some(([url]) => /:(?:countTokens|generateContent)$/.test(String(url)))).toBe(false);
+    }
+  });
+  it('stops after token preflight and never dispatches generation', async () => {
+    const controller = new AbortController(); const fixture = backend(selectionPayload());
+    const fetcher: typeof fetch = async (url, init) => { const response = await fixture.fetcher(url, init); if (String(url).endsWith(':countTokens')) controller.abort(); return response; };
+    const provider = createGeminiGeneralImageProviderBackend({ environment: { GEMINI_API_KEY: 'test-key' }, workerId: 'worker', fetcher });
+    await expect(provider.selectRepresentative!(selectionRequest, controller.signal)).rejects.toThrow();
+    expect(fixture.fetcher.mock.calls.some(([url]) => String(url).endsWith(':generateContent'))).toBe(false);
   });
 });
