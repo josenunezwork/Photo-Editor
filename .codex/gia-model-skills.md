@@ -227,3 +227,20 @@ The adapter now requests JPEG and uses fixed reviewed Node worker decoding,
 bounded before and after decode, with pinned jpeg-js and no inherited secrets.
 This format correction needs a fresh real image result; mocked tests alone do
 not establish provider availability or visual quality.
+
+## PSD source order correction from external fixtures
+
+A local external PSD trial exposed a sibling-order defect in the existing codec:
+ag-psd children and native layer arrays are both bottom-to-top, but import and
+export reverse both root and nested siblings. In the masks fixture, a full-canvas
+color fill is consequently above the content and hides it. Correct only those two
+sibling loops, with independently authored import and export order assertions,
+nested groups and clipping adjacency. Paired roundtrip proof alone is insufficient
+because two inversions can cancel. Preserve all unsupported-feature warnings,
+pixel/color/mask behavior and active-layer fallback logic. Previously saved native
+documents retain their authoritative order; no automatic migration is safe.
+
+No dependency, format, authority or new codec feature is introduced. Keep original
+external-fixture receipts and white captures, then independently inspect a fresh
+post-fix render, editable history and clipping structure. The unknown-license PSDs
+remain local evaluation inputs outside the repository and provider requests.

@@ -83,26 +83,6 @@ function sourcePsd(): Uint8Array {
   const psd: Psd = {
     children: [
       {
-        blendMode: 'pass through',
-        children: [
-          textLayer,
-          { id: 22, imageData: psdPixels(2, 1, 50), left: 0, name: 'Group base', top: 0 },
-        ],
-        id: 20,
-        name: 'Group',
-        opened: false,
-      },
-      {
-        blendMode: 'multiply',
-        clipping: true,
-        id: 12,
-        imageData: psdPixels(2, 2, 30),
-        left: 0,
-        name: 'Clipped',
-        opacity: 0.5,
-        top: 0,
-      },
-      {
         id: 11,
         imageData: psdPixels(2, 2, 10),
         layerColor: 'violet',
@@ -117,6 +97,26 @@ function sourcePsd(): Uint8Array {
         name: 'Base',
         protected: { position: true },
         top: 0,
+      },
+      {
+        blendMode: 'multiply',
+        clipping: true,
+        id: 12,
+        imageData: psdPixels(2, 2, 30),
+        left: 0,
+        name: 'Clipped',
+        opacity: 0.5,
+        top: 0,
+      },
+      {
+        blendMode: 'pass through',
+        children: [
+          { id: 22, imageData: psdPixels(2, 1, 50), left: 0, name: 'Group base', top: 0 },
+          textLayer,
+        ],
+        id: 20,
+        name: 'Group',
+        opened: false,
       },
     ],
     height: 3,
@@ -164,7 +164,7 @@ function restoreAgPsdModule(): void {
 }
 
 describe('Photoshop PSD import', () => {
-  it('validates the real header and converts top-first nested PSD layers into bottom-first editor layers', () => {
+  it('validates the real header and preserves bottom-first nested PSD layers', () => {
     const bytes = sourcePsd();
     const header = readPhotoshopHeader(bytes);
     const parsed = parsePhotoshopBuffer(bytes, { sourceName: '../unsafe/Portrait.psd' });
@@ -208,6 +208,29 @@ describe('Photoshop PSD import', () => {
       'text-layout-approximated',
       'color-profile-assumed',
     ]));
+  });
+
+  it('imports opaque overlapping siblings and nested clipping in their PSD stacking order', () => {
+    const color = (rgba: number[]) => ({ width: 1, height: 1, data: new Uint8Array(rgba) });
+    const red = [231, 17, 42, 255], blue = [9, 38, 217, 255];
+    const source: Psd = { width: 1, height: 1, children: [
+      { name: 'Red underneath', imageData: color(red) },
+      { name: 'Blue on top', imageData: color(blue), clipping: true },
+      { name: 'Nested', children: [
+        { name: 'Nested red', imageData: color(red) },
+        { name: 'Nested blue', imageData: color(blue), clipping: true },
+      ] },
+    ] };
+    const parsed = parsePhotoshopBuffer(writePsdUint8Array(source, { noBackground: true }));
+    const [bottom, top, group, nestedBottom, nestedTop] = parsed.document.layers;
+    expect(parsed.document.layers.map(layer => layer.name)).toEqual(['Red underneath', 'Blue on top', 'Nested', 'Nested red', 'Nested blue']);
+    expect(top?.clipToBelow).toBe(true);
+    expect(nestedBottom?.parentId).toBe(group?.id); expect(nestedTop?.parentId).toBe(group?.id);
+    expect(nestedTop?.clipToBelow).toBe(true);
+    expect(Array.from(parsed.layerAssets[bottom!.id]!.data)).toEqual(red);
+    expect(Array.from(parsed.layerAssets[top!.id]!.data)).toEqual(blue);
+    expect(Array.from(parsed.layerAssets[nestedBottom!.id]!.data)).toEqual(red);
+    expect(Array.from(parsed.layerAssets[nestedTop!.id]!.data)).toEqual(blue);
   });
 
   it('rejects PSB, unsupported color modes, oversized dimensions, malformed headers, and small memory limits', () => {
@@ -761,7 +784,28 @@ describe('Photoshop PSD common-subset export', () => {
     expect(perspective).toHaveLength(1);
     expect(perspective[0]?.severity).toBe('lossy');
     expect(readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.map((layer) => layer.name))
-      .toEqual(['Warped', 'Plain']);
+      .toEqual(['Plain', 'Warped']);
+  });
+
+  it('exports native bottom-first overlaps and nested clipping directly in PSD order', () => {
+    const bottom=createRasterLayer({id:'red',name:'Red underneath',width:1,height:1});
+    const top=createRasterLayer({id:'blue',name:'Blue on top',width:1,height:1,clipToBelow:true});
+    const group=createGroupLayer({id:'group',name:'Nested',width:1,height:1});
+    const nestedBottom=createRasterLayer({id:'nested-red',name:'Nested red',parentId:group.id,width:1,height:1});
+    const nestedTop=createRasterLayer({id:'nested-blue',name:'Nested blue',parentId:group.id,width:1,height:1,clipToBelow:true});
+    const red=[231,17,42,255], blue=[9,38,217,255];
+    const document=createDocument({width:1,height:1,layers:[bottom,top,group,nestedBottom,nestedTop],name:'Order'});
+    const result=createPhotoshopDocument({document,readLayerPixels:layer=>({width:1,height:1,data:new Uint8Array(layer.id.includes('blue') ? blue : red)}),readMergedPixels:()=>({width:1,height:1,data:new Uint8Array(blue)})});
+    const children=readPsd(result.data,{skipThumbnail:true,useImageData:true}).children!;
+    expect(children.map(layer=>layer.name)).toEqual(['Red underneath','Blue on top','Nested']);
+    expect(children[1]?.clipping).toBe(true);
+    expect(Array.from(children[0]!.imageData!.data)).toEqual(red);
+    expect(Array.from(children[1]!.imageData!.data)).toEqual(blue);
+    const nested=children[2]!.children!;
+    expect(nested.map(layer=>layer.name)).toEqual(['Nested red','Nested blue']);
+    expect(nested[1]?.clipping).toBe(true);
+    expect(Array.from(nested[0]!.imageData!.data)).toEqual(red);
+    expect(Array.from(nested[1]!.imageData!.data)).toEqual(blue);
   });
 
   it('writes nested raster groups, masks, clipping, positions, active layer, guides, and a composite', () => {
@@ -811,13 +855,13 @@ describe('Photoshop PSD common-subset export', () => {
     });
     const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
 
-    expect(psd.children?.map((layer) => layer.name)).toEqual(['Group', 'Clipped', 'Bottom']);
-    expect(psd.children?.[0]).toMatchObject({ opened: false, blendMode: 'pass through' });
-    expect(psd.children?.[0]?.children?.map((layer) => layer.name)).toEqual(['Title']);
+    expect(psd.children?.map((layer) => layer.name)).toEqual(['Bottom', 'Clipped', 'Group']);
+    expect(psd.children?.[2]).toMatchObject({ opened: false, blendMode: 'pass through' });
+    expect(psd.children?.[2]?.children?.map((layer) => layer.name)).toEqual(['Title']);
     expect(psd.children?.[1]).toMatchObject({ clipping: true, blendMode: 'multiply' });
     expect(psd.children?.[1]?.opacity).toBeCloseTo(0.75, 2);
-    expect(psd.children?.[2]).toMatchObject({ left: 0, top: 2, layerColor: 'violet' });
-    expect(psd.children?.[2]?.mask?.imageData).toMatchObject({ width: 2, height: 2 });
+    expect(psd.children?.[0]).toMatchObject({ left: 0, top: 2, layerColor: 'violet' });
+    expect(psd.children?.[0]?.mask?.imageData).toMatchObject({ width: 2, height: 2 });
     expect(psd.imageData).toMatchObject({ width: 4, height: 3 });
     expect(psd.imageResources?.layerSelectionIds).toEqual([2]);
     expect(psd.imageResources?.resolutionInfo?.horizontalResolution).toBe(300);

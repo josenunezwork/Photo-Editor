@@ -691,7 +691,7 @@ function appendImportedSiblings(
   output: Layer[],
   path: string,
 ): void {
-  for (let sourceIndex = siblings.length - 1; sourceIndex >= 0; sourceIndex -= 1) {
+  for (let sourceIndex = 0; sourceIndex < siblings.length; sourceIndex += 1) {
     const source = siblings[sourceIndex];
 
     if (!source) {
@@ -2128,7 +2128,7 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
   const siblings = context.childrenByParent.get(parentId) ?? [];
   const output: PsdLayer[] = [];
 
-  for (let index = siblings.length - 1; index >= 0; index -= 1) {
+  for (let index = 0; index < siblings.length; index += 1) {
     const layer = siblings[index];
 
     if (!layer) {

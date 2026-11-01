@@ -22,6 +22,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Image tasks can stage editable masked adjustments, object cutouts, text behind a subject, and isolated-object framing. Keep preserves the reviewed native layer stack in one reversible history command.
 - The optional agentic build can use a paired local SAM 2.1 worker to preview point- or rectangle-prompted object masks and apply an ordinary selection with Undo. Inference runs on the Mac GPU; the existing offline selection model remains available.
 
+### Fixed
+- PSD import and export preserve bottom-to-top sibling order, including nested groups and clipped layers, so an opaque fill stays beneath the artwork it supports.
+
 ### Changed
 - Settled set items retain bounded negative critic findings, and stopped or interrupted items show readable states without automatic repair.
 - Task-created masked adjustments retain their captured edit area independently of the live selection. Native projects containing this setting use format version 6; ordinary documents retain their previous format version.
