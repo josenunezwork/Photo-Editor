@@ -314,3 +314,24 @@ provider call and grants no Keep authority. The old set row, compute grant and
 charges remain unchanged. Stale lifecycle, revision, bytes or capture refuse.
 Ready-result opening keeps its existing independent contract. Local receipts and
 tests distinguish not-opened, opened-without-capture and ready-with-capture.
+
+## Closed image-set localization amendment — implementation pending
+
+The owner-authorized [implementation scope](../../.codex/gia-implementation-8h.md)
+extends the finite image-set runner with the reusable localization form in ADR
+0096. It supersedes the initial pilot's exclusion of region-required recipes only
+for source-only method V3 with a frozen closed SAM preparation. References,
+native compositions, general region endpoints and arbitrary planning remain
+outside the set grant. The manifest retains the original invocation; a separate
+worker-issued preparation binds a fresh effective mask and resolved invocation
+before exact execution. Source/model/method substitutions and incomplete target
+discovery refuse before paid image work.
+
+The canary exposes current target support before explicit continuation. Every
+item still needs independent review and browser/worker preservation checks.
+Stop, original deadlines, aggregate reservations, durable uncertainty, quotas,
+project lifecycle and new-document result opening retain their existing fences.
+The closed operation advances the peer protocol beyond V12; prior peers require
+update rather than receiving inferred compatibility. Old history remains readable
+without rewriting its identities. This is prospective implementation scope, not
+runtime or large-batch qualification.

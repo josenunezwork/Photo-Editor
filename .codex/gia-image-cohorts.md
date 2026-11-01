@@ -172,3 +172,26 @@ Proof: valid negative findings survive bounded storage and escaped rendering;
 whitespace-only or malformed reviews and incomplete accept remain generic;
 local lifecycle markers receive readable copy; prior failed item states and
 ready-result opening semantics remain unchanged.
+
+## Reusable SAM preparation amendment
+
+The owner's later implementation-first continuation adds source-only method V3
+with one fixed SAM text preparation recipe, as bounded in
+[the active eight-hour scope](gia-implementation-8h.md). It supersedes this pilot's
+blanket exclusion of region-required recipes only for that closed form. General
+region calls, references, native compositions, arbitrary action lists and carried
+handles remain excluded. Membership, concurrency, pixel and storage caps do not
+change.
+
+Freeze the original parameter invocation in the manifest. A separate checked
+preparation binds the current item's original source and method to a fresh
+effective mask and resolved invocation. Only the exact issued result may execute.
+Incomplete or ambiguous SAM results become an item exception before paid image
+generation. Canary review includes mask support, then every remaining item repeats
+fresh localization, protected-pixel checks and independent visual review. Stored
+provenance is bounded and counted in the existing quota. Existing historical sets
+remain readable without being rewritten or acquiring new execution authority.
+
+Implementation and deferred qualification belong to the current scope; none of
+these prospective changes claims that the existing pilot already performs SAM
+preparation or that large unattended rebrands are qualified.

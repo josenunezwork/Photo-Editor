@@ -110,3 +110,52 @@ runtime owns generalImageMethods/controller; Library owns methodLibrary; UI owns
 GeneralImageMethods components. Root reconciles integration and docs. Deferred
 regressions cover exact-version/privacy/proof separation, project deletion races,
 unsaved-method refusal and unchanged qualification bytes.
+
+## Accepted reusable SAM preparation package
+
+The next implementation slice makes target localization part of an immutable
+reusable method, so fresh images do not require carried or manually recreated
+region handles. Method schema V3 adds one closed SAM text preparation recipe to
+source-only Python or image-service artifacts. Native compositions and reference
+slots remain outside this slice. Existing V1/V2 bytes, digests and saved evidence
+retain their meaning; no prior example certifies a newly added preparation.
+
+The recipe binds an advertised ready model, checkpoint digest and execution
+revision; bounded literal/scalar query parts render at most 120 characters.
+An exactly-one or all-complete match policy consumes a complete SAM instance
+census of at most four masks. Zero, ambiguous, truncated, inconsistent or empty
+results refuse before paid generation. One text segmentation, at most one union
+and at most one inversion spend existing region operations; inversion remains
+intersected with the task's original allowed area. There is no inferred box
+fallback, general region action list, download or host-code authority.
+
+Ordinary single-image trials and closed image-set execution use the same checked
+preparation. Qualification must bind actual preparation and execution on the
+reviewed source, rather than accepting an unused recipe. The frozen original
+invocation carries parameters but no task handle; a worker-issued preparation
+receipt binds its digest to the resolved invocation, current source/task/model,
+method, effective mask and allowed-area context. Only that exact resolved
+invocation may execute. Region handles and masks are never reused across items.
+
+Image sets gain a distinct closed prepare-item operation, not the ordinary
+region endpoint or general planner. An item moves through admitted, preparing,
+prepared, executing, reviewing and terminal states under its original deadline,
+Stop and aggregate allowances. Browser and worker independently enforce mask
+protection and alpha preservation; critics receive current evidence only. The
+first-photo review includes target support before explicit continuation. Retain
+compact preparation provenance and an optional quota-counted overlay thumbnail,
+not every full mask. Existing set membership, pixel, byte and concurrency limits
+stay fixed; this does not qualify 500-image unattended execution.
+
+The wire advances past V12 for this new closed operation. Old peers require an
+update. Storage readers preserve old methods and cohorts; handling V3 records on
+rollback must fail closed without destroying historical data. Root amends ADRs
+0093 and 0096 before implementation. Contracts own method/region/cohort types,
+parsers and clients; worker owns service and broker state; runtime owns ordinary
+trial preparation and finite item runners; data owns provenance/quota storage;
+UI owns canary and per-item inspection. No overlapping writers share a checkout.
+
+Regression source is written now; execution waits for the deferred checkpoint.
+Cover model/source/handle substitution, incomplete census, duplicate preparation,
+Stop at every await, no paid call on localization failure, immutable old digests,
+fresh qualification, protected pixels, canary gating and source-only compatibility.

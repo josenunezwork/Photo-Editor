@@ -15,6 +15,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Exact saved method versions can retain bounded local observations through explicit actions. Planner reuse receives only structural outcome hints; local summaries and qualification evidence stay separate.
 - Image sets provide state filters, full-size source/result inspection, and fresh set drafts from explicitly selected retained originals. Previous outcomes and charges stay intact; the new set requires fresh method selection, sharing and first-photo review.
 - The paired worker can explicitly select Gemini for all planner/critic stages while keeping OpenAI as the default. Planner recipient and reviewed adapter revision are bound into task policy identity.
 - Clarification can fill an answer draft from the submitted request; task blockers, historical critiques and the retained working result are presented separately.

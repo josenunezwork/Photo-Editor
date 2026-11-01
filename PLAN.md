@@ -860,3 +860,21 @@ $16.50, leaving $2.94 / $33.50. They are budget holds, not invoices; historical
 unknown and failed outcomes retain their holds. The curated continuation evidence
 is in `.artifacts/retained/gia-gemini-continuation-20261101/`; prior coverage-floor
 and scaling limitations remain unchanged.
+
+### Implementation-First Harness Expansion — 2026-11-01
+
+The owner requested parallel implementation with testing deferred for about eight
+hours from 16:57 UTC. The [active scope](.codex/gia-implementation-8h.md) records
+independent packages and unchanged cumulative API caps. Work remains isolated on
+`codex/gia-implementation-8h-20261101`; qualified main retains the previous source.
+No WIP suite, typecheck, lint, browser run or paid call has been used to claim
+qualification during this phase.
+
+Integrated WIP covers mask-completeness guidance, truthful service availability,
+failed-invocation normalization, structural method selection, fresh selected-item
+set drafts, richer set/recovery review, recipient-bound peer V12, historical set
+compatibility and an optional fixed Gemini planner/critic adapter. Bounded method
+learning and reusable SAM preparation are the next implementation packages.
+Regression source is written alongside code; one frozen combined qualification
+pass is planned after the deferral. Existing live-image and scaling limitations
+remain open until evidence establishes otherwise.

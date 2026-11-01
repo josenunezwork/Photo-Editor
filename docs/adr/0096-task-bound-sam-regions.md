@@ -145,3 +145,23 @@ Keep remains bound to that new document and its existing revision/history fences
 Opening followed by capture failure leaves the opened document visible and starts
 no task. Original source documents, cohort records and successful results remain
 untouched. No file-path, cross-document mutation or automatic retry is admitted.
+
+## Reusable localization amendment — implementation pending
+
+The owner-authorized [implementation scope](../../.codex/gia-implementation-8h.md)
+admits a method V3 artifact containing one bounded SAM text preparation recipe.
+The recipe binds the ready model/checkpoint/execution identity and literal or
+declared scalar query parts. It permits one complete segmentation with an
+exactly-one or all-complete match policy, at most one union and one inversion.
+The existing four-instance ceiling and 120-character query bound apply. Partial,
+ambiguous, empty or incompatible results refuse; no generated fallback expands
+the recipe. Original allowed-area protection always intersects derived support.
+
+Every ordinary trial and image-set item executes fresh preparation on its own
+admitted source. A checked receipt binds the immutable method and original
+invocation to the current model, source, effective mask and resolved invocation.
+Only the exact issued resolution may execute; an unused preparation cannot issue
+method qualification. Stored methods contain no reusable region capability.
+Existing V1/V2 definitions and evidence are unchanged. This amendment introduces
+no new native model implementation, composition kind or publication authority.
+Qualification remains pending under the owner's deferred testing cadence.
