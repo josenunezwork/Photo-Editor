@@ -16,7 +16,7 @@ export async function collectionRows(stores: ImageCollectionStores, read = true)
   const [headers, items, sources, spool] = await Promise.all(Object.values(stores).map(store => idbRequestResult(store.getAll(), 'Failed to read collection storage.')));
   return { headers: headers as unknown[], items: items as unknown[], sources: sources as unknown[], spool: spool as unknown[] };
 }
-export async function runCollectionTransaction<T>(db: IndexedDbEnvelope, projectId: string, incarnationKey: string,
+export async function runCollectionTransaction<T>(db: IndexedDbEnvelope, projectId: string, incarnationKey: IDBValidKey,
   isProject: (value: unknown) => boolean, mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => T): Promise<T> {
   return db.transact(['projects', 'imageMethods', 'imageCohorts', ...IMAGE_COLLECTION_STORE_NAMES], mode, async tx => {
     const stores = collectionStores(tx); const projects = tx.objectStore('projects'); const cohortStore = tx.objectStore('imageCohorts');

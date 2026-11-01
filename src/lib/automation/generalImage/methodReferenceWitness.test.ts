@@ -74,8 +74,9 @@ describe('stable content witness for one prepared method reference', () => {
   it('clears only its owned decoded and canonical scratch on success and PNG-limit refusal', async () => {
     const f = await fixture(); const decoding = vi.spyOn(pixels, 'decodeGeneralImagePixels'), encoding = vi.spyOn(writer, 'encodeRgba8Png');
     expect(await createGeneralImageMethodReferenceWitness('logo', f.asset)).not.toBeNull();
-    const decoded = decoding.mock.results[0]?.value, canonical = encoding.mock.results[0]?.value;
-    expect(decoded?.every(value => value === 0)).toBe(true); expect(canonical?.every(value => value === 0)).toBe(true);
+    const decoded: unknown = decoding.mock.results[0]?.value, canonical: unknown = encoding.mock.results[0]?.value;
+    if (!(decoded instanceof Uint8Array) || !(canonical instanceof Uint8Array)) throw new Error('Expected owned raster scratch.');
+    expect(decoded.every(value => value === 0)).toBe(true); expect(canonical.every(value => value === 0)).toBe(true);
     expect(pixels.decodeGeneralImagePixels(f.asset)).toEqual(f.data);
     const oversized = new Uint8Array(LIMIT.pngBytes + 1).fill(123); encoding.mockReturnValueOnce(oversized);
     expect(await createGeneralImageMethodReferenceWitness('logo', f.asset)).toBeNull(); expect(oversized.every(value => value === 0)).toBe(true);
