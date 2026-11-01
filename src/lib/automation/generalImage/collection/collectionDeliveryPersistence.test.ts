@@ -211,4 +211,52 @@ describe('collection delivery persistence', () => {
     await expect(f.store.saveDestination(initialFence, { destinationId: 'new', directoryName: 'new-folder', handle: directory() })).rejects.toThrow('collection-delivery-destination-in-use');
     expect((await f.store.readDestination(initialFence))?.destinationId).toBe('destination');
   });
+
+  it('captures source-handle identity, revision, predicate and fence before delayed mutation', async () => {
+    const f = fixture();
+    const handle = fileHandle();
+    const input = { fence: { ...initialFence }, memberId: 'member', expectedRevision: 1, handle, stillAuthorized: () => true };
+    f.beforeMutation(() => {
+      input.fence.projectId = 'substituted-project'; input.fence.collectionId = 'substituted-collection'; input.fence.generation = 99;
+      input.memberId = 'substituted-member'; input.expectedRevision = 99; input.handle = fileHandle(); input.stillAuthorized = () => false;
+    });
+    await f.store.saveSourceHandle(input);
+    expect(await f.store.readSourceHandle(initialFence, 'member')).toBe(handle);
+    expect(f.state().rows.sources).toHaveLength(1);
+    expect(f.state().rows.sources[0]).toMatchObject({ id: collectionSourceKey('project', 'collection', 'member'),
+      data: { kind: 'source', generation: 1, memberId: 'member' } });
+    expect(f.state().items[0]?.revision).toBe(2);
+  });
+
+  it('captures destination fields and derives its stored key and generation from the transaction', async () => {
+    const f = fixture();
+    const fence = { ...initialFence };
+    const handle = directory();
+    const destination = { destinationId: 'destination', directoryName: 'job-folder', handle };
+    f.beforeMutation(() => {
+      fence.projectId = 'substituted-project'; fence.collectionId = 'substituted-collection'; fence.generation = 99;
+      destination.destinationId = 'substituted-destination'; destination.directoryName = 'substituted-folder'; destination.handle = directory();
+    });
+    await f.store.saveDestination(fence, destination);
+    expect(await f.store.readDestination(initialFence)).toEqual({ destinationId: 'destination', directoryName: 'job-folder', handle });
+    expect(f.state().rows.sources).toHaveLength(1);
+    expect(f.state().rows.sources[0]).toMatchObject({ id: collectionSourceKey('project', 'collection', '$destination'),
+      data: { kind: 'destination', generation: 1, destinationId: 'destination', directoryName: 'job-folder' } });
+  });
+
+  it('refuses an empty uncertainty reason before opening a transaction or consuming the intent', async () => {
+    const f = fixture(); await f.destination();
+    const token = await f.store.beginWriteIntent((await f.store.issueDeliveryPermit(f.currentResult()))!, await f.intent(), () => true);
+    let mutated = false;
+    f.beforeMutation(() => { mutated = true; });
+    for (const reason of ['', '   ', `${' '.repeat(240)}unrecordable`]) {
+      await expect(f.store.markDeliveryUncertain(token, reason)).rejects.toThrow('collection-delivery-reason-invalid');
+    }
+    expect(mutated).toBe(false);
+    expect(f.state().items[0]?.deliveryState).toBe('write-intent');
+    expect(await f.store.isWriteIntentCurrent(token)).toBe(true);
+    await f.store.markDeliveryUncertain(token, 'interrupted');
+    expect(mutated).toBe(true);
+    expect(f.state().items[0]).toMatchObject({ deliveryState: 'delivery-uncertain', reason: 'interrupted' });
+  });
 });

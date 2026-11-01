@@ -111,28 +111,30 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
 
   return {
     async saveSourceHandle(input) {
-      const handle = input.handle;
+      const fence = Object.freeze({ ...input.fence });
+      const { handle, memberId, expectedRevision, stillAuthorized } = input;
       if (!isOpaqueImageCollectionHandle(handle) || handle.kind !== 'file') throw new Error('collection-source-handle-invalid');
-      await ports.mutate(input.fence, state => {
-        authorized(input.stillAuthorized);
-        const item = requireItem(state, input.memberId, input.expectedRevision);
+      await ports.mutate(fence, state => {
+        authorized(stillAuthorized);
+        const item = requireItem(state, memberId, expectedRevision);
         if (state.header.manifest.members[item.index]?.kind !== 'image') throw new Error('collection-source-handle-invalid');
-        const row = { id: sourceKey(input.fence, item.memberId), storageVersion: 1, handle,
-          data: { kind: 'source', generation: input.fence.generation, memberId: item.memberId } };
+        const row = { id: sourceKey(state.header.fence, item.memberId), storageVersion: 1, handle,
+          data: { kind: 'source', generation: state.header.fence.generation, memberId: item.memberId } };
         return { sources: [row], items: replaceItem(state, { ...item, revision: item.revision + 1 }), result: () => undefined };
       });
     },
     async readSourceHandle(fence, memberId) {
       const state = await ports.load(fence);
       requireItem(state, memberId);
-      const row = state.rows.sources.find(value => isRecord(value) && value.id === sourceKey(fence, memberId));
+      const row = state.rows.sources.find(value => isRecord(value) && value.id === sourceKey(state.header.fence, memberId));
       if (row === undefined) return null;
       if (!isRecord(row) || row.storageVersion !== 1 || !isRecord(row.data) || row.data.kind !== 'source' || row.data.memberId !== memberId
         || !Number.isSafeInteger(row.data.generation) || (row.data.generation as number) < 1 || (row.data.generation as number) > state.header.fence.generation
         || !isOpaqueImageCollectionHandle(row.handle) || row.handle.kind !== 'file') throw new Error('collection-source-handle-corrupt');
       return row.handle as FileSystemFileHandle;
     },
-    async saveDestination(fence, destination) {
+    async saveDestination(value, destination) {
+      const fence = Object.freeze({ ...value });
       const { destinationId, directoryName, handle } = destination;
       if (!collectionId(destinationId) || !safeDirectoryName(directoryName)
         || !isOpaqueImageCollectionHandle(handle) || handle.kind !== 'directory') throw new Error('collection-delivery-destination-invalid');
@@ -142,8 +144,8 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
           || item.deliveryState === 'delivery-uncertain') && item.deliveryIntent?.destinationId !== destinationId)) {
           throw new Error('collection-delivery-destination-in-use');
         }
-        return { sources: [{ id: sourceKey(fence, DESTINATION_MEMBER), storageVersion: 1, handle,
-          data: { kind: 'destination', generation: fence.generation, destinationId, directoryName } }], result: () => undefined };
+        return { sources: [{ id: sourceKey(state.header.fence, DESTINATION_MEMBER), storageVersion: 1, handle,
+          data: { kind: 'destination', generation: state.header.fence.generation, destinationId, directoryName } }], result: () => undefined };
       });
     },
     async readDestination(fence) { return destinationFrom(await ports.load(fence)); },
@@ -213,10 +215,13 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
       });
     },
     async markDeliveryUncertain(token, reason) {
+      if (typeof reason !== 'string' || reason.trim().length === 0) throw new Error('collection-delivery-reason-invalid');
+      const boundedReason = reason.slice(0, 240);
+      if (boundedReason.trim().length === 0) throw new Error('collection-delivery-reason-invalid');
       await ports.mutate(token.fence, state => {
         const item = checkedIntent(state, token);
         return { items: replaceItem(state, { ...item, revision: item.revision + 1, deliveryState: 'delivery-uncertain',
-          metadataHoldBytes: releaseIntentHold(item), reason: reason.slice(0, 240) }), result: () => { intents.delete(token); } };
+          metadataHoldBytes: releaseIntentHold(item), reason: boundedReason }), result: () => { intents.delete(token); } };
       });
     },
     async recordHandoff(permit, stillAuthorized) {
