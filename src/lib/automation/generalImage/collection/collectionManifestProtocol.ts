@@ -7,7 +7,7 @@ import { parseGeneralImageCollectionRepairPolicy } from './collectionRepairProto
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseGeneralImageMethodVersion, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { parseGeneralImageImageServiceDescriptor } from '@/lib/automation/generalImage/protocol';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
@@ -37,7 +37,7 @@ export function parseGeneralImageCollectionManifest(value: unknown): GeneralImag
   const sharedReference = v?.sharedReference === undefined ? null : parseGeneralImageCollectionReferencePolicy(v.sharedReference);
   if (v?.sharedReference !== undefined && !sharedReference) return null;
   const members = v ? readDenseDataArray(v.members, LIMIT.members)?.map(member => parseGeneralImageCollectionMember(member, sharedReference ?? undefined)) : null;
-  const method = v ? parseGeneralImageMethodVersion(v.method) : null;
+  const method = v ? parseStoredGeneralImageMethodVersion(v.method) : null;
   const routingPolicy = v ? parseGeneralImageModelRoutingPolicy(v.routingPolicy) : null;
   const budgets = v ? parseGeneralImageCollectionBudgets(v.budgets) : null;
   const imageService = v?.imageService === null ? null : parseGeneralImageImageServiceDescriptor(v?.imageService);
@@ -92,10 +92,10 @@ export async function verifyGeneralImageCollectionManifest(value: GeneralImageCo
 }
 
 export function matchesGeneralImageCollectionSharedReferenceMethod(policy: GeneralImageCollectionReferencePolicy, definition: GeneralImageCollectionManifest['method']['definition']): boolean {
-  return definition.schema === 'general-image-method-v1' && definition.artifact.kind === 'python' && definition.referenceSlots.length >= 1 && definition.referenceSlots.length <= 4 && policy.bindings.length === definition.referenceSlots.length && definition.referenceSlots.every((slot, index) => policy.bindings[index]?.name === slot.name && policy.bindings[index]?.assetId === 'collection-reference');
+  return (definition.schema === 'general-image-method-v1' || definition.schema === 'general-image-method-v4' && definition.referenceSlots.length === 1 && definition.referenceSlots[0]?.required === true) && definition.artifact.kind === 'python' && definition.referenceSlots.length >= 1 && definition.referenceSlots.length <= 4 && policy.bindings.length === definition.referenceSlots.length && definition.referenceSlots.every((slot, index) => policy.bindings[index]?.name === slot.name && policy.bindings[index]?.assetId === 'collection-reference');
 }
 export function createGeneralImageCollectionReferenceBindings(definition: GeneralImageCollectionManifest['method']['definition']) {
-  return definition.schema === 'general-image-method-v1' && definition.artifact.kind === 'python' && definition.referenceSlots.length >= 1 && definition.referenceSlots.length <= 4 ? definition.referenceSlots.map(slot => ({ name: slot.name, assetId: 'collection-reference' as const })) : null;
+  return (definition.schema === 'general-image-method-v1' || definition.schema === 'general-image-method-v4' && definition.referenceSlots.length === 1 && definition.referenceSlots[0]?.required === true) && definition.artifact.kind === 'python' && definition.referenceSlots.length >= 1 && definition.referenceSlots.length <= 4 ? definition.referenceSlots.map(slot => ({ name: slot.name, assetId: 'collection-reference' as const })) : null;
 }
 
 export function supportsGeneralImageCollectionReferenceAssetBounds(source: Readonly<{ width: number; height: number }>, reference: Readonly<{ width: number; height: number }>): boolean {

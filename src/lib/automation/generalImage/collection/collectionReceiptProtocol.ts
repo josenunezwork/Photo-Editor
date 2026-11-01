@@ -1,4 +1,6 @@
-import { digestGeneralImageCollectionReferenceSet } from './collectionReferenceProtocol';
+import { digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
+import { digestGeneralImageCollectionReferenceSet, projectGeneralImageCollectionReferenceWitness } from './collectionReferenceProtocol';
 import { getGeneralImageCollectionCanaryMemberId, parseGeneralImageCollectionSelectionState, verifyGeneralImageCollectionSelectionState } from './collectionSelectionProtocol';
 import { supportsGeneralImageCollectionModelHolds } from './collectionRepairBudget';
 import { parseGeneralImageCollectionRepairProof, parseGeneralImageCollectionRepairTrace, verifyGeneralImageCollectionRepairProof } from './collectionRepairProtocol';
@@ -6,7 +8,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { parseGeneralImageAsset, parseGeneralImageModelTurnResult } from '@/lib/automation/generalImage/protocol';
-import { parseGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { parseStoredGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import type { GeneralImageModelTurnResult } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GENERAL_IMAGE_COLLECTION_LIMITS as LIMIT, GENERAL_IMAGE_COLLECTION_SCHEMA as SCHEMA, type GeneralImageCollectionCapability, type GeneralImageCollectionContinue, type GeneralImageCollectionExecutionBinding, type GeneralImageCollectionComputeSourceBinding, type GeneralImageCollectionItemAdmission, type GeneralImageCollectionItemReceipt, type GeneralImageCollectionItemResultReceipt, type GeneralImageCollectionItemResultRequest, type GeneralImageCollectionManifest, type GeneralImageCollectionParentRequest, type GeneralImageCollectionReceipt, type GeneralImageCollectionResultIdentity, type GeneralImageCollectionResume, type GeneralImageCollectionRetireReceipt, type GeneralImageCollectionRetireRequest, type GeneralImageCollectionDeliveryIntent, type GeneralImageCollectionDeliveryObservation } from './collectionTypes';
@@ -81,10 +83,12 @@ export function parseGeneralImageCollectionContinue(value: unknown): GeneralImag
 }
 export function parseGeneralImageCollectionResultIdentity(value: unknown): GeneralImageCollectionResultIdentity | null {
   const v = readExactDataRecord(value, { required: ['collectionId', 'memberId', 'attemptId', 'executionEpoch', 'manifestDigest', 'sourceOriginalSha256', 'sourcePixelDigest', 'methodContentDigest', 'invocationDigest', 'candidatePixelDigest', 'candidatePngDigest', 'visualRequirementsDigest', 'reviewReceiptId'], optional: ['resolvedInvocationDigest', 'serviceContextDigest', 'preparation', 'repair', 'referenceSetDigest'] });
-  if (v?.referenceSetDigest !== undefined && (!hash(v.referenceSetDigest) || v.repair !== undefined || v.preparation !== undefined || v.serviceContextDigest !== undefined || v.resolvedInvocationDigest !== undefined)) return null;
+  if (v?.referenceSetDigest !== undefined && (!hash(v.referenceSetDigest) || v.repair !== undefined || v.serviceContextDigest !== undefined)) return null;
   const repair = v?.repair === undefined ? null : parseGeneralImageCollectionRepairProof(v.repair);
   if (v?.repair !== undefined && (!repair || v.preparation !== undefined || v.resolvedInvocationDigest !== undefined || v.serviceContextDigest !== undefined || repair.sourcePixelDigest !== v.sourcePixelDigest || repair.methodContentDigest !== v.methodContentDigest || repair.originalInvocationDigest !== v.invocationDigest || repair.negative.candidatePixelDigest === v.candidatePixelDigest || repair.negative.reviewReceiptId === v.reviewReceiptId)) return null;
-  const preparation = v?.preparation === undefined ? null : parseGeneralImageMethodRegionPreparationSummary(v.preparation);
+  const preparation = v?.preparation === undefined ? null : parseStoredGeneralImageMethodRegionPreparationSummary(v.preparation);
+  const preparedReference=preparation?.proofRevision===GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION;
+  if(v&&((v.referenceSetDigest!==undefined&&v.preparation!==undefined&&!preparedReference)||(preparedReference&&v.referenceSetDigest===undefined)||(v.referenceSetDigest!==undefined&&v.preparation===undefined&&v.resolvedInvocationDigest!==undefined)))return null;
   if (!v || !id(v.collectionId) || !id(v.memberId) || !id(v.attemptId) || !count(v.executionEpoch) || v.executionEpoch < 1 || !['manifestDigest', 'sourceOriginalSha256', 'sourcePixelDigest', 'methodContentDigest', 'invocationDigest', 'candidatePixelDigest', 'candidatePngDigest', 'visualRequirementsDigest', 'reviewReceiptId'].every(key => hash(v[key]))
     || (v.serviceContextDigest !== undefined && !hash(v.serviceContextDigest)) || (v.resolvedInvocationDigest !== undefined && !hash(v.resolvedInvocationDigest))
     || (v.preparation === undefined ? v.resolvedInvocationDigest !== undefined : !preparation || preparation.methodContentDigest !== v.methodContentDigest || preparation.originalInvocationDigest !== v.invocationDigest || preparation.resolvedInvocationDigest !== v.resolvedInvocationDigest || preparation.sourceDigest !== v.sourcePixelDigest)) return null;
@@ -148,8 +152,14 @@ export async function verifyGeneralImageCollectionResultIdentity(value: GeneralI
   if (parsed.visualRequirementsDigest !== expectedRequirements) return false;
   if (manifest.canaryPolicy.kind === 'sample-trial' && (!checkedParent || !await verifyGeneralImageCollectionReceipt(checkedParent, manifest) || parsed.executionEpoch > checkedParent.executionEpoch || getGeneralImageCollectionCanaryMemberId(manifest, checkedParent) === null)) return false;
   if (parsed.repair && !await verifyGeneralImageCollectionRepairProof(parsed.repair, manifest, member.memberId, checkedParent)) return false;
+  if(manifest.method.definition.schema==='general-image-method-v4') {
+    const preparation=parsed.preparation,policy=manifest.sharedReference;
+    if(!policy||preparation?.proofRevision!==GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION||canonicalStableJson(preparation.model,BUDGET)!==canonicalStableJson(manifest.method.definition.regionPreparation.model,BUDGET))return false;
+    const expected=projectGeneralImageCollectionReferenceWitness(policy,manifest.method.definition.referenceSlots[0]!.name);
+    return!!expected&&canonicalStableJson(expected,BUDGET)===canonicalStableJson(preparation.referenceWitness,BUDGET)&&await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness)===preparation.referenceWitnessDigest;
+  }
   return manifest.method.definition.schema === 'general-image-method-v3'
-    ? !!parsed.preparation && canonicalStableJson(parsed.preparation.model, BUDGET) === canonicalStableJson(manifest.method.definition.regionPreparation.model, BUDGET)
+    ? !!parsed.preparation && parsed.preparation.proofRevision!==GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION && canonicalStableJson(parsed.preparation.model, BUDGET) === canonicalStableJson(manifest.method.definition.regionPreparation.model, BUDGET)
     : parsed.preparation === undefined && parsed.resolvedInvocationDigest === undefined;
 }
 export async function verifyGeneralImageCollectionItemReceipt(value: GeneralImageCollectionItemReceipt, request: GeneralImageCollectionItemAdmission, manifest: GeneralImageCollectionManifest, checkedParent?: GeneralImageCollectionReceipt): Promise<boolean> {

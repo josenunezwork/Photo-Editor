@@ -2,7 +2,8 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
-import { parseGeneralImageMethodDefinition, parseGeneralImageMethodInvocation, validateGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import { parseStoredGeneralImageMethodDefinition, parseGeneralImageMethodInvocation, validateGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitnessTypes';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
@@ -49,15 +50,20 @@ export async function digestGeneralImageCollectionReferenceSet(policy: GeneralIm
   return sha256Text(canonicalStableJson(parsed, budget), { domain: 'general-image-collection-reference-set-v1' });
 }
 export function matchesGeneralImageCollectionReferenceMethod(policy: GeneralImageCollectionReferencePolicy, definition: GeneralImageMethodDefinition): boolean {
-  const parsed = parseGeneralImageCollectionReferencePolicy(policy), method = parseGeneralImageMethodDefinition(definition);
-  return !!parsed && method?.schema === 'general-image-method-v1' && method.artifact.kind === 'python'
+  const parsed = parseGeneralImageCollectionReferencePolicy(policy), method = parseStoredGeneralImageMethodDefinition(definition);
+  return !!parsed && !!method && (method.schema === 'general-image-method-v1' || method.schema === 'general-image-method-v4' && method.referenceSlots.length === 1 && method.referenceSlots[0]?.required === true && parsed.bindings.length === 1) && method.artifact.kind === 'python'
     && parsed.bindings.every(binding => method.referenceSlots.some(slot => slot.name === binding.name))
     && method.referenceSlots.every(slot => !slot.required || parsed.bindings.some(binding => binding.name === slot.name));
 }
 export function matchesGeneralImageCollectionReferenceInvocation(policy: GeneralImageCollectionReferencePolicy, definition: GeneralImageMethodDefinition, invocation: GeneralImageMethodInvocation): boolean {
-  const parsed = parseGeneralImageCollectionReferencePolicy(policy), method = parseGeneralImageMethodDefinition(definition), call = parseGeneralImageMethodInvocation(invocation);
+  const parsed = parseGeneralImageCollectionReferencePolicy(policy), method = parseStoredGeneralImageMethodDefinition(definition), call = parseGeneralImageMethodInvocation(invocation);
   return !!parsed && !!method && !!call && matchesGeneralImageCollectionReferenceMethod(parsed, method) && call.targetRegionId === undefined && same(call.referenceBindings, parsed.bindings)
-    && validateGeneralImageMethodInvocation(method, call, [{ id: ASSET_ID, name: NAME, role: 'reference', width: parsed.source.width, height: parsed.source.height }]);
+    && (method.schema === 'general-image-method-v4' ? validateGeneralImageMethodPreparationInvocation : validateGeneralImageMethodInvocation)(method, call, [{ id: ASSET_ID, name: NAME, role: 'reference', width: parsed.source.width, height: parsed.source.height }]);
+}
+/** Registered collection metadata supplies a stable content witness without restoring registration authority. */
+export function projectGeneralImageCollectionReferenceWitness(policy:GeneralImageCollectionReferencePolicy,slotName:string):GeneralImageMethodReferenceWitness|null {
+  const parsed=parseGeneralImageCollectionReferencePolicy(policy);if(!parsed||!id(slotName))return null;
+  return{slotName,width:parsed.source.width,height:parsed.source.height,pixelDigest:parsed.source.sourcePixelDigest,canonicalPngDigest:parsed.canonicalPngDigest,canonicalPngBytes:parsed.canonicalPngBytes,decodeRevision:parsed.source.decodeRevision};
 }
 function validPngBase64(value: unknown, expectedBytes: number): value is string {
   return typeof value === 'string' && value.length === Math.ceil(expectedBytes / 3) * 4 && value.length <= Math.ceil(LIMIT.pngBytes / 3) * 4
