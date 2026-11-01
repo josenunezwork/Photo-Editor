@@ -23,8 +23,8 @@ The planner receives a concise description of the operation and its utility for
 neutral objects that hue rotation cannot color well. It still must inspect the
 actual result. Do not add provider calls, new budgets or generic effect names.
 
-Reusable V1/V2 native methods may contain this fixed plan and bind only its name
-in the first slice. No arbitrary array-index bindings or new method parameter
+Reusable V1 native methods may contain this fixed plan and bind only its name
+in the first slice. V2 remains image-service-only. No arbitrary array-index bindings or new method parameter
 syntax are admitted. V3 remains unchanged and excludes native compositions.
 Old definitions, serialized plans and digests retain their meaning.
 
