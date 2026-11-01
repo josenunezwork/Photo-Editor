@@ -41,13 +41,15 @@ const collectionJournal = await openCollectionJournal(join(homedir(), 'Library',
   return undefined;
 });
 const service = createGeneralImageWorkerService({ backend, runner, sam2, sam31, port, origin, workerId, cohortJournal, collectionJournal });
-async function closeJournals(): Promise<void> {
-  const results = await Promise.allSettled([cohortJournal?.close(), collectionJournal?.close()]);
-  if (results.some(result => result.status === 'rejected')) throw new Error('Worker journal cleanup is uncertain.');
+async function closeWorkerResources(): Promise<void> {
+  // Service settlement drains journal producers even on failure; only then may journal leases be released.
+  const serviceResults = await Promise.allSettled([Promise.resolve().then(() => service.close())]);
+  const journalResults = await Promise.allSettled([Promise.resolve().then(() => cohortJournal?.close()), Promise.resolve().then(() => collectionJournal?.close())]);
+  if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }
 try { await service.listen(); }
 catch {
-  try { await service.close(); await closeJournals(); }
+  try { await closeWorkerResources(); }
   catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
   throw new Error('Worker startup failed.');
 }
@@ -56,7 +58,7 @@ let stopping = false;
 const stop = () => {
   if (stopping) return;
   stopping = true;
-  void service.close().then(async () => { await closeJournals(); process.exit(0); }).catch(() => {
+  void closeWorkerResources().then(() => { process.exit(0); }).catch(() => {
     process.stderr.write('Worker cleanup is uncertain; restart to reconcile containers and journals.\n');
     process.exit(1);
   });
