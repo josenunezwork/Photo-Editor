@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { collectionRunSummary } from './collectionRunSummary';
-import { summarySnapshot } from './collectionRunSummary.fixture';
+import { collectionRunSummary } from './collectionRunSummaryModel';
+import { summarySnapshot } from './collectionRunSummaryModel.fixture';
 
 describe('collection aggregate run summary', () => {
   it('keeps verified results, exceptions and delivery facts separate without claiming all 500 succeeded', () => {

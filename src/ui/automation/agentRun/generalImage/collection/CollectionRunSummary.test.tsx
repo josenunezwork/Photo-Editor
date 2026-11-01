@@ -6,7 +6,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { CollectionRunSummary } from './CollectionRunSummary';
 import { COLLECTION_RUN_SUMMARY_COPY as COPY } from './collectionRunSummaryCopy';
 import { COLLECTION_COPY } from './collectionCopy';
-import { summarySnapshot } from './collectionRunSummary.fixture';
+import { summarySnapshot } from './collectionRunSummaryModel.fixture';
 
 afterEach(cleanup);
 describe('collection progress presentation', () => {

@@ -13,7 +13,7 @@ import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandof
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
-import { isCurrentGeneralImageReview } from './generalImageRecovery';
+import { isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';

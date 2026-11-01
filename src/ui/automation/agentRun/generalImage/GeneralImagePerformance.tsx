@@ -1,5 +1,5 @@
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { generalImagePerformance } from './generalImagePerformance';
+import { generalImagePerformance } from './generalImagePerformanceSummary';
 import { GENERAL_IMAGE_PERFORMANCE_COPY as COPY } from './generalImagePerformanceCopy';
 
 export function GeneralImagePerformance({ view, now }: Readonly<{ view: GeneralImageTaskView; now: number }>) {

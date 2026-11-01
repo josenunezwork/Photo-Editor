@@ -2,7 +2,7 @@ import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, isCurrentGeneralImageReview } from './generalImageRecovery';
+import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 // These helpers read only the candidate evidence and current intent fields below.
 const candidate = { id: 'incumbent', hardChecks: 'passed', review: 'accepted', reviewRevision: 3 } as GeneralImageCandidate;

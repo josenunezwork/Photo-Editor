@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import type { CollectionRunSummarySnapshot } from './collectionRunSummary';
+import type { CollectionRunSummarySnapshot } from './collectionRunSummaryModel';
 
 export function summarySnapshot(): CollectionRunSummarySnapshot {
   return { stopped: false,

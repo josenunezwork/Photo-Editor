@@ -2,7 +2,7 @@ import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automati
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_RECOVERY_COPY as COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY as TASK_COPY } from './generalImageCopy';
-import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, hasEarlierGeneralImageCritique, hasUnmetGeneralImageRequirements, isCurrentGeneralImageReview } from './generalImageRecovery';
+import { currentGeneralImageWorkingResult, generalImageRecoveryGuidance, hasEarlierGeneralImageCritique, hasUnmetGeneralImageRequirements, isCurrentGeneralImageReview } from './generalImageRecoveryContext';
 
 export function GeneralImageRequestContext({ view }: Readonly<{ view: GeneralImageTaskView }>) {
   const working = currentGeneralImageWorkingResult(view);

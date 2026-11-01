@@ -1,5 +1,5 @@
 import { generalImageModelMoney } from '@/ui/automation/agentRun/generalImage/generalImageSetupCopy';
-import { collectionRunSummary, type CollectionRunSummaryInput } from './collectionRunSummary';
+import { collectionRunSummary, type CollectionRunSummaryInput } from './collectionRunSummaryModel';
 import { COLLECTION_RUN_SUMMARY_COPY as COPY } from './collectionRunSummaryCopy';
 import { COLLECTION_COPY } from './collectionCopy';
 
