@@ -13,6 +13,9 @@ function immutable<T>(value: T): T { const copy = structuredClone(value); const 
 const negative = (trace: GeneralImageCollectionRepairTrace) => 'negative' in trace ? trace.negative : trace.variant.negative;
 function active(state: CollectionStoreState, input: GeneralImageCollectionItemWrite, owner: string) {
   const item = state.items.find(item => item.memberId === input.memberId); const parent = state.header.parentReceipt;
+  if (state.header.manifest.canaryPolicy.kind === 'sample-trial'
+    && (state.header.selection?.status !== 'selected' || parent?.selection?.state !== 'selected'
+      || state.header.selection.selectionId !== parent.selection.settlement.selectionId)) throw new Error('Current selected collection trial required.');
   const canaryMemberId = getGeneralImageCollectionCanaryMemberId(state.header.manifest, parent ?? undefined);
   const member = item ? state.header.manifest.members[item.index] : null;
   if (!input.stillAuthorized() || state.header.stopped || !parent || parent.stopped || state.header.ownerLeaseEpoch !== owner

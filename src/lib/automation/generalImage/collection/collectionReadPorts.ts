@@ -34,6 +34,9 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
   if (!sameCollectionFence(state.header.fence, input.fence)) return null;
   const manifest = parseGeneralImageCollectionManifest(state.header.manifest);
   const parent = state.header.parentReceipt === null ? null : parseGeneralImageCollectionReceipt(state.header.parentReceipt);
+  if (kind !== 'source' && manifest?.canaryPolicy.kind === 'sample-trial'
+    && (state.header.selection?.status !== 'selected' || parent?.selection?.state !== 'selected'
+      || state.header.selection.selectionId !== parent.selection.settlement.selectionId)) return null;
   const canaryMemberId = manifest ? getGeneralImageCollectionCanaryMemberId(manifest, parent ?? undefined) : null;
   const item = state.items.find(entry => entry.memberId === input.memberId);
   const member = manifest?.members.find(entry => entry.memberId === input.memberId);
@@ -70,9 +73,9 @@ function capture(state: CollectionStoreState, input: ReadInput, kind: ReadKind) 
   const metadata = JSON.stringify({ fence: state.header.fence, manifestDigest: state.header.manifestDigest, member,
     revision: item.revision, ...(kind !== 'source' ? { terminal, state: item.executionState, taskId: item.taskId, attemptId: item.attemptId,
       hasResult: !!spool.resultPng, ...(result?.repair ? { repair, deadlineAt: item.deadlineAt, admission: item.admission,
-        canaryMemberId, ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: parent?.selection } : {}) } : {}) } : {}),
+        canaryMemberId, ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: parent?.selection, localSelection: state.header.selection } : {}) } : {}) } : {}),
     ...(kind !== 'result' ? { sourcePngDigest: item.sourcePngDigest, hasSource: !!spool.sourcePng } : {}),
-    ...(kind === 'canary' ? { canaryMemberId, ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: parent?.selection } : {}), preparation,
+    ...(kind === 'canary' ? { canaryMemberId, ...(manifest.canaryPolicy.kind === 'sample-trial' ? { selection: parent?.selection, localSelection: state.header.selection } : {}), preparation,
       overlayPngDigest: item.overlayPngDigest, hasOverlay: !!spool.overlayPng } : {}) });
   return { manifest, parent, member, result, preparation, spool, metadata, sourcePngDigest: item.sourcePngDigest, overlayPngDigest: item.overlayPngDigest };
 }

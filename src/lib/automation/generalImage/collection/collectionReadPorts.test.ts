@@ -143,6 +143,7 @@ async function sampledHistoryFixture(repaired = false, targetFirst = false, choo
   const retained = { modelMicros: policy.modelCeilingMicros + f.header.retainedBudget.modelMicros,
     imageMicros: 0, totalMicros: policy.modelCeilingMicros + f.header.retainedBudget.totalMicros };
   const header: StoredCollectionHeader = { ...f.header, manifest, manifestDigest, retainedBudget: retained,
+    selection: { status: 'selected', selectionId: settlement.selectionId },
     parentReceipt: { ...f.header.parentReceipt!, manifestDigest, canaryMemberId: chosenMemberId,
       authorizedMemberIds: members.map(member => member.memberId), retained, selection: { state: 'selected', settlement } } };
   const item: StoredCollectionItem = { ...f.item, index: targetIndex,
@@ -326,5 +327,14 @@ describe('sampled collection trial readers', () => {
     expect(await unchosen.reads.readResult(unchosen.input)).not.toBeNull();
     const chosen = await sampledHistoryFixture(true, false, true);
     expect(await chosen.reads.readResult(chosen.input)).toBeNull();
+  });
+
+  it('keeps a late stopped worker choice inert when local selection remains interrupted', async () => {
+    const { reads, input, holder, header } = await sampledHistoryFixture();
+    const token = (await reads.readCanary(input))!;
+    holder.value = { ...holder.value, header: { ...header, selection: { status: 'blocked', reason: 'interrupted', reservation: null },
+      parentReceipt: { ...header.parentReceipt!, stopped: true } } };
+    expect(await reads.readResult(input)).toBeNull(); expect(await reads.readCanary(input)).toBeNull();
+    expect(await reads.isResultCurrent(token)).toBe(false); expect(await reads.isCanaryCurrent(token)).toBe(false);
   });
 });

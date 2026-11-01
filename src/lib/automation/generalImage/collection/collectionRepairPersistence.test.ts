@@ -49,7 +49,9 @@ async function fixture(sampled = false, memberIndex = 1, chosenIndex = 0) {
       retained: { modelMicros: policy.modelCeilingMicros, imageMicros: 0, totalMicros: policy.modelCeilingMicros } };
   }
   const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 };
-  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, parentReceipt: parent, retainedBudget: parent.retained, ledgerRevision: 2, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest, createdAt: 1, stopped: false, parentReceipt: parent,
+    ...(parent.selection?.state === 'selected' ? { selection: { status: 'selected' as const, selectionId: parent.selection.settlement.selectionId } } : {}),
+    retainedBudget: parent.retained, ledgerRevision: 2, balanceRevision: 1, ownerLeaseEpoch: 'lease', metadataReservedBytes: 0 };
   const budget = collectionAttemptBudget(manifest, false);
   const item: StoredCollectionItem = { memberId: member.memberId, index: memberIndex, name: 'photo.png', revision: 1, executionState: 'executing', deliveryState: 'not-ready', sourceRequired: false, attemptId: 'attempt', taskId: 'task', deadlineAt, reason: null, deliveryIntent: null, active: true, reservedBytes: 1000, metadataHoldBytes: 65536, budget,
     admission: { ...context.collectionBinding, taskId: 'task', ledgerId: 'ledger', ledgerRevision: 2, sourceIdentity: member.source, methodContentDigest: manifest.method.contentDigest, invocationDigest, visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(manifest.visualRequirements), budgets: budget, deadlineAt, isCanary: false },
@@ -127,15 +129,22 @@ describe('same-attempt collection repair persistence', () => {
     }
   });
 
-  it('rechecks the actual selected trial after asynchronous proof verification', async () => {
+  it('rechecks local interruption after asynchronous proof verification', async () => {
     const f = await fixture(true, 0, 1);
     await f.append(f.issue({ phase: 'original-negative', negative: f.negative }));
     f.holder.beforeMutation = () => {
-      const parent = f.holder.state.header.parentReceipt!;
-      f.holder.state = { ...f.holder.state, header: { ...f.holder.state.header, parentReceipt: { ...parent,
-        canaryMemberId: null, selection: { state: 'pending' }, continued: false, authorizedMemberIds: [] } } };
+      f.holder.state = { ...f.holder.state, header: { ...f.holder.state.header,
+        selection: { status: 'blocked', reason: 'interrupted', reservation: null } } };
     };
     await expect(f.append(f.issue({ phase: 'variant-issued', variant: f.proof }))).rejects.toThrow();
     expect(f.holder.state.items[0]!.repair?.phase).toBe('original-negative');
+  });
+
+  it('refuses a worker-selected history proof when the local selection remains interrupted', async () => {
+    const f = await fixture(true, 0, 1);
+    f.holder.state = { ...f.holder.state, header: { ...f.holder.state.header,
+      selection: { status: 'blocked', reason: 'interrupted', reservation: null } } };
+    await expect(f.append(f.issue({ phase: 'original-negative', negative: f.negative }))).rejects.toThrow();
+    expect(f.holder.state.items[0]).not.toHaveProperty('repair');
   });
 });
