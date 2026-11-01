@@ -1,5 +1,6 @@
 /** Library schema and cleanup only; keep PNG, protocol, and optional runtime imports out of the Hub. */
 import { isRecord } from '@/lib/guards';
+import { EMPTY_IMAGE_COLLECTION_ROWS, imageCollectionUsage, type ImageCollectionRows } from './imageCollectionSchema';
 
 export const GENERAL_IMAGE_COHORT_STORE = 'imageCohorts';
 export const GENERAL_IMAGE_COHORT_QUOTA_BYTES = 128 * 1024 * 1024;
@@ -69,11 +70,21 @@ export function cohortQuotaUsage(rows: readonly unknown[]): { committedBytes: nu
   return { committedBytes, reservedBytes };
 }
 
+export function sharedImageQuotaUsage(rows: readonly unknown[], collections: ImageCollectionRows = EMPTY_IMAGE_COLLECTION_ROWS): { committedBytes: number; reservedBytes: number } {
+  const cohorts = cohortQuotaUsage(rows); const collection = imageCollectionUsage(collections);
+  return { committedBytes: cohorts.committedBytes + collection.committedBytes, reservedBytes: cohorts.reservedBytes + collection.reservedBytes };
+}
+export function sharedImageActiveItems(rows: readonly unknown[], collections: ImageCollectionRows = EMPTY_IMAGE_COLLECTION_ROWS): number {
+  let active = imageCollectionUsage(collections).activeItems;
+  for (const row of rows) if (isRecord(row) && Array.isArray(row.items)) active += row.items.filter(item => isRecord(item) && item.state === 'working').length;
+  return active;
+}
+
 /** The caller includes this store in the same transaction as Delete or Forget. */
-export function deleteProjectCohortRows(rows: readonly unknown[], store: IDBObjectStore, projectId: string, rotateFence = true): void {
+export function deleteProjectCohortRows(rows: readonly unknown[], store: IDBObjectStore, projectId: string, rotateFence = true, collections: ImageCollectionRows = EMPTY_IMAGE_COLLECTION_ROWS): void {
   const remaining = rows.filter(row => !isRecord(row) || typeof row.id !== 'string' || cohortProjectIdFromKey(row.id) !== projectId);
   const fence = { id: cohortForgetKey(projectId), epoch: crypto.randomUUID() };
-  const quota = cohortQuotaUsage(rotateFence ? [...remaining, fence] : remaining);
+  const quota = sharedImageQuotaUsage(rotateFence ? [...remaining, fence] : remaining, collections);
   if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) throw new Error('Image-set storage capacity exceeded.');
   for (const row of rows) if (isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === projectId) store.delete(row.id);
   if (rotateFence) store.put(fence);

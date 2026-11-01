@@ -7,6 +7,7 @@
 
 import { isRecord } from '@/lib/guards';
 import { eraseCohortRows } from './imageCohortSchema';
+import { eraseImageCollectionRows, type ImageCollectionRows, type ImageCollectionStores } from './imageCollectionSchema';
 
 import type { LibraryProject } from './types';
 
@@ -149,6 +150,7 @@ export interface CreativeCompanionTransactionV1 {
       methodStore: IDBObjectStore,
       cohortRecords: readonly unknown[],
       cohortStore: IDBObjectStore,
+      collections?: Readonly<{ rows: ImageCollectionRows; stores: ImageCollectionStores }>,
     ) => T,
   ): Promise<T>;
 }
@@ -228,7 +230,8 @@ export function createCreativeCompanionActions(
   return {
     deleteCreativeAssignmentDataV1: assignmentId => cleanupCreativeAssignments(assignmentId),
     clearCreativeAssignmentDataV1: () => cleanupCreativeAssignments(null),
-    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore, _methods, methodStore, _cohorts, cohortStore) => {
+    clearCreativeExampleDataV1: () => ports.transact('readwrite', (_projects, _values, store, _continuity, continuityStore, _methods, methodStore, _cohorts, cohortStore, collections) => {
+      if (collections) eraseImageCollectionRows(collections.stores);
       eraseCohortRows(cohortStore);
       store.clear();
       continuityStore.clear();

@@ -1010,7 +1010,7 @@ describe('device-local cohort storage', () => {
       const request = indexedDB.open('gimpshop-library');
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
-        const db = request.result; expect(db.version).toBe(7); expect(db.objectStoreNames.contains(GENERAL_IMAGE_COHORT_STORE)).toBe(true);
+        const db = request.result; expect(db.version).toBe(8); expect(db.objectStoreNames.contains(GENERAL_IMAGE_COHORT_STORE)).toBe(true);
         const transaction = db.transaction(['projects', 'providerKeys']);
         const savedProject = transaction.objectStore('projects').get('project'); const savedProvider = transaction.objectStore('providerKeys').get(provider.id);
         transaction.oncomplete = () => { expect(savedProject.result).toEqual(legacyProject); expect(savedProvider.result).toEqual(provider); db.close(); resolve(); };

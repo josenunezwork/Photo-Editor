@@ -5,6 +5,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { deleteProjectCohortRows } from './imageCohortSchema';
+import { deleteProjectImageCollectionRows } from './imageCollectionSchema';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -397,7 +398,7 @@ export async function forgetProjectContextV1(input: Readonly<{
   if (!validId(input.projectId) || !positive(input.expectedProjectRevision)) return { code: 'refused', reason: 'invalid' };
   const request = { ...input };
   try {
-    const result = await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store, methods, methodStore, cohorts, cohortStore) => {
+    const result = await runCreativeExampleTransactionV1<ProjectContextForgetResultV1>('readwrite', (projects, values, exampleStore, continuity, store, methods, methodStore, cohorts, cohortStore, collections) => {
       if (!projects.some(project => project.id === request.projectId)) return { code: 'refused', reason: 'project-missing' };
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return { code: 'refused', reason: 'corrupt-store' };
@@ -424,7 +425,8 @@ export async function forgetProjectContextV1(input: Readonly<{
       store.put(fence);
       for (const value of methods) if (isExactDataRecord(value) && typeof value.id === 'string' && imageMethodProjectId(value.id) === request.projectId) methodStore.delete(value.id);
       methodStore.put({ id: JSON.stringify(['image-method-fence', request.projectId]), epoch: crypto.randomUUID() });
-      deleteProjectCohortRows(cohorts, cohortStore, request.projectId);
+      const remainingCollections = collections ? deleteProjectImageCollectionRows(collections.rows, collections.stores, request.projectId) : undefined;
+      deleteProjectCohortRows(cohorts, cohortStore, request.projectId, true, remainingCollections);
       return { code: 'forgotten', projectRevision, fence: { epoch: fence.epoch, revision: fence.revision }, removed };
     }, true);
     if (result.code === 'forgotten') announceProjectContextChangedV1(request.projectId);

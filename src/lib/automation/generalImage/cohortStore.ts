@@ -24,7 +24,8 @@ import { GENERAL_IMAGE_COHORT_LIMITS, type GeneralImageCohortBudgets, type Gener
 import type { GeneralImageMethodFence } from './methodLibrary';
 import { parseGeneralImageMethodVersion } from './methodProtocol';
 import { digestGeneralImagePixelBytes } from './pixelDigest';
-import { cohortForgetKey, cohortProjectIdFromKey, cohortQuotaUsage, cohortStoredUsage, cohortRecordKey, GENERAL_IMAGE_COHORT_ERASE_ID,
+import { imageCollectionIdFromKey, imageCollectionProjectIdFromKey, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+import { cohortForgetKey, cohortProjectIdFromKey, sharedImageQuotaUsage, sharedImageActiveItems, cohortStoredUsage, cohortRecordKey, GENERAL_IMAGE_COHORT_ERASE_ID,
   GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID, GENERAL_IMAGE_COHORT_MAX_METADATA_BYTES,
   GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES } from '@/lib/library/imageCohortSchema';
 import type { GeneralImageCohortCreateInput, GeneralImageCohortFence, GeneralImageCohortItemCommit, GeneralImageCohortItemWrite,
@@ -163,9 +164,9 @@ function requireRow(fence: GeneralImageCohortFence, incarnation: string | null, 
   const row = rowFor(rows, fence.projectId, fence.cohortId);
   return row && sameFence(row.fence, fence) ? row : refuse('stale');
 }
-function writeRow<Manifest extends GeneralImageStoredCohortManifest>(row: StoredCohort<Manifest>, rows: readonly unknown[], store: IDBObjectStore): StoredCohort<Manifest> {
+function writeRow<Manifest extends GeneralImageStoredCohortManifest>(row: StoredCohort<Manifest>, rows: readonly unknown[], store: IDBObjectStore, collections: ImageCollectionRows): StoredCohort<Manifest> {
   const next = accounted(row);
-  const quota = cohortQuotaUsage([...rows.filter(value => !isRecord(value) || value.id !== row.id), next]);
+  const quota = sharedImageQuotaUsage([...rows.filter(value => !isRecord(value) || value.id !== row.id), next], collections);
   if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) refuse('quota');
   const budget = next.manifest.budgets;
   const terminalSelectionOverage = next.stopped && next.selection?.status === 'blocked'
@@ -282,7 +283,7 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
   const row: StoredCohort<GeneralImageCohortManifest> = { id: cohortRecordKey(projectId, manifest.cohortId), storageVersion: 1, ownerLeaseEpoch: liveLeases.get(lease)!.ownerId, fence, manifest,
     manifestDigest, createdAt: Date.now(), stopped: false, items,
     ...(manifest.canarySelectionPolicy?.kind === 'representative' ? { selection: { status: 'pending' as const, revision: 1 } } : {}), committedBytes: 0, reservedBytes: 0, reservedBudget: { ...ZERO_BUDGET } };
-  return runImageCohortTransaction(projectId, 'readwrite', (identity, rows, store, methods) => {
+  return runImageCohortTransaction(projectId, 'readwrite', (identity, rows, store, methods, collections) => {
     assertLease(lease, manifest.cohortId);
     if (!liveFence(fence, identity, rows) || epoch(methods, JSON.stringify(['image-method-fence', projectId])) !== lifecycle.methodEpoch) refuse('stale');
     if (checkedOriginals) requireSubsetOriginals(checkedOriginals, identity, rows);
@@ -291,8 +292,9 @@ async function create(input: GeneralImageCohortCreateInput, lease: GeneralImageC
     if (!envelope || envelope.projectId !== projectId || JSON.stringify(parseGeneralImageMethodVersion(envelope.version)) !== JSON.stringify(manifest.method)) refuse('stale');
     if (rows.some(value => isRecord(value) && value.id === row.id)) refuse('stale');
     if (rows.filter(value => isRecord(value) && typeof value.id === 'string' && cohortProjectIdFromKey(value.id) === projectId
-      && value.id !== cohortForgetKey(projectId)).length >= MAX_PROJECT_COHORTS) refuse('quota');
-    return snapshot(writeRow(row, rows, store));
+      && value.id !== cohortForgetKey(projectId)).length + collections.headers.filter(value => isRecord(value)
+      && imageCollectionProjectIdFromKey(value.id) === projectId && imageCollectionIdFromKey(value.id) !== null).length >= MAX_PROJECT_COHORTS) refuse('quota');
+    return snapshot(writeRow(row, rows, store, collections));
   }, manifest.method);
 }
 async function readStored(projectId: string, cohortId: string): Promise<StoredCohort | null> {
@@ -425,13 +427,13 @@ async function reserveSelection(input: GeneralImageCohortSelectionReserve, lease
     admissionId: request.admissionId, selectionPolicyDigest: await digestGeneralImageCohortSelectionPolicy(policy), sheetDigest: policy.sheetDigest,
     inputDigest: await digestGeneralImageCohortSelectionInput(before.manifest as GeneralImageCohortManifest), routingPolicyId: policy.routingPolicyId,
     model: policy.model, reservedMicros: policy.modelCeilingMicros, retainedMicros: policy.modelCeilingMicros }) ?? refuse('invalid');
-  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, request.fence.cohortId); const row = requireRow(request.fence, incarnation, rows);
     if (row.manifestDigest !== before.manifestDigest || JSON.stringify(row.manifest) !== JSON.stringify(before.manifest)
       || row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || row.selection?.status !== 'pending'
       || row.selection.revision !== request.expectedRevision || row.items.some(item => item.state !== 'queued') || !request.stillAuthorized()) refuse('stale');
     return snapshot(writeRow({ ...row, selectionReservedBytes: GENERAL_IMAGE_COHORT_SELECTION_RESERVATION_BYTES,
-      selection: { status: 'selecting', revision: row.selection.revision + 1, reservation } }, rows, store));
+      selection: { status: 'selecting', revision: row.selection.revision + 1, reservation } }, rows, store, collections));
   });
 }
 async function recordSelection(input: GeneralImageCohortSelectionRecord, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
@@ -451,7 +453,7 @@ async function recordSelection(input: GeneralImageCohortSelectionRecord, lease: 
     || held.inputDigest !== received.inputDigest || held.sheetDigest !== received.sheetDigest || held.routingPolicyId !== received.routingPolicyId
     || held.model !== received.model) refuse('invalid');
   const expected = JSON.stringify(before.selection);
-  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, request.fence.cohortId); const row = requireRow(request.fence, incarnation, rows);
     if (row.manifestDigest !== before.manifestDigest || JSON.stringify(row.manifest) !== JSON.stringify(before.manifest)
       || row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || row.selection?.status !== 'selecting'
@@ -462,14 +464,14 @@ async function recordSelection(input: GeneralImageCohortSelectionRecord, lease: 
     const updated = accounted({ ...base, selection: next, ...(blocked ? { stopped: true, fence: { ...row.fence, generation: row.fence.generation + 1 },
       items: row.items.map(item => ({ ...item, state: 'unresolved' as const, revision: item.revision + 1, reason: 'selection-blocked' })) } : {}) });
     if (updated.committedBytes - row.committedBytes > (heldBytes ?? 0)) refuse('quota');
-    return snapshot(writeRow(updated, rows, store));
+    return snapshot(writeRow(updated, rows, store, collections));
   });
 }
 async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
   const fence = { ...input.fence }; const itemId = input.itemId; const expectedRevision = input.expectedRevision;
   const reservedBytes = input.reservedBytes; const budget = { ...input.budget };
   if (!whole(reservedBytes) || !validBudget(budget) || budget.modelMicros < 1) refuse('invalid');
-  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, fence.cohortId);
     const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision });
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
@@ -478,19 +480,19 @@ async function reserveItem(input: GeneralImageCohortReservation, lease: GeneralI
       const canary = row.items.find(item => item.itemId === (row.selection?.status === 'selected' ? row.selection.receipt.chosenItemId : null));
       if (!canary || item.itemId !== canary.itemId && canary.state !== 'ready') refuse('stale');
     }
-    if (row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'queued' || row.items.filter(item => item.state === 'working').length >= 2) refuse('stale');
+    if (row.ownerLeaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'queued' || sharedImageActiveItems(rows, collections) >= 2) refuse('stale');
     if (reservedBytes < minimumGeneralImageCohortOutputBytes(item.width, item.height, { preparationOverlay: row.manifest.method.definition.regionPreparation !== undefined })) refuse('quota');
-    return snapshot(writeRow(updateItem(row, { ...item, state: 'working', revision: item.revision + 1, reservedBytes, reservedBudget: budget, leaseEpoch: liveLeases.get(lease)!.ownerId }), rows, store));
+    return snapshot(writeRow(updateItem(row, { ...item, state: 'working', revision: item.revision + 1, reservedBytes, reservedBudget: budget, leaseEpoch: liveLeases.get(lease)!.ownerId }), rows, store, collections));
   });
 }
 async function markDispatched(input: GeneralImageCohortItemWrite, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
   const request = { ...input, fence: { ...input.fence } };
-  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, request.fence.cohortId);
     const row = requireRow(request.fence, incarnation, rows); const item = currentItem(row, request);
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
     if (item.leaseEpoch !== liveLeases.get(lease)!.ownerId || row.stopped || item.state !== 'working' || item.dispatched) refuse('stale');
-    return snapshot(writeRow(updateItem(row, { ...item, revision: item.revision + 1, dispatched: true }), rows, store));
+    return snapshot(writeRow(updateItem(row, { ...item, revision: item.revision + 1, dispatched: true }), rows, store, collections));
   });
 }
 async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
@@ -521,7 +523,7 @@ async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralIma
     resultPng = request.resultPng; resultThumbnail = await checkedThumbnail(request.resultThumbnail);
   } else if (request.identity || request.resultThumbnail || request.reviewReceiptId) refuse('invalid');
   if (request.state === 'ready' && (!resultPng || !sameStoredCohortPreparation(request.preparation, request.identity?.preparation))) refuse('invalid');
-  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(request.fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, request.fence.cohortId);
     const row = requireRow(request.fence, incarnation, rows); const item = currentItem(row, request);
     if (!parseGeneralImageCohortManifest(row.manifest)) refuse('stale');
@@ -538,12 +540,12 @@ async function commitItem(input: GeneralImageCohortItemCommit, lease: GeneralIma
       identity: request.identity, reviewReceiptId: request.reviewReceiptId ?? null, reason: request.reason ?? null, reservedBytes: 0,
       reservedBudget: item.dispatched ? retained ?? item.reservedBudget : { ...ZERO_BUDGET } }));
     if (next.committedBytes - row.committedBytes > item.reservedBytes) refuse('quota');
-    return snapshot(writeRow(next, rows, store));
+    return snapshot(writeRow(next, rows, store, collections));
   });
 }
 async function stop(fenceInput: GeneralImageCohortFence, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot> {
   const fence = { ...fenceInput };
-  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, fence.cohortId);
     const row = requireRow(fence, incarnation, rows);
     if (row.stopped) return snapshot(row);
@@ -551,11 +553,11 @@ async function stop(fenceInput: GeneralImageCohortFence, lease: GeneralImageCoho
     const next = { ...base, stopped: true, ...(row.selection ? { selection: closeSelectingCohort(row.selection, 'stopped') } : {}), fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
       : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'stopped', reservedBytes: 0,
         reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
-    return snapshot(writeRow(next, rows, store));
+    return snapshot(writeRow(next, rows, store, collections));
   });
 }
 async function quarantineInflight(projectId: string, cohortId: string, lease: GeneralImageCohortLease): Promise<GeneralImageCohortSnapshot | null> {
-  return runImageCohortTransaction(projectId, 'readwrite', (incarnation, rows, store) => {
+  return runImageCohortTransaction(projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, cohortId);
     const row = rowFor(rows, projectId, cohortId);
     if (!row || !liveFence(row.fence, incarnation, rows)) return null;
@@ -564,7 +566,7 @@ async function quarantineInflight(projectId: string, cohortId: string, lease: Ge
     const next = { ...base, stopped: true, ...(row.selection ? { selection: closeSelectingCohort(row.selection, 'transport-uncertain') } : {}), fence: { ...row.fence, generation: row.fence.generation + 1 }, items: row.items.map(item => item.state !== 'working' && item.state !== 'queued' ? item
       : { ...item, revision: item.revision + 1, state: 'unresolved' as const, reason: 'owner-released', reservedBytes: 0,
         reservedBudget: item.dispatched ? item.reservedBudget : { ...ZERO_BUDGET } }) };
-    return snapshot(writeRow(next, rows, store));
+    return snapshot(writeRow(next, rows, store, collections));
   });
 }
 const issuedPreparations = new WeakSet<object>();
@@ -616,17 +618,17 @@ async function isReadyResultCurrent(result: GeneralImageCohortReadyResult): Prom
 async function markOpened(result: GeneralImageCohortReadyResult, lease: GeneralImageCohortLease): Promise<void> {
   const fence = { ...result.fence }; const identity = JSON.stringify(result.identity); const itemId = result.itemId;
   const revision = result.revision; const receipt = result.reviewReceiptId;
-  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, fence.cohortId);
     const row = requireRow(fence, incarnation, rows); const item = currentItem(row, { fence, itemId, expectedRevision: revision });
     if (item.state !== 'ready' || item.reviewReceiptId !== receipt || JSON.stringify(item.identity) !== identity) refuse('stale');
-    writeRow(updateItem(row, { ...item, opened: true }), rows, store);
+    writeRow(updateItem(row, { ...item, opened: true }), rows, store, collections);
   });
 }
 async function deleteCohort(fence: GeneralImageCohortFence, lease: GeneralImageCohortLease): Promise<void> {
-  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store) => {
+  await runImageCohortTransaction(fence.projectId, 'readwrite', (incarnation, rows, store, _methods, collections) => {
     assertLease(lease, fence.cohortId); const row = requireRow(fence, incarnation, rows);
-    const quota = cohortQuotaUsage(rows.filter(value => !isRecord(value) || value.id !== row.id));
+    const quota = sharedImageQuotaUsage(rows.filter(value => !isRecord(value) || value.id !== row.id), collections);
     store.delete(row.id); store.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
   });
 }
