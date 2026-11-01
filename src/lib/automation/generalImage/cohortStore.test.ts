@@ -26,7 +26,7 @@ import { parseGeneralImageStoredCohortManifest, readGeneralImageCohortPolicyIden
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'openai' as const, plannerAdapterRevision: 'openai-responses-v1' as const, routine: { model: 'routine', maxCostMicrosPerCall: 10 }, repair: { model: 'repair', maxCostMicrosPerCall: 20 }, critic: { model: 'critic', maxCostMicrosPerCall: 10 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 20 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
-const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'Photo suitable', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
+const definition = { schema: 'general-image-method-v1', name: 'Tint', purpose: 'Tint the photo', appliesWhen: 'Photo suitable', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } } satisfies GeneralImageMethodDefinition;
 const sourceBytes = new Uint8Array([240, 130, 20, 1, 120, 45, 200, 0]);
 const resultBytes = new Uint8Array([140, 30, 20, 1, 20, 145, 200, 0]);
 const png = (data: Uint8Array): Blob => new Blob([new Uint8Array(encodeRgba8Png({ width: 2, height: 1, data }))], { type: 'image/png' });
@@ -75,7 +75,7 @@ async function fixture(cohortId = 'cohort-1', projectId = 'project', itemCount =
   return { projectId, projectTicket, manifest, manifestDigest: await digestGeneralImageCohortManifest(manifest), sources };
 }
 async function working(input: GeneralImageCohortCreateInput, lease: GeneralImageCohortLease, dispatched = true): Promise<GeneralImageCohortSnapshot> {
-  let row = await store.create(input, lease);
+  let row: GeneralImageCohortSnapshot = await store.create(input, lease);
   row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision,
     reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1, { preparationOverlay: input.manifest.method.definition.regionPreparation !== undefined }), budget }, lease);
   if (dispatched) row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
@@ -137,7 +137,7 @@ describe('representative selection storage and parent accounting', () => {
 
   it('holds the parent model ceiling once before selection and freezes the exact chosen member without persisting sheet pixels', async () => {
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(await representativeInput(), lease);
+      let row: GeneralImageCohortSnapshot = await store.create(await representativeInput(), lease);
       const reserveChild = (itemId: string) => store.reserveItem({ fence: row.fence, itemId, expectedRevision: 1, budget,
         reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease);
       await expect(reserveChild('item-1')).rejects.toMatchObject({ reason: 'stale' });
@@ -359,7 +359,7 @@ describe('compact preparation storage and display permits', () => {
   it('requires extra overlay reservation and refuses unissued or substituted preparation before committing a result', async () => {
     const input = await regionalInput();
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(input, lease);
+      let row: GeneralImageCohortSnapshot = await store.create(input, lease);
       await expect(store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, budget,
         reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1) }, lease)).rejects.toMatchObject({ reason: 'quota' });
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, budget,
@@ -733,7 +733,7 @@ describe('device-local cohort storage', () => {
   it('caps project cohorts, active items and frozen aggregate money independently', async () => {
     const input = await fixture('cohort-1', 'project', 3);
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(input, lease);
+      let row: GeneralImageCohortSnapshot = await store.create(input, lease);
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 600, imageMicros: 0, totalMicros: 600 } }, lease);
       await expect(store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 600, imageMicros: 0, totalMicros: 600 } }, lease)).rejects.toMatchObject({ reason: 'quota' });
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-2', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
@@ -746,7 +746,7 @@ describe('device-local cohort storage', () => {
 
   it('refuses insufficient output reservations and all candidate identity substitutions', async () => {
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(await fixture(), lease);
+      let row: GeneralImageCohortSnapshot = await store.create(await fixture(), lease);
       await expect(store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: 4, budget }, lease)).rejects.toMatchObject({ reason: 'quota' });
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget }, lease);
       const ready = await accepted(row);
@@ -760,7 +760,7 @@ describe('device-local cohort storage', () => {
 
   it('releases only unused future call ceilings on an authorized terminal commit and admits the next item', async () => {
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(await fixture('cohort-1', 'project', 2), lease);
+      let row: GeneralImageCohortSnapshot = await store.create(await fixture('cohort-1', 'project', 2), lease);
       const held = { modelMicros: 600, imageMicros: 0, totalMicros: 600 };
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: held }, lease);
       row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
@@ -775,7 +775,7 @@ describe('device-local cohort storage', () => {
 
   it('retains the full failed image-call ceiling when no critic call was dispatched', async () => {
     await store.withLease('cohort-1', async lease => {
-      let row = await store.create(await fixture('cohort-1', 'project', 1, true), lease);
+      let row: GeneralImageCohortSnapshot = await store.create(await fixture('cohort-1', 'project', 1, true), lease);
       row = await store.reserveItem({ fence: row.fence, itemId: 'item-1', expectedRevision: 1, reservedBytes: minimumGeneralImageCohortOutputBytes(2, 1), budget: { modelMicros: 100, imageMicros: 400, totalMicros: 500 } }, lease);
       row = await store.markDispatched({ fence: row.fence, itemId: 'item-1', expectedRevision: row.items[0]!.revision }, lease);
       const retained = { modelMicros: 0, imageMicros: 400, totalMicros: 400 };

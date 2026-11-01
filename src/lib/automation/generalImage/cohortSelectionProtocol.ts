@@ -114,7 +114,7 @@ export function parseGeneralImageCohortSelectionReservation(value: unknown): Gen
   return v && id(v.cohortId) && hash(v.manifestDigest) && id(v.admissionId) && hash(v.selectionPolicyDigest) && hash(v.sheetDigest) && hash(v.inputDigest) && hash(v.routingPolicyId) && model(v.model) && count(v.reservedMicros, 100_000_000) && count(v.retainedMicros, 1_000_000_000)
     ? Object.freeze({ cohortId: v.cohortId, manifestDigest: v.manifestDigest, admissionId: v.admissionId, selectionPolicyDigest: v.selectionPolicyDigest, sheetDigest: v.sheetDigest, inputDigest: v.inputDigest, routingPolicyId: v.routingPolicyId, model: v.model, reservedMicros: v.reservedMicros, retainedMicros: v.retainedMicros }) : null;
 }
-export function parseGeneralImageCohortSelectionReceipt(value: unknown, memberCount = LIMIT.members): GeneralImageCohortSelectionReceipt | null {
+export function parseGeneralImageCohortSelectionReceipt(value: unknown, memberCount: number = LIMIT.members): GeneralImageCohortSelectionReceipt | null {
   const v = readExactDataRecord(value, { required: [...reservationKeys, 'schema', 'selectionId', 'chosenIndex', 'chosenItemId', 'selectionKind', 'fallbackReason', 'decisionDigest', 'modelReceipt'] });
   const reservation = v ? parseGeneralImageCohortSelectionReservation(Object.fromEntries(reservationKeys.map(key => [key, v[key]]))) : null;
   const receipt = v ? parseGeneralImageModelReceipt(v.modelReceipt) : null;
@@ -124,7 +124,7 @@ export function parseGeneralImageCohortSelectionReceipt(value: unknown, memberCo
     || (v.selectionKind === 'model-choice' ? v.fallbackReason !== null || !hash(v.decisionDigest) : v.selectionKind !== 'first-photo-fallback' || v.chosenIndex !== 0 || !['unsupported', 'uncertain', 'schema-invalid'].includes(v.fallbackReason as string) || (v.fallbackReason === 'schema-invalid' ? v.decisionDigest !== null : !hash(v.decisionDigest)))) return null;
   return Object.freeze({ ...reservation, schema: SCHEMA, selectionId: v.selectionId, chosenIndex: v.chosenIndex, chosenItemId: v.chosenItemId, selectionKind: v.selectionKind, fallbackReason: v.fallbackReason, decisionDigest: v.decisionDigest, modelReceipt: receipt }) as GeneralImageCohortSelectionReceipt;
 }
-export function parseGeneralImageCohortSelectionResult(value: unknown, memberCount = LIMIT.members): GeneralImageCohortSelectionResult | null {
+export function parseGeneralImageCohortSelectionResult(value: unknown, memberCount: number = LIMIT.members): GeneralImageCohortSelectionResult | null {
   const selected = readExactDataRecord(value, { required: ['status', 'receipt', 'decision'] });
   if (selected?.status === 'selected') {
     const receipt = parseGeneralImageCohortSelectionReceipt(selected.receipt, memberCount);
@@ -178,7 +178,7 @@ function freezeSelectionData<T>(value: T): T {
 }
 const issuedSelectionResults = new WeakMap<object, string>();
 /** The host issues only after current request/result and accounting checks; stored JSON remains inert. */
-export function issueGeneralImageCohortSelectionResult(value: unknown, memberCount = LIMIT.members): GeneralImageCohortSelectionResult | null {
+export function issueGeneralImageCohortSelectionResult(value: unknown, memberCount: number = LIMIT.members): GeneralImageCohortSelectionResult | null {
   const parsed = parseGeneralImageCohortSelectionResult(value, memberCount);
   if (!parsed) return null;
   const issued = freezeSelectionData(parsed);

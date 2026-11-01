@@ -30,8 +30,10 @@ async function fixture() {
       sourcePixelDigest: await digestGeneralImagePixelBytes(pixels), sourcePngDigest: await sha256Blob(png),
       invocation: { parameters: [{ name: 'strength', value: 0.2 + index / 10 }], referenceBindings: [] } };
   }));
-  const originals = { fence, manifestDigest: 'a'.repeat(64), goal: 'Warm the originals', sourceMethodDigest: method.contentDigest,
-    items: sources.map(source => ({ itemId: source.itemId, expectedRevision: 4, sourcePixelDigest: source.sourcePixelDigest, sourcePngDigest: source.sourcePngDigest })), sources } as CheckedGeneralImageCohortOriginals;
+  const originalData: Pick<CheckedGeneralImageCohortOriginals, Extract<keyof CheckedGeneralImageCohortOriginals, string>> = { fence, manifestDigest: 'a'.repeat(64), goal: 'Warm the originals', sourceMethodDigest: method.contentDigest,
+    items: sources.map(source => ({ itemId: source.itemId, expectedRevision: 4, sourcePixelDigest: source.sourcePixelDigest, sourcePngDigest: source.sourcePngDigest })), sources };
+  // The mocked store supplies the opaque token; its public source fields stay type checked.
+  const originals = originalData as CheckedGeneralImageCohortOriginals;
   const snapshot: GeneralImageCohortSnapshot = { fence, manifestDigest: originals.manifestDigest, createdAt: 1, stopped: true,
     committedBytes: 100, reservedBytes: 0, reservedBudget: budgets,
     manifest: { cohortId: fence.cohortId, items: await Promise.all(sources.map(async source => ({ itemId: source.itemId, sourcePixelDigest: source.sourcePixelDigest,

@@ -90,7 +90,15 @@ describe('closed parent cohort representative selection', () => {
     const selected = { status: 'selected' as const, receipt, decision };
     expect(await verifyGeneralImageCohortSelectionResult(request, manifest, selected)).toBe(true);
     expect(isIssuedGeneralImageCohortSelectionResult(selected)).toBe(false);
-    const issued = issueGeneralImageCohortSelectionResult(selected, manifest.items.length)!;
+    const memberCount: number = manifest.items.length;
+    expect(parseGeneralImageCohortSelectionReceipt(receipt, memberCount)).not.toBeNull();
+    expect(parseGeneralImageCohortSelectionResult(selected, memberCount)).not.toBeNull();
+    for (const invalidCount of [0, 1, 13, 2.5]) {
+      expect(parseGeneralImageCohortSelectionReceipt(receipt, invalidCount)).toBeNull();
+      expect(parseGeneralImageCohortSelectionResult(selected, invalidCount)).toBeNull();
+      expect(issueGeneralImageCohortSelectionResult(selected, invalidCount)).toBeNull();
+    }
+    const issued = issueGeneralImageCohortSelectionResult(selected, memberCount)!;
     expect(isIssuedGeneralImageCohortSelectionResult(issued)).toBe(true);
     expect(isIssuedGeneralImageCohortSelectionResult(JSON.parse(JSON.stringify(issued)))).toBe(false);
     expect(issued.status === 'selected' && Object.isFrozen(issued.receipt.modelReceipt.usage)).toBe(true);
