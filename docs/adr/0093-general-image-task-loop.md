@@ -193,6 +193,22 @@ provider dispatch; arbitrary resampling and implicit attachment sharing are not
 admitted. Generated output remains a candidate requiring independent review and
 browser-owned Keep. Generative pixels do not become a reusable method artifact.
 
+## Reusable recipes and planning efficiency amendment
+
+The owner-authorized eight-hour implementation follows the bounded
+[V9 specification](../../.codex/gia-generative-methods.md). It adds a method V2
+artifact of literal text and declared scalar parameters, lowered to the admitted
+image-service path. Existing V1 artifacts and digests remain valid. Exact prompts
+and service execution context are checked before dispatch; host trials and
+explicit saved evidence bind provider, model and reviewed adapter revision.
+A changed context requires fresh qualification. No reference sharing is implied.
+
+A plan may carry one checked region or method-load first action after ledger
+admission. An explicit geometric fallback may follow valid empty text
+segmentation. Existing source, protection, quota and Stop fences remain binding;
+there is no arbitrary action language or publication authority. General Image V9
+is a strict peer boundary with the specification's qualification obligations.
+
 
 ## Visual and method proof amendment — 2026-10-31
 
