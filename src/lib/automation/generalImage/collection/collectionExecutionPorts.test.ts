@@ -68,6 +68,30 @@ describe('collection execution persistence boundaries', () => {
     expect(f.holder.state.header.ledgerRevision).toBe(5); expect(collectionHeldBudget(f.holder.state)).toEqual(aggregate);
   });
 
+  it('never drops an unknown acknowledged hold and keeps pre-ACK concurrent holds separate', async () => {
+    const f = await fixture(); await f.reserve('one'); await f.admit('one', 2); await f.reserve('two');
+    const first = f.holder.state.items[0]!; const before = collectionHeldBudget(f.holder.state);
+    const base = { collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: first.attemptId! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: first.taskId!, outcome: 'unresolved', dispatch: 'unknown', conclusive: false, result: null };
+    const invalid = issueGeneralImageCollectionItemResultReceipt({ ...base, retained: zero })!;
+    await expect(f.api.commitAttempt({ ...f.write(), receipt: invalid }, f.lease)).rejects.toThrow();
+    expect(collectionHeldBudget(f.holder.state)).toEqual(before);
+    const retained = collectionAttemptBudget(f.manifest, true);
+    const valid = issueGeneralImageCollectionItemResultReceipt({ ...base, retained })!;
+    await f.api.commitAttempt({ ...f.write(), receipt: valid }, f.lease);
+    expect(f.holder.state.header.retainedBudget).toEqual(retained); expect(collectionHeldBudget(f.holder.state)).toEqual(before);
+    expect(f.holder.state.header.stopped).toBe(true);
+  });
+
+  it('keeps acknowledgements newer than an incoming aggregate separately held until its ledger cutoff', async () => {
+    const f = await fixture(); await f.reserve('one'); await f.admit('one', 2); await f.reserve('two'); await f.admit('two', 4);
+    const first = f.holder.state.items[0]!; const before = collectionHeldBudget(f.holder.state);
+    const retained = collectionAttemptBudget(f.manifest, true);
+    const receipt = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: first.attemptId! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: first.taskId!, outcome: 'unresolved', dispatch: 'unknown', conclusive: false, retained, result: null })!;
+    await f.api.commitAttempt({ ...f.write(), receipt }, f.lease);
+    expect(f.holder.state.header.ledgerRevision).toBe(4); expect(f.holder.state.header.balanceRevision).toBe(3);
+    expect(collectionHeldBudget(f.holder.state)).toEqual(before);
+  });
+
   it('keeps observed overages in full and blocks every later child reservation', async () => {
     const f = await fixture(); await f.reserve(); await f.admit(); const item = f.holder.state.items[0]!;
     const over = { modelMicros: 100_000_001, imageMicros: 0, totalMicros: 100_000_001 };

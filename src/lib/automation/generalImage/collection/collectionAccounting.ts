@@ -14,11 +14,11 @@ export function collectionBudgetWithin(value: GeneralImageCollectionBudgets, cei
   return value.modelMicros <= ceiling.modelMicros && value.imageMicros <= ceiling.imageMicros && value.totalMicros <= ceiling.totalMicros;
 }
 /** A newer aggregate already contains acknowledged holds; locally unacknowledged admissions remain conservative. */
-export function collectionHeldBudget(state: CollectionStoreState): GeneralImageCollectionBudgets {
+export function collectionHeldBudget(state: CollectionStoreState, includeUnacknowledged = true, throughLedgerRevision = Number.MAX_SAFE_INTEGER): GeneralImageCollectionBudgets {
   const { header } = state; const parent = header.parentReceipt;
   return state.items.reduce((sum, item) => {
     const attempt = item.attempts.find(attempt => attempt.attemptId === item.attemptId);
-    if (!attempt || item.terminal || parent?.stopped || attempt.executionEpoch !== parent?.executionEpoch
+    if (!attempt || !includeUnacknowledged && (!item.admission || item.admission.ledgerRevision > throughLedgerRevision) || item.terminal || parent?.stopped || attempt.executionEpoch !== parent?.executionEpoch
       || item.admission && item.admission.ledgerRevision <= header.balanceRevision) return sum;
     return addCollectionBudgets(sum, item.budget);
   }, header.retainedBudget);

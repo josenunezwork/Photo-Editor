@@ -151,7 +151,7 @@ export function createCollectionExecutionPorts(ports: CollectionStoreInternals, 
           || !receipt.conclusive && receipt.dispatch === 'never-dispatched') throw new Error('Terminal collection binding changed.');
         if (receipt.ledgerRevision === state.header.balanceRevision && !equal(receipt.retained, state.header.retainedBudget)) throw new Error('Conflicting collection ledger revision.');
         const advanceBalance = receipt.ledgerRevision > state.header.balanceRevision;
-        if (advanceBalance && !receipt.conclusive && !collectionBudgetWithin(state.header.retainedBudget, receipt.retained)) throw new Error('Uncertain receipt cannot release aggregate holds.');
+        if (advanceBalance && !receipt.conclusive && !collectionBudgetWithin(collectionHeldBudget(state, false, receipt.ledgerRevision), receipt.retained)) throw new Error('Uncertain receipt cannot release aggregate holds.');
         const header = { ...state.header, ledgerRevision: Math.max(state.header.ledgerRevision, receipt.ledgerRevision),
           ...(advanceBalance ? { retainedBudget: receipt.retained, balanceRevision: receipt.ledgerRevision } : {}), stopped: state.header.stopped || !receipt.conclusive || !collectionBudgetWithin(receipt.retained, state.header.manifest.budgets) };
         const updated: StoredCollectionItem = { ...current, revision: current.revision + 1, active: false, reservedBytes: 0, metadataHoldBytes: 0, terminal: receipt,
