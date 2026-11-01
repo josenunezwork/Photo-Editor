@@ -10,8 +10,11 @@ import { listProjectMethods, saveProjectMethod } from '@/lib/automation/generalI
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageModelRoutingPolicy, type GeneralImageProposal, type GeneralImageWorkerPort, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegionPreparationResult, GeneralImageMethodSourceRegionPreparationReceipt, GeneralImageMethodRegionPreparationCapability } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+
+type SourcePreparationResult = Omit<GeneralImageMethodRegionPreparationResult, 'receipt'> & Readonly<{ receipt: GeneralImageMethodSourceRegionPreparationReceipt }>;
 
 const policy: GeneralImageModelRoutingPolicy = { plannerProvider: 'openai', plannerAdapterRevision: 'openai-responses-v1', policyId: 'a'.repeat(64), routine: { model: 'terra', maxCostMicrosPerCall: 100 }, repair: { model: 'sol', maxCostMicrosPerCall: 100 }, critic: { model: 'luna', maxCostMicrosPerCall: 100 }, 'expert-critic': { model: 'sol', maxCostMicrosPerCall: 100 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Warmth', purpose: 'Warm a photo', appliesWhen: 'Warmer tone requested', excludes: 'Exact color preservation', guidance: 'Preserve alpha.', parameters: [], referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' } };
@@ -33,19 +36,21 @@ const accept: GeneralImageProposal = { kind: 'critique', verdict: 'accept', summ
 describe('method controller integration', () => {
   it('prepares an ordinary V3 trial before computation and binds expert proof to that actual preparation', async () => {
     const model = { modelId: 'sam', checkpointSha256: 'e'.repeat(64), executionRevision: 'sam-revision' };
-    const preparedDefinition: GeneralImageMethodDefinition = { ...definition, schema: 'general-image-method-v3', referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } };
+    const preparedDefinition: Extract<GeneralImageMethodDefinition, { schema: 'general-image-method-v3' }> = { ...definition, schema: 'general-image-method-v3', referenceSlots: [], artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: { kind: 'sam-text', model, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } };
     const { controller, worker } = fixture([{ ...create, kind: 'method-create', definition: preparedDefinition }, accept]);
     const status = await worker.status(new AbortController().signal);
-    vi.mocked(worker.status).mockResolvedValue({ ...status, methodRegionPreparation: { version: 'general-image-method-region-preparation-v2', ready: true, executionRevision: 'sam-text-region-preparation-v2', models: [model] } });
-    worker.prepareMethodRegion = vi.fn(async request => {
+    const capability: GeneralImageMethodRegionPreparationCapability = { version: 'general-image-method-region-preparation-v2', ready: true, executionRevision: 'sam-text-region-preparation-v2', models: [model] };
+    vi.mocked(worker.status).mockResolvedValue({ ...status, methodRegionPreparation: capability });
+    const prepareMethodRegion = vi.fn(async (request: GeneralImageMethodRegionPreparationRequest): Promise<SourcePreparationResult> => {
       const resolved = { ...request.invocation, targetRegionId: 'prepared-target' };
       const sourceSha256 = await sha256Bytes(decodeGeneralImagePixels(request.source)!);
       const support = new Uint8Array([0, 0, 0, 255]);
       return { invocation: resolved, receipt: { schema: 'general-image-method-region-preparation-v2', proofRevision: 'sam-support-reuse-v1', logicalOperations: 1, supportOrigin: 'computed', originPreparationId: 'preparation-1', registryId: 'registry-1', supportKey: await digestGeneralImageMethodRegionPreparationSupportKey(request, 'registry-1'), preparationId: 'preparation-1', taskId: request.taskId, intentEpoch: request.intentEpoch, methodContentDigest: request.method.contentDigest, originalInvocationDigest: request.invocationDigest, resolvedInvocationDigest: await digestGeneralImageMethodInvocation(resolved), sourceDigest: await digestGeneralImagePixels(request.source), sourceSha256, protectionDigest: null, effectiveMaskSha256: await sha256Bytes(support), model, targetRegionId: 'prepared-target', completedOperations: 1 }, region: { id: 'prepared-target', taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: 'source', sourceSha256, maskSha256: await sha256Bytes(new Uint8Array([255])), width: 1, height: 1, version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: [], overlayPreviewId: null, provenance: 'model', modelId: model.modelId, checkpointSha256: model.checkpointSha256, score: 1, scoreKind: 'detector-confidence', alpha8Base64: btoa(String.fromCharCode(255)) }, effectiveMask: { id: 'mask', name: 'Support', role: 'mask', ...encodeGeneralImagePixels(1, 1, support)! } };
     });
+    worker.prepareMethodRegion = prepareMethodRegion;
     await controller.start(input);
-    expect(worker.prepareMethodRegion).toHaveBeenCalledOnce();
-    const prep = vi.mocked(worker.prepareMethodRegion).mock.calls[0]![0];
+    expect(prepareMethodRegion).toHaveBeenCalledOnce();
+    const prep = prepareMethodRegion.mock.calls[0]![0];
     expect(prep.invocation).not.toHaveProperty('targetRegionId');
     const execution = vi.mocked(worker.experiment).mock.calls[0]![0].method!;
     expect(execution.preparation?.originalInvocationDigest).toBe(prep.invocationDigest);
