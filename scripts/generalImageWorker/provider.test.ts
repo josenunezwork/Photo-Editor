@@ -35,7 +35,7 @@ function provider(fetcher: typeof fetch, imageService = false) {
 }
 
 function proposalResponse(value: unknown, requirementIds = ['req-1']): Response {
-  if (typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'critique') {
+  if (typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'critique' && !('sourceComparison' in value)) {
     value = { ...value, sourceComparison: { revision: 'source-comparison-v1', requirements: requirementIds.map(requirementId => ({ requirementId, sourceObservation: 'Original detail is visible.', candidateObservation: 'Current detail is visible.', result: 'met' })), preservation: { sourceLandmarks: ['Original structure'], candidateDifferences: ['Structure remains visible'], result: 'preserved' } } };
   }
   return new Response(JSON.stringify({ model: 'gpt-6-luna', status: 'completed', output_text: JSON.stringify({ proposal: value }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -507,7 +507,7 @@ describe('general image provider backend', () => {
     const choices = outbound(fetcher).text.format.schema.properties.proposal.anyOf;
     expect(choices).toHaveLength(2);
     expect(choices.some(choice => choice.required.includes('requirements'))).toBe(false);
-    expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
+    expect(choices.find(choice => choice.required.includes('metRequirementIds'))?.required).toEqual(['sourceComparison', 'kind', 'verdict', 'uncertainReason', 'summary', 'issues', 'metRequirementIds', 'unmetRequirementIds']);
     expect(outbound(fetcher).instructions).toContain('it may be partial progress');
     expect(outbound(fetcher).instructions).toContain('every met and unmet requirement ID, including any regression');
     expect(outbound(fetcher).instructions).toContain('Never call the whole assignment complete until every requirement is met');
@@ -526,8 +526,8 @@ describe('general image provider backend', () => {
   it('normalizes null attribution arrays without treating them as satisfaction', async () => {
     const plannerFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'experiment', program: 'result = {}', explanation: 'Measure the first requirement.', requirementIds: null }));
     await expect(provider(plannerFetcher).propose(request, signal)).resolves.toMatchObject({ proposal: { kind: 'experiment', requirementIds: [] } });
-    const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null }));
-    await expect(provider(criticFetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', metRequirementIds: [], unmetRequirementIds: [] } });
+    const criticFetcher = vi.fn<typeof fetch>(async () => proposalResponse({ kind: 'critique', verdict: 'accept', summary: 'Candidate is visible.', issues: [], metRequirementIds: null, unmetRequirementIds: null, sourceComparison: { revision: 'source-comparison-v1', requirements: [{ requirementId: 'req-1', sourceObservation: 'Source is visible.', candidateObservation: 'Evidence does not establish the requested outcome.', result: 'unclear' }], preservation: { sourceLandmarks: ['Source structure'], candidateDifferences: ['No established structural change'], result: 'preserved' } } }));
+    await expect(provider(criticFetcher).propose({ ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' } }, signal)).resolves.toMatchObject({ proposal: { kind: 'critique', verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [], unmetRequirementIds: [] } });
   });
 
   it('rejects malformed model output before it can become a proposal', async () => {

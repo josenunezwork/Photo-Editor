@@ -195,6 +195,9 @@ describe('provider-private source comparison', () => {
     expect(review({ ...critique, sourceComparison: { ...comparison, requirements: [{ ...row, result: 'unmet' }] } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
     expect(review({ ...critique, sourceComparison: { ...comparison, preservation: { ...comparison.preservation, result: 'unclear' } } })).toMatchObject({ verdict: 'uncertain', metRequirementIds: [] });
   });
+  it('treats null canonical attribution conflicting with structured satisfaction as uncertain', () => {
+    expect(validateGeneralImageModelProposal({ proposal: { ...critique, metRequirementIds: null, unmetRequirementIds: null } }, critic)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: ['req-1'], unmetRequirementIds: [] });
+  });
   it('retains consistent partial-progress acceptance with preservation', () => {
     const partial = { ...critique, metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'], sourceComparison: { ...comparison, requirements: [row, { ...row, requirementId: 'req-2', candidateObservation: 'Second requested change is not yet visible.', result: 'unmet' }] } };
     expect(validateGeneralImageModelProposal({ proposal: partial }, { ...critic, requirements: [...critic.requirements, { id: 'req-2', text: 'Preserve another visible detail.' }] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
