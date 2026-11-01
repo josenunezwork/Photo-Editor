@@ -1,0 +1,72 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
+import { IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '../methodProtocol';
+import type { GeneralImageMethodList } from '../methodLibrary';
+import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt } from './collectionProtocol';
+import type { GeneralImageCollectionManifest } from './collectionTypes';
+import { generalImageCollectionStore as store } from './collectionStore';
+
+const listing = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock('../methodLibrary', () => ({ listProjectMethods: async () => listing.value }));
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('navigator', { locks: { request: async (_name: string, _options: unknown, callback: (lock: object) => Promise<unknown>) => callback({}) } });
+});
+afterEach(() => vi.unstubAllGlobals());
+async function fixture() {
+  await saveProject({ id: 'project', name: 'Project', createdAt: 1, updatedAt: 1, documents: [] });
+  const incarnation = (await readProjectIncarnationV1('project'))!;
+  const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint photo', appliesWhen: 'A photo', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  const method = { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, provenance: { model: 'test', route: 'repair' as const }, definition };
+  const invocation = { parameters: [], referenceBindings: [] }; const invocationDigest = await digestGeneralImageMethodInvocation(invocation);
+  const evidence = { basis: 'model' as const, requirementCount: 1, qualification: {} };
+  await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, methods) => {
+    methods.put({ id: JSON.stringify(['image-method-fence', 'project']), epoch: 'methods' });
+    methods.put({ id: JSON.stringify(['image-method', 'project', 'method', method.contentDigest]), projectId: 'project', version: method, evidence });
+  });
+  listing.value = { status: 'ready', fence: { incarnation, epoch: 'methods' }, methods: [method], evidence: [{ methodId: 'method', contentDigest: method.contentDigest, summary: evidence }], learning: [], selectedLearning: [], selectedEvidence: [] } as unknown as GeneralImageMethodList;
+  const ticket = (await store.captureProjectTicket('project', { incarnation, epoch: 'methods' }))!;
+  const input = async (collectionId: string, count = 1) => {
+    const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId, members: Array.from({ length: count }, (_, index) => ({ memberId: `member-${index}`, index, kind: 'image' as const, source: { originalSha256: 'a'.repeat(64), sourcePixelDigest: 'b'.repeat(64), width: 500, height: 500, encodedBytes: 100, decodeRevision: 'general-image-raster-decode-v1' as const }, invocation, invocationDigest })),
+      method, goal: 'Tint all photos', visualRequirements: [{ id: 'look', text: 'Color changes' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null,
+      routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
+    return { projectId: 'project', projectTicket: ticket, manifest, manifestDigest: await digestGeneralImageCollectionManifest(manifest), names: manifest.members.map(member => ({ memberId: member.memberId, name: `${member.memberId}.png` })) };
+  };
+  return { input, incarnation, ticket };
+}
+
+describe('collection atomic storage facade', () => {
+  it('creates metadata without source arrays, shares two persistent job slots, and never auto-deletes history', async () => {
+    const f = await fixture();
+    for (const id of ['one', 'two']) { const input = await f.input(id, 500); await store.withLease(id, async lease => { const snapshot = await store.create(input, lease); expect(snapshot.counts.total).toBe(500); expect(snapshot.committedBytes).toBe(0); }); }
+    const third = await f.input('three'); await store.withLease('three', lease => expect(store.create(third, lease)).rejects.toMatchObject({ reason: 'quota' }));
+    expect((await store.list('project')).map(snapshot => snapshot.fence.collectionId)).toEqual(['one', 'two']);
+    await runImageCollectionTransaction('project', 'readonly', view => { expect(view.rows.sources).toHaveLength(0); expect(view.rows.spool).toHaveLength(0); });
+  });
+
+  it('reserves four MiB per parent before paid child work and reserves stage capacity before pixels exist', async () => {
+    const f = await fixture(); const input = await f.input('collection', 13);
+    await store.withLease('collection', async lease => {
+      let snapshot = await store.create(input, lease);
+      const parent = issueGeneralImageCollectionReceipt({ collectionId: 'collection', manifestDigest: input.manifestDigest, ledgerId: 'ledger', admissionId: 'admission', executionEpoch: 1, ledgerRevision: 1, retained: { modelMicros: 0, imageMicros: 0, totalMicros: 0 }, authorizedMemberIds: input.manifest.members.map(member => member.memberId), canaryMemberId: 'member-0', continued: true, stopped: false })!;
+      snapshot = await store.recordParentReceipt({ fence: snapshot.fence, expectedRevision: snapshot.revision, receipt: parent, stillAuthorized: () => true }, lease);
+      await runImageCollectionTransaction('project', 'readonly', view => { const usage = imageCollectionUsage(view.rows); expect(usage.metadataBytes + usage.metadataReservedBytes).toBe(IMAGE_COLLECTION_METADATA_LIMIT_BYTES); });
+      for (let index = 0; index < 12; index++) { const member = input.manifest.members[index]!; if (member.kind !== 'image') throw new Error('image'); await store.reserveStage({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: 1, sourceIdentity: member.source, stillAuthorized: () => true }, lease); }
+      const last = input.manifest.members[12]!; if (last.kind !== 'image') throw new Error('image');
+      await expect(store.reserveStage({ fence: snapshot.fence, memberId: last.memberId, expectedRevision: 1, sourceIdentity: last.source, stillAuthorized: () => true }, lease)).rejects.toMatchObject({ reason: 'quota' });
+      await runImageCollectionTransaction('project', 'readonly', view => { expect(view.rows.spool).toHaveLength(0); expect(imageCollectionUsage(view.rows).reservedBytes).toBeGreaterThan(0); });
+    });
+  });
+
+  it('refuses stale census tickets after project replacement and refuses unsaved methods', async () => {
+    const f = await fixture(); const input = await f.input('collection');
+    listing.value = { status: 'ready', fence: { incarnation: f.incarnation, epoch: 'methods' }, methods: [], evidence: [] };
+    await store.withLease('collection', lease => expect(store.create(input, lease)).rejects.toThrow());
+    await deleteProject('project'); await saveProject({ id: 'project', name: 'New Project', createdAt: 2, updatedAt: 2, documents: [] });
+    expect(await store.captureProjectTicket('project', { incarnation: f.incarnation, epoch: 'methods' })).toBeNull();
+    await store.withLease('collection', lease => expect(store.create(input, lease)).rejects.toThrow());
+  });
+});

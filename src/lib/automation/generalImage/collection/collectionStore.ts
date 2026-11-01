@@ -1,0 +1,187 @@
+/** Local collection transactions serialize lifecycle, shared pixels and conservative worker accounting. */
+import { isRecord } from '@/lib/guards';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
+import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
+import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES,
+  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+import { cohortForgetKey, cohortProjectIdFromKey, GENERAL_IMAGE_COHORT_QUOTA_BYTES, GENERAL_IMAGE_COHORT_QUOTA_ID,
+  sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/imageCohortSchema';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { listProjectMethods, type GeneralImageMethodFence } from '../methodLibrary';
+import { parseGeneralImageMethodVersion } from '../methodProtocol';
+import { digestGeneralImageCollectionManifest, parseGeneralImageCollectionManifest, verifyGeneralImageCollectionManifest } from './collectionProtocol';
+import { collectionSnapshot, emptyCollectionBudget } from './collectionAccounting';
+import { collectionEpoch, collectionId, collectionRowsFor, headerEnvelope, itemEnvelope, readStoredCollectionHeader, readStoredCollectionItems,
+  sameCollectionFence, validCollectionFence, collectionItemSnapshot, type StoredCollectionHeader, type StoredCollectionItem } from './collectionStoredRecords';
+import type { CollectionStoreInternals, CollectionStoreState, CollectionStoreMutation } from './collectionStoreInternals';
+import type { GeneralImageCollectionCreateInput, GeneralImageCollectionFence, GeneralImageCollectionLease, GeneralImageCollectionProjectTicket,
+  GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from './collectionStoreTypes';
+import { createCollectionReadPorts } from './collectionReadPorts';
+import { createCollectionDeliveryPersistence } from './collectionDeliveryPersistence';
+import { createCollectionExecutionPorts } from './collectionExecutionPorts';
+export type * from './collectionStoreTypes';
+
+export class GeneralImageCollectionStoreError extends Error {
+  constructor(readonly reason: 'quota') { super('Collection storage capacity exceeded.'); this.name = 'GeneralImageCollectionStoreError'; }
+}
+
+interface Lifecycle { projectId: string; projectIncarnation: string; forgetEpoch: string | null; eraseEpoch: string | null; methodEpoch: string }
+const tickets = new WeakMap<object, Lifecycle>();
+const leases = new WeakMap<object, { collectionId: string; epoch: string }>();
+const methodFenceKey = (projectId: string) => JSON.stringify(['image-method-fence', projectId]);
+function immutable<T>(value: T): T {
+  const freeze = (entry: unknown): void => { if (entry && typeof entry === 'object' && !Object.isFrozen(entry)) { for (const child of Object.values(entry)) freeze(child); Object.freeze(entry); } };
+  const copy = structuredClone(value); freeze(copy); return copy;
+}
+function assertLease(lease: GeneralImageCollectionLease, collectionId: string): string {
+  const current = lease && leases.get(lease); if (!current || current.collectionId !== collectionId) throw new Error('Collection lease required.'); return current.epoch;
+}
+async function withLease<T>(collectionId: string, work: (lease: GeneralImageCollectionLease) => Promise<T>): Promise<T | null> {
+  if (!collectionId || !collectionId.match(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/)) throw new Error('Invalid collection identifier.');
+  if (typeof navigator === 'undefined' || !navigator.locks?.request) throw new Error('Collection locks unavailable.');
+  return navigator.locks.request(`${scopedResourceName(PROCESS_RESOURCE_NAMES.automationJobs)}:image-collection:${collectionId}`, { ifAvailable: true, mode: 'exclusive' }, async lock => {
+    if (!lock) return null; const lease = Object.freeze({}) as GeneralImageCollectionLease;
+    leases.set(lease, { collectionId, epoch: crypto.randomUUID() }); try { return await work(lease); } finally { leases.delete(lease); }
+  });
+}
+function lifecycleCurrent(fence: GeneralImageCollectionFence, view: ImageCollectionTransaction): boolean {
+  return view.incarnation === fence.projectIncarnation && collectionEpoch(view.rows.headers, collectionForgetKey(fence.projectId)) === fence.forgetEpoch
+    && collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) === fence.eraseEpoch;
+}
+function requireState(fence: GeneralImageCollectionFence, view: ImageCollectionTransaction): CollectionStoreState {
+  if (!validCollectionFence(fence) || !lifecycleCurrent(fence, view)) throw new Error('Stale collection lifecycle.');
+  const header = readStoredCollectionHeader(view.rows, fence.projectId, fence.collectionId);
+  if (!header || !sameCollectionFence(header.fence, fence)) throw new Error('Stale collection generation.');
+  return { header, items: readStoredCollectionItems(view.rows, header), rows: view.rows };
+}
+function mergeRows(current: readonly unknown[], changed: readonly unknown[], removed: readonly string[] = []): readonly unknown[] {
+  const keys = new Set([...removed, ...changed.map(row => isRecord(row) && typeof row.id === 'string' ? row.id : (() => { throw new Error('Invalid collection mutation.'); })())]);
+  return [...current.filter(row => !isRecord(row) || !keys.has(String(row.id))), ...changed];
+}
+function applyMutation<T>(view: ImageCollectionTransaction, current: CollectionStoreState, mutation: CollectionStoreMutation<T>, creating = false): T {
+  try {
+  const original = current.header; let header = { ...(mutation.header ?? original), revision: creating ? 1 : original.revision + 1, metadataReservedBytes: 0 };
+  if (header.fence.projectId !== original.fence.projectId || header.fence.collectionId !== original.fence.collectionId || header.fence.collectionEpoch !== original.fence.collectionEpoch
+    || header.manifestDigest !== original.manifestDigest || JSON.stringify(header.manifest) !== JSON.stringify(original.manifest)) throw new Error('Collection identity is immutable.');
+  const changes = { headers: [headerEnvelope(header)], items: (mutation.items ?? []).map(item => itemEnvelope(header, item)), sources: mutation.sources ?? [], spool: mutation.spool ?? [] };
+  for (const values of Object.values(changes)) for (const value of values) {
+    if (!isRecord(value) || imageCollectionProjectIdFromKey(value.id) !== header.fence.projectId || imageCollectionIdFromKey(value.id) !== header.fence.collectionId) throw new Error('Collection key ownership mismatch.');
+  }
+  for (const key of [...mutation.deleteSources ?? [], ...mutation.deleteSpool ?? []]) if (imageCollectionProjectIdFromKey(key) !== header.fence.projectId || imageCollectionIdFromKey(key) !== header.fence.collectionId) throw new Error('Collection delete ownership mismatch.');
+  let rows: ImageCollectionRows = { headers: mergeRows(view.rows.headers, changes.headers), items: mergeRows(view.rows.items, changes.items),
+    sources: mergeRows(view.rows.sources, changes.sources, mutation.deleteSources), spool: mergeRows(view.rows.spool, changes.spool, mutation.deleteSpool) };
+  let items = readStoredCollectionItems(rows, header); const own = collectionRowsFor(rows, header.fence.projectId, header.fence.collectionId);
+  const actual = imageCollectionUsage(own).metadataBytes; const logicalHold = items.reduce((sum, item) => sum + item.metadataHoldBytes, 0);
+  if (actual + logicalHold > IMAGE_COLLECTION_METADATA_LIMIT_BYTES) throw new GeneralImageCollectionStoreError('quota');
+  header = { ...header, metadataReservedBytes: header.parentReceipt && !header.stopped ? IMAGE_COLLECTION_METADATA_LIMIT_BYTES - actual : logicalHold };
+  rows = { ...rows, headers: mergeRows(rows.headers, [headerEnvelope(header)]) };
+  try { imageCollectionUsage(rows); } catch (error) {
+    if (error instanceof Error && error.message === 'Collection metadata capacity exceeded.') throw new GeneralImageCollectionStoreError('quota'); throw error;
+  }
+  let windowCount = 0; let windowPixels = 0;
+  for (const item of items) {
+    const member = header.manifest.members[item.index]!;
+    const hasPixels = own.spool.some(row => isRecord(row) && typeof row.id === 'string' && row.id === collectionSpoolKey(header.fence.projectId, header.fence.collectionId, item.memberId) && ['sourcePng', 'resultPng', 'previewPng', 'overlayPng'].some(key => row[key] instanceof Blob));
+    if (item.reservedBytes > 0 || hasPixels) { windowCount++; if (member.kind === 'image') windowPixels += member.source.width * member.source.height; }
+  }
+  if (windowCount > 12 || windowPixels > 12_000_000 || sharedImageActiveItems(view.cohorts, rows) > 2) throw new GeneralImageCollectionStoreError('quota');
+  const quota = sharedImageQuotaUsage(view.cohorts, rows);
+  if (quota.committedBytes + quota.reservedBytes > GENERAL_IMAGE_COHORT_QUOTA_BYTES) throw new GeneralImageCollectionStoreError('quota');
+  readStoredCollectionHeader(rows, header.fence.projectId, header.fence.collectionId); items = readStoredCollectionItems(rows, header);
+  view.stores.headers.put(headerEnvelope(header));
+  for (const row of changes.items) view.stores.items.put(row);
+  for (const row of changes.sources) view.stores.sources.put(row);
+  for (const row of changes.spool) view.stores.spool.put(row);
+  for (const key of mutation.deleteSources ?? []) view.stores.sources.delete(key);
+  for (const key of mutation.deleteSpool ?? []) view.stores.spool.delete(key);
+  view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota });
+  return mutation.result({ header, items, rows });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Collection metadata capacity exceeded.') throw new GeneralImageCollectionStoreError('quota'); throw error;
+  }
+}
+const internals: CollectionStoreInternals = {
+  async load(value) {
+    if (!validCollectionFence(value)) throw new Error('Invalid collection fence.');
+    const fence = { ...value };
+    const state = await runImageCollectionTransaction(fence.projectId, 'readonly', view => requireState(fence, view));
+    if (await digestGeneralImageCollectionManifest(state.header.manifest) !== state.header.manifestDigest) throw new Error('Corrupt collection manifest digest.');
+    return runImageCollectionTransaction(fence.projectId, 'readonly', view => { const fresh = requireState(fence, view); if (JSON.stringify(fresh.header) !== JSON.stringify(state.header)) throw new Error('Collection changed during read.'); return fresh; });
+  },
+  async mutate<T>(value: GeneralImageCollectionFence, work: (state: CollectionStoreState) => CollectionStoreMutation<T>): Promise<T> {
+    if (!validCollectionFence(value)) throw new Error('Invalid collection fence.');
+    const fence = { ...value }; const checked = await internals.load(fence);
+    return runImageCollectionTransaction(fence.projectId, 'readwrite', view => { const state = requireState(fence, view);
+      if (state.header.manifestDigest !== checked.header.manifestDigest || JSON.stringify(state.header.manifest) !== JSON.stringify(checked.header.manifest)) throw new Error('Collection manifest changed.');
+      return applyMutation(view, state, work(state)); });
+  },
+  async isCurrent(fence, memberId, revision) {
+    try { return await runImageCollectionTransaction(fence.projectId, 'readonly', view => requireState(fence, view).items.some(item => item.memberId === memberId && item.revision === revision)); } catch { return false; }
+  },
+};
+async function captureProjectTicket(projectId: string, methodFence: GeneralImageMethodFence): Promise<GeneralImageCollectionProjectTicket | null> {
+  const expected = readExactDataRecord(methodFence, { required: ['incarnation', 'epoch'] });
+  if (!collectionId(projectId) || !expected || !collectionId(expected.incarnation) || !collectionId(expected.epoch)) return null;
+  const lifecycle = await runImageCollectionTransaction(projectId, 'readonly', view => view.incarnation === expected.incarnation && collectionEpoch(view.methods, methodFenceKey(projectId)) === expected.epoch
+    ? { projectId, projectIncarnation: view.incarnation, methodEpoch: expected.epoch as string, forgetEpoch: collectionEpoch(view.rows.headers, collectionForgetKey(projectId)), eraseEpoch: collectionEpoch(view.rows.headers, IMAGE_COLLECTION_ERASE_ID) } : null);
+  if (!lifecycle) return null; const ticket = Object.freeze({}) as GeneralImageCollectionProjectTicket; tickets.set(ticket, lifecycle); return ticket;
+}
+async function create(input: GeneralImageCollectionCreateInput, lease: GeneralImageCollectionLease): Promise<GeneralImageCollectionSnapshot> {
+  const manifest = parseGeneralImageCollectionManifest(input.manifest); const lifecycle = input.projectTicket && tickets.get(input.projectTicket);
+  if (!manifest || !lifecycle || input.projectId !== lifecycle.projectId || !Array.isArray(input.names) || input.names.length !== manifest.members.length) throw new Error('Invalid collection intake.');
+  const owner = assertLease(lease, manifest.collectionId); const names = input.names.map(row => readExactDataRecord(row, { required: ['memberId', 'name'] }));
+  if (names.some(row => !row || !collectionId(row.memberId) || typeof row.name !== 'string' || row.name.length < 1 || row.name.length > 240) || new Set(names.map(row => row!.memberId)).size !== names.length) throw new Error('Invalid collection local names.');
+  if (!await verifyGeneralImageCollectionManifest(manifest) || await digestGeneralImageCollectionManifest(manifest) !== input.manifestDigest) throw new Error('Invalid collection manifest.');
+  const methodKey = JSON.stringify(['image-method', input.projectId, manifest.method.methodId, manifest.method.contentDigest]);
+  const savedBytes = await runImageCollectionTransaction(input.projectId, 'readonly', view => JSON.stringify(view.methods.find(row => isRecord(row) && row.id === methodKey)));
+  const methods = await listProjectMethods(input.projectId);
+  if (methods.status !== 'ready' || methods.fence.incarnation !== lifecycle.projectIncarnation || methods.fence.epoch !== lifecycle.methodEpoch
+    || !methods.evidence.some(row => row.methodId === manifest.method.methodId && row.contentDigest === manifest.method.contentDigest && row.summary.qualification)
+    || !methods.methods.some(method => JSON.stringify(method) === JSON.stringify(manifest.method))) throw new Error('Collection requires a current qualified saved method.');
+  const fence: GeneralImageCollectionFence = { projectId: input.projectId, projectIncarnation: lifecycle.projectIncarnation, collectionId: manifest.collectionId, forgetEpoch: lifecycle.forgetEpoch, eraseEpoch: lifecycle.eraseEpoch, collectionEpoch: crypto.randomUUID(), generation: 1 };
+  const header: StoredCollectionHeader = { fence, revision: 1, manifest, manifestDigest: input.manifestDigest, createdAt: Date.now(), stopped: false,
+    parentReceipt: null, retainedBudget: emptyCollectionBudget(), ledgerRevision: 0, balanceRevision: 0, ownerLeaseEpoch: owner, metadataReservedBytes: 0 };
+  const items: StoredCollectionItem[] = manifest.members.map(member => { const name = names.find(row => row!.memberId === member.memberId)?.name;
+    if (typeof name !== 'string') throw new Error('Missing collection local name.');
+    return { memberId: member.memberId, index: member.index, name, revision: 1, executionState: member.kind === 'unsupported' ? 'unsupported' : 'unattempted', deliveryState: 'not-ready',
+      sourceRequired: member.kind === 'image', attemptId: null, taskId: null, deadlineAt: null, reason: member.kind === 'unsupported' ? member.reason : null,
+      deliveryIntent: null, active: false, reservedBytes: 0, metadataHoldBytes: 0, budget: emptyCollectionBudget(), admission: null, terminal: null,
+      attempts: [], deliveryHistory: [], leaseEpoch: null, sourcePngDigest: null, previewPngDigest: null, overlayPngDigest: null }; });
+  return runImageCollectionTransaction(input.projectId, 'readwrite', view => {
+    assertLease(lease, manifest.collectionId);
+    if (!lifecycleCurrent(fence, view) || collectionEpoch(view.methods, methodFenceKey(input.projectId)) !== lifecycle.methodEpoch) throw new Error('Stale collection intake ticket.');
+    const saved = view.methods.find(row => isRecord(row) && row.id === methodKey);
+    if (!isRecord(saved) || JSON.stringify(saved) !== savedBytes || JSON.stringify(parseGeneralImageMethodVersion(saved.version)) !== JSON.stringify(manifest.method)) throw new Error('Saved collection method changed.');
+    if (readStoredCollectionHeader(view.rows, input.projectId, manifest.collectionId)) throw new Error('Collection already exists.');
+    const jobs = view.rows.headers.filter(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === input.projectId && imageCollectionIdFromKey(row.id) !== null).length
+      + view.cohorts.filter(row => isRecord(row) && typeof row.id === 'string' && cohortProjectIdFromKey(row.id) === input.projectId && row.id !== cohortForgetKey(input.projectId)).length;
+    if (jobs >= 2) throw new GeneralImageCollectionStoreError('quota');
+    return immutable(applyMutation(view, { header, items, rows: view.rows }, { items, result: collectionSnapshot }, true));
+  });
+}
+async function read(projectId: string, collectionId: string): Promise<GeneralImageCollectionSnapshot | null> {
+  if (!collectionId || !projectId) return null;
+  const header = await runImageCollectionTransaction(projectId, 'readonly', view => readStoredCollectionHeader(view.rows, projectId, collectionId));
+  if (!header) return null; return immutable(collectionSnapshot(await internals.load(header.fence)));
+}
+async function list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]> {
+  const ids = await runImageCollectionTransaction(projectId, 'readonly', view => view.rows.headers.flatMap(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) ? [imageCollectionIdFromKey(row.id)!] : []));
+  const result: GeneralImageCollectionSnapshot[] = []; for (const id of ids) { const snapshot = await read(projectId, id); if (snapshot) result.push(snapshot); } return Object.freeze(result);
+}
+const readers = createCollectionReadPorts(internals);
+const delivery = createCollectionDeliveryPersistence(internals, readers);
+const execution = createCollectionExecutionPorts(internals, assertLease, read);
+const store: GeneralImageCollectionStorePort = { captureProjectTicket, withLease, create, read, list,
+  async readPage(input) { if (!Number.isSafeInteger(input.offset) || input.offset < 0 || !Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 25) throw new Error('Invalid collection page.');
+    const state = await internals.load(input.fence); return immutable(state.items.slice(input.offset, input.offset + input.limit).map(item => collectionItemSnapshot(state.header, item))); },
+  ...execution, readSource: readers.readSource, isSourceCurrent: readers.isSourceCurrent, readResult: readers.readResult, isResultCurrent: readers.isResultCurrent,
+  readCanary: readers.readCanary, isCanaryCurrent: readers.isCanaryCurrent, ...delivery,
+  async delete(fence, lease) { assertLease(lease, fence.collectionId); await internals.load(fence);
+    await runImageCollectionTransaction(fence.projectId, 'readwrite', view => { requireState(fence, view); assertLease(lease, fence.collectionId);
+      const own = collectionRowsFor(view.rows, fence.projectId, fence.collectionId); const remaining = Object.fromEntries(Object.entries(view.rows).map(([kind, rows]) => [kind, rows.filter(row => !isRecord(row) || !own[kind as keyof ImageCollectionRows].includes(row))])) as unknown as ImageCollectionRows;
+      const quota = sharedImageQuotaUsage(view.cohorts, remaining);
+      for (const [kind, rows] of Object.entries(own)) for (const row of rows) if (isRecord(row)) view.stores[kind as keyof ImageCollectionRows].delete(row.id as string);
+      view.cohortStore.put({ id: GENERAL_IMAGE_COHORT_QUOTA_ID, ...quota }); }); },
+};
+export const generalImageCollectionStore = Object.freeze(store);
