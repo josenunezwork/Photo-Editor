@@ -10,7 +10,7 @@ import { GENERAL_IMAGE_METHOD_REFERENCE_DECODE_REVISION as DECODE, GENERAL_IMAGE
 
 const budget = { maxDepth: 2, maxNodes: 16, maxStringCodeUnits: 1024, maxUtf8Bytes: 2048 };
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const slot = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(value);
+const slot = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
 const dimension = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= LIMIT.pixels;
 
 export function parseGeneralImageMethodReferenceWitness(value: unknown): GeneralImageMethodReferenceWitness | null {

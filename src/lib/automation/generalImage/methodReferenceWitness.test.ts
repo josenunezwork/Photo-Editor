@@ -39,6 +39,14 @@ describe('stable content witness for one prepared method reference', () => {
     expect(await digestGeneralImageMethodReferenceWitness(witness)).not.toBe(await sha256Text(canonical));
     expect(JSON.stringify(witness)).not.toContain(f.asset.name); expect(witness).not.toHaveProperty('assetId');
   });
+  it('uses the existing method slot grammar for every valid leading character', async () => {
+    const f = await fixture();
+    for (const slotName of ['1logo', '_logo', '-logo', 'logo', 'a'.repeat(80)]) {
+      const witness = (await createGeneralImageMethodReferenceWitness(slotName, f.asset))!;
+      expect(witness.slotName).toBe(slotName); expect(parseGeneralImageMethodReferenceWitness(witness)).toEqual(witness);
+    }
+    for (const slotName of ['', 'logo.name', 'logo/name', 'logo name', 'a'.repeat(81)]) expect(await createGeneralImageMethodReferenceWitness(slotName, f.asset)).toBeNull();
+  });
   it('rejects extra, missing, accessor, nonfinite, oversized and unsupported witness identities', async () => {
     const f = await fixture(); const witness = (await createGeneralImageMethodReferenceWitness('logo', f.asset))!;
     for (const key of Object.keys(witness)) { const missing: Record<string, unknown> = { ...witness }; delete missing[key]; expect(parseGeneralImageMethodReferenceWitness(missing)).toBeNull(); }
