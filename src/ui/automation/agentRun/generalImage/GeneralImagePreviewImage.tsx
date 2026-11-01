@@ -16,10 +16,11 @@ export interface GeneralImagePreviewImageProps {
 
 /** Renders the browser-created preview, never an unbounded source data URL. */
 export function GeneralImagePreviewImage({ pixels, assetId, role, className = 'h-10 w-10', alt = '' }: Readonly<GeneralImagePreviewImageProps>) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Readonly<{ pixels: GeneralImagePixels; assetId: string; role: GeneralImagePreviewImageProps['role']; url: string }> | null>(null);
+  const url = loaded !== null && loaded.pixels === pixels && loaded.assetId === assetId && loaded.role === role ? loaded.url : null;
   useEffect(() => {
     let current = true;
-    void createGeneralImagePreview(pixels, assetId, role).then(preview => { if (current) setUrl(preview.dataUrl); }, () => { if (current) setUrl(null); });
+    void createGeneralImagePreview(pixels, assetId, role).then(preview => { if (current) setLoaded({ pixels, assetId, role, url: preview.dataUrl }); }, () => { if (current) setLoaded(null); });
     return () => { current = false; };
   }, [assetId, pixels, role]);
   return url ? <img className={`${className} rounded object-contain`} src={url} alt={alt} /> : <div className={`${className} rounded border border-border`} aria-hidden="true" />;
