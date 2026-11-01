@@ -46,6 +46,7 @@ function fixture(stopped = false) {
   let state: CollectionStoreState = { header, items: [item], rows: { headers: [], items: [], sources: [], spool: [{
     id: collectionSpoolKey('project', 'collection', 'member'), storageVersion: 1, sourcePng: png, resultPng: png, previewPng: png, overlayPng: png }] } };
   let beforeMutation: (() => void) | null = null;
+  let beforeCurrent: (() => void) | null = null;
   const issuedResults = new WeakSet<GeneralImageCollectionCheckedResult>();
   const assertFence = (fence: GeneralImageCollectionFence) => {
     if (!sameCollectionFence(fence, state.header.fence)) throw new Error('collection-stale');
@@ -55,7 +56,10 @@ function fixture(stopped = false) {
   ];
   const ports: CollectionStoreInternals = {
     async load(fence) { assertFence(fence); return state; },
-    async isCurrent(fence, memberId, revision) { return sameCollectionFence(fence, state.header.fence) && state.items.some(value => value.memberId === memberId && value.revision === revision); },
+    async isCurrent(fence, memberId, revision) {
+      beforeCurrent?.(); beforeCurrent = null;
+      return sameCollectionFence(fence, state.header.fence) && state.items.some(value => value.memberId === memberId && value.revision === revision);
+    },
     async mutate<T>(fence: GeneralImageCollectionFence, work: (value: CollectionStoreState) => CollectionStoreMutation<T>): Promise<T> {
       beforeMutation?.(); beforeMutation = null;
       assertFence(fence);
@@ -74,6 +78,7 @@ function fixture(stopped = false) {
   };
   return { store, currentResult, state: () => state,
     beforeMutation(work: () => void) { beforeMutation = work; },
+    beforeCurrent(work: () => void) { beforeCurrent = work; },
     change(work: (value: CollectionStoreState) => CollectionStoreState) { state = work(state); },
     async destination() { await store.saveDestination(state.header.fence, { destinationId: 'destination', directoryName: 'job-folder', handle: directory() }); },
     async intent(intentId = 'intent', entryName = 'member.png'): Promise<GeneralImageCollectionDeliveryIntent> {
@@ -258,5 +263,35 @@ describe('collection delivery persistence', () => {
     await f.store.markDeliveryUncertain(token, 'interrupted');
     expect(mutated).toBe(true);
     expect(f.state().items[0]).toMatchObject({ deliveryState: 'delivery-uncertain', reason: 'interrupted' });
+  });
+
+  it('snapshots handle-read fences and rechecks source revision after the asynchronous read', async () => {
+    const f = fixture(); await f.destination();
+    const handle = fileHandle();
+    await f.store.saveSourceHandle({ fence: initialFence, memberId: 'member', expectedRevision: 1, handle, stillAuthorized: () => true });
+    const sourceFence = { ...initialFence };
+    const source = f.store.readSourceHandle(sourceFence, 'member');
+    sourceFence.projectId = 'substituted-project'; sourceFence.generation = 99;
+    expect(await source).toBe(handle);
+    const destinationFence = { ...initialFence };
+    const destination = f.store.readDestination(destinationFence);
+    destinationFence.projectId = 'substituted-project'; destinationFence.generation = 99;
+    expect((await destination)?.destinationId).toBe('destination');
+    f.beforeCurrent(() => { f.change(state => ({ ...state, items: state.items.map(item => ({ ...item, revision: item.revision + 1 })) })); });
+    await expect(f.store.readSourceHandle(initialFence, 'member')).rejects.toThrow('collection-source-handle-stale');
+  });
+
+  it('uses the captured reconciliation fence through hashing and refuses a changed item revision', async () => {
+    const f = fixture(); await f.destination();
+    const original = await f.store.beginWriteIntent((await f.store.issueDeliveryPermit(f.currentResult()))!, await f.intent(), () => true);
+    const requestedFence = { ...initialFence };
+    const recovery = f.store.readWriteIntent(requestedFence, 'member');
+    requestedFence.projectId = 'substituted-project'; requestedFence.generation = 99;
+    const token = (await recovery)!;
+    expect(token.fence).toEqual(initialFence);
+    expect(token.intent).toEqual(original.intent);
+    expect(await f.store.isWriteIntentCurrent(token)).toBe(true);
+    f.beforeCurrent(() => { f.change(state => ({ ...state, items: state.items.map(item => ({ ...item, revision: item.revision + 1 })) })); });
+    expect(await f.store.readWriteIntent(initialFence, 'member')).toBeNull();
   });
 });

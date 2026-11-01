@@ -123,14 +123,16 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
         return { sources: [row], items: replaceItem(state, { ...item, revision: item.revision + 1 }), result: () => undefined };
       });
     },
-    async readSourceHandle(fence, memberId) {
+    async readSourceHandle(value, memberId) {
+      const fence = Object.freeze({ ...value });
       const state = await ports.load(fence);
-      requireItem(state, memberId);
+      const item = requireItem(state, memberId);
       const row = state.rows.sources.find(value => isRecord(value) && value.id === sourceKey(state.header.fence, memberId));
       if (row === undefined) return null;
       if (!isRecord(row) || row.storageVersion !== 1 || !isRecord(row.data) || row.data.kind !== 'source' || row.data.memberId !== memberId
         || !Number.isSafeInteger(row.data.generation) || (row.data.generation as number) < 1 || (row.data.generation as number) > state.header.fence.generation
         || !isOpaqueImageCollectionHandle(row.handle) || row.handle.kind !== 'file') throw new Error('collection-source-handle-corrupt');
+      if (!await ports.isCurrent(fence, memberId, item.revision)) throw new Error('collection-source-handle-stale');
       return row.handle as FileSystemFileHandle;
     },
     async saveDestination(value, destination) {
@@ -148,7 +150,15 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
           data: { kind: 'destination', generation: state.header.fence.generation, destinationId, directoryName } }], result: () => undefined };
       });
     },
-    async readDestination(fence) { return destinationFrom(await ports.load(fence)); },
+    async readDestination(value) {
+      const fence = Object.freeze({ ...value });
+      const state = await ports.load(fence);
+      const fresh = await ports.load(fence);
+      if (fresh.header.revision !== state.header.revision || !sameCollectionFence(fresh.header.fence, state.header.fence)) {
+        throw new Error('collection-delivery-destination-stale');
+      }
+      return destinationFrom(fresh);
+    },
     issueDeliveryPermit: result => issuePermit(result),
     issueReviewedDeliveryRetryPermit: (result, expectedIntentId) => issuePermit(result, expectedIntentId),
     async beginWriteIntent(permit, value, stillAuthorized) {
@@ -186,9 +196,11 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
         return await ports.isCurrent(token.fence, token.memberId, token.revision);
       } catch { return false; }
     },
-    async readWriteIntent(fence, memberId) {
+    async readWriteIntent(value, memberId) {
+      const fence = Object.freeze({ ...value });
       const state = await ports.load(fence);
       const item = requireItem(state, memberId);
+      const revision = item.revision;
       if ((item.deliveryState !== 'write-intent' && item.deliveryState !== 'delivery-uncertain') || !item.deliveryIntent || !item.terminal?.result) return null;
       const identity = item.terminal.result;
       const intent = item.deliveryIntent;
@@ -196,8 +208,8 @@ export function createCollectionDeliveryPersistence(ports: CollectionStoreIntern
       if (intent.collectionId !== fence.collectionId || intent.memberId !== memberId || intent.attemptId !== identity.attemptId
         || !spool.resultPng || spool.resultPng.size !== intent.pngBytes
         || intent.candidatePngDigest !== identity.candidatePngDigest || intent.resultDigest !== await digestGeneralImageCollectionResultIdentity(identity)
-        || !await ports.isCurrent(fence, memberId, item.revision)) return null;
-      return issueIntent(fence, item, 'reconcile');
+        || !await ports.isCurrent(fence, memberId, revision)) return null;
+      return issueIntent(state.header.fence, item, 'reconcile');
     },
     async verifyWritten(token, observation, stillAuthorized) {
       if (!isIssuedGeneralImageCollectionDeliveryObservation(observation) || !equalIntent(observation.intent, token.intent)
