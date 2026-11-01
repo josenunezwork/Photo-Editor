@@ -355,3 +355,9 @@ transport/accounting uncertainty or Stop blocks child execution and retains its
 reservation. Reload cannot restore selection or execution authority. Existing
 set limits remain fixed; collection orchestration remains outside this amendment.
 Implementation and visual/cost qualification remain pending.
+
+
+## Prepared reference method amendment
+
+The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+implementation. The closed V4 method may use one explicitly admitted reference with fresh source SAM support in isolated Python. Definition/evidence compatibility precedes live enabling; actual reference-bound review is required for qualification, and changed reference content requires fresh validation. Existing explicit sharing, save, limits and publication checks remain.

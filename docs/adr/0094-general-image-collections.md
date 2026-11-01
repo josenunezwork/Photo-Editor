@@ -191,3 +191,9 @@ remain after full-size delivery cleanup. Preview tokens are display-only. They
 never authorize canary acceptance, publication or delivery. Existing full-size
 readers and explicit actions remain unchanged. New optional metadata uses current
 stores and cleanup transactions, with no migration or retrospective proof.
+
+
+## Prepared reference collection amendment
+
+The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+implementation. The existing one-fixed-PNG collection path may also admit the new V4 Python method after exact prepared-reference capability negotiation. It derives the reference witness from current private registration and prepares fresh source support per unattempted item. Existing V1 support and V3 source-only exclusions stay unchanged; no numeric repair or compact V4 execution is admitted.

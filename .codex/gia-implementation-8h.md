@@ -386,3 +386,12 @@ broker/service dispatch. Shared-reference UI/runtime and storage review found no
 reference-boundary mismatch. The latter identified the uncontinued sole-canary
 Resume gap recorded above; it remains assigned for implementation, not declared
 closed by review. No source review establishes execution or visual quality.
+
+
+## Prepared reference contract wave
+
+The V4 prepared-reference scope is admitted with a contract-freeze checkpoint
+before dependent implementation. It addresses the concrete gap between a fresh
+source SAM mask and a supplied reference in one reusable Python method. Existing
+V1–V3 behavior stays fixed; a read-only compatibility precursor must precede live
+saving. This package remains unqualified and does not extend provider budgets.

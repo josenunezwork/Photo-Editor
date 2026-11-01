@@ -86,6 +86,7 @@ organize related records and do not determine implementation status.
 | [`gia-collection-compact-execution.md`](gia-collection-compact-execution.md) | Binding-only original Python execution derived from worker-owned collection inputs |
 | [`gia-collection-individual-edit.md`](gia-collection-individual-edit.md) | Checked original-source handoff from a failed collection item into a fresh ordinary edit |
 | [`gia-collection-review-sheet.md`](gia-collection-review-sheet.md) | Bounded retained before/after previews for paged collection review |
+| [`gia-prepared-reference-methods.md`](gia-prepared-reference-methods.md) | Closed V4 Python methods combining fresh source SAM support with one exact reference |
 | [`gia-jpeg-runner-qualification.md`](gia-jpeg-runner-qualification.md) | Exact-lock worker execution qualification with a retained baseline coverage refusal |
 | [`north-star-outcome-editor.md`](north-star-outcome-editor.md) | North star — the Outcome Editor |
 | [`north-star-one-agent-surface.md`](north-star-one-agent-surface.md) | North star — One Agent Surface (OAS): the ladder moves into the grant; one intake, four consent rungs, pauses inside the run (2026-09-16) |

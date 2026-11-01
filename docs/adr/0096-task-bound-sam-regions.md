@@ -201,3 +201,9 @@ pixels. This is a typed user-gesture handoff, not model-requested file authority
 Opening and capturing do not start a task or issue qualification. Failure after
 publication leaves the new document available and reports that no usable capture
 was issued. Source/protection/history and ordinary Start/Keep boundaries remain.
+
+
+## Prepared reference proof amendment
+
+The [bounded V4 scope](../../.codex/gia-prepared-reference-methods.md) governs this
+implementation. A distinct V4 preparation branch binds one exact reference witness alongside existing source, task, invocation, model and effective-mask identities. SAM still receives source pixels only. V4 performs fresh preparation without extending the V3 memo. Execution verifies the reference against issued proof before consuming it; protection and alpha invariants remain unchanged.
