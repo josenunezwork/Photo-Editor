@@ -1,0 +1,28 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const GENERAL_IMAGE_METHOD_LEARNING_COPY = {
+  inspect: 'Inspect Task Observations',
+  retainedHistory: 'Inspect Saved Observations',
+  advisory: 'These observations are hints for this exact method version. They do not qualify a method or confirm that another result will work.',
+  privacy: 'Review notes stay on this device. When this method is included in a new task, the planner may receive the outcome and editing conditions, without these notes.',
+  policy: 'Keep up to four observations per saved version. Remove an observation before retaining another when four are saved. Removing an observation keeps the method and its qualification.',
+  retain: 'Retain Observation',
+  remove: 'Remove Observation',
+  retained: 'Observation retained for this saved method version.',
+  removed: 'Observation removed. The method and its qualification remain saved.',
+  unavailable: 'An observation can be retained only for a saved, qualified method in the current project and task.',
+  full: 'Four observations are already saved. Remove one before retaining another.',
+  invalid: 'Saved observations are unavailable. Remove them to clear these notes; the method and its qualification remain saved.',
+  clear: 'Remove Saved Observations',
+  error: 'The observation could not be updated. Check the project and try again.',
+  localSummary: 'Local review note',
+  noSummary: 'No local review note was recorded.',
+  outcome: { 'tested-here': 'Advisory outcome: passed review here', 'failed-here': 'Advisory outcome: did not pass here', unreviewed: 'Advisory outcome: review not confirmed' },
+  reviewBasis: { routine: 'Routine model review', expert: 'Expert model review', human: 'Your review', none: 'No confirmed review' },
+  reason: { accepted: 'Accepted result', 'hard-check-failed': 'Local checks failed', 'critic-rejected': 'Review requested changes', 'critic-uncertain': 'Review was uncertain', 'execution-failed': 'Execution did not finish', unreviewed: 'Unreviewed result' },
+  artifact: { python: 'Image processing', composition: 'Editable composition', 'image-service': 'Image service' },
+  target: { 'whole-image': 'Whole image', region: 'Selected region', 'task-allowed-area': 'Permitted editing area' },
+  references: (count: number) => countNoun(count, 'reference'),
+  protected: 'Protected area present',
+  unprotected: 'No protected area recorded',
+} as const;

@@ -6,9 +6,11 @@ import type { GeneralImageMethodQualification } from '@/lib/automation/generalIm
 import type { GeneralImageMethodVersion, GeneralImageMethodView } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import { GeneralImageMethods } from './GeneralImageMethods';
+import type { GeneralImageMethodLearningObservation } from '@/lib/automation/generalImage/methodLearning';
+import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalImageMethodLearningCopy';
 import { GENERAL_IMAGE_METHODS_COPY as COPY } from './generalImageMethodsCopy';
 
-const store = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn() }));
+const store = vi.hoisted(() => ({ listProjectMethods: vi.fn(), saveProjectMethod: vi.fn(), deleteProjectMethod: vi.fn(), appendProjectMethodLearning: vi.fn(), removeProjectMethodLearning: vi.fn() }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => store);
 const fence = { incarnation: 'first', epoch: 'epoch' };
 const version: GeneralImageMethodVersion = { methodId: 'method-1', version: 1, contentDigest: 'a'.repeat(64), parentDigest: null,
@@ -23,7 +25,7 @@ const projects = [{ id: 'project-1', name: 'Campaign' }];
 const evidence = { basis: 'model', requirementCount: 1, sourceDigest: 'c'.repeat(64), qualification: expertQualification } as const;
 const controller = { getSnapshot: () => ({ taskId: 'task-1', intentRevision: 1, phase: 'ready', pendingDirection: null, methods: [summary], requirements: [{ id: 'req-1', text: 'Keep the subject sharp.' }] }), exportMethod: vi.fn(async () => version), methodEvidence: vi.fn(() => evidence), inspectMethod: vi.fn(() => version) } as unknown as GeneralImageTaskController;
 
-beforeEach(() => { vi.clearAllMocks(); store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], fence }); store.saveProjectMethod.mockResolvedValue({ status: 'saved' }); store.deleteProjectMethod.mockResolvedValue({ status: 'deleted' }); });
+beforeEach(() => { vi.clearAllMocks(); store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], fence }); store.saveProjectMethod.mockResolvedValue({ status: 'saved' }); store.deleteProjectMethod.mockResolvedValue({ status: 'deleted' }); store.appendProjectMethodLearning.mockResolvedValue({ status: 'appended' }); store.removeProjectMethodLearning.mockResolvedValue({ status: 'removed' }); });
 afterEach(cleanup);
 
 function Setup() {
@@ -34,6 +36,68 @@ function Setup() {
 }
 
 describe('GeneralImageMethods', () => {
+  const observation: GeneralImageMethodLearningObservation = { methodId: version.methodId, contentDigest: version.contentDigest, outcome: 'failed-here', reason: 'critic-rejected', reviewBasis: 'routine', conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: false }, summary: 'A later use left the edge uneven.' };
+  const observed = { ...summary, saved: true, learningObservations: [observation] };
+  const record = { methodId: version.methodId, contentDigest: version.contentDigest, observations: [], warning: null, qualified: true };
+  function learningController() {
+    let phase = 'ready';
+    const task = { ...controller, getSnapshot: () => ({ ...controller.getSnapshot(), phase, methods: [observed], transitionPending: false }) } as GeneralImageTaskController;
+    return { task, stop: () => { phase = 'stopped'; } };
+  }
+  function learningPanel(task: GeneralImageTaskController) {
+    return render(<GeneralImageMethods projectId="project-1" projects={projects} onProjectChange={vi.fn()} starting={false} selectionMode="manual" onSelectionModeChange={vi.fn()} admitted={[]} assignmentProjectId="project-1" assignmentFence={fence} started controller={task} methods={[observed]} selected={[]} onSelectedChange={vi.fn()} />);
+  }
+  it('retains only through an explicit gesture on an existing qualified exact saved method', async () => {
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], learning: [record], fence });
+    const live = learningController();
+    learningPanel(live.task);
+    expect(store.appendProjectMethodLearning).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(LEARNING_COPY.inspect));
+    fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.retain }));
+    await waitFor(() => expect(store.appendProjectMethodLearning).toHaveBeenCalledWith('project-1', fence, record, observation, expect.any(Function)));
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+    expect(store.deleteProjectMethod).not.toHaveBeenCalled();
+    expect(store.appendProjectMethodLearning.mock.calls[0]![4]()).toBe(true);
+    live.stop();
+    expect(store.appendProjectMethodLearning.mock.calls[0]![4]()).toBe(false);
+  });
+
+  it('refuses retention if Stop arrives while the saved method is being checked', async () => {
+    let finish!: (value: unknown) => void;
+    store.listProjectMethods.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const live = learningController();
+    learningPanel(live.task);
+    fireEvent.click(screen.getByText(LEARNING_COPY.inspect));
+    fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.retain }));
+    await waitFor(() => expect(store.listProjectMethods).toHaveBeenCalled());
+    live.stop();
+    await act(async () => { finish({ status: 'ready', methods: [version], evidence: [], learning: [record], fence }); });
+    expect(store.appendProjectMethodLearning).not.toHaveBeenCalled();
+  });
+
+  it('refuses to persist observations when the exact saved version has no qualification', async () => {
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], learning: [{ ...record, qualified: false }], fence });
+    learningPanel(learningController().task);
+    fireEvent.click(screen.getByText(LEARNING_COPY.inspect));
+    fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.retain }));
+    expect(await screen.findByText(LEARNING_COPY.unavailable)).toBeTruthy();
+    expect(store.appendProjectMethodLearning).not.toHaveBeenCalled();
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+  });
+
+  it('removes a retained observation through its issued record without deleting the saved method', async () => {
+    const retained = { ...record, observations: [observation] };
+    store.listProjectMethods.mockResolvedValue({ status: 'ready', methods: [version], evidence: [], learning: [retained], fence });
+    learningPanel(learningController().task);
+    fireEvent.click(screen.getByRole('button', { name: COPY.load }));
+    await waitFor(() => expect(screen.getByText(LEARNING_COPY.retainedHistory)).toBeTruthy());
+    fireEvent.click(screen.getByText(LEARNING_COPY.retainedHistory));
+    fireEvent.click(screen.getByRole('button', { name: LEARNING_COPY.remove }));
+    await waitFor(() => expect(store.removeProjectMethodLearning).toHaveBeenCalledWith('project-1', fence, retained, 0, expect.any(Function)));
+    expect(store.deleteProjectMethod).not.toHaveBeenCalled();
+    expect(store.saveProjectMethod).not.toHaveBeenCalled();
+  });
+
   it('loads project methods only on request and lets the user inspect, select and delete one', async () => {
     render(<Setup />);
     expect(store.listProjectMethods).not.toHaveBeenCalled();

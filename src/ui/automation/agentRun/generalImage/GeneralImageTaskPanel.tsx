@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { OpenGeneralImageRepairSourceResult } from '@/lib/automation/generalImage/repairTypes';
-import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence } from '@/lib/automation/generalImage/methodTypes';
+import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent } from 'react';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -329,6 +329,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     try {
       let fence: Readonly<{ incarnation: string; epoch: string }> | null = null;
       let methodsForTask: readonly GeneralImageMethodVersion[] = selectionMode === 'manual' ? selectedMethods : [];
+      let selectedMethodLearning: readonly GeneralImageSelectedMethodLearning[] = [];
       let selectedMethodEvidence: readonly GeneralImageSelectedMethodEvidence[] = [];
       if (projectId) {
         try {
@@ -340,6 +341,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             if (selectionMode === 'manual' && selectedMethods.length && (!selectedFence || selectedFence.incarnation !== fence.incarnation || selectedFence.epoch !== fence.epoch || selectedMethods.some(selected => !result.methods.some(method => method.methodId === selected.methodId && method.contentDigest === selected.contentDigest)))) {
               setError(METHODS_COPY.selectionChanged); return;
             }
+            selectedMethodLearning = (result.selectedLearning ?? []).filter(item => methodsForTask.some(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest));
             selectedMethodEvidence = (result.selectedEvidence ?? []).filter(item => methodsForTask.some(method => method.methodId === item.methodId && method.contentDigest === item.contentDigest));
           } else if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; }
         } catch { if (selectionMode === 'automatic' || selectedMethods.length) { setError(METHODS_COPY.storageError); return; } }
@@ -354,7 +356,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       setAssignmentFence(fence);
       setError(null);
       await controller.start({ goal, assets: taskAssets, binding: sourceCapture.binding,
-        sourceKey: sourceCapture.sourceKey, ...(repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}) });
+        sourceKey: sourceCapture.sourceKey, ...(repairDraft && sourceCapture === repairDraft.capture && goal === repairDraft.context.goal && projectId === repairDraft.context.projectId ? { repairContext: { visualRequirements: repairDraft.context.visualRequirements, methodHint: repairDraft.context.methodHint, failureReason: repairDraft.context.failureReason } } : {}), sharePreviews, maxImageCostMicros: nextAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) });
     } catch {
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
