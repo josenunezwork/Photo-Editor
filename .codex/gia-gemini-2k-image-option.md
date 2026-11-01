@@ -1,0 +1,11 @@
+# Trusted Gemini 2K image option
+
+Accepted scope: trusted factory `imageSize?: '1K' | '2K'`; default 1K unchanged. No task-wire, CLI, global pixel, transport quota or budget expansion. 2K has separate execution identity and only the exact 2528 × 1696 3:2 carrier. Logical source 2400 × 1600 is centered at (64, 48), then cropped back with original protected RGBA and alpha.
+
+Primary evidence checked 2026-11-01: https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1 (131072 input / 32768 output); https://ai.google.dev/gemini-api/docs/image-generation (2K 3:2 2528 × 1696, 1680 image tokens); https://ai.google.dev/gemini-api/docs/pricing (standard input $1.50/M, image output $30/M, text/thought $7.50/M; 2K image $0.0504). Conservative ceiling: 131072*1.5 +32768*30 +32768*7.5 +1680*30 = 1475808 micros, below unchanged 1500000 hold. Tools/grounding remain disabled; uncertainty retains full hold.
+
+The private JPEG profile checks exact carrier geometry before allocation and independently inside the worker. Existing 1K 2MP/64MiB codec limits remain unchanged. 2K uses a 4.3MP codec ceiling behind exact 4287488-pixel geometry checks, and 128MiB tracked codec memory: worst four-component coefficient/plane/interleave/RGBA allocations are approximately 28 bytes/pixel = 120049664 bytes plus block rounding/tables; exceeding the bound fails closed. This is a codec allocation bound, not an RSS guarantee. Existing parent worker heap/time/encoded-byte limits remain unchanged.
+
+Only focused mocked adapter and real JPEG codec tests are authorized; no provider dispatch or credential access. Campaign guard must separately opt into exact 2K before any live canary. No quality claim follows from offline checks.
+
+Validation: Node 24 existing binary `/Users/josenunez/.npm/_npx/387698761821791d/node_modules/node/bin/node`, Vitest exact two focused files: 14/14 passed (4.02 seconds). `git diff --check` passed. Initial existing PATH Node 26 run found decimal-megapixel floating rounding at exact 4.287488; the 4.3 codec bound plus exact carrier guards fixes it. A subsequent Node 26 run was interrupted while a large generic deep-equality assertion consumed time; the full-pixel assertion now uses byte-buffer equality. Accepted proof is the completed Node 24 run. No provider calls, key access, long suite or browser checks.

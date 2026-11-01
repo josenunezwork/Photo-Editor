@@ -50,13 +50,13 @@ export function hasExpectedGeminiJpegGeometry(bytes: Uint8Array, width: number, 
   return false;
 }
 
-export async function decodeGeminiJpeg(bytes: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<Uint8Array> {
+export async function decodeGeminiJpeg(bytes: Uint8Array, width: number, height: number, signal: AbortSignal, imageSize: '1K' | '2K' = '1K'): Promise<Uint8Array> {
   if (signal.aborted) throw new DOMException('Request cancelled.', 'AbortError');
-  if (!hasExpectedGeminiJpegGeometry(bytes, width, height)) throw new Error('Gemini returned invalid JPEG geometry.');
+  if (imageSize !== '1K' && imageSize !== '2K' || imageSize === '2K' && (width !== 2528 || height !== 1696) || !hasExpectedGeminiJpegGeometry(bytes, width, height)) throw new Error('Gemini returned invalid JPEG geometry.');
   const encoded = Uint8Array.from(bytes).buffer;
   return new Promise<Uint8Array>((resolve, reject) => {
     const worker = new Worker(new URL('./geminiJpegDecodeWorker.mjs', import.meta.url), {
-      workerData: { bytes: encoded, width, height }, transferList: [encoded], env: {}, execArgv: [], argv: [],
+      workerData: { bytes: encoded, width, height, imageSize }, transferList: [encoded], env: {}, execArgv: [], argv: [],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
     });
     let settled = false;

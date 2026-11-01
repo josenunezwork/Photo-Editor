@@ -127,3 +127,36 @@ describe('Gemini image service', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+it('uses the isolated 2K identity, centered carrier and exact protected source crop', async () => {
+  const width = 2400, height = 1600;
+  const rgba = new Uint8Array(width * height * 4).fill(33);
+  const maskBytes = new Uint8Array(rgba.length);
+  maskBytes[7] = 255;
+  const largeSource = { ...source, ...encodeGeneralImagePixels(width, height, rgba)! };
+  const largeMask = { ...mask, ...encodeGeneralImagePixels(width, height, maskBytes)! };
+  const carrier = new Uint8Array(2528 * 1696 * 4).fill(180);
+  const response = jpeg.encode({ width: 2528, height: 1696, data: carrier }, 80).data.toString('base64');
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    if (init?.method !== 'POST') return catalog();
+    const body = JSON.parse(String(init.body));
+    expect(Buffer.byteLength(String(init.body))).toBeLessThan(50000000);
+    expect(body.response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: '3:2', image_size: '2K' });
+    expect(body.generation_config).toEqual({ max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' });
+    const pngs = body.input.filter((item: { type: string }) => item.type === 'image');
+    const padded = await decodePngPixels(Buffer.from(pngs[0].data, 'base64'));
+    expect([padded.width, padded.height]).toEqual([2528, 1696]);
+    expect(Array.from(padded.data.slice((48 * 2528 + 64) * 4, (48 * 2528 + 64) * 4 + 4))).toEqual([33, 33, 33, 33]);
+    expect(Array.from(padded.data.slice(0, 4))).toEqual([0, 0, 0, 0]);
+    return output(response);
+  });
+  const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, imageSize: '2K', fetcher });
+  expect(await adapter.status(signal())).toMatchObject({ executionRevision: 'gemini-image-jpeg-2k-v1', maxCostMicrosPerCall: cap });
+  const result = await adapter.imageEdit({ ...request, source: largeSource, mask: largeMask }, signal());
+  expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
+  const actual = decodeGeneralImagePixels(result.pixels)!;
+  expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 180, 180, 180, 33, 33, 33, 33, 33]);
+  const expected = Uint8Array.from(rgba); expected.set([180, 180, 180, 33], 4);
+  expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
+  expect(result.chargedMicros).toBe(cap);
+}, 20000);

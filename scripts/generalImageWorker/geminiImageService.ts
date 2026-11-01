@@ -11,8 +11,9 @@ const CATALOG = 'https://generativelanguage.googleapis.com/v1beta/models';
 const INTERACTIONS = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const REVIEWED_MODEL = 'gemini-nano-banana-2.1';
 export const GEMINI_IMAGE_EXECUTION_REVISION = 'gemini-image-jpeg-v2';
+export const GEMINI_IMAGE_2K_EXECUTION_REVISION = 'gemini-image-jpeg-2k-v1';
 // Google documents 131,072 input and 32,768 output tokens; pricing those at $1.50 and $30 per million,
-// plus 32,768 separately billed thought tokens at $7.50 per million and one 1K image at $0.0336,
+// plus 32,768 separately billed thought tokens at $7.50 per million and one 2K image at $0.0504,
 // remains below $1.50. See the model and pricing pages:
 // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1
 // https://ai.google.dev/gemini-api/docs/pricing
@@ -33,6 +34,7 @@ const CANVASES: readonly Canvas[] = [
 
 export interface GeminiImageServiceOptions {
   readonly apiKey: string;
+  readonly imageSize?: '1K' | '2K';
   readonly maxCostMicrosPerCall: number;
   readonly fetcher?: typeof fetch;
 }
@@ -71,8 +73,9 @@ async function boundedJson(response: Response, limit: number): Promise<unknown> 
   for (const part of parts) { result.set(part, offset); offset += part.byteLength; }
   return JSON.parse(new TextDecoder().decode(result)) as unknown;
 }
-function canvasFor(width: number, height: number): Canvas | null {
-  const candidates = CANVASES.filter(canvas => canvas.width >= width && canvas.height >= height);
+function canvasFor(width: number, height: number, imageSize: '1K' | '2K'): Canvas | null {
+  const canvases = imageSize === '2K' ? [{ ratio: '3:2', width: 2528, height: 1696 }] : CANVASES;
+  const candidates = canvases.filter(canvas => canvas.width >= width && canvas.height >= height);
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
 }
@@ -121,6 +124,9 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas): Uint8Array
 }
 
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
+  const imageSize = options.imageSize ?? '1K';
+  if (imageSize !== '1K' && imageSize !== '2K') throw new Error('Gemini image size is not admitted.');
+  const executionRevision = imageSize === '2K' ? GEMINI_IMAGE_2K_EXECUTION_REVISION : GEMINI_IMAGE_EXECUTION_REVISION;
   const key = options.apiKey.trim();
   const cap = options.maxCostMicrosPerCall;
   if (!key || !Number.isSafeInteger(cap) || cap < GEMINI_IMAGE_MIN_RESERVATION_MICROS || cap > 100_000_000) throw new Error('Gemini image service configuration is unavailable.');
@@ -178,7 +184,7 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
     }
     abortIfNeeded(signal);
     if (model === null) throw new Error('Gemini model catalog is unavailable.');
-    return Object.freeze({ provider: 'gemini' as const, model, maxCostMicrosPerCall: cap, executionRevision: GEMINI_IMAGE_EXECUTION_REVISION });
+    return Object.freeze({ provider: 'gemini' as const, model, maxCostMicrosPerCall: cap, executionRevision });
   }
   return Object.freeze({
     status,
@@ -188,7 +194,7 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       const source = decodeGeneralImagePixels(request.source);
       const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
       const { width, height } = request.source;
-      const canvas = canvasFor(width, height);
+      const canvas = canvasFor(width, height, imageSize);
       if (!source || !canvas || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
       let model: string;
       try { ({ model } = await status(signal)); }
@@ -203,14 +209,14 @@ export function createGeminiImageService(options: GeminiImageServiceOptions): Ge
       abortIfNeeded(signal);
       let response: Response;
       try { response = await fetcher(INTERACTIONS, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, redirect: 'error', signal,
-        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: '1K' } }) }); }
+        body: JSON.stringify({ model, input, store: false, tools: [], generation_config: { max_output_tokens: 4096, thinking_level: 'minimal', tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: imageSize } }) }); }
       catch { throw new ImageServiceFailure('unknown', 'unknown'); }
       if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw imageFailureForStatus(response.status); }
       const payload = await boundedJson(response, MAX_RESPONSE_BYTES);
       abortIfNeeded(signal);
       const bytes = imageBytes(payload, model, canvas);
       if (!bytes) throw new ImageServiceFailure('invalid', 'sent', 'Gemini did not return one admitted JPEG image.');
-      const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal);
+      const decoded = await decodeGeminiJpeg(bytes, canvas.width, canvas.height, signal, imageSize);
       abortIfNeeded(signal);
       const pixels = encodeGeneralImagePixels(width, height, crop(decoded, source, mask, width, height, canvas, x, y));
       if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'Gemini returned invalid pixel data.');

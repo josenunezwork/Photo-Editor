@@ -40,3 +40,14 @@ describe('bounded Gemini JPEG decoding', () => {
     await expect(result).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
+
+it('decodes only the exact opt-in 2K carrier without relaxing the default profile', async () => {
+  const width = 2528, height = 1696;
+  const pixels = new Uint8Array(width * height * 4).fill(180);
+  const bytes = Uint8Array.from(jpeg.encode({ width, height, data: pixels }, 80).data);
+  await expect(decodeGeminiJpeg(bytes, width, height, new AbortController().signal)).rejects.toThrow('decode');
+  const decoded = await decodeGeminiJpeg(bytes, width, height, new AbortController().signal, '2K');
+  expect(decoded.length).toBe(width * height * 4);
+  expect(Array.from(decoded.slice(0, 4))).toEqual([180, 180, 180, 255]);
+  await expect(decodeGeminiJpeg(encoded, 32, 24, new AbortController().signal, '2K')).rejects.toThrow('geometry');
+}, 15000);
