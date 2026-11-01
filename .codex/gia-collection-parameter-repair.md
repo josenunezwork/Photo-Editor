@@ -83,7 +83,10 @@ resolvedInvocationDigest. Reconstruct and independently verify variant identity
 before result delivery. Historical proof is inert and cannot recreate variants.
 
 Add at-most-once original-negative, repair-start, repair-decision and
-repair-execution journal events. With at most 13 charge records and attempt,
+repair-execution journal events. The worker journal stores candidate/review and
+canonical negative-evidence digests plus verdict, never raw findings text; full
+bounded findings remain in browser history and the live worker only. Replay
+does not reconstruct execution context. With at most 13 charge records and attempt,
 terminal and retirement, the member fits within the existing 64-events/member
 reservation. Every record stays <=2,048 bytes. No journal/quota increase. Replay
 retains charges and attempted identities while stopping execution; it never
