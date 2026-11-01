@@ -74,3 +74,39 @@ The matched Agentic build grows from 797,646 to 800,222 bytes gzip on Node
 and unchanged startup/install/other-artifact boundaries are in
 [the fence history](../docs/plan/18-bundle-fence-history.md#11-disclosed-model-routing-and-request-receipts--2026-10-31).
 This prices reachable routing controls and validation, not dormant code.
+
+
+## Qualification record
+
+Implemented and qualified at frozen runtime `34c76fd7a8aceefa7e227ae7930795d8b168d698`.
+Node 24.20.0 `npm install && npm run gate` returned GREEN in 18m02s: 21,076 unit
+tests, 32 existing skips, 212 editor and 282 Agent Run browser tests, five layout
+viewports and all bundle/source-shape/WASM checks. The built-agentic suite passed
+40 cases, including routing receipt assertions and native Keep/Undo/Redo. Both
+standalone and agentic privacy inspections passed. Final Agentic Agent size is
+800,218 bytes gzip against 802,000, leaving 1,782 bytes; the initial matched-build
+snapshot above remains attributed separately. No startup/install fence changed.
+
+Independent correctness review found no remaining P1/P2 findings after closing
+checked-failure routing, uncertain-spend refunds, processing-tier pinning, catalog
+recovery, malformed-receipt quarantine, policy/deadline races and unavailable-model
+incumbent handling. It independently ran 86 focused cases. The bounded UX review
+found no P1/P2 issue; responsive ready-state captures were inspected, while new
+allowance/receipt controls were checked through source, component assertions and
+the browser's receipt visibility assertion.
+
+Two fresh provider generations verified actual Luna/Terra identities and receipts
+for synthetic metadata-only tasks. The initial fixture omitted planner status,
+then attempted repair before an initial routine grant; the worker refused both
+requests before their model generations. One completed Luna response was reused
+to recreate that grant, then the remaining Terra call ran. Total fresh
+generations remained two. Their conservative usage estimate totals $0.00891;
+this is not an invoice, live concurrency measurement or image-edit quality proof.
+Deterministic real-HTTP tests separately establish independent-call concurrency.
+No image generation, native publication, push or deployment was part of the smoke.
+
+The source-bound qualification and raw logs are retained in
+`.artifacts/retained/gia-model-routing-20261031/`. All owned test services are
+stopped. Model preferences remain family plus latest; concrete IDs in receipts
+are resolved settings for that worker session. Older workers require restart
+and pairing because v1 through v5 cannot interpret the v6 envelope.

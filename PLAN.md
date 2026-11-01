@@ -724,11 +724,29 @@ model/worker services and the test compute profile are stopped.
 
 ### General Image stage routing — 2026-10-31
 
-🔵 Implementing [disclosed stage routing](.codex/gia-model-routing.md): Luna —
+✅ Implemented and qualified [disclosed stage routing](.codex/gia-model-routing.md): Luna —
 latest for routine work and independent review, Terra — latest for checked repair
 episodes, a separate editable $5 assignment model allowance, exact local receipts
 and configurable independent-task concurrency (four by default). Repair calls
 default to eight within the existing 24-call task ceiling. Intent changes and
 Continue preserve spend; unavailable models and receipt failures never silently
 substitute another model or renew authority. Source/selection protection, Stop,
-Keep and history remain binding. Frozen combined qualification is pending.
+Keep and history remain binding.
+
+Frozen runtime `34c76fd7a` passed the full Node 24 gate in 18m02s: 21,076 unit
+tests with 32 existing skips, 212 editor browser tests, 282 Agent Run browser
+tests, five layout captures and bundle checks. All 40 built-agentic tests and
+both privacy inspections passed. Independent source review found no remaining
+P1/P2 issue; the bounded UX review found none in the new controls. Two fresh API
+generations confirmed Luna and Terra route identities and valid receipts, with
+an estimated conservative token cost of $0.00891. A recorded routine response
+seeded the grant after a fixture restart; this is transport evidence, not a
+fresh image-quality or live-concurrency result. Real-HTTP deterministic tests
+separately prove four concurrent independent backend calls and task isolation.
+
+The final Agentic Agent payload is 800,218 / 802,000 bytes gzip. The measured
+first-use growth and finite fence decision are in the bundle history; startup,
+install, other-artifact, privacy and WASM fences are unchanged. Qualification
+receipts are retained under `.artifacts/retained/gia-model-routing-20261031/`.
+No push or deployment occurred. Test services are stopped; existing older image
+workers require update/restart and pairing for the strict v6 protocol.
