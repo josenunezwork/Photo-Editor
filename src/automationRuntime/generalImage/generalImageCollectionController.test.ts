@@ -1,3 +1,5 @@
+import { prepareGeneralImageCollectionReference } from '@/lib/automation/generalImage/collection/collectionReferencePrepare';
+import { GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import { isGeneralImageCollectionCanaryReviewResumeCandidate } from './generalImageCollectionCanaryReview';
 import { GENERAL_IMAGE_COLLECTION_REFERENCE_STORAGE_TAG } from '@/lib/automation/generalImage/collection/collectionReferenceStorage';
 import { digestGeneralImageCollectionReferenceSet } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
@@ -25,10 +27,11 @@ import { runGeneralImageCollectionItem, type GeneralImageCollectionItemRun } fro
 vi.mock('@/lib/image/pngDecoder', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/image/pngDecoder')>(); return { ...actual, decodeRgba8Png: vi.fn(actual.decodeRgba8Png) }; });
 vi.mock('./generalImageCollectionItemRunner', () => ({ runGeneralImageCollectionItem: vi.fn() }));
 
-async function fixture(count = 500, sample = false, referenceForm = false) {
+async function fixture(count = 500, sample = false, referenceForm = false, preparedReference = false) {
   const bytes = new Uint8Array([10, 20, 30, 255]);
   const png = new Blob([new Uint8Array(encodeRgba8Png({ width: 1, height: 1, data: bytes }))], { type: 'image/png' });
   const definition = { schema: 'general-image-method-v1' as const, name: 'Tint', purpose: 'Tint', appliesWhen: 'Photo', excludes: '', guidance: '', parameters: [], referenceSlots: referenceForm ? [{ name: 'logo', required: true }] : [], artifact: { kind: 'python' as const, program: 'def edit(images, context): pass' } };
+  if (preparedReference) Object.assign(definition, { schema: 'general-image-method-v4', regionPreparation: { kind: 'sam-text', model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }, queryParts: [{ kind: 'literal', text: 'chair' }], matches: 'exactly-one', target: 'inside' } });
   const invocation = { parameters: [], referenceBindings: referenceForm ? [{ name: 'logo', assetId: GENERAL_IMAGE_COLLECTION_REFERENCE_ASSET_ID }] : [] };
   const members: GeneralImageCollectionImageMember[] = await Promise.all(Array.from({ length: count }, async (_value, index) => ({ kind: 'image', memberId: `member-${index}`, index, source: { originalSha256: index.toString(16).padStart(64, '0'), sourcePixelDigest: await sha256Bytes(sample ? new Uint8Array([10 + index, 20, 30, 255]) : bytes), width: 1, height: 1, encodedBytes: 4, decodeRevision: 'general-image-raster-decode-v1' }, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), ...(index && !sample ? { duplicateOfMemberId: 'member-0' } : {}) })));
   const manifest: GeneralImageCollectionManifest = { schema: 'general-image-collection-v1', collectionId: 'collection', members, method: { methodId: 'method', version: 1, contentDigest: await digestGeneralImageMethodDefinition(definition), parentDigest: null, definition, provenance: { model: 'planner', route: 'repair' } }, goal: 'Tint', visualRequirements: [{ id: 'req-1', text: 'Tint visible' }], sharePreviews: true, shareImageService: false, imageService: null, serviceContextDigest: null, routingPolicy: GENERAL_IMAGE_TEST_POLICY, budgets: { modelMicros: 100_000_000, imageMicros: 0, totalMicros: 100_000_000 }, canaryPolicy: { kind: 'first-eligible' } };
@@ -96,6 +99,46 @@ async function retainedCanaryHistory(f: Awaited<ReturnType<typeof fixture>>) {
 
 describe('bounded collection runtime', () => {
   beforeEach(() => { vi.mocked(runGeneralImageCollectionItem).mockReset(); vi.mocked(decodeRgba8Png).mockClear(); });
+  it('reads the actual V4 capability before create and forwards it without exposing it as caller authority', async () => {
+    const f = await fixture(1, false, true, true);
+    const preparedReference = await prepareGeneralImageCollectionReference(new File([await f.png.arrayBuffer()], 'reference.png', { type: 'image/png' }), { isCurrent: () => true });
+    const baseStatus = await f.worker.status(new AbortController().signal); vi.mocked(f.worker.status).mockClear();
+    const capability = { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] };
+    const order: string[] = [];
+    vi.mocked(f.worker.status).mockImplementation(async () => { order.push('status'); return { ...baseStatus, methodPreparedReference: capability }; });
+    vi.mocked(f.store.create).mockImplementation(async input => {
+      order.push('create'); expect(input.preparedReferenceCapability).toBe(capability); expect(input.preparedReference).toBe(preparedReference); expect(input.stillAuthorized?.()).toBe(true);
+      throw new Error('Fixture ends at checked creation');
+    });
+    expect(await f.controller.start({ ...f.input, preparedReference })).toBe(false);
+    expect(order).toEqual(['status', 'create']); expect(f.worker.status).toHaveBeenCalledOnce(); expect(f.worker.admitCollection).not.toHaveBeenCalled(); preparedReference.release();
+  });
+  it('refuses missing or mismatched V4 capability before creating or copying the reference', async () => {
+    for (const available of [false, true]) {
+      const f = await fixture(1, false, true, true);
+      const preparedReference = await prepareGeneralImageCollectionReference(new File([await f.png.arrayBuffer()], 'reference.png', { type: 'image/png' }), { isCurrent: () => true });
+      const status = await f.worker.status(new AbortController().signal); vi.mocked(f.worker.status).mockClear();
+      vi.mocked(f.worker.status).mockResolvedValue({ ...status, ...(available ? { methodPreparedReference: { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [] } } : {}) });
+      expect(await f.controller.start({ ...f.input, preparedReference })).toBe(false);
+      expect(f.store.create).not.toHaveBeenCalled(); expect(f.worker.admitCollection).not.toHaveBeenCalled(); preparedReference.release();
+    }
+  });
+  it('does not create V4 after Stop while waiting for the capability', async () => {
+    const f = await fixture(1, false, true, true);
+    const preparedReference = await prepareGeneralImageCollectionReference(new File([await f.png.arrayBuffer()], 'reference.png', { type: 'image/png' }), { isCurrent: () => true });
+    const status = await f.worker.status(new AbortController().signal); vi.mocked(f.worker.status).mockClear();
+    let finish!: () => void;
+    vi.mocked(f.worker.status).mockImplementation(async () => { await new Promise<void>(resolve => { finish = resolve; }); return { ...status, methodPreparedReference: { version: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_SCHEMA, executionRevision: GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_REVISION, ready: true, models: [{ modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-revision' }] } }; });
+    const starting = f.controller.start({ ...f.input, preparedReference });
+    await vi.waitFor(() => expect(f.worker.status).toHaveBeenCalledOnce()); await f.controller.stop(); finish();
+    expect(await starting).toBe(false); expect(f.store.create).not.toHaveBeenCalled(); expect(f.worker.admitCollection).not.toHaveBeenCalled(); preparedReference.release();
+  });
+  it('keeps the existing non-V4 create ordering and omits the prepared-reference capability', async () => {
+    const f = await fixture(1); vi.mocked(f.store.create).mockRejectedValue(new Error('Fixture ends at creation'));
+    expect(await f.controller.start(f.input)).toBe(false); expect(f.worker.status).not.toHaveBeenCalled();
+    expect(vi.mocked(f.store.create).mock.calls[0]![0]).not.toHaveProperty('preparedReferenceCapability');
+  });
+
   it('publishes durable active count and conservative hold before running the paid item path', async () => {
     const f = await fixture(1); const reserve = vi.mocked(f.store.reserveAttempt).getMockImplementation()!;
     vi.mocked(f.store.reserveAttempt).mockImplementation(async (input, lease) => {

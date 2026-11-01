@@ -1,3 +1,4 @@
+import { matchesGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { isGeneralImageCollectionCanaryReviewResumeCandidate } from './generalImageCollectionCanaryReview';
 import { parseGeneralImageCollectionReferenceCapability } from '@/lib/automation/generalImage/collection/collectionReferenceProtocol';
 import { isPreparedGeneralImageCollectionReference, type GeneralImageCollectionPreparedReference } from '@/lib/automation/generalImage/collection/collectionReferencePrepare';
@@ -21,7 +22,7 @@ import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/co
 import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCreateInput, GeneralImageCollectionItemSnapshot, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
 import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionImageMember, type GeneralImageCollectionReceipt, type GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { issueGeneralImageCollectionReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionRetireReceipt, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
-import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -38,7 +39,7 @@ export interface GeneralImageCollectionView {
   readonly error: string | null;
   readonly repairActivity: readonly Readonly<{ memberId: string; phase: GeneralImageCollectionRepairActivity }>[];
 }
-export type GeneralImageCollectionStartInput = Omit<GeneralImageCollectionCreateInput, 'stillAuthorized'> & Readonly<{ selectionSheetPng?: Uint8Array }>;
+export type GeneralImageCollectionStartInput = Omit<GeneralImageCollectionCreateInput, 'stillAuthorized' | 'preparedReferenceCapability'> & Readonly<{ selectionSheetPng?: Uint8Array }>;
 export interface GeneralImageCollectionController {
   getSnapshot(): GeneralImageCollectionView;
   subscribe(listener: () => void): () => void;
@@ -330,17 +331,24 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       try {
         const current = () => !signal.aborted && run === generation;
         let snapshot: GeneralImageCollectionSnapshot | null;
+        let status: GeneralImageWorkerStatus | undefined;
         if (request.kind === 'start') {
           if (!parseGeneralImageCollectionManifest(request.input.manifest) || !await verifyGeneralImageCollectionAdmission({ version: GENERAL_IMAGE_PROTOCOL, manifest: request.input.manifest, manifestDigest: request.input.manifestDigest })) throw new Error('The collection changed.');
           const { selectionSheetPng: _transientSheet, ...createInput } = request.input;
-          snapshot = await store.create({ ...createInput, ...(createInput.manifest.sharedReference ? { stillAuthorized: current } : {}) }, owned);
+          let preparedReferenceCapability: GeneralImageWorkerStatus['methodPreparedReference'];
+          if (createInput.manifest.method.definition.schema === 'general-image-method-v4') {
+            status = await worker.status(signal);
+            preparedReferenceCapability = status.methodPreparedReference;
+            if (!current() || !matchesGeneralImageMethodPreparedReferenceCapability(createInput.manifest.method.definition, preparedReferenceCapability)) throw new Error(COLLECTION_RUNTIME_COPY.preparedReferenceUnavailable);
+          }
+          snapshot = await store.create({ ...createInput, ...(createInput.manifest.sharedReference ? { stillAuthorized: current } : {}), ...(preparedReferenceCapability ? { preparedReferenceCapability } : {}) }, owned);
         } else snapshot = await store.quarantineInflight(request.projectId, request.collectionId, owned);
         if (!snapshot || !current()) throw new Error('Collection unavailable.');
         set({ snapshot });
         if (request.kind === 'resume' && snapshot.manifest.canaryPolicy.kind === 'sample-trial' && (snapshot.selection?.status !== 'selected' || snapshot.parentReceipt?.selection?.state !== 'selected')) {
           set({ phase: 'paused', pauseReason: 'selection', requiresNewCollection: true, error: COLLECTION_RUNTIME_COPY.selectionInterrupted }); resolveStart(false); return;
         }
-        const status = await worker.status(signal);
+        status ??= await worker.status(signal);
         if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) throw new Error('Collection worker unavailable.');
         if (request.kind === 'start' && snapshot.manifest.canaryPolicy.kind === 'sample-trial' && (!worker.selectTrial || !status.collectionSelection?.ready || status.collectionSelection.version !== GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA)) throw new Error(COLLECTION_RUNTIME_COPY.selectionUnavailable);
         if (snapshot.manifest.sharedReference && (!worker.registerReference || !parseGeneralImageCollectionReferenceCapability(status.collectionReference)?.ready)) throw new Error(COLLECTION_RUNTIME_COPY.referenceUnavailable);
