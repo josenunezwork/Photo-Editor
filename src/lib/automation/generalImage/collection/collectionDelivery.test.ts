@@ -15,8 +15,14 @@ async function fixture() {
   const events: string[] = [];
   const permit = {};
   const png = new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1])], { type: 'image/png' });
-  const result: CollectionVerifiedDeliveryResult = { binding, memberId: 'member', candidateId: 'candidate', reviewId: 'review', pngDigest: await sha256Blob(png), png };
-  const intent: CollectionDeliveryIntent = { intentId: 'intent', destinationId: id, folderName: destination.folderName, fileName: entry.fileName, pngDigest: result.pngDigest, byteLength: png.size };
+  const digest = await sha256Blob(png);
+  const result: CollectionVerifiedDeliveryResult = { binding, identity: {
+    collectionId: binding.collectionId, memberId: 'member', attemptId: 'attempt', executionEpoch: 1,
+    manifestDigest: digest, sourceOriginalSha256: digest, sourcePixelDigest: digest, methodContentDigest: digest,
+    invocationDigest: digest, candidatePixelDigest: digest, candidatePngDigest: digest,
+    visualRequirementsDigest: digest, reviewReceiptId: 'review',
+  }, png };
+  const intent: CollectionDeliveryIntent = { collectionId: binding.collectionId, memberId: 'member', attemptId: 'attempt', resultDigest: digest, intentId: 'intent', destinationId: id, directoryName: destination.folderName, entryName: entry.fileName, candidatePngDigest: digest, pngBytes: png.size };
   let stopped = false;
   let existing = false;
   let disk: Blob | undefined;
@@ -59,7 +65,7 @@ describe('checked collection delivery', () => {
     const outcome = await createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry);
     expect(outcome.status).toBe('written');
     expect(f.events).toEqual(['intent', 'create', 'open', 'write', 'close', 'read', 'commit-and-release']);
-    expect(f.store.commitObservedWrite).toHaveBeenCalledWith(f.permit, f.intent, f.result.pngDigest);
+    expect(f.store.commitObservedWrite).toHaveBeenCalledWith(f.permit, f.intent, f.result.identity.candidatePngDigest);
   });
 
   it('refuses an existing entry without opening a stream or issuing intent', async () => {
@@ -91,7 +97,7 @@ describe('checked collection delivery', () => {
     const f = await fixture(); f.setDisk(f.result.png);
     const outcome = await createCollectionDelivery(f.filesystem, f.store).reconcile(f.permit, destination, f.intent.intentId);
     expect(outcome.status).toBe('written');
-    expect(f.filesystem.readFile).toHaveBeenCalledWith(destination.directory, f.intent.fileName);
+    expect(f.filesystem.readFile).toHaveBeenCalledWith(destination.directory, f.intent.entryName);
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
     expect(f.filesystem.openWritable).not.toHaveBeenCalled();
     expect(f.store.beginIntent).not.toHaveBeenCalled();
@@ -107,7 +113,7 @@ describe('checked collection delivery', () => {
 
   it('rejects a substituted result digest before any destination mutation', async () => {
     const f = await fixture();
-    f.store.readVerifiedResult = vi.fn(async () => ({ ...f.result, pngDigest: '0'.repeat(64) }));
+    f.store.readVerifiedResult = vi.fn(async () => ({ ...f.result, identity: { ...f.result.identity, candidatePngDigest: '0'.repeat(64) } }));
     await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry)).rejects.toThrow('collection-delivery-digest-mismatch');
     expect(f.store.beginIntent).not.toHaveBeenCalled();
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
@@ -117,6 +123,50 @@ describe('checked collection delivery', () => {
     const f = await fixture();
     await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, { ...destination, binding: { ...binding, generation: 2 } }, entry)).rejects.toThrow('collection-destination-binding-mismatch');
     expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps a closed file recorded as uncertain when the commit fence is revoked', async () => {
+    const f = await fixture();
+    f.stream.close.mockImplementation(async () => { f.setDisk(f.result.png); f.stop(); });
+    const outcome = await createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry);
+    expect(outcome).toMatchObject({ status: 'delivery-uncertain', reason: 'stale-or-stopped' });
+    expect(f.stream.close).toHaveBeenCalledOnce();
+    expect(f.store.commitObservedWrite).not.toHaveBeenCalled();
+    expect(f.filesystem.createFile).toHaveBeenCalledOnce();
+  });
+
+  it('persists uncertainty after close failure and never retries automatically', async () => {
+    const f = await fixture();
+    f.stream.close.mockRejectedValue(new Error('interrupted'));
+    const outcome = await createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry);
+    expect(outcome.status).toBe('delivery-uncertain');
+    expect(f.filesystem.openWritable).toHaveBeenCalledOnce();
+    expect(f.store.markUncertain).toHaveBeenCalledWith(f.permit, f.intent, 'interrupted');
+    expect(f.store.commitObservedWrite).not.toHaveBeenCalled();
+  });
+
+  it('checks Stop again after the permission query yields', async () => {
+    const f = await fixture();
+    f.filesystem.permission = vi.fn(async () => { f.stop(); return 'granted'; });
+    await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry)).rejects.toThrow('stopped');
+    expect(f.store.beginIntent).not.toHaveBeenCalled();
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects an intent substituted from another member', async () => {
+    const f = await fixture();
+    f.store.beginIntent = vi.fn(async () => ({ ...f.intent, memberId: 'another-member' }));
+    await expect(createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry)).rejects.toThrow('collection-delivery-intent-mismatch');
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses racing appearance between intent and create without truncating that entry', async () => {
+    const f = await fixture();
+    f.filesystem.hasEntry = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const outcome = await createCollectionDelivery(f.filesystem, f.store).write(f.permit, destination, entry);
+    expect(outcome.status).toBe('delivery-uncertain');
+    expect(f.filesystem.createFile).not.toHaveBeenCalled();
+    expect(f.filesystem.openWritable).not.toHaveBeenCalled();
   });
 
   it('records explicit bounded download as handoff without delivery proof or pixel release', async () => {

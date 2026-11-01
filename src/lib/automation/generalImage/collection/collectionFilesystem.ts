@@ -71,7 +71,7 @@ export interface CollectionOutputEntry {
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const uuidPattern = new RegExp(`^${UUID}$`);
 const folderPattern = new RegExp(`^gimpshop-collection-${UUID}$`);
-const filePattern = new RegExp(`^image-[0-9]{4}-${UUID}\\.png$`);
+const filePattern = new RegExp(`^image-([0-9]{4})-${UUID}\\.png$`);
 
 function nonce(value: string): string {
   if (!uuidPattern.test(value)) throw new Error('collection-invalid-nonce');
@@ -85,7 +85,8 @@ export function validCollectionDestination(record: CollectionDestinationRecord):
 }
 
 export function validCollectionOutputEntry(entry: CollectionOutputEntry, destinationId: string): boolean {
-  return entry.destinationId === destinationId && filePattern.test(entry.fileName);
+  const match = filePattern.exec(entry.fileName);
+  return entry.destinationId === destinationId && match !== null && Number(match[1]) >= 1 && Number(match[1]) <= 500;
 }
 
 export function planCollectionOutputEntry(destinationId: string, ordinal: number, randomUUID: () => string = () => crypto.randomUUID()): CollectionOutputEntry {

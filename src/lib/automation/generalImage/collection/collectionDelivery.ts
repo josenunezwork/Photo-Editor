@@ -5,6 +5,7 @@
  * retained result pixels. A download request is never evidence of disk delivery.
  */
 import { sha256Blob } from '@/lib/automation/core/digest';
+import type { GeneralImageCollectionDeliveryIntent, GeneralImageCollectionResultIdentity } from './collectionTypes';
 import {
   validCollectionDestination, validCollectionOutputEntry,
   type CollectionDestinationBinding, type CollectionDestinationRecord, type CollectionFilesystem, type CollectionOutputEntry,
@@ -12,21 +13,11 @@ import {
 
 export interface CollectionVerifiedDeliveryResult {
   readonly binding: CollectionDestinationBinding;
-  readonly memberId: string;
-  readonly candidateId: string;
-  readonly reviewId: string;
-  readonly pngDigest: string;
+  readonly identity: GeneralImageCollectionResultIdentity;
   readonly png: Blob;
 }
 
-export interface CollectionDeliveryIntent {
-  readonly intentId: string;
-  readonly destinationId: string;
-  readonly folderName: string;
-  readonly fileName: string;
-  readonly pngDigest: string;
-  readonly byteLength: number;
-}
+export type CollectionDeliveryIntent = GeneralImageCollectionDeliveryIntent;
 
 export type CollectionDeliveryUncertainty = 'missing' | 'mismatched' | 'permission' | 'interrupted' | 'stale-or-stopped';
 
@@ -34,7 +25,8 @@ export type CollectionDeliveryUncertainty = 'missing' | 'mismatched' | 'permissi
  * Implemented by Library transactions, not callers supplying receipt-shaped data.
  * assertCurrent validates the issued permit, project incarnation, generation,
  * verified candidate/review, Stop state and destination grant on every call.
- * beginIntent refuses an existing/uncertain attempt unless a new entry has explicit
+ * beginIntent reserves the destination/entry and refuses any existing attempt,
+ * including concurrent callers and restored sessions, unless a new entry has explicit
  * reviewed retry authority. readIntent rejects an identity supplied by another job.
  */
 export interface CollectionDeliveryStore<Permit> {
@@ -60,18 +52,19 @@ function sameBinding(a: CollectionDestinationBinding, b: CollectionDestinationBi
 }
 
 async function verifyResult(result: CollectionVerifiedDeliveryResult): Promise<void> {
-  if (!/^[a-f0-9]{64}$/.test(result.pngDigest) || result.png.size < 8 || result.png.size > MAX_PNG_BYTES) {
+  if (!/^[a-f0-9]{64}$/.test(result.identity.candidatePngDigest) || result.png.size < 8 || result.png.size > MAX_PNG_BYTES) {
     throw new Error('collection-invalid-delivery-png');
   }
   const signature = new Uint8Array(await result.png.slice(0, 8).arrayBuffer());
   if (!PNG_SIGNATURE.every((byte, index) => signature[index] === byte)
-    || await sha256Blob(result.png) !== result.pngDigest) throw new Error('collection-delivery-digest-mismatch');
+    || await sha256Blob(result.png) !== result.identity.candidatePngDigest) throw new Error('collection-delivery-digest-mismatch');
 }
 
 function assertIntent(intent: CollectionDeliveryIntent, destination: CollectionDestinationRecord, result: CollectionVerifiedDeliveryResult): void {
-  if (!intent.intentId || intent.destinationId !== destination.destinationId || intent.folderName !== destination.folderName
-    || !validCollectionOutputEntry(intent, destination.destinationId) || intent.pngDigest !== result.pngDigest
-    || intent.byteLength !== result.png.size) throw new Error('collection-delivery-intent-mismatch');
+  if (!intent.intentId || intent.destinationId !== destination.destinationId || intent.directoryName !== destination.folderName
+    || !validCollectionOutputEntry({ destinationId: intent.destinationId, fileName: intent.entryName }, destination.destinationId) || intent.candidatePngDigest !== result.identity.candidatePngDigest
+    || intent.pngBytes !== result.png.size || intent.collectionId !== result.identity.collectionId
+    || intent.memberId !== result.identity.memberId || intent.attemptId !== result.identity.attemptId) throw new Error('collection-delivery-intent-mismatch');
 }
 
 export function createCollectionDelivery<Permit>(filesystem: CollectionFilesystem, store: CollectionDeliveryStore<Permit>) {
@@ -95,16 +88,18 @@ export function createCollectionDelivery<Permit>(filesystem: CollectionFilesyste
     try { await checkCurrent(permit, destination); }
     catch { return uncertain(permit, intent, 'stale-or-stopped'); }
     let file: File;
-    try { file = await filesystem.readFile(destination.directory, intent.fileName); }
+    try { file = await filesystem.readFile(destination.directory, intent.entryName); }
     catch (error) {
       return uncertain(permit, intent, error instanceof DOMException && error.name === 'NotFoundError' ? 'missing' : 'permission');
     }
-    if (file.size !== intent.byteLength || file.size > MAX_PNG_BYTES || await sha256Blob(file) !== intent.pngDigest) {
-      return uncertain(permit, intent, 'mismatched');
-    }
+    try {
+      if (file.size !== intent.pngBytes || file.size > MAX_PNG_BYTES || await sha256Blob(file) !== intent.candidatePngDigest) {
+        return uncertain(permit, intent, 'mismatched');
+      }
+    } catch { return uncertain(permit, intent, 'interrupted'); }
     try {
       await checkCurrent(permit, destination);
-      await store.commitObservedWrite(permit, intent, intent.pngDigest);
+      await store.commitObservedWrite(permit, intent, intent.candidatePngDigest);
     } catch { return uncertain(permit, intent, 'stale-or-stopped'); }
     return { status: 'written', intent };
   }
@@ -130,7 +125,7 @@ export function createCollectionDelivery<Permit>(filesystem: CollectionFilesyste
         // The durable intent precedes both file creation and createWritable.
         const intent = await store.beginIntent(permit, destination, entry, result);
         assertIntent(intent, destination, result);
-        if (intent.fileName !== entry.fileName) throw new Error('collection-delivery-intent-mismatch');
+        if (intent.entryName !== entry.fileName) throw new Error('collection-delivery-intent-mismatch');
         let stream: FileSystemWritableFileStream | undefined;
         try {
           await checkCurrent(permit, destination);
