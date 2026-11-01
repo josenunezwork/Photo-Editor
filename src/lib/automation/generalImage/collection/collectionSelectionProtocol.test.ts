@@ -87,13 +87,22 @@ describe('one bounded collection sample trial', () => {
     expect(parseGeneralImageCollectionSelectionState({ state: 'selected', settlement: { ...settlement, selectionKind: 'first-eligible-fallback', fallbackReason: 'uncertain' } })).toBeNull();
     expect(parseGeneralImageCollectionSelectionState({ state: 'selected', settlement: { ...settlement, modelReceipt: { ...modelReceipt, usage: { ...modelReceipt.usage, estimatedCostMicros: modelReceipt.reservedMicros + 1 } } } })).toBeNull();
   });
+  it('requires sample spend plus the mandatory canary under the original parent allowance', async () => {
+    const { manifest } = await fixture();
+    const draft = { ...manifest, routingPolicy: { ...manifest.routingPolicy, routine: { model: 'routine', maxCostMicrosPerCall: 10_000_000 }, critic: { model: 'critic', maxCostMicrosPerCall: 1_000_000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 10_000_000 } } };
+    const options = { eligibleImageCount: 2, sampleModelCeilingMicros: 10_000_000 };
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, { ...options, budgets: { modelMicros: 20_000_000, imageMicros: 0, totalMicros: 20_000_000 } })).toBe(false);
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, { ...options, budgets: { modelMicros: 30_000_000, imageMicros: 0, totalMicros: 30_000_000 } })).toBe(true);
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, { ...options, budgets: { modelMicros: 30_000_000, imageMicros: 0, totalMicros: 29_999_999 } })).toBe(false);
+    expect(supportsGeneralImageCollectionDraftModelHolds(draft, options)).toBe(false);
+  });
   it('marks the provider input as a sample without source identities, collection IDs or code', async () => {
     const { manifest, request } = await fixture();
     const projected = projectGeneralImageCollectionSelectionModelRequest(manifest, 'selection', request.sheetPngBase64)!;
     expect(projected.sampleContext).toEqual({ kind: 'collection-sample' });
     const encoded = JSON.stringify(projected);
     for (const privateField of ['PRIVATE_CODE', 'PRIVATE_GUIDANCE', 'sourcePixelDigest', 'originalSha256', 'collectionId', 'memberIds']) expect(encoded).not.toContain(privateField);
-    expect(supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: 2, sampleModelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall })).toBe(true);
+    expect(supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: 2, sampleModelCeilingMicros: manifest.routingPolicy.routine.maxCostMicrosPerCall, budgets: manifest.budgets })).toBe(true);
     const price = { model: 'priced', maxCostMicrosPerCall: 20_000_000 };
     const draft = { ...manifest, routingPolicy: { ...manifest.routingPolicy, routine: { ...price }, critic: { ...price }, 'expert-critic': { ...price } } };
     expect(supportsGeneralImageCollectionDraftModelHolds(draft, { eligibleImageCount: 1 })).toBe(true);

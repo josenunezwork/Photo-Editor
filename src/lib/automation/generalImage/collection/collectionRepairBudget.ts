@@ -23,11 +23,20 @@ export function collectionAttemptBudget(manifest: GeneralImageCollectionBudgetDr
 }
 
 /** History parsing remains independent; only live admission requires every potential item hold to fit. */
-export function supportsGeneralImageCollectionDraftModelHolds(context: GeneralImageCollectionBudgetDraft, options: Readonly<{ eligibleImageCount: number; sampleModelCeilingMicros?: number }>): boolean {
+export function supportsGeneralImageCollectionDraftModelHolds(context: GeneralImageCollectionBudgetDraft, options: Readonly<{ eligibleImageCount: number; sampleModelCeilingMicros?: number; budgets?: GeneralImageCollectionBudgets }>): boolean {
   const eligible = options.eligibleImageCount;
   if (!Number.isSafeInteger(eligible) || eligible < 1 || eligible > 500) return false;
   if (options.sampleModelCeilingMicros !== undefined && (eligible < 2 || !Number.isSafeInteger(options.sampleModelCeilingMicros) || options.sampleModelCeilingMicros < 1 || options.sampleModelCeilingMicros > GENERAL_IMAGE_COLLECTION_MODEL_WIRE_CEILING)) return false;
-  try { collectionAttemptBudget(context, true); if (eligible > 1) collectionAttemptBudget(context, false); return true; } catch { return false; }
+  try {
+    const canary = collectionAttemptBudget(context, true);
+    if (eligible > 1) collectionAttemptBudget(context, false);
+    if (options.sampleModelCeilingMicros !== undefined) {
+      const budgets = options.budgets;
+      if (!budgets || ![budgets.modelMicros, budgets.imageMicros, budgets.totalMicros].every(value => Number.isSafeInteger(value) && value >= 0)
+        || budgets.modelMicros < options.sampleModelCeilingMicros + canary.modelMicros || budgets.imageMicros < canary.imageMicros || budgets.totalMicros < options.sampleModelCeilingMicros + canary.totalMicros) return false;
+    }
+    return true;
+  } catch { return false; }
 }
 export function collectionSelectionBudget(manifest: GeneralImageCollectionManifest): GeneralImageCollectionBudgets {
   const cost = manifest.canaryPolicy.kind === 'sample-trial' ? manifest.canaryPolicy.modelCeilingMicros : 0;
@@ -36,5 +45,12 @@ export function collectionSelectionBudget(manifest: GeneralImageCollectionManife
 }
 export function supportsGeneralImageCollectionModelHolds(manifest: GeneralImageCollectionManifest): boolean {
   return supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: manifest.members.filter(member => member.kind === 'image').length,
-    ...(manifest.canaryPolicy.kind === 'sample-trial' ? { sampleModelCeilingMicros: manifest.canaryPolicy.modelCeilingMicros } : {}) });
+    ...(manifest.canaryPolicy.kind === 'sample-trial' ? { sampleModelCeilingMicros: manifest.canaryPolicy.modelCeilingMicros, budgets: manifest.budgets } : {}) });
+}
+
+/** Retained charges exclude this selection's own hold when the caller has already reserved it. */
+export function supportsGeneralImageCollectionSampleTrialBudget(manifest: GeneralImageCollectionManifest, retainedBeforeSelection: GeneralImageCollectionBudgets = { modelMicros: 0, imageMicros: 0, totalMicros: 0 }): boolean {
+  if (manifest.canaryPolicy.kind !== 'sample-trial' || ![retainedBeforeSelection.modelMicros, retainedBeforeSelection.imageMicros, retainedBeforeSelection.totalMicros].every(value => Number.isSafeInteger(value) && value >= 0)) return false;
+  return supportsGeneralImageCollectionDraftModelHolds(manifest, { eligibleImageCount: manifest.members.filter(member => member.kind === 'image').length,
+    sampleModelCeilingMicros: manifest.canaryPolicy.modelCeilingMicros, budgets: { modelMicros: manifest.budgets.modelMicros - retainedBeforeSelection.modelMicros, imageMicros: manifest.budgets.imageMicros - retainedBeforeSelection.imageMicros, totalMicros: manifest.budgets.totalMicros - retainedBeforeSelection.totalMicros } });
 }
