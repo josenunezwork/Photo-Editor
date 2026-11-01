@@ -1,10 +1,12 @@
+import type { GeneralImageCollectionRepairActivity } from './generalImageCollectionNumericRepair';
+import { collectionAttemptBudget } from '@/lib/automation/generalImage/collection/collectionRepairBudget';
 import { createGeneralImageDeliveryQueue } from './generalImageDeliveryQueue';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { COLLECTION_JSON_BUDGET } from '@/lib/automation/generalImage/collection/collectionGuards';
 import { acquireGeneralImageActiveItemSlot } from './generalImageActiveItemSlots';
 import { runGeneralImageCollectionItem } from './generalImageCollectionItemRunner';
-import { generalImageFiniteItemBudget, type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
+import { type GeneralImageFiniteCallBudget } from './generalImageFiniteMethod';
 import type { CollectionSourceRegistry, CollectionStagedSource } from '@/lib/automation/generalImage/collection/collectionSourceRegistry';
 import type { CollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCreateInput, GeneralImageCollectionItemSnapshot, GeneralImageCollectionLease, GeneralImageCollectionSnapshot, GeneralImageCollectionStorePort } from '@/lib/automation/generalImage/collection/collectionStoreTypes';
@@ -24,6 +26,7 @@ export interface GeneralImageCollectionView {
   readonly pauseReason: GeneralImageCollectionPauseReason | null;
   readonly requiresResume: boolean;
   readonly error: string | null;
+  readonly repairActivity: readonly Readonly<{ memberId: string; phase: GeneralImageCollectionRepairActivity }>[];
 }
 export interface GeneralImageCollectionController {
   getSnapshot(): GeneralImageCollectionView;
@@ -50,7 +53,7 @@ function thumbnail(pixels: Readonly<{ width: number; height: number; rgbaBase64:
 
 /** One durable collection parent streams bounded sources; no reload starts execution. */
 export function createGeneralImageCollectionController(worker: GeneralImageCollectionWorkerPort, store: GeneralImageCollectionStorePort, registry: Pick<CollectionSourceRegistry, 'has' | 'stage' | 'remove'>, delivery?: CollectionDeliveryActions, options: Readonly<{ createId?: () => string; now?: () => number }> = {}): GeneralImageCollectionController {
-  let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, requiresResume: false, error: null };
+  let view: GeneralImageCollectionView = { phase: 'idle', snapshot: null, pauseReason: null, requiresResume: false, error: null, repairActivity: [] };
   const listeners = new Set<() => void>();
   const enqueueDelivery = createGeneralImageDeliveryQueue();
   const id = options.createId ?? (() => crypto.randomUUID());
@@ -67,7 +70,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
   let staging = Promise.resolve();
   const set = (patch: Partial<GeneralImageCollectionView>) => { view = { ...view, ...patch }; listeners.forEach(listener => listener()); };
   const parentRequest = (value: GeneralImageCollectionReceipt) => ({ version: GENERAL_IMAGE_PROTOCOL, collectionId: value.collectionId, manifestDigest: value.manifestDigest, ledgerId: value.ledgerId, admissionId: value.admissionId, executionEpoch: value.executionEpoch });
-  const refresh = async (run: number) => { const previous = view.snapshot; if (!previous) return null; const latest = await store.read(previous.fence.projectId, previous.fence.collectionId); if (run === generation && latest) set({ snapshot: latest }); return latest; };
+  const refresh = async (run: number) => { const previous = view.snapshot; if (!previous) return null; const latest = await store.read(previous.fence.projectId, previous.fence.collectionId); if (!latest || latest.fence.projectIncarnation !== previous.fence.projectIncarnation || latest.fence.collectionEpoch !== previous.fence.collectionEpoch) return null; if (run === generation && (!view.snapshot || latest.revision >= view.snapshot.revision)) set({ snapshot: latest }); return latest; };
   const readItem = async (snapshot: GeneralImageCollectionSnapshot, memberId: string) => {
     const offset = snapshot.manifest.members.findIndex(member => member.memberId === memberId);
     if (offset < 0) throw new Error('Unknown collection member.');
@@ -93,7 +96,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         } catch { /* The original durable holds remain conservative when stop accounting is unavailable. */ }
       }
     })();
-    set({ phase: 'stopped' });
+    set({ phase: 'stopped', repairActivity: [] });
     return stopping;
   };
   const hasDestination = async (snapshot: GeneralImageCollectionSnapshot) => delivery !== undefined && await delivery.canDeliver(snapshot);
@@ -137,7 +140,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       if (!pixels) throw new Error('Source pixels are unavailable.');
       sourcePhase = false;
       const source = { ...pixels, id: 'source', name: 'Source', role: 'source' as const };
-      const held = generalImageFiniteItemBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
+      const held = collectionAttemptBudget(snapshot.manifest, member.memberId === admitted.canaryMemberId);
       if (admitted.continued && !retainForDownload && !await hasDestination(snapshot)) return 'destination';
       if (!current()) return 'exception';
       const attemptId = id(); taskId = id(); const deadlineAt = now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs;
@@ -153,7 +156,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         return { async dispatched() { if (!childCurrent() || !row) throw new Error('Stopped.'); if (!dispatched) { row = await store.markDispatched({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: childCurrent }, owned); dispatched = true; } }, async releaseNotSent() { if (kind === 'model') modelUsed -= micros; else imageUsed -= micros; } };
       } };
       let result;
-      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, deadlineAt, signal: childSignal, budget, now, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
+      try { result = await runGeneralImageCollectionItem(worker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
       finally { signal.removeEventListener('abort', revoke); }
       if (!current() || !row) return 'exception';
       if (!result.settlement) { await stop(); return 'exception'; }
@@ -183,6 +186,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     } finally {
       if (timer !== null) clearTimeout(timer);
       if (taskId) active.delete(taskId);
+      if (run === generation) set({ repairActivity: Object.freeze(view.repairActivity.filter(activity => activity.memberId !== member.memberId)) });
       staged?.release();
       if (row && (settled || row.executionState === 'unattempted') && (member.memberId !== admitted.canaryMemberId || admitted.continued)) { try { await store.releaseStagedSource({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, stillAuthorized: current }, owned); } catch { /* Store lifecycle and retained-result rules decide whether bytes remain needed. */ } }
       releaseSlot?.();
@@ -256,7 +260,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
     if (busy || request.kind === 'start' && view.phase !== 'idle') return Promise.resolve(false);
     busy = true; stopping = null; canaryIdentity = null; parent = null; retainForDownload = false;
     const run = ++generation; control = new AbortController(); const signal = control.signal;
-    set({ phase: 'starting', pauseReason: null, requiresResume: false, error: null });
+    set({ phase: 'starting', pauseReason: null, requiresResume: false, error: null, repairActivity: [] });
     let resolveStart!: (value: boolean) => void;
     const started = new Promise<boolean>(resolve => { resolveStart = resolve; });
     const collectionId = request.kind === 'start' ? request.input.manifest.collectionId : request.collectionId;

@@ -14,5 +14,7 @@ export const COLLECTION_RUNTIME_COPY = Object.freeze({
   missingPixels: 'The accepted image bytes are unavailable.',
   invalidProof: 'The accepted image proof could not be bound.',
   unsettled: 'The collection outcome could not be settled.',
+  repeatRepair: 'The repair exactly repeats the rejected candidate.',
+  noRepairImage: 'The numeric repair did not produce an image.',
   unresolved: 'The collection attempt remains unresolved.',
 });

@@ -1,3 +1,5 @@
+import { sha256Text } from '@/lib/automation/core/digest';
+import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { describe, expect, it, vi } from 'vitest';
 import { generalImageTestTurn, GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
@@ -18,7 +20,12 @@ async function fixture(kind: 'cohort' | 'collection') {
 describe('source-neutral finite method executor', () => {
   it.each(['cohort', 'collection'] as const)('keeps %s identity in its wrapper and gives it the actual candidate digest', async kind => {
     const f = await fixture(kind);
-    expect(await runGeneralImageFiniteMethod(f.worker, f.input)).toMatchObject({ status: 'ready', candidateDigest: await digestGeneralImagePixels(f.pixels) });
+    const result = await runGeneralImageFiniteMethod(f.worker, f.input);
+    expect(result).toMatchObject({ status: 'ready', candidateDigest: await digestGeneralImagePixels(f.pixels) });
+    if (kind === 'cohort' && result.status === 'ready') {
+      const turn = await vi.mocked(f.worker.propose).mock.results[0]!.value;
+      expect(result.reviewReceiptId).toBe(await sha256Text(JSON.stringify({ receipt: parseGeneralImageModelReceipt(turn.receipt), sourceDigest: await digestGeneralImagePixels(f.input.source), candidateDigest: result.candidateDigest, requirementsDigest: f.input.requirementsDigest, review: turn.proposal }), { domain: 'general-image-cohort-review-receipt-v1' }));
+    }
     const [request, _signal, candidateDigest] = vi.mocked(f.worker.propose).mock.calls[0]!;
     expect(request).not.toHaveProperty('cohortBinding');
     expect(request).not.toHaveProperty('collectionBinding');
