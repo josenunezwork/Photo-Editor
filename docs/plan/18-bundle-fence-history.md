@@ -962,3 +962,15 @@ and one-byte-over tests continue to enforce the new finite limit. Entry, boot,
 install-precache, standalone/hosted Agent, non-Agent, privacy, source-shape and
 WASM fences remain binding. Full final qualification and later compression
 variation are recorded with the method implementation, not inferred here.
+
+
+The final typed-proof and independent native-witness snapshot `7fd2882af`
+measures **811,990 bytes**, including a 59,624-byte image-task chunk, on the
+same Node/zlib pair. Against the fresh 800,231-byte baseline this is 11,759
+bytes of total growth. The initial 812 kB feature fence leaves only ten bytes,
+less than the thirteen-byte variation already observed between baseline
+snapshots. Root assigns a finite **813 kB** final ceiling, leaving 1,010 bytes
+at this measured snapshot. The witness and typed proof implement visible
+correctness demonstrated by the actual trials; no feature category or output
+root is exempted. All other byte/privacy/source-shape/WASM ceilings remain
+unchanged, and exact-limit/one-byte-over tests now use 813 kB.

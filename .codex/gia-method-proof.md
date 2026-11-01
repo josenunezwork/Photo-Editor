@@ -116,3 +116,11 @@ The driver uses All requirements for method tasks and keeps original calls and
 reservations in the campaign ledger. Future dispatches may reserve a matched
 validated preflight token count plus full output tokens; old worst-case
 reservations remain unchanged, with no refunds or repricing.
+
+The final pre-landing Agentic snapshot is 811,990 bytes gzip with a finite
+813,000-byte fence; the attribution and compression-variation margin are in
+[the fence history](../docs/plan/18-bundle-fence-history.md#12-tested-image-methods-and-project-reuse--2026-10-31).
+After completed campaign call 60, the prospective call ceiling grows from 96 to
+144 to complete diverse transfer checks. The original $25 reservation cap and
+every previous reservation remain unchanged. This changes neither application
+authority nor per-task model/deadline/cost limits.
