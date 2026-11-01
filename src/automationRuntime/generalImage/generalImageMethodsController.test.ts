@@ -33,15 +33,22 @@ describe('method controller integration', () => {
     const view = first.controller.getSnapshot().methods![0]!;
     const saved = await first.controller.exportMethod!(view.methodId, view.contentDigest);
     expect(saved).not.toBeNull();
+    expect(view.latestTrial?.summary).toBe('Warmer');
+    expect(view.learningObservations?.[0]).toMatchObject({ reviewBasis: 'expert', reason: 'accepted', outcome: 'tested-here' });
     expect(vi.mocked(first.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['repair', 'repair', 'expert-critic']);
     expect(vi.mocked(first.worker.experiment).mock.calls[0]![0].method).toMatchObject({ contentDigest: view.contentDigest, definition });
     const second = fixture([{ kind: 'method-use', methodId: view.methodId, contentDigest: view.contentDigest, invocation, requirementIds: ['req-1'] }, accept]);
-    await second.controller.start({ ...input, selectedMethods: [saved!] });
+    await second.controller.start({ ...input, selectedMethods: [saved!], selectedMethodLearning: [{ methodId: saved!.methodId, contentDigest: saved!.contentDigest, observations: view.learningObservations! }] });
     expect(second.controller.getSnapshot()).toMatchObject({ phase: 'ready', methods: [{ status: 'tested-here', origin: 'reused' }] });
     expect(vi.mocked(second.worker.propose).mock.calls.map(call => call[0].routing.route)).toEqual(['routine', 'routine', 'expert-critic']);
     expect(vi.mocked(second.worker.experiment).mock.calls[0]![0].method?.contentDigest).toBe(view.contentDigest);
     const critic = vi.mocked(second.worker.propose).mock.calls[2]![0];
     expect(critic.methods).toBeUndefined(); expect(critic.loadedMethod).toBeUndefined(); expect(critic.previousProgram).toBeNull();
+    expect(critic.methodLearning).toBeUndefined();
+    const planner = vi.mocked(second.worker.propose).mock.calls[0]![0];
+    expect(planner.methodLearning?.[0]).toMatchObject({ methodId: saved!.methodId, contentDigest: saved!.contentDigest, reviewBasis: 'expert' });
+    expect(JSON.stringify(planner.methodLearning)).not.toContain('Warmer');
+    expect(planner.methodLearning?.[0]).not.toHaveProperty('sourceDigest');
   });
   it('separates visual acceptance from host method proof and permits partial method save', async () => {
     const plan: GeneralImageProposal = { kind: 'plan', requirements: ['Warm the photo', 'Add a border'], methodRequirements: [{ kind: 'method-tested', visualRequirementIndexes: [0] }], summary: 'Warm, test, then border.' };

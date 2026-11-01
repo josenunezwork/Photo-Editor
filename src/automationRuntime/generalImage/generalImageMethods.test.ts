@@ -231,6 +231,40 @@ describe('assignment method trials', () => {
     methods.finish(first.invocationId, 'failed-here');
     expect(await methods.begin(method, { ...input, parameters: [...input.parameters].reverse() }, [asset], 'task-1', 0, null)).not.toBeNull();
   });
+  it('retains bounded local settled observations without granting proof or changing repeat failure', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `learning-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    const trial = (await methods.begin(method, invocation, [asset], 'task-1', 0, null))!;
+    await methods.attach(trial.invocationId, 'candidate', asset, ['req-1']);
+    methods.review('task-1', 'candidate', 0, 'model', false, [], undefined, null, { summary: 'private critique '.repeat(100), reviewBasis: 'routine' });
+    expect(methods.views()[0]?.latestTrial?.summary).toHaveLength(400);
+    const observations = methods.views()[0]!.learningObservations!;
+    expect(observations[0]).toMatchObject({ methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here', reason: 'critic-rejected', reviewBasis: 'routine', conditions: { artifactKind: 'python', referenceCount: 0, targetMode: 'whole-image', protectedArea: false } });
+    expect(await methods.begin(method, invocation, [asset], 'task-1', 0, null)).toBeNull();
+    const loaded = new GeneralImageMethods(() => 'loaded');
+    expect(await loaded.addSelected([method], [], [{ methodId: method.methodId, contentDigest: method.contentDigest, observations }])).toBe(true);
+    expect(loaded.views()[0]?.learningObservations).toEqual(observations);
+    expect(JSON.stringify(loaded.plannerLearning())).not.toContain('private critique');
+    expect(loaded.proves('candidate', 'task-1', 0, ['req-1'], 'method-tested')).toBe(false);
+    expect(loaded.export(method.methodId, method.contentDigest, 'task-1', 0, new Set(['candidate']))).toBeNull();
+    expect(await loaded.begin(method, invocation, [asset], 'task-1', 0, null)).not.toBeNull();
+    const mismatch = new GeneralImageMethods(() => 'mismatch');
+    expect(await mismatch.addSelected([method], [], [{ methodId: method.methodId, contentDigest: 'f'.repeat(64), observations }])).toBe(false);
+  });
+
+  it('captures uncertain and interrupted trials locally with a four-observation bound', async () => {
+    let id = 0; const methods = new GeneralImageMethods(() => `learning-${++id}`);
+    const method = (await methods.create(definition, null, 'test-sol', 'repair'))!;
+    for (let epoch = 0; epoch < 6; epoch += 1) {
+      const trial = (await methods.begin(method, invocation, [asset], 'task-1', epoch, null))!;
+      methods.finish(trial.invocationId, 'unreviewed', { reason: 'critic-uncertain', summary: `Local detail ${epoch}`, reviewBasis: 'expert' });
+    }
+    expect(methods.views()[0]?.learningObservations).toHaveLength(4);
+    expect(methods.views()[0]?.latestTrial?.summary).toBe('Local detail 5');
+    expect(methods.views()[0]?.learningObservations?.[0]?.reviewBasis).toBe('expert');
+    expect(methods.plannerLearning()).toEqual([]);
+  });
+
   it('keeps eight selected methods separate from eight immutable creations, including retired versions', async () => {
     let id = 0; const source = new GeneralImageMethods(() => `source-${++id}`);
     const selected = [];

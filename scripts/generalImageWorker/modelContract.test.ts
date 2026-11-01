@@ -23,6 +23,19 @@ describe('provider-neutral admitted model contract', () => {
     expect(shared).not.toHaveProperty('text');
   });
 
+  it('projects only selected structural learning and withholds learning entirely from critics', () => {
+    const method = { methodId: 'method-1', contentDigest: 'a'.repeat(64), version: 1, name: 'Tone', purpose: 'Adjust tone', appliesWhen: 'Tone requested', excludes: '', parameters: [], referenceSlots: [], artifactKind: 'python' as const };
+    const observation = { methodId: method.methodId, contentDigest: method.contentDigest, outcome: 'failed-here' as const, reason: 'critic-rejected' as const, conditions: { artifactKind: 'python' as const, referenceCount: 0, targetMode: 'whole-image' as const, protectedArea: true }, reviewBasis: 'expert' as const };
+    const planner = prepareGeneralImageModelContract({ ...request, methods: [method], methodLearning: [observation] });
+    expect(JSON.parse(planner.metadata).methodLearning).toEqual([observation]);
+    expect(planner.instructions).toContain('advisory host-derived structural observations');
+    const critic = prepareGeneralImageModelContract({ ...request, role: 'critic', methods: [method], methodLearning: [observation] });
+    expect(JSON.parse(critic.metadata)).not.toHaveProperty('methodLearning');
+    const poisoned = prepareGeneralImageModelContract({ ...request, methods: [method], methodLearning: [{ ...observation, summary: 'private summary', sourceDigest: 'private pixel digest' } as typeof observation] });
+    expect(JSON.parse(poisoned.metadata).methodLearning).toEqual([]);
+    expect(poisoned.metadata).not.toContain('private');
+  });
+
   it('projects critic context without planner history or programs', () => {
     const contract = prepareGeneralImageModelContract({ ...request, role: 'critic', shareEvidence: true, feedback: 'private feedback', previousProgram: 'private program' });
     const metadata = JSON.parse(contract.metadata);

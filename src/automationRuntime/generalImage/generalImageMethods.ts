@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_METHOD_LEARNING_LIMITS, parseGeneralImageMethodLearningObservations, projectGeneralImageMethodLearning, type GeneralImageMethodLearningObservation, type GeneralImageMethodLearningConditions } from '@/lib/automation/generalImage/methodLearning';
 import { GENERAL_IMAGE_QUALIFICATION_LIMITS, GENERAL_IMAGE_QUALIFICATION_SCHEMA, matchesGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification, issueGeneralImageMethodQualification, type GeneralImageMethodQualification } from '@/lib/automation/generalImage/methodQualification';
 import type { GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
@@ -10,7 +11,7 @@ import {
   parseGeneralImageMethodVersion,
   validateGeneralImageMethodInvocation,
 } from '@/lib/automation/generalImage/methodProtocol';
-import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodTrial, type GeneralImageMethodVersion, type GeneralImageMethodView, type GeneralImageSelectedMethodEvidence } from '@/lib/automation/generalImage/methodTypes';
+import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodExecution, type GeneralImageMethodInvocation, type GeneralImageMethodMetadata, type GeneralImageMethodTrial, type GeneralImageMethodVersion, type GeneralImageMethodView, type GeneralImageSelectedMethodEvidence, type GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageAsset, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 function freezeValue<T>(value: T): T {
@@ -23,7 +24,7 @@ function freezeValue<T>(value: T): T {
 
 const candidateKey = (taskId: string, candidateId: string) => JSON.stringify([taskId, candidateId]);
 
-type Entry = { version: GeneralImageMethodVersion; trials: GeneralImageMethodTrial[]; qualifications: GeneralImageMethodQualification[]; qualificationAttempts: Map<string, Set<string>>; reviewedCandidates: Set<string>; retired: boolean; selected: boolean };
+type Entry = { learning: readonly GeneralImageMethodLearningObservation[]; version: GeneralImageMethodVersion; trials: GeneralImageMethodTrial[]; qualifications: GeneralImageMethodQualification[]; qualificationAttempts: Map<string, Set<string>>; reviewedCandidates: Set<string>; retired: boolean; selected: boolean };
 type CandidateTrial = { entry: Entry; index: number; requirementIds: readonly string[]; qualification?: GeneralImageMethodQualification };
 
 /** Assignment-local method identity and host-observed trials; no record grants execution authority. */
@@ -32,16 +33,18 @@ export class GeneralImageMethods {
   private readonly candidateTrials = new Map<string, CandidateTrial>();
   private loaded: GeneralImageMethodVersion | null = null;
   private invocationSequence = 0;
+  private readonly trialConditions = new Map<string, GeneralImageMethodLearningConditions>();
+  private readonly trialLearning = new Map<string, GeneralImageMethodLearningObservation>();
   private readonly namedTrialInputs = new Map<string, string>();
   constructor(private readonly id: () => string) {}
 
-  async addSelected(values: readonly GeneralImageMethodVersion[], evidence: readonly GeneralImageSelectedMethodEvidence[] = []): Promise<boolean> {
+  async addSelected(values: readonly GeneralImageMethodVersion[], evidence: readonly GeneralImageSelectedMethodEvidence[] = [], learning: readonly GeneralImageSelectedMethodLearning[] = []): Promise<boolean> {
     if (values.length > GENERAL_IMAGE_METHOD_LIMITS.methods) return false;
     const entries: Entry[] = [];
     for (const value of values) {
       const parsed = parseGeneralImageMethodVersion(value);
       if (!parsed || await digestGeneralImageMethodDefinition(parsed.definition) !== parsed.contentDigest || entries.some(entry => entry.version.methodId === parsed.methodId && entry.version.contentDigest === parsed.contentDigest)) return false;
-      entries.push({ version: freezeValue(parsed), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: true });
+      entries.push({ learning: [], version: freezeValue(parsed), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: true });
     }
     if (evidence.length > values.length || evidence.some(item => !/^[a-f0-9]{64}$/.test(item.sourceDigest) || (item.serviceContextDigest !== undefined && !/^[a-f0-9]{64}$/.test(item.serviceContextDigest)) || !entries.some(entry => entry.version.methodId === item.methodId && entry.version.contentDigest === item.contentDigest)) || new Set(evidence.map(item => `${item.methodId}:${item.contentDigest}`)).size !== evidence.length) return false;
     for (const item of evidence) {
@@ -50,6 +53,13 @@ export class GeneralImageMethods {
       const entry = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
       if (!isIssuedGeneralImageMethodQualification(qualification) || !entry || qualification.methodContentDigest !== item.contentDigest || qualification.serviceContextDigest !== (item.serviceContextDigest ?? null)) return false;
       entry.qualifications.push(freezeValue(qualification));
+    }
+    if (learning.length > values.length || new Set(learning.map(item => `${item.methodId}:${item.contentDigest}`)).size !== learning.length) return false;
+    for (const item of learning) {
+      const entry = entries.find(value => value.version.methodId === item.methodId && value.version.contentDigest === item.contentDigest);
+      const observations = parseGeneralImageMethodLearningObservations(item.observations, item);
+      if (!entry || !observations) return false;
+      entry.learning = observations;
     }
     this.entries.push(...entries);
     return true;
@@ -64,7 +74,7 @@ export class GeneralImageMethods {
     if (this.entries.some(entry => entry.version.contentDigest === contentDigest)) return null;
     const version = parseGeneralImageMethodVersion({ methodId: parent?.version.methodId ?? `method-${this.id()}`, version: parent ? parent.version.version + 1 : 1, contentDigest, parentDigest, definition, provenance: { model, route } });
     if (!version || this.entries.some(entry => entry.version.methodId === version.methodId && entry.version.version === version.version)) return null;
-    this.entries.push({ version: freezeValue(version), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: false });
+    this.entries.push({ learning: [], version: freezeValue(version), trials: [], qualifications: [], qualificationAttempts: new Map(), reviewedCandidates: new Set(), retired: false, selected: false });
     return version;
   }
 
@@ -89,7 +99,7 @@ export class GeneralImageMethods {
   metadata(): readonly GeneralImageMethodMetadata[] { return this.entries.filter(entry => !entry.retired).map(entry => generalImageMethodMetadata(entry.version)); }
   hasSelected(): boolean { return this.entries.some(entry => entry.selected && !entry.retired); }
   views(): readonly GeneralImageMethodView[] {
-    return this.entries.filter(entry => !entry.selected || entry.trials.length > 0).map(({ version, trials, qualifications, selected, retired }) => { const trial = trials.at(-1); return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: version.definition.name, status: trial?.outcome ?? 'unreviewed', trials: trials.length, qualification: qualifications.at(-1) ?? null, origin: selected ? 'reused' : 'created', retired, ...(selected ? { saved: true } : {}), latestTrial: trial ? { outcome: trial.outcome, requirementIds: trial.review?.requirementIds ?? [], summary: null } : null }; });
+    return this.entries.filter(entry => !entry.selected || entry.trials.length > 0 || entry.learning.length > 0).map(({ version, trials, qualifications, selected, retired, learning }) => { const trial = trials.at(-1); return { methodId: version.methodId, version: version.version, contentDigest: version.contentDigest, name: version.definition.name, status: trial?.outcome ?? 'unreviewed', trials: trials.length, qualification: qualifications.at(-1) ?? null, learningObservations: learning, origin: selected ? 'reused' : 'created', retired, ...(selected ? { saved: true } : {}), latestTrial: trial ? { outcome: trial.outcome, requirementIds: trial.review?.requirementIds ?? [], summary: this.trialLearning.get(trial.invocationId)?.summary ?? null } : null }; });
   }
   export(methodId: string, digest: string, taskId: string, intentEpoch: number, eligible: ReadonlySet<string>): GeneralImageMethodVersion | null {
     const entry = this.entries.find(item => item.version.methodId === methodId && item.version.contentDigest === digest);
@@ -115,6 +125,20 @@ export class GeneralImageMethods {
       const prior = this.candidateTrials.get(candidateKey(other.taskId, other.candidateId))?.qualification;
       return !!prior && matchesGeneralImageMethodQualification(prior, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest: qualification.scopeDigest });
     });
+  }
+
+  plannerLearning() {
+    return projectGeneralImageMethodLearning(this.entries.filter(entry => entry.selected && !entry.retired).map(entry => ({ methodId: entry.version.methodId, contentDigest: entry.version.contentDigest, observations: entry.learning })));
+  }
+
+  private observe(entry: Entry, trial: GeneralImageMethodTrial, reason: GeneralImageMethodLearningObservation['reason'], reviewBasis: GeneralImageMethodLearningObservation['reviewBasis'], summary: string | null): void {
+    if (trial.outcome === 'testing') return;
+    const conditions = this.trialConditions.get(trial.invocationId);
+    if (!conditions) return;
+    const previous = this.trialLearning.get(trial.invocationId);
+    const observation: GeneralImageMethodLearningObservation = freezeValue({ methodId: entry.version.methodId, contentDigest: entry.version.contentDigest, outcome: trial.outcome, reason, conditions, reviewBasis, summary: summary?.slice(0, GENERAL_IMAGE_METHOD_LEARNING_LIMITS.summary) ?? null });
+    this.trialLearning.set(trial.invocationId, observation);
+    entry.learning = Object.freeze([...entry.learning.filter(item => item !== previous), observation].slice(-GENERAL_IMAGE_METHOD_LEARNING_LIMITS.observations));
   }
 
   async begin(version: GeneralImageMethodVersion, value: GeneralImageMethodInvocation, assets: readonly GeneralImageAsset[], taskId: string, intentEpoch: number, regionDigest: string | null, serviceContextDigest?: string): Promise<Readonly<{ execution: GeneralImageMethodExecution; invocationId: string }> | null> {
@@ -144,6 +168,7 @@ export class GeneralImageMethods {
     if (previousFailure) return null;
     const invocationId = `${this.id()}-${++this.invocationSequence}`;
     const trial: GeneralImageMethodTrial = { invocationId, methodDigest: version.contentDigest, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}), taskId, intentEpoch, sourceDigest, referenceDigests, protectionDigest, effectiveRegionDigest: regionDigest, candidateId: null, candidateDigest: null, outcome: 'testing', review: null };
+    this.trialConditions.set(invocationId, freezeValue({ artifactKind: version.definition.artifact.kind, referenceCount: invocation.referenceBindings.length, targetMode: invocation.targetRegionId ? 'region' : version.definition.artifact.kind === 'image-service' ? 'task-allowed-area' : 'whole-image', protectedArea: protection !== undefined }));
     entry.trials.push(trial);
     if (namedInputs !== null) this.namedTrialInputs.set(invocationId, namedInputs);
     return { execution: { definition: version.definition, contentDigest: version.contentDigest, invocation, invocationDigest, ...(serviceContextDigest ? { serviceContextDigest } : {}) }, invocationId };
@@ -158,12 +183,15 @@ export class GeneralImageMethods {
     entry.trials[index] = { ...trial, candidateId, candidateDigest };
     this.candidateTrials.set(candidateKey(trial.taskId, candidateId), { entry, index, requirementIds });
   }
-  finish(invocationId: string, outcome: 'failed-here' | 'unreviewed'): void {
+  finish(invocationId: string, outcome: 'failed-here' | 'unreviewed', detail?: Readonly<{ reason: GeneralImageMethodLearningObservation['reason']; summary?: string; reviewBasis?: GeneralImageMethodLearningObservation['reviewBasis'] }>): void {
     const entry = this.entries.find(item => item.trials.some(trial => trial.invocationId === invocationId));
     if (!entry) return;
     const index = entry.trials.findIndex(trial => trial.invocationId === invocationId);
     const trial = entry.trials[index];
-    if (trial?.outcome === 'testing') entry.trials[index] = { ...trial, outcome };
+    if (trial?.outcome === 'testing') {
+      const settled = { ...trial, outcome }; entry.trials[index] = settled;
+      this.observe(entry, settled, detail?.reason ?? (outcome === 'unreviewed' ? 'unreviewed' : 'execution-failed'), detail?.reviewBasis ?? 'none', detail?.summary ?? null);
+    }
   }
   qualificationRequirements(taskId: string, candidateId: string, intentEpoch: number): readonly string[] | null {
     const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
@@ -195,7 +223,7 @@ export class GeneralImageMethods {
     binding.entry.reviewedCandidates.add(evidenceKey);
     return 'required';
   }
-  review(taskId: string, candidateId: string, intentEpoch: number, basis: 'model' | 'human', accepted: boolean, met: readonly string[], scopeDigest?: string, expertReceipt?: GeneralImageModelReceipt | null): void {
+  review(taskId: string, candidateId: string, intentEpoch: number, basis: 'model' | 'human', accepted: boolean, met: readonly string[], scopeDigest?: string, expertReceipt?: GeneralImageModelReceipt | null, learning?: Readonly<{ summary: string; reviewBasis: GeneralImageMethodLearningObservation['reviewBasis'] }>): void {
     const binding = this.candidateTrials.get(candidateKey(taskId, candidateId));
     const trial = binding?.entry.trials[binding.index];
     if (!binding || !trial || trial.taskId !== taskId || trial.intentEpoch !== intentEpoch || trial.candidateId !== candidateId || trial.candidateDigest === null) return;
@@ -208,6 +236,8 @@ export class GeneralImageMethods {
       if (issued) { binding.qualification = issued; binding.entry.qualifications.push(issued); }
     }
     const qualified = !!binding.qualification && !!scopeDigest && matchesGeneralImageMethodQualification(binding.qualification, { methodContentDigest: trial.methodDigest, serviceContextDigest: trial.serviceContextDigest ?? null, scopeDigest });
-    binding.entry.trials[binding.index] = { ...trial, outcome: satisfies && qualified ? 'tested-here' : 'failed-here', review: { basis, requirementIds: [...met] } };
+    const settled: GeneralImageMethodTrial = { ...trial, outcome: satisfies && qualified ? 'tested-here' : 'failed-here', review: { basis, requirementIds: [...met] } };
+    binding.entry.trials[binding.index] = settled;
+    this.observe(binding.entry, settled, accepted ? 'accepted' : 'critic-rejected', basis === 'human' ? 'human' : learning?.reviewBasis ?? 'none', learning?.summary ?? null);
   }
 }
