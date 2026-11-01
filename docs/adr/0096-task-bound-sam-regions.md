@@ -190,3 +190,14 @@ name or new endpoint is admitted. Source/region protection, staged review,
 editable publication and Undo remain unchanged. Reusable native methods may
 store the fixed plan with name binding only; general property paths remain
 excluded. This adds a local recoloring option and makes no visual-quality claim.
+
+
+## Checked collection learning source — implementation pending
+
+The [collection learning handoff](../../.codex/gia-collection-method-learning.md)
+may open one explicitly chosen draft source as a new editable document and issue
+a capture only from its exact publication owner/revision and verified source
+pixels. This is a typed user-gesture handoff, not model-requested file authority.
+Opening and capturing do not start a task or issue qualification. Failure after
+publication leaves the new document available and reports that no usable capture
+was issued. Source/protection/history and ordinary Start/Keep boundaries remain.

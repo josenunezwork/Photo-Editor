@@ -152,3 +152,14 @@ content, reset allowance or reselect a trial. Source-only bytes remain unchanged
 An explicit capability distinguishes this unreleased peer extension. Image-service
 methods, V3 preparation, multiple references and automatic numeric repair remain
 excluded for this new form. No visual-quality or large-batch success is implied.
+
+
+## Method development from an unsubmitted draft — implementation pending
+
+The [method learning bridge](../../.codex/gia-collection-method-learning.md) permits
+method-independent local file census and an explicit chosen-photo handoff to an
+ordinary image task. The parked draft retains only local source capabilities.
+Learning uses its own explicit sharing, allowance and existing proof-checked Save
+Method action. Returning refreshes methods; final collection submission remains
+a fresh reviewed grant with original census sources. No ordinary visual success
+qualifies the collection, and no old budget or execution authority transfers.
