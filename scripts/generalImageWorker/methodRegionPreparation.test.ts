@@ -38,6 +38,20 @@ async function variation(request: GeneralImageMethodRegionPreparationRequest, am
   return { ...request, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
 }
 
+async function referenceFixture() {
+  const f = await fixture();
+  const reference = { id: 'logo', name: 'Logo', role: 'reference' as const, ...encodeGeneralImagePixels(1, 1, new Uint8Array([100, 50, 25, 255]))! };
+  const definition: GeneralImageMethodDefinition = { ...f.request.method.definition, schema: 'general-image-method-v4', artifact: { kind: 'python', program: 'def edit(images, context): pass' }, regionPreparation: f.request.method.definition.regionPreparation!, referenceSlots: [{ name: 'logo', required: true }] };
+  const invocation = { ...f.request.invocation, referenceBindings: [{ name: 'logo', assetId: reference.id }] };
+  const request: GeneralImageMethodRegionPreparationRequest = {
+    ...f.request, method: { ...f.request.method, definition, contentDigest: await digestGeneralImageMethodDefinition(definition) },
+    invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation), referencePreparation: { kind: 'task-reference', reference },
+  };
+  const assets = [request.source, reference, ...(request.protectionMask ? [request.protectionMask] : [])];
+  const host: MethodRegionPreparationHost = { ...f.host, assets, preparedReferenceCapability: async () => ({ version: 'general-image-method-prepared-reference-v1', executionRevision: 'sam-source-reference-preparation-v1', ready: true, models: [definition.regionPreparation!.model] }) };
+  return { ...f, request, host, assets, reference };
+}
+
 describe('worker-issued method region preparation',()=>{
   it('issues one exact resolved invocation and rejects receipt replay or a new issuer',async()=>{
     const f=await fixture(); const result=(await f.preparation.prepare(f.request,f.host))!;
@@ -195,6 +209,42 @@ describe('worker-issued method region preparation',()=>{
     expect(reserve).not.toHaveBeenCalled();
     expect(f.preparation.authorize(execution(f, first), 0, f.registry)).toBe(true);
     expect(await f.preparation.prepare(f.request, f.host)).toBeNull();
+  });
+
+  it('issues V4 reference-bound fresh support without entering the V3 memo', async () => {
+    const f = await referenceFixture(); const reserve = vi.fn(() => true); f.host.reserveReusedOperations = reserve;
+    const first = (await f.preparation.prepare(f.request, f.host))!;
+    expect(first.receipt).toMatchObject({ schema: 'general-image-method-region-preparation-v3', proofRevision: 'sam-source-reference-v1', supportOrigin: 'computed', completedOperations: 1 });
+    const invocation = { ...f.request.invocation, parameters: [{ name: 'amount', value: 2 }, { name: 'subject', value: 'chair' }] };
+    const next = { ...f.request, invocation, invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+    expect(await f.preparation.prepare(next, f.host)).not.toBeNull();
+    expect(f.region).toHaveBeenCalledTimes(2); expect(reserve).not.toHaveBeenCalled();
+    const method = execution(f, first);
+    expect(f.preparation.authorize(method, 0, f.registry)).toBe(false);
+    expect(await f.preparation.authorizePreparedReference(method, 0, f.registry, [{ ...f.reference, rgbaBase64: '/wAA/w==' }], () => true)).toBe(false);
+    expect(await f.preparation.authorizePreparedReference(method, 0, f.registry, f.assets, () => true)).toBe(true);
+    expect(await f.preparation.authorizePreparedReference(method, 0, f.registry, f.assets, () => true)).toBe(false);
+  });
+  it('rechecks Stop after reference hashing before consuming V4 issuance', async () => {
+    const f = await referenceFixture(); const result = (await f.preparation.prepare(f.request, f.host))!;
+    let current = true;
+    const authorizing = f.preparation.authorizePreparedReference(execution(f, result), 0, f.registry, f.assets, () => current);
+    current = false; f.preparation.revoke();
+    expect(await authorizing).toBe(false);
+  });
+  it('refuses unadmitted V4 reference pixels and stale capability before native work', async () => {
+    const f = await referenceFixture();
+    const changed = { ...f.request, referencePreparation: { kind: 'task-reference' as const, reference: { ...f.reference, rgbaBase64: '/wAA/w==' } } };
+    expect(await f.preparation.prepare(changed, f.host)).toBeNull(); expect(f.region).not.toHaveBeenCalled();
+    const other = await referenceFixture();
+    const capability = other.host.preparedReferenceCapability!;
+    other.host.preparedReferenceCapability = async () => ({ ...await capability(), ready: false });
+    expect(await other.preparation.prepare(other.request, other.host)).toBeNull(); expect(other.region).not.toHaveBeenCalled();
+  });
+  it('requires an independently resolved registered reference for collection V4', async () => {
+    const f = await referenceFixture();
+    const collection = { ...f.request, referencePreparation: { kind: 'collection-reference' as const, referenceSetDigest: 'a'.repeat(64) } };
+    expect(await f.preparation.prepare(collection, f.host)).toBeNull(); expect(f.region).not.toHaveBeenCalled();
   });
 
 });

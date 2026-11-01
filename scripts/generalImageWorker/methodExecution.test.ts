@@ -42,4 +42,11 @@ describe('method execution binding', () => {
     expect(await validMethodExecution({ ...request, method: { ...request.method!, invocation: { ...invocation, parameters: [{ name: 'hue', value: 999 }] } } })).toBe(false);
     expect(await validMethodExecution(request, [assets[0]!])).toBe(false);
   });
+  it('refuses prepared-reference definitions without their issued support before Python execution', async () => {
+    const request = await fixture();
+    const preparedDefinition = { ...definition, schema: 'general-image-method-v4' as const, regionPreparation: { kind: 'sam-text' as const, model: { modelId: 'sam', checkpointSha256: 'a'.repeat(64), executionRevision: 'sam-text-region-preparation-v1' }, queryParts: [{ kind: 'literal' as const, text: 'truck' }], matches: 'exactly-one' as const, target: 'inside' as const } };
+    const changed = { ...request, method: { ...request.method!, definition: preparedDefinition } };
+    expect(await validMethodExecution(changed, assets)).toBe(false);
+  });
+
 });
