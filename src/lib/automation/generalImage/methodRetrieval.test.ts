@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rankImageMethods } from './methodRetrieval';
+import { hasKnownImageMethodStructuralIncompatibility, rankImageMethods } from './methodRetrieval';
 import type { GeneralImageMethodVersion } from './methodTypes';
 
 function method(id: string, purpose: string, options: { name?: string; appliesWhen?: string; excludes?: string; guidance?: string; references?: number; composition?: boolean } = {}): GeneralImageMethodVersion {
@@ -51,6 +51,26 @@ describe('local image-method retrieval', () => {
     const raster = method('b', 'Add title');
     expect(rankImageMethods([composition, raster], { goal: 'Add title', supportsRegions: false })[0]).toBe(raster);
     expect(rankImageMethods([composition, raster], { goal: 'Add title' })[0]).toBe(composition);
+  });
+
+  it('hard-filters only explicit missing structural inputs while ranking remains advisory', () => {
+    const references = method('references', 'Replace logo', { references: 2 });
+    expect(hasKnownImageMethodStructuralIncompatibility(references, { goal: '', referenceCount: 0 })).toBe(true);
+    for (const referenceCount of [undefined, 1, 2]) {
+      expect(hasKnownImageMethodStructuralIncompatibility(references, { goal: '', referenceCount })).toBe(false);
+    }
+    expect(rankImageMethods([references], { goal: '', referenceCount: 0 })).toEqual([references]);
+    const composition = method('composition', '', { composition: true });
+    const requiredRegion: GeneralImageMethodVersion = { ...composition, definition: { ...composition.definition, artifact: { kind: 'image-service', target: 'region-required', promptParts: [] } } };
+    const allowedArea: GeneralImageMethodVersion = { ...composition, definition: { ...composition.definition, artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [] } } };
+    for (const structural of [composition, requiredRegion]) {
+      expect(hasKnownImageMethodStructuralIncompatibility(structural, { goal: '', supportsRegions: false })).toBe(true);
+      expect(hasKnownImageMethodStructuralIncompatibility(structural, { goal: '' })).toBe(false);
+      expect(hasKnownImageMethodStructuralIncompatibility(structural, { goal: '', supportsRegions: true })).toBe(false);
+    }
+    expect(hasKnownImageMethodStructuralIncompatibility(allowedArea, { goal: '', supportsRegions: false })).toBe(false);
+    const excluded = method('excluded', 'Recolor truck', { excludes: 'Recolor truck' });
+    expect(hasKnownImageMethodStructuralIncompatibility(excluded, { goal: 'Recolor truck' })).toBe(false);
   });
 
   it('uses method IDs to break ties deterministically', () => {

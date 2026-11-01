@@ -17,6 +17,36 @@ describe('automatic project method selection', () => {
     expect(latestProjectMethods([...others, relevant], { goal: 'Recolor the truck blue' })).toHaveLength(8);
   });
 
+  it('removes more than eight structurally unavailable matches before truncation', () => {
+    const unavailable = Array.from({ length: 9 }, (_, index) => {
+      const base = method(`a${index}`, 1, 'Recolor truck blue');
+      return { ...base, definition: { ...base.definition, name: 'Recolor truck blue', referenceSlots: [{ name: 'logo', required: true }] } };
+    });
+    const usable = method('z', 1, 'Other technique');
+    expect(latestProjectMethods([...unavailable, usable], { goal: 'Recolor truck blue', referenceCount: 0 })).toEqual([usable]);
+    expect(latestProjectMethods([...unavailable, usable], { goal: 'Recolor truck blue', referenceCount: 1 })).toHaveLength(8);
+    expect(latestProjectMethods([...unavailable, usable], { goal: 'Recolor truck blue' })).toHaveLength(8);
+    expect(latestProjectMethods([...unavailable, usable])).toHaveLength(8);
+  });
+
+  it('keeps unknown regions, allowed-area targets and semantic exclusions eligible', () => {
+    const base = method('a', 1, 'Truck');
+    const composition: GeneralImageMethodVersion = { ...base, definition: { ...base.definition, artifact: { kind: 'composition', plan: {} as never, bindings: [] } } };
+    const region: GeneralImageMethodVersion = { ...base, methodId: 'b', definition: { ...base.definition, artifact: { kind: 'image-service', target: 'region-required', promptParts: [] } } };
+    const allowedArea: GeneralImageMethodVersion = { ...base, methodId: 'c', definition: { ...base.definition, artifact: { kind: 'image-service', target: 'task-allowed-area', promptParts: [] } } };
+    const excluded: GeneralImageMethodVersion = { ...base, methodId: 'd', definition: { ...base.definition, excludes: 'Truck' } };
+    const methods = [composition, region, allowedArea, excluded];
+    expect(latestProjectMethods(methods, { goal: 'Truck', supportsRegions: false })).toEqual([allowedArea, excluded]);
+    expect(latestProjectMethods(methods, { goal: 'Truck' })).toHaveLength(4);
+  });
+
+  it('does not fall back to an older compatible version of an unavailable latest method', () => {
+    const old = method('a', 1, 'Truck');
+    const base = method('a', 2, 'Truck');
+    const latest = { ...base, definition: { ...base.definition, referenceSlots: [{ name: 'logo', required: true }] } };
+    expect(latestProjectMethods([old, latest], { goal: 'Truck', referenceCount: 0 })).toEqual([]);
+  });
+
   it('selects the latest version before ranking, with a stable digest tie break', () => {
     const old = method('a', 1, 'Recolor truck');
     const latest = method('a', 2, 'Lift shadows', 'b');

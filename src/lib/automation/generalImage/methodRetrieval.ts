@@ -44,6 +44,14 @@ function overlap(goal: ReadonlySet<string>, field: string): number {
   return matches.size;
 }
 
+/** Known missing structural inputs exclude automatic selection, never establish semantic suitability. */
+export function hasKnownImageMethodStructuralIncompatibility(method: GeneralImageMethodVersion, context: GeneralImageMethodRetrievalContext): boolean {
+  if (context.referenceCount === 0 && method.definition.referenceSlots.some(slot => slot.required)) return true;
+  const artifact = method.definition.artifact;
+  return context.supportsRegions === false && (artifact.kind === 'composition'
+    || (artifact.kind === 'image-service' && artifact.target === 'region-required'));
+}
+
 /** Ranking is only a local retrieval hint; each selected method still requires task-specific admission and review. */
 export function rankImageMethods(methods: readonly GeneralImageMethodVersion[], context: GeneralImageMethodRetrievalContext): readonly GeneralImageMethodVersion[] {
   const goal = goalTerms(context.goal);
