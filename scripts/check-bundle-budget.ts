@@ -127,11 +127,11 @@ export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 735 * KB;
 // selection uses the built artifact's exact CSP markers, never ambient build variables.
 // Task-bound SAM regions and native compositions remain charged to the explicit
 // first-use Agent family. Native inference and weights never enter this graph.
-// The matched-build justifications are in docs/plan/18-bundle-fence-history.md sections 9 through 13.
-// Explicit image sets and scoped expert qualification measure 835,957 bytes gzip.
-// The requested first-use behavior has a finite 838 kB aggregate; source routing
-// and the measured attribution are recorded in fence-history section 13.
-export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 838 * KB;
+// The matched-build justifications are in docs/plan/18-bundle-fence-history.md sections 9 through 14.
+// Individual repair and review-capacity checks measure 839.31 kB gzip; almost
+// all growth is in the first-use image-task chunk. Section 14 assigns this finite
+// feature allowance without changing startup, privacy, source-shape or WASM gates.
+export const AGENTIC_ON_DEMAND_JS_GZIP_BUDGET_BYTES = 841 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays

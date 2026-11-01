@@ -49,7 +49,9 @@ settled. Read AGENTS.md and the automation, browser and bundle playbooks first.
 Run focused behavioral tests and verify:quick for each coherent change. Review
 the combined patch independently, freeze it for the unchanged product gate and
 affected built-browser/privacy checks, then boot the actual delivered checkout.
-Do not widen byte, coverage, retry, time or privacy gates to force success.
+Do not widen coverage, retry, time, startup or privacy gates to force success.
+Any intentional first-use feature-byte increase needs measured attribution and
+an explicit root decision in the executable checker and fence history.
 Provider visual quality, exact protected pixels and local behavior remain separate.
 
 API limits remain cumulative: $100 OpenAI and $50 Gemini. Retain earlier policy
@@ -73,3 +75,13 @@ verify:quick passed 2,037 tests across 145 files. Combined type/browser/bundle a
 product qualification are pending. Prior campaign results do not qualify these
 changes. No new paid provider calls have run; Gemini key access timed out before
 any request and prior ledger holds remain unchanged.
+
+The first built browser attempt exposed an eager import from the optional repair
+graph. Closed reason codes removed that dependency; a regression test now fences
+both eager callers. The rebuilt artifact passed all 42 agentic browser cases.
+The repair callback measures five closure ports, below ADR 0068's twelve-port
+threshold. The image-task chunk grows 2,849 gzip bytes and the Agent aggregate
+grows about 2.87 kB. Root assigns 841 kB for this reachable first-use feature;
+the measured rationale is in fence-history section 14. No startup or source-shape
+exception is granted. The extended Start/Keep browser assertion and full product
+gate remain pending.

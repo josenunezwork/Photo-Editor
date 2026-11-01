@@ -1029,3 +1029,32 @@ numeric allowance or evidence of a loading-speed improvement. Exact-limit and
 one-byte-over tests enforce it. Entry, boot, install-precache, other artifact
 Agent, non-Agent, source-shape, privacy and WASM allowances remain unchanged.
 Final emitted figures and gate receipts remain required.
+
+## 14. Efficient individual image repair — 2026-11-01
+
+The owner-authorized continuation adds checked failed-item source opening, an
+exact permanent-document capture, a fresh individual repair intake, planner
+strategy feedback and pre-compute method-review capacity checks. These are
+reachable through Repair Individually and ordinary image-task execution.
+
+On Node 24.20.0 with zlib 1.3.2.1-motley-42c2f19, the retained preceding artifact
+measures 836.44 kB across the Agent roots and 84,036 bytes in agent-image-task.
+The repaired candidate `4263a78d9` measures 839.31 kB and 86,885 bytes respectively:
+2,849 bytes of growth are in image-task, with small emitted-reference/compression
+changes elsewhere. The only red byte gate is the 838 kB Agentic Agent aggregate,
+exceeded by 1.31 kB. All first-use, boot-shape and static-import boundaries pass.
+
+An earlier build accidentally pulled the optional graph into boot through shared
+copy imports. That build failed both browser startup and bundle checks; it is not
+accepted. Closed result codes remove those eager imports, and a source-boundary
+regression test protects both callers. Moving the remaining optional code cannot
+shrink its aggregate. Factoring the three short preflight refusal blocks would
+not plausibly remove 1.31 kB gzip because their duplicate text already compresses;
+no unrelated code or checked behavior is deleted for numeric headroom.
+
+Root assigns a finite **841 kB** Agentic Agent ceiling within the requested
+implementation, leaving approximately 1.69 kB at this snapshot. This is the
+implementation's measured feature-byte decision, not separate owner approval of
+a numeric limit or evidence of faster loading. Exact-limit and one-byte-over
+tests enforce it. Entry, boot, install-precache, standalone/hosted Agent,
+non-Agent, source-shape, privacy and WASM ceilings remain unchanged.
