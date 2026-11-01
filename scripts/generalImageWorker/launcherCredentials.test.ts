@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest';
+import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors } from './launcherCredentials';
+import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend';
+
+const inspectPath = vi.hoisted(() => vi.fn());
+vi.mock('node:fs/promises', () => ({ lstat: inspectPath }));
+
+const configuration = (plannerProvider: 'openai' | 'gemini', imageProvider: 'openai' | 'gemini', imageCost: number | null): GeneralImageLauncherBackendConfiguration => ({ plannerProvider, imageProvider, imageCost, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4 });
+
+describe('General Image launcher credential source', () => {
+  it('preserves default environment selection and requires an explicit closed session flag', () => {
+    expect(generalImageLauncherCredentialSource([])).toBe('environment');
+    expect(generalImageLauncherCredentialSource(['--credential-source', 'environment'])).toBe('environment');
+    expect(generalImageLauncherCredentialSource(['--credential-source', 'photo-editor-session'])).toBe('photo-editor-session');
+    for (const args of [['--credential-source'], ['--credential-source', 'shared'], ['--credential-source', '/tmp/client.mjs'], ['--credential-source', 'environment', '--credential-source', 'photo-editor-session']]) {
+      expect(() => generalImageLauncherCredentialSource(args)).toThrow(launcherCredentialErrors.source);
+    }
+  });
+
+  it('does not load the cache or copy unrelated environment data in default mode', async () => {
+    const environment = { OPENAI_API_KEY: 'fixture-environment', NODE_OPTIONS: '--fixture', OTHER_SETTING: 'retained' };
+    const load = vi.fn(async () => { throw new Error('Must not load.'); });
+    expect(await generalImageLauncherCredentials('environment', configuration('openai', 'openai', null), environment, load)).toBe(environment);
+    expect(load).not.toHaveBeenCalled();
+    expect(environment.OTHER_SETTING).toBe('retained');
+  });
+
+  it.each([
+    ['openai', 'openai', null, ['openai']],
+    ['openai', 'gemini', null, ['openai']],
+    ['gemini', 'openai', null, ['gemini']],
+    ['gemini', 'gemini', 1500000, ['gemini']],
+    ['openai', 'gemini', 1500000, ['openai', 'gemini']],
+  ] as const)('requests only active recipients for %s/%s/%s', async (planner, image, cost, aliases) => {
+    const getSessionCredentials = vi.fn(async () => Object.fromEntries(aliases.map(alias => [alias, 'fixture-' + alias])));
+    const environment = { get OPENAI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GEMINI_API_KEY(): never { throw new Error('Inherited key accessed.'); }, get GOOGLE_API_KEY(): never { throw new Error('Inherited key accessed.'); } };
+    const result = await generalImageLauncherCredentials('photo-editor-session', configuration(planner, image, cost), environment, async () => ({ getSessionCredentials }));
+    expect(getSessionCredentials).toHaveBeenCalledExactlyOnceWith({ profile: 'photo-editor', aliases });
+    expect(result).toEqual(Object.fromEntries(aliases.map(alias => [alias === 'openai' ? 'OPENAI_API_KEY' : 'GEMINI_API_KEY', 'fixture-' + alias])));
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it.each(['NODE_DEBUG', 'NODE_DEBUG_NATIVE', 'NODE_OPTIONS'])('refuses diagnostics before loading for %s', async name => {
+    const load = vi.fn(async () => ({}));
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), { [name]: '' }, load)).rejects.toThrow(launcherCredentialErrors.diagnostics);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes cache and module failures without environment fallback', async () => {
+    const inherited = { OPENAI_API_KEY: 'fixture-inherited' };
+    for (const load of [async () => { throw new Error('fixture-private-detail'); }, async () => ({}), async () => ({ getSessionCredentials: async () => { throw new Error('fixture-private-detail'); } })]) {
+      await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), inherited, load)).rejects.toThrow(launcherCredentialErrors.unavailable);
+    }
+    expect(inherited).toEqual({ OPENAI_API_KEY: 'fixture-inherited' });
+  });
+
+  it.each([null, {}, { openai: '' }, { openai: ' padded ' }, { openai: 'line\nbreak' }, { openai: 'x'.repeat(16385) }, { openai: 'fixture', gemini: 'unexpected' }])('refuses malformed responses %j', async response => {
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ getSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
+  });
+
+  it('does not invoke credential response accessors', async () => {
+    const read = vi.fn(() => 'fixture');
+    const response = Object.defineProperty({}, 'openai', { enumerable: true, get: read });
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {}, async () => ({ getSessionCredentials: async () => response }))).rejects.toThrow(launcherCredentialErrors.unavailable);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('refuses missing installation metadata before importing the installed client', async () => {
+    inspectPath.mockReset().mockRejectedValue(new Error('fixture-private-path'));
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {})).rejects.toThrow(launcherCredentialErrors.unavailable);
+    expect(inspectPath).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['symlink', 'owner', 'writable', 'type'])('refuses unsafe helper dependency metadata: %s', async reason => {
+    const uid = process.getuid?.();
+    const directory = { uid, mode: 0o700, isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false };
+    const file = { uid, mode: 0o600, isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false };
+    const unsafe = { ...file, ...(reason === 'symlink' ? { isSymbolicLink: () => true } : reason === 'owner' ? { uid: (uid ?? 0) + 1 } : reason === 'writable' ? { mode: 0o620 } : { isFile: () => false }) };
+    inspectPath.mockReset();
+    for (let index = 0; index < 4; index++) inspectPath.mockResolvedValueOnce(directory);
+    inspectPath.mockResolvedValueOnce(file).mockResolvedValueOnce(unsafe);
+    await expect(generalImageLauncherCredentials('photo-editor-session', configuration('openai', 'openai', null), {})).rejects.toThrow(launcherCredentialErrors.unavailable);
+    expect(inspectPath).toHaveBeenCalledTimes(6);
+    expect(inspectPath.mock.calls[4][0]).toMatch(/\/session\/client\.mjs$/);
+    expect(inspectPath.mock.calls[5][0]).toMatch(/\/session\/server\.mjs$/);
+  });
+
+});

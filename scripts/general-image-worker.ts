@@ -5,6 +5,7 @@ import { openCohortJournal } from './generalImageWorker/cohortJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
+import { generalImageLauncherCredentials, generalImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { Sam2Runner } from './generalImageWorker/sam2Runner';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
@@ -22,13 +23,15 @@ if (port !== 48732) throw new Error('The General Image worker uses fixed port 48
 const dockerSocket = stringArgument('--docker-socket') ?? '/var/run/docker.sock';
 const origin = stringArgument('--origin') ?? 'http://127.0.0.1:5173';
 const backendConfiguration = generalImageLauncherBackendConfiguration(process.argv);
+const credentialSource = generalImageLauncherCredentialSource(process.argv);
 const workerId = 'gia-' + randomBytes(12).toString('hex');
 const samPython = stringArgument('--sam-python'); const samCheckpoint = stringArgument('--sam-checkpoint'); const samCodeRoot = stringArgument('--sam-code-root');
 if ((samPython !== null || samCheckpoint !== null || samCodeRoot !== null) && !(samPython && samCheckpoint && samCodeRoot)) throw new Error('SAM requires --sam-python, --sam-checkpoint, and --sam-code-root together.');
 const sam31Python = stringArgument('--sam31-python'); const sam31Checkpoint = stringArgument('--sam31-checkpoint'); const sam31CodeRoot = stringArgument('--sam31-code-root');
 if ((sam31Python !== null || sam31Checkpoint !== null || sam31CodeRoot !== null) && !(sam31Python && sam31Checkpoint && sam31CodeRoot)) throw new Error('SAM 3.1 requires --sam31-python, --sam31-checkpoint, and --sam31-code-root together.');
 const runner = new GeneralImageDockerRunner({ dockerSocket });
-const backend = createGeneralImageLauncherBackend(backendConfiguration, process.env, workerId);
+const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
+const backend = createGeneralImageLauncherBackend(backendConfiguration, backendEnvironment, workerId);
 const sam2 = samPython && samCheckpoint && samCodeRoot ? new Sam2Runner({ python: samPython, checkpoint: samCheckpoint, codeRoot: samCodeRoot }) : undefined;
 const sam31 = sam31Python && sam31Checkpoint && sam31CodeRoot ? new Sam31Runner({ python: sam31Python, checkpoint: sam31Checkpoint, codeRoot: sam31CodeRoot }) : undefined;
 const cohortJournal = await openCohortJournal(join(homedir(), 'Library', 'Application Support', 'GIMPshop Web', 'cohort-journal', 'journal.jsonl')).catch(() => undefined);
