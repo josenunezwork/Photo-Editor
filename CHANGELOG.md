@@ -15,6 +15,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
+- Collection history provides a paged Before/After review sheet with bounded retained previews and distinct full-size availability.
+- Inactive collection exceptions can open their exact original for individual editing with fresh task controls, while the original outcome and charges remain intact.
+- Collection progress separates verified results, delivered files, accounted holds and remaining allowance, and shows configured model recipients.
 - Collections can supply one fixed PNG reference to a compatible saved Python method, retaining its exact identity across pause and explicit reattachment.
 - A collection draft can open one selected photo for method development and retain its sources while the user saves a method and returns. Starting the collection remains explicit.
 - Large collections can optionally choose one trial photo from a bounded contact-sheet sample under the original allowance. Selection uncertainty keeps the collection stopped, and each processed image still receives independent review.
